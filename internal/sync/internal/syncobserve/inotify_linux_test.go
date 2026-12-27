@@ -138,7 +138,7 @@ func (w *inotifyWatch) upTo(t *testing.T, last string, handle func(fsnotify.Even
 func (w *inotifyWatch) handleUpTo(t *testing.T, last string) []string {
 	t.Helper()
 
-	return w.upTo(t, last, func(event fsnotify.Event) { w.HandleFsEvent(t.Context(), event, w.watcher, w.tree) })
+	return w.upTo(t, last, func(event fsnotify.Event) { w.HandleFsEvent(t.Context(), event, w.tree) })
 }
 
 // loseUpTo drops the events, as a full kernel queue does.

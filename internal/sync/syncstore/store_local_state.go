@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -200,39 +201,16 @@ func (s *SyncStore) ListLocalState(ctx context.Context) ([]syncdomain.LocalState
 	return listLocalStateRows(ctx, s.db)
 }
 
-func (s *SyncStore) ApplyLocalStatePatch(
-	ctx context.Context,
-	rows []syncdomain.LocalStateRow,
-	deletedPrefixes []string,
-) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning local_state patch transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback local_state patch transaction")
-	}()
-
-	for _, prefix := range deletedPrefixes {
-		if err := deleteLocalStatePrefixTx(ctx, tx, prefix); err != nil {
-			return err
-		}
-	}
-	if err := upsertLocalStateRowsTx(ctx, tx, rows); err != nil {
-		return err
+// ScannedLocalHash is the content hash that the last full scan had for the file at
+// path, "" for one it did not have or could not read.
+func (s *SyncStore) ScannedLocalHash(ctx context.Context, path string) (string, error) {
+	var hash sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT hash FROM local_state WHERE path = ?`, path).Scan(&hash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("syncstore: reading the scanned hash of a file: %w", err)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing local_state patch transaction: %w", err)
-	}
-	if len(rows) > 0 || len(deletedPrefixes) > 0 {
-		s.logger.Debug("local changes committed",
-			slog.Int("rows", len(rows)),
-			slog.Int("deleted_prefixes", len(deletedPrefixes)),
-		)
-	}
-
-	return nil
+	return hash.String, nil
 }
 
 // replaceLocalStateTx makes local_state equal rows by writing only the
@@ -294,16 +272,6 @@ func replaceLocalStateTx(
 	}
 
 	return len(differ), len(gone), nil
-}
-
-func upsertLocalStateRowsTx(ctx context.Context, tx sqlTxRunner, rows []syncdomain.LocalStateRow) error {
-	for i := range rows {
-		if err := upsertLocalStateRowTx(ctx, tx, rows[i]); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func upsertLocalStateRowTx(ctx context.Context, tx sqlTxRunner, row syncdomain.LocalStateRow) error {

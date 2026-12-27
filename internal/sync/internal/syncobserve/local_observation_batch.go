@@ -10,23 +10,15 @@ import (
 // LocalObservation is one unit of local observation the watch runtime applies
 // to local truth. Local observers build it from re-observed filesystem facts;
 // the watch loop owns its durable application and dirty scheduling. Its kind
-// says which of three it is, and the runtime's apply switches over every kind
+// says which of two it is, and the runtime's apply switches over every kind
 // (the exhaustive linter holds it to that).
 type LocalObservation struct {
 	Kind localObservationKind
 
-	// Rows are the patch's upserts, or every row of the snapshot's scan.
-	Rows []syncdomain.LocalStateRow
-	// DeletedPrefixes are the patch's deletes. Every local delete removes the
-	// path's whole subtree (a path is its own prefix), so there is no
-	// separate list of exact deletes.
-	DeletedPrefixes []string
-	// Dirty asks the patch's apply to mark the runtime dirty.
-	Dirty bool
-
-	// Findings, CrossedMounts and SharedFolders are the snapshot's scan findings
-	// (the whole set, the empty one included), the mount points it crossed and
-	// where it saw the shared folders' folders.
+	// Rows are every row of the snapshot's scan. Findings, CrossedMounts and
+	// SharedFolders are what it left out (the whole set, the empty one included),
+	// the mount points it crossed and where it saw the shared folders' folders.
+	Rows          []syncdomain.LocalStateRow
 	Findings      []syncdomain.SkippedItem
 	CrossedMounts []string
 	SharedFolders []syncshortcut.FolderSighting
@@ -39,19 +31,15 @@ type LocalObservation struct {
 type localObservationKind int
 
 const (
-	// LocalPatch writes rows and removes paths and subtrees of local truth.
-	LocalPatch localObservationKind = iota
 	// LocalSnapshot is every row of one full scan with that scan's findings
 	// and crossed mounts: the three commit together, in one transaction.
-	LocalSnapshot
+	LocalSnapshot localObservationKind = iota
 	// LocalTruthSuspect states that local truth may have missed a change.
 	LocalTruthSuspect
 )
 
 func (k localObservationKind) String() string {
 	switch k {
-	case LocalPatch:
-		return "patch"
 	case LocalSnapshot:
 		return "snapshot"
 	case LocalTruthSuspect:

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	stdsync "sync"
 	"testing"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
@@ -93,28 +94,28 @@ func TestWatch_FoldersMovedAwayAndDeletedWhileTheLoopIsBusy(t *testing.T) {
 	var once stdsync.Once
 	busy, goOn := make(chan struct{}), make(chan struct{})
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
-	obs.hooks.HashFile = func(context.Context, string) (string, error) {
+	marks := marksOf(obs)
+	mark := obs.changed
+	obs.changed = func() {
+		mark()
 		once.Do(func() { close(busy) })
 		<-goOn
-		return "h", nil
 	}
-	batches := localBatches(obs, 100)
 	watching := make(chan struct{})
 	obs.hooks.BeforeWatchLoop = func() { close(watching) }
 	tree := syncfixture.MustOpenSyncTree(t, root)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error { return obs.Watch(ctx, tree) })
 	synctest.ReceiveWithin(t, watching, "the watch")
 	syncfixture.WriteTestFile(t, root, "file.txt", "x")
-	synctest.ReceiveWithin(t, busy, "the loop to hash")
+	synctest.ReceiveWithin(t, busy, "the loop to mark the file")
 	for _, folder := range []string{"a", "b", "c", "d"} {
 		require.NoError(t, os.Rename(filepath.Join(root, folder), filepath.Join(away, folder)))
 		require.NoError(t, os.Remove(filepath.Join(away, folder)))
 	}
 	close(goOn)
 
-	for _, folder := range []string{"a", "b", "c", "d"} {
-		waitForLocalRemoval(t, batches, folder)
-	}
+	require.Eventually(t, func() bool { return marks.made.Load() >= 5 }, synctest.EventWait, time.Millisecond,
+		"the file and each folder")
 	synctest.StopWatch(t, cancel, done)
 }
 

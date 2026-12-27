@@ -161,7 +161,7 @@ of its own about it.
 | A folder move is one row, and what is in the folder follows it, in the store and in the view a run holds. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | Local filesystem identity is persisted for files and directories in `local_state` and on the item, allowing local move detection without shortcut-specific sibling scans; an item recorded without one gains it at the next scan. | `TestReplaceLocalState_PersistsFilesystemIdentity`, `TestRunOnce_AFolderWithoutAnIdentityGainsItAndMovesAsOne`, `TestLoad_CarriesTheFilesystemIdentity` |
 | A full local snapshot is applied as a diff: only changed, added and removed `local_state` rows are written, the call reports whether anything changed, the rows and the table are compared in one pass in path order, holding only what differs, and an already-complete local-truth marker is not rewritten, so an idle watch safety scan writes no rows; restoring complete truth after a suspect marker counts as a change. | `TestReplaceLocalState_UnchangedSnapshotWritesNoRows`, `TestReplaceLocalState_WritesOnlyTheDifference`, `TestReplaceLocalState_RestoringCompleteTruthReportsChange`, `TestReplaceLocalState_RandomSnapshotsLeaveTheSnapshot` |
-| Local watch observation can update durable local truth with scoped upsert/delete/subtree-delete patches; a full snapshot commits a scan's findings, rows and crossed mounts in one transaction and clears suspect local truth; a subtree delete is a primary-key range that treats SQL wildcards as literal path bytes while preserving path case. | `TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath`, `TestApplyLocalStatePatch_DeletesDirectoryAndDescendantsOnly`, `TestApplyLocalStatePatch_EscapesSQLWildcards`, `TestApplyLocalStatePatch_SeeksThePrimaryKey`, `TestReplaceLocalState_MarksLocalTruthComplete`, `TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether` |
+| A full snapshot commits a scan's findings, rows and crossed mounts in one transaction and clears suspect local truth; a subtree delete is a primary-key range that treats SQL wildcards as literal path bytes while preserving path case. | `TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath`, `TestDeleteLocalStatePrefix_DeletesDirectoryAndDescendantsOnly`, `TestDeleteLocalStatePrefix_EscapesSQLWildcards`, `TestDeleteLocalStatePrefix_SeeksThePrimaryKey`, `TestReplaceLocalState_MarksLocalTruthComplete`, `TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether` |
 | Parent shortcut-root lifecycle state is stored in the parent sync store, rebuilt into parent-owned observation protection, and applied before the parent publishes child work and cleanup work to multisync. A shortcut is retired only by a delete that OneDrive confirmed, never by a listing that lacks it; child final-drain acknowledgement first persists `removed_release_pending`; release cleanup later moves old roots to `removed_child_cleanup_pending`; a release that fails is durable state, never a pass error: its reason (or a change of that) is persisted and reported once as a plain warning, a release that fails for the same reason is retried every pass at Debug, and neither returns an error (that would fail every one-shot run and end the watch remote observer); child artifact cleanup acknowledgement deletes cleanup-pending rows; of several shortcuts to one shared folder all but one wait. Cleanup requests are derived from these rows with explicit child mount ID and local-root scope, not reconstructed by multisync. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncStore_acknowledgeShortcutChildArtifactCleanupRemovesCleanupPendingRoot`, `TestSyncStore_AShortcutAtARemovedOnesPlaceTakesNothingFromIt`, `TestSyncedBy`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestShortcutTopology_PersistsParentStateBeforeHandler` |
 | A shortcut is moved or deleted only by the parent engine, by binding item ID; the placement that did it records the outcome. | `TestRunOnce_AShortcutFollowsItsFolderRenamedHere`, `TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly`, `TestEngine_AShortcutDeleteThatWasNotRecordedIsFinishedNextTime` |
 | An issue type or condition type that no `IssueType` member names is refused at the store boundary on read and on write (R-2.5.6); every member has a stated verdict on local and remote truth and on the remote subtree, and a value outside the enum leaves both sides of its path unavailable; a remote twin's subtree is unavailable on OneDrive's side by its type alone. | `TestSyncStore_ListObservationIssues_RefusesUnknownStoredIssueType`, `TestSyncStore_ReconcileObservationFindings_RefusesToWriteAnUnknownIssueType`, `TestScanRetryWorkRow_ConditionTypeMustBeEmptyOrAMember`, `TestUpsertRetryWork_RefusesAConditionTypeNoMemberHas`, `TestIssueKinds_WhatSyncDoesAndSaysForEachKind`, `TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable`, `TestObservationIssueBlocksRemoteTruth_ValueOutsideTheEnumIsUnavailable`, `TestTruthAvailabilityIndex_OnlyASubtreeBoundingTypeBlocksDescendants` |
@@ -320,15 +320,13 @@ transaction prunes `kept_local_folders` rows whose folder the snapshot no
 longer shows. An item recorded without an identity takes the one the next look
 finds at its place; without it a rename could only propagate as a delete plus a
 re-upload.
-Watch-mode
-scoped local observations use store-owned exact helpers instead of an event
-journal: exact path reads, upsert rows, exact path deletes, subtree deletes, and
-atomic mixed patches for one engine-applied batch. A subtree delete removes the
+A step that changed the disk writes the rows it changed itself
+(`store_step.go`). Its subtree delete removes the
 path itself plus every row below `path/` by a range on the primary key: every
 path below p sorts between `p/` and `p0` under BINARY collation, so the delete
 seeks the key instead of reading the table, a SQL wildcard character in a name
 is no pattern, a sibling such as `p-old` or `p.txt` stays, and non-ASCII names
-compare by their bytes (`TestApplyLocalStatePatch_SeeksThePrimaryKey`,
+compare by their bytes (`TestDeleteLocalStatePrefix_SeeksThePrimaryKey`,
 `BenchmarkDeleteLocalStateSubtree`). The move of a folder's local rows uses the
 same range (`prefixBounds`, whose upper bound is the prefix with its last byte
 raised by one). An observation commit reads nothing of the drive but what the
@@ -339,7 +337,7 @@ and name, so a window costs the same however much the drive already holds
 
 `observation_state.local_truth_complete` records whether `local_state` is a
 complete local mirror. Full local snapshot replacement marks it complete. Dropped
-local observation batches, dropped hash requests, watcher errors, and failed
+local observation batches, watcher errors, and failed
 safety scans mark it incomplete, and the log says which, so later readers know
 that local absence or presence is not proof until a full refresh succeeds.
 

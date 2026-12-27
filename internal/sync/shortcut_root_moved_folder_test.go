@@ -379,7 +379,7 @@ func TestWatchRuntime_TheObserversKnowASharedFolderAddedWhileTheyRun(t *testing.
 	rt := testEngineFlow(t, eng)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil, make(chan syncshortcut.ProtectedRootEvent, 1))
+	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil)
 	require.NoError(t, err)
 
 	shareSharedFolder(t, eng, syncRoot)

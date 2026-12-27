@@ -308,9 +308,6 @@ func TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters(t *testing.T) {
 		SupersededLiveLocalPreconditionCount:         4,
 		SupersededLiveRemotePreconditionCount:        5,
 		SupersededPendingReplanRetirementCount:       6,
-		LocalObservationScopedCommitCount:            7,
-		LocalObservationScopedUpsertCount:            8,
-		LocalObservationPrefixDeleteCount:            10,
 		LocalObservationFullSnapshotReplacementCount: 11,
 		LocalObservationSuspectDroppedEventsCount:    12,
 		ReplanIdleWaitingDrainMS:                     13,
@@ -327,9 +324,6 @@ func TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters(t *testing.T) {
 	assert.Equal(t, int64(4), attrMap["superseded_live_local_precondition_count"])
 	assert.Equal(t, int64(5), attrMap["superseded_live_remote_precondition_count"])
 	assert.Equal(t, int64(6), attrMap["superseded_pending_replan_retirement_count"])
-	assert.Equal(t, int64(7), attrMap["local_observation_scoped_commit_count"])
-	assert.Equal(t, int64(8), attrMap["local_observation_scoped_upsert_count"])
-	assert.Equal(t, int64(10), attrMap["local_observation_prefix_delete_count"])
 	assert.Equal(t, int64(11), attrMap["local_observation_full_snapshot_replacement_count"])
 	assert.Equal(t, int64(12), attrMap["local_observation_suspect_dropped_events_count"])
 	assert.Equal(t, int64(13), attrMap["replan_idle_waiting_drain_ms"])

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -533,7 +534,7 @@ func TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	rt.handleWatchProtectedRootEventSignal(&syncshortcut.ProtectedRootEvent{}, true)
+	handleWatchEvent(t, rt, "Docs", fsnotify.Rename)
 
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "a change of a shared folder's folder asks for a new plan")
 	synced, err := eng.store.Load(t.Context())
@@ -617,7 +618,7 @@ func TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	rt.handleWatchProtectedRootEventSignal(&syncshortcut.ProtectedRootEvent{}, true)
+	handleWatchEvent(t, rt, "Docs", fsnotify.Remove)
 
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the deletion asks for a new plan")
 	synced, err := eng.store.Load(t.Context())
@@ -666,4 +667,15 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 			assert.Equal(t, runPhaseStopped, rt.phase(), "the run drained before it ended")
 		})
 	}
+}
+
+// handleWatchEvent has the watch's local observer handle an event at path.
+func handleWatchEvent(t *testing.T, rt *engineFlow, path string, op fsnotify.Op) {
+	t.Helper()
+
+	bl, err := rt.deps.store.Load(t.Context())
+	require.NoError(t, err)
+	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil)
+	require.NoError(t, err)
+	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(rt.local.syncTree.Path(), path), Op: op}, rt.local.syncTree)
 }

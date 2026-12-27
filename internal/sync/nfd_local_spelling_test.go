@@ -4,11 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -372,43 +372,23 @@ func syncedFileWithRemovedTwin(t *testing.T) *syncHarness {
 	return h
 }
 
-// handleTwinDelete runs the watch observer's delete of the removed twin and
-// returns the observations it sent.
-func handleTwinDelete(t *testing.T, h *syncHarness) []syncobserve.LocalObservation {
-	t.Helper()
-
-	bl, err := h.eng.store.Load(t.Context())
-	require.NoError(t, err)
-	batches := make(chan syncobserve.LocalObservation, 1)
-	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{Synced: bl, Logger: h.eng.logger, Batches: batches})
-	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
-	obs.HashRequests = make(chan syncobserve.HashRequest, syncobserve.HashRequestBufSize)
-
-	obs.HandleDelete(t.Context(), syncfixture.NewRecordingFsWatcher(), h.eng.syncTree,
-		filepath.Join(h.syncRoot, syncfixture.TwinSecondName), syncfixture.TwinSyncedName, syncfixture.TwinSyncedName)
-
-	var sent []syncobserve.LocalObservation
-	for len(batches) > 0 {
-		sent = append(sent, <-batches)
-	}
-
-	return sent
-}
-
 // Validates: R-2.8.8, R-2.13.2
 //
 // Removing the Unicode-form twin of a synced file is no delete of the synced
-// file, whose stored path the twin shared: the watch observer sends nothing,
-// and the synced file's row stays.
-func TestHandleDelete_UnicodeFormTwinKeepsTheSyncedFilesRow(t *testing.T) {
+// file, whose stored path the twin shared: the event asks for a plan, whose scan
+// finds the synced file.
+func TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow(t *testing.T) {
 	t.Parallel()
 
 	h := syncedFileWithRemovedTwin(t)
+	setupWatchEngine(t, h.eng)
+	rt := testEngineFlow(t, h.eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(h.eng.logger)
 
-	assert.Empty(t, handleTwinDelete(t, h), "the stored path still names the synced file")
-	rows, err := h.eng.store.ListLocalState(t.Context())
-	require.NoError(t, err)
-	assert.True(t, slices.ContainsFunc(rows, func(row syncdomain.LocalStateRow) bool { return row.Path == syncfixture.TwinSyncedName }))
+	handleWatchEvent(t, rt, syncfixture.TwinSecondName, fsnotify.Remove)
+
+	assert.Equal(t, []syncdomain.LocalStateRow{{Path: syncfixture.TwinSyncedName, ItemType: syncdomain.ItemTypeFile}},
+		rowsAfterTheEvents(t, rt))
 }
 
 // Validates: R-2.13.2

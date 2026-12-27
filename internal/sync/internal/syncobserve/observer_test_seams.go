@@ -20,18 +20,16 @@ type Hooks struct {
 	// WatcherFactory replaces the fsnotify watcher, so a test can simulate
 	// inotify watch exhaustion (ENOSPC) or another platform failure.
 	WatcherFactory func() (FsWatcher, error)
-	// HashFile replaces the QuickXorHash of a file. It takes the observer's
-	// run context because the watch event loop hashes synchronously: a
-	// shutdown must not wait out a whole-file read (R-6.3.6).
+	// HashFile replaces the QuickXorHash of a file. It takes the scan's
+	// context: a shutdown must not wait out a whole-file read (R-6.3.6).
 	HashFile func(ctx context.Context, path string) (string, error)
 	// AfterSafetyScan is called after a safety scan's state reset completes.
 	AfterSafetyScan func()
 	// BeforeWatchLoop is called once Watch's setup is done, before it reads
 	// an event.
 	BeforeWatchLoop func()
-	// WriteCoalesceCooldown, when positive, replaces
-	// defaultWriteCoalesceCooldown.
-	WriteCoalesceCooldown time.Duration
+	// WriteQuiet, when positive, replaces writeQuiet.
+	WriteQuiet time.Duration
 }
 
 // RunSafetyScanForTest runs one safety scan of tree (runSafetyScan).
@@ -54,12 +52,6 @@ func (o *LocalObserver) MountBoundaryFlagsForTest() map[string]struct{} {
 // channel since the last ResetDroppedEvents.
 func (o *LocalObserver) DroppedEventsForTest() int64 {
 	return o.droppedEvents.Load()
-}
-
-// DroppedRetriesForTest is how many hash requests were dropped on a full
-// HashRequests channel since the last ResetDroppedRetries.
-func (o *LocalObserver) DroppedRetriesForTest() int64 {
-	return o.droppedRetries.Load()
 }
 
 // NewDirtyBufferForTest is NewDirtyBufferOn with the real clock.

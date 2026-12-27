@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,11 +29,11 @@ func TestWatch_DetectsFileCreate(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 	syncfixture.WriteTestFile(t, dir, "new-file.txt", "hello watch")
 
-	row := waitForLocalRow(t, batches, "new-file.txt")
+	row := marks.waitForRow(t, dir, &LocalObserverInputs{}, "new-file.txt", hashContent(t, "hello watch"))
 	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, syncdomain.ItemTypeFile, row.ItemType)
@@ -52,19 +51,19 @@ func TestWatch_NewDirectoryWatched(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	batches := localBatches(obs, 20)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
 	// Create a subdirectory and a file inside it.
 	subDir := filepath.Join(dir, "subdir")
 	require.NoError(t, os.Mkdir(subDir, 0o700))
 
-	dirRow := waitForLocalRow(t, batches, "subdir")
+	dirRow := marks.waitForRow(t, dir, &LocalObserverInputs{}, "subdir", "")
 	assert.Equal(t, syncdomain.ItemTypeFolder, dirRow.ItemType)
 
 	syncfixture.WriteTestFile(t, dir, "subdir/inner.txt", "nested")
 
-	row := waitForLocalRow(t, batches, "subdir/inner.txt")
+	row := marks.waitForRow(t, dir, &LocalObserverInputs{}, "subdir/inner.txt", hashContent(t, "nested"))
 	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, syncdomain.ItemTypeFile, row.ItemType)
@@ -85,30 +84,22 @@ func TestWatch_NewDirectoryPreExistingFiles(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	batches := localBatches(obs, 30)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
-	// Create a directory with a file already inside it using os.MkdirAll +
-	// os.WriteFile atomically (from the watcher's perspective, the directory
-	// create event fires, and the file is already present when handleCreate
-	// runs scanNewDirectory).
+	// The file can be there before the folder has its watch, and then has no
+	// event of its own.
 	subDir := filepath.Join(dir, "pre-populated")
 	require.NoError(t, os.MkdirAll(subDir, 0o700))
 
 	preExistingFile := filepath.Join(subDir, "already-here.txt")
 	require.NoError(t, os.WriteFile(preExistingFile, []byte("pre-existing"), 0o600))
 
-	// The file's row arrives without a separate fsnotify event because
-	// scanNewDirectory picks it up during directory creation handling.
-	row := waitForLocalRow(t, batches, "pre-populated/already-here.txt")
+	row := marks.waitForRow(t, dir, &LocalObserverInputs{}, "pre-populated/already-here.txt", hashContent(t, "pre-existing"))
 	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, syncdomain.ItemTypeFile, row.ItemType)
 }
-
-// ---------------------------------------------------------------------------
-// Recursive scanNewDirectory tests
-// ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2
 //
@@ -122,7 +113,7 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	batches := localBatches(obs, 50)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
 	// Create a 3-level nested directory structure with a file at the bottom.
@@ -132,42 +123,14 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 	deepFile := filepath.Join(deepDir, "deep-file.txt")
 	require.NoError(t, os.WriteFile(deepFile, []byte("deep content"), 0o600))
 
-	// Collect rows: the deep file and all intermediate directories.
-	foundDirs := make(map[string]bool)
-	foundFile := false
-
-	wantDirs := map[string]bool{
-		"level1":               true,
-		"level1/level2":        true,
-		"level1/level2/level3": true,
-	}
-
-	timeout := time.After(synctest.EventWait)
-
-	for !foundFile || len(foundDirs) < len(wantDirs) {
-		select {
-		case batch := <-batches:
-			for _, row := range batch.Rows {
-				if row.ItemType == syncdomain.ItemTypeFolder && wantDirs[row.Path] {
-					foundDirs[row.Path] = true
-				}
-
-				if row.Path == "level1/level2/level3/deep-file.txt" && row.ItemType == syncdomain.ItemTypeFile {
-					foundFile = true
-				}
-			}
-		case <-timeout:
-			require.Fail(t, "timeout",
-				"foundFile=%v, foundDirs=%v (want %v)", foundFile, foundDirs, wantDirs)
-		}
-	}
-
+	rows := marks.waitForScan(t, dir, &LocalObserverInputs{}, func(rows []syncdomain.LocalStateRow) bool {
+		file := findRow(rows, "level1/level2/level3/deep-file.txt")
+		return file != nil && file.Hash == hashContent(t, "deep content")
+	}, "the deep file")
 	synctest.StopWatch(t, cancel, done)
 
-	assert.True(t, foundFile, "deep file not detected")
-
-	for d := range wantDirs {
-		assert.True(t, foundDirs[d], "directory %q not detected", d)
+	for _, folder := range []string{"level1", "level1/level2", "level1/level2/level3"} {
+		assert.NotNil(t, findRow(rows, folder), folder)
 	}
 }
 
@@ -194,7 +157,7 @@ func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
 	// Create an unreadable file after the watch loop is live.
@@ -209,8 +172,6 @@ func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 		assert.NoError(t, os.Chmod(path, 0o600))
 	})
 
-	row := waitForLocalRow(t, batches, "unreadable.txt")
+	marks.waitForRow(t, dir, &LocalObserverInputs{}, "unreadable.txt", "")
 	synctest.StopWatch(t, cancel, done)
-
-	require.Empty(t, row.Hash, "hash should be empty when computation fails")
 }

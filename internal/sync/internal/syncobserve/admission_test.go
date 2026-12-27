@@ -36,27 +36,10 @@ func admissionObserver(t *testing.T, in *LocalObserverInputs) (*LocalObserver, <
 	return obs, localBatches(obs, 64)
 }
 
-// patchedPaths are the paths of every row the batches sent so far hold.
-func patchedPaths(batches <-chan LocalObservation) []string {
-	var paths []string
-	for {
-		select {
-		case batch := <-batches:
-			for i := range batch.Rows {
-				paths = append(paths, batch.Rows[i].Path)
-			}
-		default:
-			return paths
-		}
-	}
-}
-
 // Validates: R-2.4.2, R-2.11.6
 //
-// What observation makes of an entry does not depend on how it came across
-// it: an entry the rules leave out sends no row when its create event
-// arrives, when a new folder that holds it is scanned, when a write to it is
-// hashed, and in a full scan.
+// An entry the rules leave out gets no row, and a folder among them no watch,
+// from its create event, that of the new folder it is in and a full scan alike.
 func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 	t.Parallel()
 
@@ -66,15 +49,14 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 		// isProtected makes the planted entry a shared folder's own folder,
 		// last seen under the name beside it.
 		isProtected bool
-		// quietCreate is an entry whose own create event the watch drops for
-		// its name: of a shared folder's folder, the event at its old path
-		// tells the engine.
-		quietCreate bool
+		// isQuiet is an entry whose own create event marks no change, for its
+		// name: of a shared folder's folder, the event at its old path does.
+		isQuiet bool
 	}{
 		"a link":                  {entry: "link", plant: func(path string) error { return os.Symlink(filepath.Dir(path), path) }},
 		"a FIFO":                  {entry: "pipe", plant: func(path string) error { return syscall.Mkfifo(path, 0o600) }},
-		"an excluded name":        {entry: "a.tmp", plant: writeSmallFile},
-		"a name OneDrive refuses": {entry: "a|b.txt", plant: writeSmallFile},
+		"an excluded name":        {entry: "a.tmp", isQuiet: true, plant: writeSmallFile},
+		"a name OneDrive refuses": {entry: "a|b.txt", isQuiet: true, plant: writeSmallFile},
 		"a file over the size limit": {entry: "huge.bin", plant: func(path string) error {
 			if err := writeSmallFile(path); err != nil {
 				return err
@@ -87,7 +69,7 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 			plant: func(path string) error { return os.Mkdir(path, 0o700) },
 		},
 		"a shared folder's folder moved to an excluded name": {
-			entry: "moved.tmp", isProtected: true, quietCreate: true,
+			entry: "moved.tmp", isProtected: true, isQuiet: true,
 			plant: func(path string) error { return os.Mkdir(path, 0o700) },
 		},
 	} {
@@ -114,34 +96,27 @@ func TestAdmission_IsTheSameWhicheverWayAnEntryIsMet(t *testing.T) {
 				root := syncshortcut.ProtectedRoot{LocalPath: "new/shortcut", BindingID: "binding-1", Identity: &identity}
 				folderID, in.ProtectedRoots = root.ID(), func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{root} }
 			}
-			var told []syncshortcut.ProtectedRootEvent
-			in.ProtectedRootEvents = func(event syncshortcut.ProtectedRootEvent) { told = append(told, event) }
 			tree := syncfixture.MustOpenSyncTree(t, root)
-			event := func(path string, op fsnotify.Op) fsnotify.Event { return fsnotify.Event{Name: path, Op: op} }
 			stored := "new/" + tc.entry
 
-			obs, batches := admissionObserver(t, in)
-			obs.HandleFsEvent(t.Context(), event(entry, fsnotify.Create), newMockFsWatcher(), tree)
-			assert.NotContains(t, patchedPaths(batches), stored, "its own create event")
+			obs, _ := admissionObserver(t, in)
+			marks := marksOf(obs)
+			handleEvent(t, obs, newMockFsWatcher(), tree, entry, fsnotify.Create)
+			own := int64(1)
+			if tc.isQuiet {
+				own = 0
+			}
+			assert.Equal(t, own, marks.made.Load(), "its own create event")
+			assert.Empty(t, watchedBelow(t, obs, root), "its own create event")
 
-			obs.HandleFsEvent(t.Context(), event(filepath.Join(root, "new"), fsnotify.Create), newMockFsWatcher(), tree)
-			paths := patchedPaths(batches)
-			assert.Contains(t, paths, "new")
-			assert.NotContains(t, paths, stored, "the scan of the new folder that holds it")
-
-			obs.HashAndEmit(t.Context(), tree, HashRequest{FsPath: entry, DbRelPath: stored})
-			assert.NotContains(t, patchedPaths(batches), stored, "a deferred hash")
+			handleEvent(t, obs, newMockFsWatcher(), tree, filepath.Join(root, "new"), fsnotify.Create)
+			assert.Equal(t, own+1, marks.made.Load(), "the event of the new folder that holds it")
+			assert.Equal(t, []string{"new"}, watchedBelow(t, obs, root), "the event of the new folder that holds it")
 
 			result, err := obs.FullScan(t.Context(), tree)
 			require.NoError(t, err)
 			assert.Nil(t, findRow(result.Rows, stored), "a full scan")
 			if tc.isProtected {
-				ofTheFolder := syncshortcut.ProtectedRootEvent{Path: stored, BindingID: "binding-1"}
-				events := []syncshortcut.ProtectedRootEvent{ofTheFolder, ofTheFolder}
-				if tc.quietCreate {
-					events = events[:1]
-				}
-				assert.Equal(t, events, told, "the events tell the engine; a scan returns where it is")
 				assert.Equal(t, []syncshortcut.FolderSighting{
 					{ID: folderID, Was: "new/shortcut", Folder: syncshortcut.FolderThere, Path: stored, Identity: identity},
 				}, result.SharedFolders)
@@ -164,15 +139,15 @@ func writeSmallFile(path string) error {
 // Validates: R-6.2.14
 //
 // Synced files that turn up in a new folder under names sync skips are still
-// the synced files: their old paths are deletes until a scan records them as
-// unavailable, so the new folder's create runs that scan, once however many
-// there are.
-func TestHandleCreate_SyncedFilesSkippedInsideANewFolderAreRescannedOnce(t *testing.T) {
+// the synced files, and a synced file replaced by a link that leads nowhere is
+// no deleted file: the event marks a change, and the scan that follows finds
+// their synced paths unavailable, not deleted.
+func TestHandleFsEvent_ASyncedItemOutOfReachIsFoundByTheScanThatFollows(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "new"), 0o700))
-	var synced []*syncdomain.SyncedEntry
+	synced := []*syncdomain.SyncedEntry{{Path: "link.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: "h"}}
 	for _, name := range []string{"a", "b"} {
 		path := filepath.Join(root, "new", name+".tmp")
 		require.NoError(t, writeSmallFile(path))
@@ -185,39 +160,20 @@ func TestHandleCreate_SyncedFilesSkippedInsideANewFolderAreRescannedOnce(t *test
 			LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 		})
 	}
-	scans := 0
-	obs, _ := admissionObserver(t, &LocalObserverInputs{
-		Synced: syncfixture.SyncedStateWith(synced...),
-		Hooks:  Hooks{AfterSafetyScan: func() { scans++ }},
-	})
+	require.NoError(t, os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(root, "link.txt")))
+	obs, _ := admissionObserver(t, &LocalObserverInputs{Synced: syncfixture.SyncedStateWith(synced...)})
+	marks, tree := marksOf(obs), syncfixture.MustOpenSyncTree(t, root)
 
-	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(root, "new"), Op: fsnotify.Create},
-		newMockFsWatcher(), syncfixture.MustOpenSyncTree(t, root))
+	for i, name := range []string{"new", "link.txt"} {
+		handleEvent(t, obs, newMockFsWatcher(), tree, filepath.Join(root, name), fsnotify.Create)
+		assert.Equal(t, int64(i+1), marks.made.Load(), name)
+	}
+	result, err := obs.FullScan(t.Context(), tree)
 
-	assert.Equal(t, 1, scans)
-}
-
-// Validates: R-6.2.14
-//
-// A synced file replaced by a link that leads nowhere is no deleted file: the
-// link is one sync skips, wherever it leads, so its create runs the scan that
-// records the synced path as unavailable.
-func TestHandleCreate_DanglingLinkAtASyncedPathIsRescanned(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	require.NoError(t, os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(root, "a.txt")))
-	scans := 0
-	obs, _ := admissionObserver(t, &LocalObserverInputs{
-		Synced: syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-			Path: "a.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: "h",
-		}),
-		Hooks: Hooks{AfterSafetyScan: func() { scans++ }},
-	})
-
-	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(root, "a.txt"), Op: fsnotify.Create},
-		newMockFsWatcher(), syncfixture.MustOpenSyncTree(t, root))
-
-	assert.Equal(t, 1, scans)
-	assert.True(t, obs.hasExcludedSymlinkAncestor("a.txt"), "its later delete event is no delete of the synced file")
+	require.NoError(t, err)
+	for _, path := range []string{"a.txt", "b.txt", "link.txt"} {
+		if finding := findSkipped(result.Skipped, path); assert.NotNil(t, finding, path) {
+			assert.Equal(t, syncdomain.IssueLocalUnsyncableReplacement, finding.Reason, path)
+		}
+	}
 }

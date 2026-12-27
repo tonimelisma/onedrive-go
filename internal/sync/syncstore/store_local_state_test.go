@@ -49,6 +49,27 @@ func TestReplaceLocalState_ReplacesWholeSnapshot(t *testing.T) {
 	assert.Equal(t, "hash-b", rows[0].Hash)
 }
 
+// Validates: R-2.8.16
+func TestScannedLocalHash_IsThatOfTheLastScan(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	require.NoError(t, store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
+		{Path: "read.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-a", Size: 1},
+		{Path: "unreadable.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
+	}))
+
+	for path, want := range map[string]string{"read.txt": "hash-a", "unreadable.txt": "", "new.txt": ""} {
+		hash, err := store.ScannedLocalHash(t.Context(), path)
+		require.NoError(t, err, path)
+		assert.Equal(t, want, hash, path)
+	}
+
+	require.NoError(t, store.Close(t.Context()))
+	_, err := store.ScannedLocalHash(t.Context(), "read.txt")
+	assert.Error(t, err)
+}
+
 // Validates: R-2.1.3
 func TestReplaceLocalState_PersistsFilesystemIdentity(t *testing.T) {
 	t.Parallel()
@@ -100,6 +121,22 @@ func TestReplaceLocalState_PersistsFilesystemIdentity(t *testing.T) {
 	}, rows[1])
 }
 
+// changeLocalStateForTest deletes what is at and below each of gone and writes
+// rows, as a step does with what it changed on disk.
+func changeLocalStateForTest(t *testing.T, store *SyncStore, rows []syncdomain.LocalStateRow, gone []string) {
+	t.Helper()
+
+	tx, err := beginPerfTx(t.Context(), store.db)
+	require.NoError(t, err)
+	for _, path := range gone {
+		require.NoError(t, deleteLocalStatePrefixTx(t.Context(), tx, path))
+	}
+	for i := range rows {
+		require.NoError(t, upsertLocalStateRowTx(t.Context(), tx, rows[i]))
+	}
+	require.NoError(t, tx.Commit())
+}
+
 // Validates: R-2.8.8
 func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 	t.Parallel()
@@ -114,7 +151,7 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 		Size:     1,
 	}}))
 
-	require.NoError(t, store.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{
+	changeLocalStateForTest(t, store, []syncdomain.LocalStateRow{
 		{
 			Path:             "kept.txt",
 			ItemType:         syncdomain.ItemTypeFile,
@@ -131,7 +168,7 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 			Hash:     "added",
 			Size:     3,
 		},
-	}, nil))
+	}, nil)
 
 	rows, err := store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -147,7 +184,7 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 		LocalHasIdentity: true,
 	}, rows[1])
 
-	require.NoError(t, store.ApplyLocalStatePatch(ctx, nil, []string{"kept.txt"}))
+	changeLocalStateForTest(t, store, nil, []string{"kept.txt"})
 
 	rows, err = store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -156,7 +193,7 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 }
 
 // Validates: R-2.8.8
-func TestApplyLocalStatePatch_DeletesDirectoryAndDescendantsOnly(t *testing.T) {
+func TestDeleteLocalStatePrefix_DeletesDirectoryAndDescendantsOnly(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -173,7 +210,7 @@ func TestApplyLocalStatePatch_DeletesDirectoryAndDescendantsOnly(t *testing.T) {
 		{Path: "docs2/a.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 
-	require.NoError(t, store.ApplyLocalStatePatch(ctx, nil, []string{"docs"}))
+	changeLocalStateForTest(t, store, nil, []string{"docs"})
 
 	rows, err := store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -186,7 +223,7 @@ func TestApplyLocalStatePatch_DeletesDirectoryAndDescendantsOnly(t *testing.T) {
 }
 
 // Validates: R-2.8.8
-func TestApplyLocalStatePatch_EscapesSQLWildcards(t *testing.T) {
+func TestDeleteLocalStatePrefix_EscapesSQLWildcards(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -202,8 +239,8 @@ func TestApplyLocalStatePatch_EscapesSQLWildcards(t *testing.T) {
 		{Path: `slashXfolder/file.txt`, ItemType: syncdomain.ItemTypeFile},
 	}))
 
-	require.NoError(t, store.ApplyLocalStatePatch(ctx, nil, []string{`100%_done`}))
-	require.NoError(t, store.ApplyLocalStatePatch(ctx, nil, []string{`slash\folder`}))
+	changeLocalStateForTest(t, store, nil, []string{`100%_done`})
+	changeLocalStateForTest(t, store, nil, []string{`slash\folder`})
 
 	rows, err := store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -215,7 +252,7 @@ func TestApplyLocalStatePatch_EscapesSQLWildcards(t *testing.T) {
 }
 
 // Validates: R-2.8.8
-func TestApplyLocalStatePatch_UsesCharacterLengthForUnicodePrefix(t *testing.T) {
+func TestDeleteLocalStatePrefix_UsesCharacterLengthForUnicodePrefix(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -231,7 +268,7 @@ func TestApplyLocalStatePatch_UsesCharacterLengthForUnicodePrefix(t *testing.T) 
 		{Path: "e/docs/file.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 
-	require.NoError(t, store.ApplyLocalStatePatch(ctx, nil, []string{"é/docs"}))
+	changeLocalStateForTest(t, store, nil, []string{"é/docs"})
 
 	rows, err := store.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -267,7 +304,7 @@ func TestReplaceLocalState_MarksLocalTruthComplete(t *testing.T) {
 }
 
 // Validates: R-2.8.8
-func TestApplyLocalStatePatch_SeeksThePrimaryKey(t *testing.T) {
+func TestDeleteLocalStatePrefix_SeeksThePrimaryKey(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)

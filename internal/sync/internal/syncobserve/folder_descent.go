@@ -20,7 +20,7 @@ type folderChain map[string]struct{}
 // enterFolder returns the chain of a traversal that goes from the folders in
 // above into the one at fsPath, and false when it must not: it is in that
 // folder already, and going on would find the same files again at a longer
-// path. Both traversals ask it: a full scan and the scan of a new folder.
+// path. Both traversals ask it: a full scan and the walk that watches a new folder.
 func (o *LocalObserver) enterFolder(above folderChain, fsPath, dbRelPath string) (folderChain, bool, error) {
 	if !o.followsSymlinks() {
 		return above, true, nil
@@ -133,20 +133,4 @@ func (o *LocalObserver) judgeMount(
 	default:
 		return folderIsNoMount
 	}
-}
-
-// judgeWatchedMount is judgeMount for a folder the watch met at fsPath.
-func (o *LocalObserver) judgeWatchedMount(fsPath, dbRelPath string, info fs.FileInfo) mountVerdict {
-	parentDevice := uint64(0)
-	if parent, _, err := statObservedPath(filepath.Dir(fsPath)); err == nil {
-		if identity, known := synctree.IdentityFromFileInfo(parent); known {
-			parentDevice = identity.Device
-		}
-	}
-	var recorded map[string]struct{}
-	if flags := o.mountBoundaryFlags.Load(); flags != nil {
-		recorded = *flags
-	}
-
-	return o.judgeMount(dbRelPath, info, parentDevice, recorded)
 }

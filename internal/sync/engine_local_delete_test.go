@@ -1,94 +1,97 @@
 package sync
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// watchDeleteRemainingRows stores rows as local truth, runs the delete the
-// watch observer reports for rel, applies the batch it sends the way the
-// watch loop does, and returns the rows left.
-func watchDeleteRemainingRows(t *testing.T, synced syncdomain.SyncedState, rows []syncdomain.LocalStateRow, rel string) []syncdomain.LocalStateRow {
+// rowsAfterTheEvents has the events seen so far ask for a plan, makes the scan
+// it starts with, and returns the stored paths and types.
+func rowsAfterTheEvents(t *testing.T, rt *engineFlow) []syncdomain.LocalStateRow {
 	t.Helper()
 
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(), rows))
-
-	batches := make(chan syncobserve.LocalObservation, 1)
-	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:  synced,
-		Logger:  synctest.TestLogger(t),
-		Batches: batches,
-	})
-	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
-	obs.HashRequests = make(chan syncobserve.HashRequest, syncobserve.HashRequestBufSize)
-
-	syncRoot := t.TempDir()
-	obs.HandleDelete(t.Context(), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, syncRoot),
-		filepath.Join(syncRoot, rel), rel, filepath.Base(rel))
-
-	var batch syncobserve.LocalObservation
-	select {
-	case batch = <-batches:
-	default:
-		require.Fail(t, "the delete sent no batch")
-	}
-	require.NoError(t, rt.handleWatchLocalObservationBatch(t.Context(), &batch))
-
-	remaining, err := eng.store.ListLocalState(t.Context())
+	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the events ask for a plan")
+	bl, err := rt.deps.store.Load(t.Context())
 	require.NoError(t, err)
+	_, _, err = rt.scanAndCommitLocal(t.Context(), bl)
+	require.NoError(t, err)
+	stored, err := rt.deps.store.ListLocalState(t.Context())
+	require.NoError(t, err)
+	rows := make([]syncdomain.LocalStateRow, len(stored))
+	for i := range stored {
+		rows[i] = syncdomain.LocalStateRow{Path: stored[i].Path, ItemType: stored[i].ItemType}
+	}
 
-	return remaining
+	return rows
 }
 
 // Validates: R-2.8.8
 //
-// A new folder whose watch could not be added still had its children's rows
-// stored by the scan of the new folder. Its delete removes them with it, even
-// though neither the synced state nor the watch set says the path was a folder.
-func TestHandleDelete_UnwatchedNewDirectoryRemovesSubtreeRows(t *testing.T) {
+// An event changes no row. The plan it asks for starts with a scan, and what is
+// deleted has no row after it, with all that was in it, while what only shares
+// the start of its name keeps its own.
+func TestWatch_ADeletesRowsGoWithThePlansScan(t *testing.T) {
 	t.Parallel()
 
-	remaining := watchDeleteRemainingRows(t, syncfixture.EmptySyncedState(), []syncdomain.LocalStateRow{
-		{Path: "new", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "new/a.txt", ItemType: syncdomain.ItemTypeFile},
-		{Path: "new/nested", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "new/nested/b.txt", ItemType: syncdomain.ItemTypeFile},
-		{Path: "new-sibling.txt", ItemType: syncdomain.ItemTypeFile},
-	}, "new")
+	folder := func(path string) syncdomain.LocalStateRow {
+		return syncdomain.LocalStateRow{Path: path, ItemType: syncdomain.ItemTypeFolder}
+	}
+	file := func(path string) syncdomain.LocalStateRow {
+		return syncdomain.LocalStateRow{Path: path, ItemType: syncdomain.ItemTypeFile}
+	}
+	for name, tc := range map[string]struct {
+		deleted string
+		rows    []syncdomain.LocalStateRow
+		left    []syncdomain.LocalStateRow
+	}{
+		"a folder": {
+			deleted: "new",
+			rows: []syncdomain.LocalStateRow{
+				folder("new"), file("new-sibling.txt"), file("new/a.txt"), folder("new/nested"), file("new/nested/b.txt"),
+			},
+			left: []syncdomain.LocalStateRow{file("new-sibling.txt")},
+		},
+		"a file": {
+			deleted: "report",
+			rows:    []syncdomain.LocalStateRow{file("report"), folder("report-old"), file("report-old/a.txt"), file("report.txt")},
+			left:    []syncdomain.LocalStateRow{folder("report-old"), file("report-old/a.txt"), file("report.txt")},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, []syncdomain.LocalStateRow{{Path: "new-sibling.txt", ItemType: syncdomain.ItemTypeFile}}, remaining)
-}
+			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+			setupWatchEngine(t, eng)
+			rt := testEngineFlow(t, eng)
+			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+			for i := range tc.rows {
+				if tc.rows[i].ItemType == syncdomain.ItemTypeFolder {
+					require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, tc.rows[i].Path), 0o700))
+				} else {
+					syncfixture.WriteLocalFile(t, syncRoot, tc.rows[i].Path, "x")
+				}
+			}
+			handleWatchEvent(t, rt, tc.deleted, fsnotify.Create)
+			require.Equal(t, tc.rows, rowsAfterTheEvents(t, rt))
+			before, err := eng.store.ListLocalState(t.Context())
+			require.NoError(t, err)
 
-// Validates: R-2.8.8
-func TestHandleDelete_FileDeleteKeepsSiblingsThatShareItsNamePrefix(t *testing.T) {
-	t.Parallel()
+			require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, tc.deleted)))
+			handleWatchEvent(t, rt, tc.deleted, fsnotify.Remove)
 
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "report", DriveID: driveid.New("d"), ItemID: "item1", ItemType: syncdomain.ItemTypeFile,
-	})
-	remaining := watchDeleteRemainingRows(t, synced, []syncdomain.LocalStateRow{
-		{Path: "report", ItemType: syncdomain.ItemTypeFile},
-		{Path: "report.txt", ItemType: syncdomain.ItemTypeFile},
-		{Path: "report-old", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "report-old/a.txt", ItemType: syncdomain.ItemTypeFile},
-	}, "report")
-
-	assert.Equal(t, []syncdomain.LocalStateRow{
-		{Path: "report-old", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "report-old/a.txt", ItemType: syncdomain.ItemTypeFile},
-		{Path: "report.txt", ItemType: syncdomain.ItemTypeFile},
-	}, remaining)
+			untouched, err := eng.store.ListLocalState(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, before, untouched, "the event itself changes no row")
+			assert.Equal(t, tc.left, rowsAfterTheEvents(t, rt))
+		})
+	}
 }

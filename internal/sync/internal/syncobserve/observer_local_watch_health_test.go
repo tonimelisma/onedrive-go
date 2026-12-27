@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	stdsync "sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -138,7 +137,7 @@ func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.14
-func TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst(t *testing.T) {
+func TestHandleFsEvent_ADeletedDirectoryRemovesDescendantWatchesDeepestFirst(t *testing.T) {
 	t.Parallel()
 
 	watcher := syncfixture.NewRecordingFsWatcher()
@@ -152,7 +151,7 @@ func TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst(t *testing.T
 	// it is: the subtree walk must still reach it.
 	registerWatchedForTest(obs, "/sync", "/sync/a", "/sync/a/q/r", "/sync/a/x", "/sync/a/x/y", "/sync/a/z", "/sync/ab", "/sync/other/a")
 
-	obs.HandleDelete(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, "/sync"), "/sync/a", "a", "a")
+	handleEvent(t, obs, watcher, syncfixture.MustOpenSyncTree(t, "/sync"), "/sync/a", fsnotify.Remove)
 
 	assert.Equal(t, []string{"/sync/a/q/r", "/sync/a/x/y", "/sync/a/x", "/sync/a/z", "/sync/a"}, watcher.GetRemovedPaths())
 	assert.Equal(t, []string{"/sync", "/sync/ab", "/sync/other/a"}, obs.watchedDirs.paths(),
@@ -165,7 +164,7 @@ func TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst(t *testing.T
 // What a deleted path was is decided from the watch set alone: a directory
 // the synced state does not know, whose own watch could not be added, still
 // drops the watches registered below it, and a deleted file removes none.
-func TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt(t *testing.T) {
+func TestHandleFsEvent_AnUnknownDeletedDirectoryDropsTheWatchesBelowIt(t *testing.T) {
 	t.Parallel()
 
 	watcher := syncfixture.NewRecordingFsWatcher()
@@ -176,10 +175,10 @@ func TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt(t *testing.T) {
 	registerWatchedForTest(obs, "/sync", "/sync/new/x", "/sync/new/x/y", "/sync/news")
 	tree := syncfixture.MustOpenSyncTree(t, "/sync")
 
-	obs.HandleDelete(t.Context(), watcher, tree, "/sync/file.txt", "file.txt", "file.txt")
+	handleEvent(t, obs, watcher, tree, "/sync/file.txt", fsnotify.Remove)
 	assert.Empty(t, watcher.GetRemovedPaths(), "a deleted file removes no watch")
 
-	obs.HandleDelete(t.Context(), watcher, tree, "/sync/new", "new", "new")
+	handleEvent(t, obs, watcher, tree, "/sync/new", fsnotify.Remove)
 
 	assert.Equal(t, []string{"/sync/new/x/y", "/sync/new/x"}, watcher.GetRemovedPaths(),
 		"the watches below the unregistered directory are dropped deepest first, and the directory itself has none to remove")
@@ -195,34 +194,24 @@ func TestWatch_RenamedDirectoryDescendantEventsUseNewPath(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "a", "sub"), 0o700))
 
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{Path: "a", DriveID: driveid.New("d"), ItemID: "a1", ItemType: syncdomain.ItemTypeFolder},
-		&syncdomain.SyncedEntry{Path: "a/sub", DriveID: driveid.New("d"), ItemID: "s1", ItemType: syncdomain.ItemTypeFolder},
-	)
-	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	batches := localBatches(obs, 64)
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
 	require.NoError(t, os.Rename(filepath.Join(dir, "a"), filepath.Join(dir, "b")))
 
-	// The rename is observed once the moved subtree is re-registered under
-	// its new name.
-	waitForLocalRow(t, batches, "b/sub")
+	marks.waitForRow(t, dir, &LocalObserverInputs{}, "b/sub", "")
 
 	syncfixture.WriteTestFile(t, dir, "b/sub/new.txt", "after rename")
 
-	patch := waitForLocalPatch(t, batches, func(batch *LocalObservation) bool {
-		return slices.ContainsFunc(batch.Rows, func(row syncdomain.LocalStateRow) bool {
-			return strings.HasSuffix(row.Path, "/new.txt")
-		})
-	}, "a row for the file created inside the renamed tree")
-	assert.Equal(t, []string{"b/sub/new.txt"}, patchRowPaths([]LocalObservation{patch}),
-		"a descendant watch must not keep reporting the directory's old path")
+	marks.waitForRow(t, dir, &LocalObserverInputs{}, "b/sub/new.txt", hashContent(t, "after rename"))
 	synctest.StopWatch(t, cancel, done)
+	assert.Equal(t, []string{"b", "b/sub"}, watchedBelow(t, obs, dir),
+		"a descendant watch must not keep reporting the directory's old path")
 }
 
 // Validates: R-2.8.14
-func TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches(t *testing.T) {
+func TestHandleFsEvent_AReplacedDirectoryDropsStaleDescendantWatches(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -241,10 +230,10 @@ func TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches(t *testing.T)
 	stale := filepath.Join(replaced, "old", "deep")
 	registerWatchedForTest(obs, dir, replaced, filepath.Join(replaced, "old"), stale, filepath.Join(dir, "a-sibling"))
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), replaced, "a", watcher)
+	handleEvent(t, obs, watcher, syncfixture.MustOpenSyncTree(t, dir), replaced, fsnotify.Create)
 
-	assert.Equal(t, []string{stale, filepath.Join(replaced, "old")}, watcher.GetRemovedPaths(),
-		"stale descendant watches of the replaced directory are dropped deepest first")
+	assert.Equal(t, []string{stale, filepath.Join(replaced, "old"), replaced}, watcher.GetRemovedPaths(),
+		"the watches of the replaced directory are dropped deepest first")
 	assert.NotContains(t, obs.watchedDirs.paths(), stale)
 	assert.Contains(t, obs.watchedDirs.paths(), replaced, "the new directory is watched")
 	assert.Contains(t, obs.watchedDirs.paths(), filepath.Join(replaced, "fresh"), "the new tree is registered")
@@ -252,35 +241,26 @@ func TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches(t *testing.T)
 }
 
 // Validates: R-2.8.14
-func TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree(t *testing.T) {
+func TestHandleFsEvent_ADuplicateDirectoryCreateDoesNotWalkItsTreeAgain(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	syncfixture.WriteTestFile(t, dir, "photos/a.jpg", "image")
 	syncfixture.WriteTestFile(t, dir, "photos/nested/b.jpg", "image")
-	photos := filepath.Join(dir, "photos")
-
-	var hashCalls atomic.Int64
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: syncfixture.EmptySyncedState(),
-		Logger: synctest.TestLogger(t),
-	})
+	photos, nested := filepath.Join(dir, "photos"), filepath.Join(dir, "photos", "nested")
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+	marks, watcher, tree := marksOf(obs), newAddErrWatcher(nil, nil), syncfixture.MustOpenSyncTree(t, dir)
 	obs.hooks.HashFile = func(context.Context, string) (string, error) {
-		hashCalls.Add(1)
-		return "h", nil
+		assert.Fail(t, "an event reads no file")
+		return "", nil
 	}
-	watcher := syncfixture.NewRecordingFsWatcher()
-	tree := syncfixture.MustOpenSyncTree(t, dir)
-	obs.handleCreate(t.Context(), tree, photos, "photos", watcher)
-	require.Equal(t, int64(2), hashCalls.Load(), "the first create scans and hashes the new tree")
-	require.Contains(t, obs.watchedDirs.paths(), filepath.Join(photos, "nested"))
 
-	// fsnotify's own Create for the same directory, racing the scan.
-	obs.handleCreate(t.Context(), tree, photos, "photos", watcher)
+	handleEvent(t, obs, watcher, tree, photos, fsnotify.Create)
+	require.Equal(t, []string{photos, nested}, watcher.addedPaths())
+	require.Equal(t, int64(1), marks.made.Load())
+	handleEvent(t, obs, watcher, tree, photos, fsnotify.Create)
 
-	assert.Equal(t, int64(2), hashCalls.Load(), "a duplicate Create of the same directory does not re-hash its tree")
-	assert.Empty(t, watcher.GetRemovedPaths(), "and does not drop its watches")
-	assert.Contains(t, obs.watchedDirs.paths(), filepath.Join(photos, "nested"))
+	assert.Equal(t, []string{photos, nested}, watcher.addedPaths(), "each folder is watched already")
+	assert.Equal(t, int64(2), marks.made.Load())
 }
 
 // Validates: R-2.8.22
@@ -316,9 +296,9 @@ func TestWatchFolder_GivesUpOnlyItsOwnOldNames(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	obs.oneWatchPerFolder = true
+	obs.oneWatchPerFolder, obs.activeWatcher = true, watcher
 	watch := func(name string) {
-		require.NoError(t, obs.watchFolder(watcher, at(name)))
+		require.NoError(t, obs.watchFolder(at(name)))
 	}
 	require.NoError(t, os.Mkdir(at("a"), 0o700))
 	watch("a")
@@ -348,19 +328,18 @@ func TestWatch_KqueueReportsBothHalvesOfARename(t *testing.T) {
 	root := t.TempDir()
 	at := func(name string) string { return filepath.Join(root, name) }
 	require.NoError(t, os.MkdirAll(at("old/sub"), 0o700))
-	obs, batches := admissionObserver(t, &LocalObserverInputs{})
+	obs, _ := admissionObserver(t, &LocalObserverInputs{})
+	marks := marksOf(obs)
 	obs.oneWatchPerFolder = false
 	watcher, tree := syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)
 	require.NoError(t, watchTree(t, obs, watcher, tree))
 	require.NoError(t, os.Rename(at("old"), at("new")))
 
-	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: at("new"), Op: fsnotify.Create}, watcher, tree)
+	handleEvent(t, obs, watcher, tree, at("new"), fsnotify.Create)
 	require.Empty(t, watcher.GetRemovedPaths(), "a watch that is gone gives no event")
-	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: at("old"), Op: fsnotify.Rename}, watcher, tree)
+	handleEvent(t, obs, watcher, tree, at("old"), fsnotify.Rename)
 
-	patches := drainLocalPatches(batches)
-	assert.Equal(t, []string{"new", "new/sub"}, patchRowPaths(patches))
-	assert.True(t, slices.ContainsFunc(patches, func(patch LocalObservation) bool { return patchRemoves(&patch, "old") }))
+	assert.Equal(t, int64(2), marks.made.Load())
 	assert.Equal(t, []string{root, at("new"), at("new/sub")}, obs.watchedDirs.paths())
 }
 
@@ -394,24 +373,19 @@ func TestWatch_AFolderThatCameBackHasOnlyItsChangedFilesReadAgain(t *testing.T) 
 	for before := changedAt(); changedAt() == before; { // the clock of the filesystem has steps
 		write("b.txt", "new")
 	}
-	obs, batches := admissionObserver(t, &LocalObserverInputs{Synced: synced})
+	obs, _ := admissionObserver(t, &LocalObserverInputs{Synced: synced})
 	obs.clock = syncfixture.NewManualClock(time.Now().Add(time.Hour))
 	watcher, tree := syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, root)
 	require.NoError(t, watchTree(t, obs, watcher, tree))
 
 	for _, op := range []fsnotify.Op{fsnotify.Rename, fsnotify.Create} {
-		obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: at(""), Op: op}, watcher, tree)
+		handleEvent(t, obs, watcher, tree, at(""), op)
 	}
+	result, err := obs.FullScan(t.Context(), tree)
+	require.NoError(t, err)
 
-	hashes := map[string][]string{}
-	for _, patch := range drainLocalPatches(batches) {
-		assert.Empty(t, patch.DeletedPrefixes)
-		for _, row := range patch.Rows {
-			hashes[row.Path] = append(hashes[row.Path], row.Hash)
-		}
-	}
-	assert.Equal(t, []string{"known"}, hashes["notes/a.txt"])
-	assert.Equal(t, []string{"h"}, hashes["notes/b.txt"], "admissionObserver's reading hash is h")
+	assert.Equal(t, "known", findRow(result.Rows, "notes/a.txt").Hash)
+	assert.Equal(t, "h", findRow(result.Rows, "notes/b.txt").Hash, "admissionObserver's reading hash is h")
 }
 
 func registerWatchedForTest(obs *LocalObserver, paths ...string) {
@@ -492,22 +466,6 @@ func TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan(t *testing.T) {
 
 	obs.cancelRecoveryScan()
 	assert.Nil(t, obs.recoveryScanTimer, "a full scan disarms the pending recovery scan")
-}
-
-// Validates: R-2.8.13
-func TestTrySendLocalObservationBatch_DropRequestsRecoveryScan(t *testing.T) {
-	t.Parallel()
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:  syncfixture.EmptySyncedState(),
-		Logger:  synctest.TestLogger(t),
-		Batches: make(chan LocalObservation),
-	})
-
-	obs.TrySendLocalObservationBatch(t.Context(), &LocalObservation{DeletedPrefixes: []string{"x"}})
-
-	assert.Equal(t, int64(1), obs.DroppedEventsForTest())
-	assert.Len(t, obs.recoveryScanRequests, 1, "a dropped batch asks for a recovery rescan")
 }
 
 type capturedTimer struct {
@@ -704,7 +662,7 @@ func TestWatch_ALimitInADeferredFirstScanEndsTheWatching(t *testing.T) {
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	batches := make(chan LocalObservation, 1)
 	obs.localBatchCh = batches
-	batches <- LocalObservation{Kind: LocalPatch}
+	batches <- LocalObservation{}
 	watcher := syncfixture.NewEnospcWatcher(1)
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 

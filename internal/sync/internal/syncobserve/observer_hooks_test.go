@@ -1,8 +1,6 @@
 package syncobserve
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,7 +12,7 @@ import (
 )
 
 // A local observer with zero hooks behaves as production does: it watches
-// through fsnotify, coalesces writes over the default cooldown and hashes
+// through fsnotify, waits writeQuiet for a written file and hashes
 // with QuickXorHash.
 //
 // Validates: R-6.10.29
@@ -31,13 +29,14 @@ func TestHooks_ZeroValueIsProduction(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, watcher.Close()) })
 	assert.IsType(t, &fsnotifyWrapper{}, watcher, "the watcher is fsnotify's")
-	assert.Equal(t, defaultWriteCoalesceCooldown, obs.writeCooldown(), "writes coalesce over the default cooldown")
+	assert.Zero(t, obs.hooks.WriteQuiet, "a file is quiet after writeQuiet")
 
-	path := filepath.Join(t.TempDir(), "file.txt")
-	require.NoError(t, os.WriteFile(path, []byte("hooked or not\n"), 0o600))
+	dir := t.TempDir()
+	path := syncfixture.WriteTestFile(t, dir, "file.txt", "hooked or not\n")
 	want, err := driveops.ComputeQuickXorHashContext(t.Context(), path)
 	require.NoError(t, err)
-	got, err := computeStableHashWith(t.Context(), path, obs.hooks.HashFile)
+	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
-	assert.Equal(t, want, got, "a file hashes with QuickXorHash")
+	require.Len(t, result.Rows, 1)
+	assert.Equal(t, want, result.Rows[0].Hash, "a file hashes with QuickXorHash")
 }

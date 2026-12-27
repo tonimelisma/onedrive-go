@@ -47,8 +47,6 @@ func (rt *engineFlow) applyLocalObservationBatch(
 		return true, nil
 	case syncobserve.LocalSnapshot:
 		return rt.applyLocalSnapshot(ctx, batch)
-	case syncobserve.LocalPatch:
-		return rt.applyLocalPatch(ctx, batch)
 	default:
 		return false, fmt.Errorf("sync: applying local observation: unknown kind %d", batch.Kind)
 	}
@@ -117,38 +115,4 @@ func (rt *engineFlow) applyLocalSnapshot(ctx context.Context, batch *syncobserve
 	}
 
 	return result.RowsChanged || result.FindingsChanged || shared.asksForPlan(), nil
-}
-
-func (rt *engineFlow) applyLocalPatch(ctx context.Context, batch *syncobserve.LocalObservation) (bool, error) {
-	changed := batch.Dirty ||
-		len(batch.Rows) > 0 ||
-		len(batch.DeletedPrefixes) > 0
-	if !changed {
-		return false, nil
-	}
-
-	if err := rt.deps.store.ApplyLocalStatePatch(
-		ctx,
-		batch.Rows,
-		batch.DeletedPrefixes,
-	); err != nil {
-		return false, err
-	}
-	rt.deps.perf.RecordLocalObservationScopedCommit(
-		len(batch.Rows),
-		len(batch.DeletedPrefixes),
-	)
-	for i := range batch.Rows {
-		rt.deps.logger.Debug("local change saved",
-			slog.String("path", batch.Rows[i].Path),
-			slog.String("item_type", batch.Rows[i].ItemType.String()),
-			slog.Int64("size", batch.Rows[i].Size),
-			slog.String("hash", batch.Rows[i].Hash),
-		)
-	}
-	for _, prefix := range batch.DeletedPrefixes {
-		rt.deps.logger.Debug("local delete saved", slog.String("path", prefix))
-	}
-
-	return true, nil
 }

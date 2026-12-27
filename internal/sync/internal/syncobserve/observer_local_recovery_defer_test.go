@@ -46,7 +46,7 @@ func TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations(t *testing.
 	cancel, done := startMockWatch(t, obs, dir)
 	waitForLocalSnapshot(t, batches, "the first scan's snapshot")
 	require.Equal(t, int32(1), scans.Load())
-	batches <- LocalObservation{DeletedPrefixes: []string{"queued"}}
+	batches <- LocalObservation{}
 
 	watcher.Errs <- fsnotify.ErrEventOverflow
 
@@ -102,7 +102,7 @@ func TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations(t *testing.T)
 	cancel, done := startMockWatch(t, obs, dir)
 	waitForLocalSnapshot(t, batches, "the first scan's snapshot")
 	require.Equal(t, int32(1), scans.Load())
-	batches <- LocalObservation{DeletedPrefixes: []string{"queued"}}
+	batches <- LocalObservation{}
 
 	tick <- time.Now()
 
