@@ -458,7 +458,7 @@ func TestLoop_DispatchWaitsForThePaceOfTheDrive(t *testing.T) {
 	rt.replaceOutbox(uploads)
 
 	dispatch := func() *syncexec.StepWork {
-		ch, next, _ := rt.dispatchChannelForOutbox()
+		ch, next := rt.dispatchChannelForOutbox()
 		if ch == nil {
 			return nil
 		}
@@ -503,25 +503,18 @@ func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 
 	rt := testEngineFlow(t, newSingleOwnerEngine(t))
 	rt.sched.Install(1, nil)
-	now := rt.deps.now()
 	outbox := localFolderCreatesForDispatch(t, rt, 2)
-	outbox[1].AdmitAt = now.Add(time.Minute)
 
-	next, admitAt := rt.nextDispatchable(outbox, now)
+	next := rt.nextDispatchable(outbox)
 	require.Equal(t, 0, next)
-	assert.True(t, admitAt.IsZero())
 
 	busy := outbox[0]
 	outbox = rt.markDispatched(outbox, next)
-	next, admitAt = rt.nextDispatchable(outbox, now)
-	assert.Equal(t, -1, next)
-	assert.True(t, admitAt.IsZero(), "a completion asks again, not the clock")
+	assert.Equal(t, -1, rt.nextDispatchable(outbox), "no pace holds it back, but no worker is free")
 
 	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy), syncfixture.EmptySyncedState())
 	require.NoError(t, err)
-	next, admitAt = rt.nextDispatchable(outbox, now)
-	assert.Equal(t, -1, next)
-	assert.Equal(t, now.Add(time.Minute), admitAt)
+	assert.Zero(t, rt.nextDispatchable(outbox), "the completion freed one")
 }
 
 func TestMarkDispatched_KeepsTheOrderOfTheRest(t *testing.T) {

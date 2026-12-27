@@ -37,21 +37,16 @@ func TestLoop_NextWaitIsTheSoonestThingThatCanBeDone(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		prepare func(rt *engineFlow)
-		admitAt time.Time
 		want    time.Time
 		what    string
 	}{
 		{name: "nothing", prepare: func(*engineFlow) {}},
 		{
-			name: "the soonest of all", admitAt: in(4 * time.Minute), want: in(time.Minute), what: "another look",
+			name: "the soonest of all", want: in(time.Minute), what: "another look",
 			prepare: func(rt *engineFlow) {
 				rt.loop.look.at = in(time.Minute)
 				holdForRetryForTest(rt, in(2*time.Minute))
 			},
-		},
-		{
-			name: "queued work", admitAt: in(time.Second), want: in(time.Second), what: "queued work",
-			prepare: func(rt *engineFlow) { holdForRetryForTest(rt, in(2*time.Minute)) },
 		},
 		{
 			name: "held work", want: in(-time.Minute), what: "held work",
@@ -87,7 +82,7 @@ func TestLoop_NextWaitIsTheSoonestThingThatCanBeDone(t *testing.T) {
 			setWatchPhase(rt, runPhaseWatching)
 			tc.prepare(rt)
 
-			next := rt.nextWait(tc.admitAt)
+			next := rt.nextWait()
 			assert.Equal(t, tc.want, next.at)
 			assert.Equal(t, tc.what, next.what)
 		})
@@ -144,7 +139,7 @@ func TestLoop_AWakeThatCameTooEarlyIsWaitedForAgain(t *testing.T) {
 	due := clock.Now().Add(time.Minute)
 	holdForRetryForTest(rt, due)
 
-	did, err := rt.doOrWait(t.Context(), time.Time{})
+	did, err := rt.doOrWait(t.Context())
 	require.NoError(t, err)
 	require.False(t, did)
 	clock.Advance(time.Minute)
@@ -154,7 +149,7 @@ func TestLoop_AWakeThatCameTooEarlyIsWaitedForAgain(t *testing.T) {
 
 	_, err = rt.runLiveStep(t.Context(), &runPipeline{}, nil)
 	require.NoError(t, err)
-	did, err = rt.doOrWait(t.Context(), time.Time{})
+	did, err = rt.doOrWait(t.Context())
 	require.NoError(t, err)
 	assert.False(t, did)
 	assert.True(t, clock.HasPendingTimerAt(due), "it is still to come")

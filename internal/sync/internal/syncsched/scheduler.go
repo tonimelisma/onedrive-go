@@ -185,7 +185,6 @@ func (s *Scheduler) Queued(work *syncexec.StepWork) {
 // Running records that work went to a worker.
 func (s *Scheduler) Running(work *syncexec.StepWork) {
 	delete(s.queued, work.ID)
-	work.AdmitAt = time.Time{}
 	if _, ok := s.running[work.ID]; ok {
 		return
 	}

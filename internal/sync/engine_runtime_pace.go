@@ -43,11 +43,8 @@ func (flow *engineFlow) countAnswer(work *syncexec.StepWork) {
 }
 
 // nextDispatchable picks the outbox entry to hand to a worker next: the
-// first, in outbox order, that is due (its admission instant has passed,
-// see StepWork.AdmitAt) and whose drive's pace has room. It returns -1 when none
-// is, together with the earliest
-// admission instant still ahead, or the zero time when every held-back
-// entry is waiting on running work rather than on the clock.
+// first, in outbox order, whose drive's pace has room. It returns -1 when none
+// has: each waits for running work to finish.
 //
 // An entry behind the head is taken when the head's drive has no room and its own
 // has.
@@ -56,25 +53,18 @@ func (flow *engineFlow) countAnswer(work *syncexec.StepWork) {
 // for: the completion that frees a worker asks again. Looking would read the
 // whole outbox and find nothing, because all of a one-drive plan has one
 // target and that target is full, and a first sync's outbox holds every file.
-func (flow *engineFlow) nextDispatchable(outbox []*syncexec.StepWork, now time.Time) (int, time.Time) {
+func (flow *engineFlow) nextDispatchable(outbox []*syncexec.StepWork) int {
 	flow.countAnswers()
 	if flow.sched.WorkersBusy() {
-		return -1, time.Time{}
+		return -1
 	}
-	var nextAdmitAt time.Time
 	for i, work := range outbox {
-		if work.AdmitAt.After(now) {
-			if nextAdmitAt.IsZero() || work.AdmitAt.Before(nextAdmitAt) {
-				nextAdmitAt = work.AdmitAt
-			}
-			continue
-		}
 		if flow.sched.HasRoom(work) && flow.steps.mayRun(work) {
-			return i, time.Time{}
+			return i
 		}
 	}
 
-	return -1, nextAdmitAt
+	return -1
 }
 
 // markDispatched records that outbox entry i is going to a worker and

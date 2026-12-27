@@ -34,10 +34,6 @@ type StepWork struct {
 	// blocked again while it ran, or ended and began anew) is an ordinary success and releases nothing.
 	Trial           syncdomain.ScopeKey
 	TrialGeneration uint64
-	// AdmitAt is the engine-clock instant before which the dispatch loops
-	// keep the admitted step in the outbox. Zero means now. Cleared when
-	// the step is dispatched or held.
-	AdmitAt time.Time
 
 	// In is OneDrive's ID of the folder that has the item there, and Into of
 	// the one the step puts it into. Empty is a folder OneDrive does not have.

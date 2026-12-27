@@ -50,18 +50,16 @@ type timedWait struct {
 }
 
 // nextWait is what the loop has to do next at a time, and when; the zero value
-// when nothing waits for one. admitAt is when the outbox's next parked entry is
-// due (nextDispatchable), zero for none. What is due but cannot be done now does
-// not count, or the loop would come back to it without end: the event that
-// lets it be done wakes the loop.
-func (rt *engineFlow) nextWait(admitAt time.Time) timedWait {
+// when nothing waits for one. What is due but cannot be done now does not count,
+// or the loop would come back to it without end: the event that lets it be done
+// wakes the loop.
+func (rt *engineFlow) nextWait() timedWait {
 	var next timedWait
 	sooner := func(what string, at time.Time, do func(context.Context) error) {
 		if !at.IsZero() && (next.at.IsZero() || at.Before(next.at)) {
 			next = timedWait{what: what, at: at, do: do}
 		}
 	}
-	sooner("queued work", admitAt, func(context.Context) error { return nil }) // the next step dispatches it
 	sooner("another look", rt.loop.look.at, rt.askForLook)
 	sooner("a plan for what changed", rt.changesDue(), func(context.Context) error {
 		rt.planChanges()
@@ -118,8 +116,8 @@ func (rt *engineFlow) woken() {
 
 // doOrWait does what is due next and reports true, or has the loop woken once
 // it is.
-func (rt *engineFlow) doOrWait(ctx context.Context, admitAt time.Time) (bool, error) {
-	next := rt.nextWait(admitAt)
+func (rt *engineFlow) doOrWait(ctx context.Context) (bool, error) {
+	next := rt.nextWait()
 	if !rt.isDue(next.at) {
 		rt.setWake(next.at)
 		return false, nil

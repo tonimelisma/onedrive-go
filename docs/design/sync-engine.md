@@ -986,9 +986,8 @@ Its stop is the loop's (One Loop, above).
 
 ### What The Loop Waits For
 
-Four things wait for a time and nothing else: a parked member of a release
-batch, held work (a retry or a scope's trial), a plan for what changed, and another
-look. Each owner keeps only when that is. Before a step blocks, the
+Three things wait for a time and nothing else: held work (a retry or a scope's
+trial), a plan for what changed, and another look. Each owner keeps only when that is. Before a step blocks, the
 loop asks `nextWait` for the soonest: when its time has come the step does it, and
 otherwise sets the one timer to it (`doOrWait`, `setWake`). So no code that
 changes such a time has to think of a timer, and the drain stops one. Stopping a timer
@@ -2189,8 +2188,7 @@ an opened scope lets out at Debug, "Resumed syncing" once when the scope is remo
 ### Picking what goes to a worker
 
 The shared picker is `nextDispatchable`: the first outbox entry, in order,
-that is due (`StepWork.AdmitAt`) and whose drive has room, not necessarily the head;
--1 and the earliest admission instant when none is. A step whose dependents wait counts
+whose drive has room, not necessarily the head; -1 when none has. A step whose dependents wait counts
 as one and nothing more, so dependency order is never starved. `markDispatched` is the
 one place an action leaves the outbox for a worker, and it emits `action_dispatched` for
 diagnostics. A queued action held back with nothing in flight to make room is a broken
