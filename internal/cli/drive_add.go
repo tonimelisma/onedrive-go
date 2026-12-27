@@ -230,7 +230,7 @@ func findSharePointLibrary(
 // drive add only enrolls a drive of an account that is signed in.
 func requireSavedLogin(tokenPath, email string) error {
 	if err := graph.CheckSavedLogin(tokenPath); err != nil {
-		return fmt.Errorf("check the saved login of %s: %w", email, err)
+		return fmt.Errorf("check the saved login of %s: %w", email, config.MarkFailedRead(err))
 	}
 
 	return nil

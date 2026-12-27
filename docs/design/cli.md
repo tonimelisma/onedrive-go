@@ -231,7 +231,7 @@ scripts and service managers:
 | 2 | command-line mistake | `*usageError` |
 | 65 (EX_DATAERR) | a drive's saved sync state needs the user: a newer version wrote it, it is damaged, or nothing says which version wrote it (an older one is rebuilt and never gets here, R-2.5.9) | `syncstore.IsStateStoreIncompatible` |
 | 77 (EX_NOPERM) | sign-in required | `graph.SignInReason` names a reason: no saved login, one whose file is damaged, one Microsoft expired, or a request OneDrive rejected |
-| 78 (EX_CONFIG) | invalid configuration: what was read is refused, or its path cannot be read as it stands; any other failed read exits 1 (`TestMainWithWriters_AFailedReadOfTheConfigExits1`) | `config.ErrInvalidConfig` |
+| 78 (EX_CONFIG) | invalid configuration: what was read is refused, or its path, or that of a saved sign-in, cannot be read as it stands (`TestMainWithWriters_ASignInFileThatCannotBeReadAsItStandsExits78`); any other failed read exits 1 (`TestMainWithWriters_AFailedReadOfTheConfigExits1`) | `config.ErrInvalidConfig` |
 | 130 | stopped by the user | shutdown context done and the error is a cancellation |
 
 65, 77 and 78 mean "running again unchanged fails the same way", so a unit can

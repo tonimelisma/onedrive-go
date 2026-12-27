@@ -180,8 +180,10 @@ func NewSessionRuntime(userAgent string, logger *slog.Logger) *SessionRuntime {
 // tokenSourceFromPath is the default TokenSourceFn: the saved sign-in at
 // tokenPath, refreshed through the runtime's auth client.
 func (r *SessionRuntime) tokenSourceFromPath(tokenPath string, logger *slog.Logger) (graph.TokenSource, error) {
+	ts, err := graph.TokenSourceFromPath(tokenPath, r.authHTTP, logger)
+
 	// The graph error already says what failed, as a TokenSourceFn's does.
-	return graph.TokenSourceFromPath(tokenPath, r.authHTTP, logger) //nolint:wrapcheck // see above
+	return ts, config.MarkFailedRead(err) //nolint:wrapcheck // see above
 }
 
 // InteractiveSession builds an authenticated interactive Session
