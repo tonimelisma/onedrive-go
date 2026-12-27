@@ -2,18 +2,14 @@ package syncobserve
 
 import (
 	"context"
-	"os"
 	"testing"
 	gosynctest "testing/synctest"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -86,56 +82,6 @@ func TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait(t *te
 		<-out
 		close(stop)
 		assert.Equal(t, dirtyMaxWait(debounce), time.Since(start), "sustained churn flushes at the max wait")
-	})
-}
-
-// Validates: R-2.8.16
-//
-// Two writes 20 ms apart coalesce into one hash, taken one cooldown after
-// the second write, and nothing more is emitted however long the file stays
-// quiet. On a manual clock this needed polling for the pending timer and a
-// real 300 ms wait to show no second event.
-//
-//stress:repeat
-func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
-	t.Parallel()
-
-	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
-		dir := t.TempDir()
-		filePath := syncfixture.WriteTestFile(t, dir, "rapid.txt", "v1")
-		synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-			Path: "rapid.txt", DriveID: driveid.New("d"), ItemID: "i1",
-			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "v1"),
-		})
-
-		const cooldown = 100 * time.Millisecond
-		mockWatcher := newMockFsWatcher()
-		obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{
-			Synced:                synced,
-			AfterFunc:             syncdomain.RealClock{}.AfterFunc,
-			WriteCoalesceCooldown: cooldown,
-		})
-		batches := localBatches(obs, 10)
-		cancel, done := startMockWatch(t, obs, dir)
-		first := <-batches
-		require.Equal(t, LocalSnapshot, first.Kind)
-
-		require.NoError(t, os.WriteFile(filePath, []byte("v2"), 0o600))
-		start := time.Now()
-		mockWatcher.EventsCh <- fsnotify.Event{Name: filePath, Op: fsnotify.Write}
-		syncfixture.VirtualWait(20 * time.Millisecond)
-		mockWatcher.EventsCh <- fsnotify.Event{Name: filePath, Op: fsnotify.Write}
-
-		patch := <-batches
-		assert.Equal(t, 20*time.Millisecond+cooldown, time.Since(start), "hashed one cooldown after the last write")
-		row, ok := patchRow(&patch, "rapid.txt")
-		require.True(t, ok, "the write's patch carries the file's row: %+v", patch)
-		assert.Equal(t, hashContent(t, "v2"), row.Hash)
-
-		syncfixture.VirtualWait(time.Hour)
-		requireNoLocalPatch(t, batches, "an hour after the coalesced writes")
-
-		synctest.StopWatch(t, cancel, done)
 	})
 }
 

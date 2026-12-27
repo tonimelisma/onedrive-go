@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -131,23 +132,22 @@ func TestWatch_DetectsFileModify(t *testing.T) {
 	})
 
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
 	// Modify the file.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "existing.txt"), []byte("modified"), 0o600))
 
-	row := waitForLocalRow(t, batches, "existing.txt")
+	row := marks.waitForRow(t, dir, &LocalObserverInputs{Synced: synced}, "existing.txt", hashContent(t, "modified"))
 	synctest.StopWatch(t, cancel, done)
 
-	assert.Equal(t, hashContent(t, "modified"), row.Hash)
 	assert.Equal(t, int64(len("modified")), row.Size)
 }
 
-// Validates: R-2.4
+// Validates: R-2.4, R-2.8.8
 //
-//stress:repeat
-func TestWatch_IgnoresExcludedFiles(t *testing.T) {
+// What happens to an entry whose name sync skips marks no change, whatever it is.
+func TestHandleFsEvent_AnExcludedFileMarksNoChange(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -156,20 +156,17 @@ func TestWatch_IgnoresExcludedFiles(t *testing.T) {
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 	})
+	marks, watcher, tree := marksOf(obs), newMockFsWatcher(), syncfixture.MustOpenSyncTree(t, dir)
+	excluded, valid := syncfixture.WriteTestFile(t, dir, "temp.tmp", "x"), syncfixture.WriteTestFile(t, dir, "valid.txt", "x")
 
-	batches := localBatches(obs, 10)
-	cancel, done := startLocalWatch(t, obs, dir)
+	for _, op := range []fsnotify.Op{fsnotify.Create, fsnotify.Write, fsnotify.Rename, fsnotify.Remove} {
+		handleEvent(t, obs, watcher, tree, excluded, op)
+	}
+	assert.Zero(t, marks.made.Load())
+	assert.Empty(t, obs.writes, "a write to it waits for nothing")
 
-	// Create an excluded file — should not produce a row.
-	syncfixture.WriteTestFile(t, dir, "temp.tmp", "temporary")
-
-	// Then create a valid file — should produce a row.
-	syncfixture.WriteTestFile(t, dir, "valid.txt", "keep")
-
-	patch := waitForLocalPatch(t, batches, func(*LocalObservation) bool { return true }, "any local patch")
-	synctest.StopWatch(t, cancel, done)
-
-	assert.Equal(t, []string{"valid.txt"}, patchRowPaths([]LocalObservation{patch}), "excluded file should be ignored")
+	handleEvent(t, obs, watcher, tree, valid, fsnotify.Create)
+	assert.Equal(t, int64(1), marks.made.Load())
 }
 
 // ---------------------------------------------------------------------------
@@ -197,10 +194,7 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 		protectedRoots: protectedRootsOrNone(nil),
 		synced:         syncfixture.EmptySyncedState(),
 		logger:         synctest.TestLogger(t),
-		localWatchState: localWatchState{
-			PendingTimers: make(map[string]syncdomain.SyncTimer),
-			HashRequests:  make(chan HashRequest, HashRequestBufSize),
-		},
+		changed:        func() {},
 		clock: &observerTestClock{
 			SyncClock: syncdomain.RealClock{},
 			sleep:     recorder.sleep,
@@ -259,10 +253,7 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 		protectedRoots: protectedRootsOrNone(nil),
 		synced:         syncfixture.EmptySyncedState(),
 		logger:         synctest.TestLogger(t),
-		localWatchState: localWatchState{
-			PendingTimers: make(map[string]syncdomain.SyncTimer),
-			HashRequests:  make(chan HashRequest, HashRequestBufSize),
-		},
+		changed:        func() {},
 		clock: &observerTestClock{
 			SyncClock: syncdomain.RealClock{},
 			sleep:     recorder.sleep,
@@ -310,7 +301,7 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
 
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startMockWatch(t, obs, dir)
 
 	// Inject a combined Chmod|Create event — a backend-dependent edge case.
@@ -319,9 +310,7 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 		Op:   fsnotify.Chmod | fsnotify.Create,
 	}
 
-	row := waitForLocalRow(t, batches, "combo.txt")
-	require.Equal(t, hashContent(t, "combined event content"), row.Hash,
-		"combined Chmod|Create should be handled as Create")
+	synctest.ReceiveWithin(t, marks.next, "the mark of a combined Chmod|Create, which is a Create")
 
 	synctest.StopWatch(t, cancel, done)
 }
@@ -331,8 +320,8 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 // (created then immediately deleted) does not cause errors when the Remove
 // event arrives for a path that was never observed by the watcher.
 // On macOS kqueue, rapid Create+Remove can coalesce into just a Remove event.
-// The handler should send the removal of the path and not panic or error,
-// even though the path has no synced entry.
+// The handler marks the change and does not panic or error, even though the
+// path has no synced entry.
 //
 //stress:repeat
 func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
@@ -343,7 +332,7 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{})
 
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startMockWatch(t, obs, dir)
 
 	// Inject a Remove event for a path that was never created (from the
@@ -354,73 +343,91 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 		Op:   fsnotify.Remove,
 	}
 
-	waitForLocalRemoval(t, batches, "transient.txt")
+	synctest.ReceiveWithin(t, marks.next, "the removal's mark")
 
 	synctest.StopWatch(t, cancel, done)
 }
 
-// Validates: R-2.1.2
-// TestWatchLoop_MoveOutOfOrderRenameCreate verifies that out-of-order events
-// from a local `mv file.txt dir/file.txt` are handled correctly.
-// The move produces fsnotify Rename (delete at old path) + Create (at new
-// path). If events arrive out of order (Create before Rename), both should
-// still produce independent patches — a row for the new path and the removal
-// of the old one, which the decision handles on independent paths.
+// Validates: R-2.1.2, R-2.8.15
 //
-//stress:repeat
-func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {
+// Both halves of a move mark the tree as changed, in whatever order their events
+// come: neither says what became of the file, which the next scan sees whole.
+func TestHandleFsEvent_BothHalvesOfAMoveMarkAChange(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	for name, order := range map[string][]string{
+		"in order": {"original.txt", "dest/moved.txt"}, "the other way round": {"dest/moved.txt", "original.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	// Create destination directory and the moved file.
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "dest"), 0o700))
-	syncfixture.WriteTestFile(t, dir, "dest/moved.txt", "moved content")
+			dir := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(dir, "dest"), 0o700))
+			syncfixture.WriteTestFile(t, dir, "dest/moved.txt", "moved content")
+			obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+			marks, tree := marksOf(obs), syncfixture.MustOpenSyncTree(t, dir)
 
-	// Synced state has the file at the old path.
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "original.txt", DriveID: driveid.New("d"), ItemID: "i1",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "moved content"),
-	})
-
-	mockWatcher := newMockFsWatcher()
-	obs := &LocalObserver{
-		protectedRoots: protectedRootsOrNone(nil),
-		synced:         synced,
-		logger:         synctest.TestLogger(t),
-		localWatchState: localWatchState{
-			PendingTimers: make(map[string]syncdomain.SyncTimer),
-			HashRequests:  make(chan HashRequest, HashRequestBufSize),
-		},
-		clock: &observerTestClock{
-			SyncClock: syncdomain.RealClock{},
-			afterFunc: syncdomain.RealClock{}.AfterFunc,
-			sleep:     func(_ context.Context, _ time.Duration) error { return nil },
-			tickCh:    make(chan time.Time),
-		},
-		hooks: Hooks{WatcherFactory: func() (FsWatcher, error) {
-			return mockWatcher, nil
-		}},
+			for i, path := range order {
+				op := fsnotify.Create
+				if path == "original.txt" {
+					op = fsnotify.Rename
+				}
+				handleEvent(t, obs, newMockFsWatcher(), tree, filepath.Join(dir, path), op)
+				assert.Equal(t, int64(i+1), marks.made.Load(), path)
+			}
+		})
 	}
+}
 
-	batches := localBatches(obs, 10)
-	cancel, done := startMockWatch(t, obs, dir)
+// Validates: R-2.8.15
+//
+// Nothing below a shared folder's folder is this drive's to look at, but where that
+// folder is decides what becomes of its shortcut.
+func TestHandleFsEvent_ASharedFoldersOwnFolderMarksAChange(t *testing.T) {
+	t.Parallel()
 
-	// Inject events in REVERSED order: Create at new path before Rename
-	// (delete) at old path. This can happen when fsnotify delivers events
-	// out of kernel queue order.
-	mockWatcher.EventsCh <- fsnotify.Event{
-		Name: filepath.Join(dir, "dest", "moved.txt"),
-		Op:   fsnotify.Create,
+	for name, tc := range map[string]struct {
+		path string
+		op   fsnotify.Op
+		want int64
+	}{
+		"deleted":              {path: "Team", op: fsnotify.Remove, want: 1},
+		"renamed":              {path: "Team", op: fsnotify.Rename, want: 1},
+		"there again":          {path: "Team", op: fsnotify.Create, want: 1},
+		"a file in it deleted": {path: "Team/report.txt", op: fsnotify.Remove},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			obs := NewLocalObserver(&LocalObserverInputs{
+				Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
+				ProtectedRoots: func() []syncshortcut.ProtectedRoot {
+					return []syncshortcut.ProtectedRoot{{BindingID: "binding", LocalPath: "Team", OnlinePath: "Team"}}
+				},
+			})
+			marks, tree := marksOf(obs), syncfixture.MustOpenSyncTree(t, t.TempDir())
+
+			handleEvent(t, obs, newMockFsWatcher(), tree, filepath.Join(tree.Path(), tc.path), tc.op)
+
+			assert.Equal(t, tc.want, marks.made.Load())
+		})
 	}
-	mockWatcher.EventsCh <- fsnotify.Event{
-		Name: filepath.Join(dir, "original.txt"),
-		Op:   fsnotify.Rename,
-	}
+}
 
-	row := waitForLocalRow(t, batches, "dest/moved.txt")
-	waitForLocalRemoval(t, batches, "original.txt")
-	synctest.StopWatch(t, cancel, done)
+// Validates: R-2.8.15
+//
+// The scan that a mark asks for may read a new folder at once. What is made in the
+// folder after that is noticed only if its watch was there first.
+func TestHandleFsEvent_ANewFolderIsWatchedBeforeTheMark(t *testing.T) {
+	t.Parallel()
 
-	assert.Equal(t, hashContent(t, "moved content"), row.Hash)
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "new", "inner"), 0o700))
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+	var watchedAtMark []string
+	obs.changed = func() { watchedAtMark = watchedBelow(t, obs, root) }
+
+	handleEvent(t, obs, newMockFsWatcher(), syncfixture.MustOpenSyncTree(t, root), filepath.Join(root, "new"), fsnotify.Create)
+
+	assert.Equal(t, []string{"new", "new/inner"}, watchedAtMark)
 }

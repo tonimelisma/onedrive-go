@@ -734,9 +734,9 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	w := newPollWatchTest(t)
 	syncfixture.WriteLocalFile(t, w.root, "doc.txt", "my words\n")
 	judgeCreates(t, w.rt, w.bl)
-	require.NoError(t, w.eng.store.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, w.eng.store.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9,
-	}}, nil))
+	}}))
 	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt))
 
 	w.poll(t, endedAt.Add(time.Second), false)
@@ -744,7 +744,7 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 
 	require.NoError(t, os.Remove(filepath.Join(w.root, "doc.txt")))
 	judgeCreates(t, w.rt, w.bl)
-	require.NoError(t, w.eng.store.ApplyLocalStatePatch(t.Context(), nil, []string{"doc.txt"}))
+	require.NoError(t, w.eng.store.ReplaceLocalStateForTest(t.Context(), nil))
 	w.poll(t, endedAt.Add(2*time.Second), false)
 	assert.False(t, w.intentKept(t), "a later poll drops it once the file is gone")
 }

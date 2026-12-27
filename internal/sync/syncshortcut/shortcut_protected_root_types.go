@@ -29,15 +29,3 @@ type ProtectedRoot struct {
 func (r *ProtectedRoot) ID() string {
 	return shortcutRootID(r.BindingID, r.RemoteDriveID, r.RemoteItemID)
 }
-
-// ProtectedRootEvent is a narrow parent-engine-internal notification from the
-// local observer to the watch runtime: the folder of the binding changed at
-// Path. It never plans child content work; it only wakes the parent
-// shortcut-root lifecycle so parent-owned state can publish updated child
-// work commands promptly.
-type ProtectedRootEvent struct {
-	Path      string
-	BindingID string
-}
-
-type ProtectedRootEventSink func(ProtectedRootEvent)

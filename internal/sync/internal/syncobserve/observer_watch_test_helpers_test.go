@@ -2,10 +2,13 @@ package syncobserve
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,12 +19,12 @@ import (
 )
 
 type watchObserverTestOptions struct {
-	Synced                syncdomain.SyncedState
-	WriteCoalesceCooldown time.Duration
-	HashFunc              func(ctx context.Context, path string) (string, error)
-	AfterFunc             func(time.Duration, func()) syncdomain.SyncTimer
-	AfterSafetyScan       func()
-	TickCh                <-chan time.Time
+	Synced          syncdomain.SyncedState
+	WriteQuiet      time.Duration
+	HashFunc        func(ctx context.Context, path string) (string, error)
+	AfterFunc       func(time.Duration, func()) syncdomain.SyncTimer
+	AfterSafetyScan func()
+	TickCh          <-chan time.Time
 }
 
 func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTestOptions) *LocalObserver {
@@ -46,9 +49,7 @@ func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTes
 		return watcher, nil
 	}
 
-	if opts.WriteCoalesceCooldown != 0 {
-		obs.hooks.WriteCoalesceCooldown = opts.WriteCoalesceCooldown
-	}
+	obs.hooks.WriteQuiet = opts.WriteQuiet
 	if opts.HashFunc != nil {
 		obs.hooks.HashFile = opts.HashFunc
 	}
@@ -65,24 +66,6 @@ func newWatchTestObserver(t *testing.T, watcher FsWatcher, opts watchObserverTes
 	return obs
 }
 
-// requireNoLocalPatch fails when batches holds a local patch. It never
-// waits: the caller has a signal that whatever could have been sent was sent
-// before it. Snapshots and suspect marks are not patches and are skipped.
-func requireNoLocalPatch(t *testing.T, batches <-chan LocalObservation, signal string) {
-	t.Helper()
-
-	for {
-		select {
-		case batch := <-batches:
-			if batch.Kind == LocalPatch {
-				require.FailNow(t, "unexpected local patch", "got %+v before %s", batch, signal)
-			}
-		default:
-			return
-		}
-	}
-}
-
 // localBatches gives obs a buffered local observation channel, the one
 // output the watch runtime gives it at construction, and returns it. A test
 // of this package may install it after construction, before Watch starts.
@@ -91,46 +74,6 @@ func localBatches(obs *LocalObserver, size int) chan LocalObservation {
 	obs.localBatchCh = batches
 
 	return batches
-}
-
-// patchRow returns the row a local patch writes for path.
-func patchRow(batch *LocalObservation, path string) (syncdomain.LocalStateRow, bool) {
-	if batch.Kind != LocalPatch {
-		return syncdomain.LocalStateRow{}, false
-	}
-	for i := range batch.Rows {
-		if batch.Rows[i].Path == path {
-			return batch.Rows[i], true
-		}
-	}
-
-	return syncdomain.LocalStateRow{}, false
-}
-
-// patchRemoves reports whether a local patch removes path and its subtree.
-func patchRemoves(batch *LocalObservation, path string) bool {
-	return batch.Kind == LocalPatch && slices.Contains(batch.DeletedPrefixes, path)
-}
-
-// waitForLocalPatch returns the first local patch on batches that match
-// accepts, skipping every other observation.
-func waitForLocalPatch(
-	t *testing.T, batches <-chan LocalObservation, match func(*LocalObservation) bool, what string,
-) LocalObservation {
-	t.Helper()
-
-	timeout := time.After(synctest.EventWait)
-	for {
-		select {
-		case batch := <-batches:
-			if batch.Kind == LocalPatch && match(&batch) {
-				return batch
-			}
-		case <-timeout:
-			require.FailNow(t, "timeout waiting for "+what)
-			return LocalObservation{}
-		}
-	}
 }
 
 // waitForLocalSnapshot returns the next full scan snapshot on batches,
@@ -152,66 +95,90 @@ func waitForLocalSnapshot(t *testing.T, batches <-chan LocalObservation, what st
 	}
 }
 
-// waitForLocalRow waits for a local patch that writes a row for path and
-// returns that row.
-func waitForLocalRow(t *testing.T, batches <-chan LocalObservation, path string) syncdomain.LocalStateRow {
-	t.Helper()
-
-	var row syncdomain.LocalStateRow
-	waitForLocalPatch(t, batches, func(batch *LocalObservation) bool {
-		var ok bool
-		row, ok = patchRow(batch, path)
-		return ok
-	}, "a row for "+path)
-
-	return row
+// changeMarks are the marks an observer made for its runtime.
+type changeMarks struct {
+	made atomic.Int64
+	// next keeps one mark, as the runtime does: what it finds covers every one
+	// before it.
+	next chan struct{}
 }
 
-// waitForLocalRemoval waits for a local patch that removes path.
-func waitForLocalRemoval(t *testing.T, batches <-chan LocalObservation, path string) {
-	t.Helper()
+// marksOf has obs mark changes on what it returns.
+func marksOf(obs *LocalObserver) *changeMarks {
+	marks := &changeMarks{next: make(chan struct{}, 1)}
+	obs.changed = func() {
+		marks.made.Add(1)
+		select {
+		case marks.next <- struct{}{}:
+		default:
+		}
+	}
 
-	waitForLocalPatch(t, batches, func(batch *LocalObservation) bool {
-		return patchRemoves(batch, path)
-	}, "the removal of "+path)
+	return marks
 }
 
-// drainLocalPatches returns every local patch batches holds now, without
-// waiting.
-func drainLocalPatches(batches <-chan LocalObservation) []LocalObservation {
-	var drained []LocalObservation
+// waitForScan makes a full scan after each mark, as the runtime does before a
+// plan, until one finds what holds accepts, and returns its rows. No mark after
+// the last change is the failure it is there to catch. The scans are those of an
+// observer of their own: the watch loop owns the watching one.
+func (m *changeMarks) waitForScan(
+	t *testing.T, dir string, in *LocalObserverInputs, holds func([]syncdomain.LocalStateRow) bool, what string,
+) []syncdomain.LocalStateRow {
+	t.Helper()
+
+	if in.Synced == nil {
+		in.Synced = syncfixture.EmptySyncedState()
+	}
+	in.Logger = synctest.TestLogger(t)
+	scanner, tree := NewLocalObserver(in), syncfixture.MustOpenSyncTree(t, dir)
+	timeout := time.After(synctest.EventWait)
 	for {
 		select {
-		case batch := <-batches:
-			if batch.Kind == LocalPatch {
-				drained = append(drained, batch)
+		case <-m.next:
+			result, err := scanner.FullScan(t.Context(), tree)
+			require.NoError(t, err)
+			if holds(result.Rows) {
+				return result.Rows
 			}
-		default:
-			return drained
+		case <-timeout:
+			require.FailNow(t, "timeout waiting for a mark after which a scan finds "+what)
 		}
 	}
 }
 
-// drainPatchRows returns, in order, the rows of every local patch batches
-// holds now, without waiting.
-func drainPatchRows(batches <-chan LocalObservation) []syncdomain.LocalStateRow {
-	var rows []syncdomain.LocalStateRow
-	patches := drainLocalPatches(batches)
-	for i := range patches {
-		rows = append(rows, patches[i].Rows...)
-	}
+// waitForRow is waitForScan for the row of path with the content's hash.
+func (m *changeMarks) waitForRow(
+	t *testing.T, dir string, in *LocalObserverInputs, path, hash string,
+) *syncdomain.LocalStateRow {
+	t.Helper()
 
-	return rows
+	rows := m.waitForScan(t, dir, in, func(rows []syncdomain.LocalStateRow) bool {
+		row := findRow(rows, path)
+		return row != nil && row.Hash == hash
+	}, path)
+
+	return findRow(rows, path)
 }
 
-// patchRowPaths lists the row paths of patches, in order.
-func patchRowPaths(patches []LocalObservation) []string {
+// handleEvent gives obs, which watches through watcher, one event to handle.
+func handleEvent(t *testing.T, obs *LocalObserver, watcher FsWatcher, tree *synctree.Root, path string, op fsnotify.Op) {
+	t.Helper()
+
+	obs.activeWatcher = watcher
+	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: path, Op: op}, tree)
+}
+
+// watchedBelow lists the folders obs watches below root, by their paths in it.
+func watchedBelow(t *testing.T, obs *LocalObserver, root string) []string {
+	t.Helper()
+
 	var paths []string
-	for i := range patches {
-		for j := range patches[i].Rows {
-			paths = append(paths, patches[i].Rows[j].Path)
+	for dir := range obs.watchedDirs.dirs {
+		if rel, err := filepath.Rel(root, dir); assert.NoError(t, err) && rel != "." {
+			paths = append(paths, filepath.ToSlash(rel))
 		}
 	}
+	slices.Sort(paths)
 
 	return paths
 }

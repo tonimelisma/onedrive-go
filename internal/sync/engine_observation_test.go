@@ -33,7 +33,7 @@ func TestObservation_OffLoopGoroutinesNeverHoldTheRuntime(t *testing.T) {
 		})
 	}
 	assert.GreaterOrEqual(t, checked, 6,
-		"the observation goroutines, the watch's listing and the protected-root event sink were found")
+		"the observation goroutines, the watch's listing and the change mark were found")
 }
 
 // offLoopCallbacks are the expressions of n that run off the loop goroutine:
@@ -47,7 +47,7 @@ func offLoopCallbacks(n ast.Node) []ast.Expr {
 		}
 	case *ast.KeyValueExpr:
 		if key, ok := node.Key.(*ast.Ident); ok &&
-			(key.Name == "Observe" || key.Name == "ProtectedRootEvents") {
+			(key.Name == "Observe" || key.Name == "Changed") {
 			return []ast.Expr{node.Value}
 		}
 	}

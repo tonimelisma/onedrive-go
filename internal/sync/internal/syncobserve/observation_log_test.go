@@ -183,23 +183,19 @@ func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 	}{
 		{
 			name: "created file", file: "a.txt", event: fsnotify.Create, path: "a.txt",
-			message: "watch: observed a local change", attrs: map[string]string{"hash": "h1", "size": "1"},
+			message: "watch: the sync folder changed", attrs: map[string]string{"event": "CREATE"},
 		},
 		{
 			name: "deleted file", event: fsnotify.Remove, path: "gone.txt",
-			message: "watch: observed a local removal",
+			message: "watch: the sync folder changed", attrs: map[string]string{"event": "REMOVE"},
 		},
 		{
 			name: "written file", file: "a.txt", event: fsnotify.Write, path: "a.txt",
-			message: "watch: file written, hashing it once it is quiet",
+			message: "watch: file written, marking the sync folder as changed once it is quiet",
 		},
 		{
 			name: "excluded file", file: "a.log", event: fsnotify.Create, path: "a.log",
 			message: "watch: skipping file", attrs: map[string]string{"event": "CREATE"},
-		},
-		{
-			name: "late delete", file: "a.txt", event: fsnotify.Remove, path: "a.txt",
-			message: "ignoring delete event for a path that still exists",
 		},
 	}
 	for _, tt := range tests {
@@ -211,14 +207,13 @@ func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 			}
 			capture, logger := synctest.NewLogCapture()
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Synced: syncfixture.EmptySyncedState(), Logger: logger, Batches: make(chan LocalObservation, 4),
+				Synced: syncfixture.EmptySyncedState(), Logger: logger,
 				ContentFilter: syncdomain.ContentFilterConfig{IgnoredPaths: []string{"*.log"}},
-				Hooks:         Hooks{HashFile: func(context.Context, string) (string, error) { return "h1", nil }},
 			})
-			defer obs.cancelPendingTimers()
+			defer obs.forgetWrites()
 			tree := syncfixture.MustOpenSyncTree(t, dir)
 
-			obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(tree.Path(), tt.path), Op: tt.event}, nil, tree)
+			handleEvent(t, obs, newMockFsWatcher(), tree, filepath.Join(tree.Path(), tt.path), tt.event)
 
 			found := capture.About(tt.message, tt.path)
 			require.Len(t, found, 1)

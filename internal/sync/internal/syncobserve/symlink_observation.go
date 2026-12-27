@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -77,47 +76,6 @@ func recordUnreadableObservedBoundary(skipped *[]syncdomain.SkippedItem, dbRelPa
 		Detail:             detail,
 		BlocksReadBoundary: true,
 	})
-}
-
-func (o *LocalObserver) rememberExcludedSymlink(path string) {
-	if path == "" || path == "." {
-		return
-	}
-
-	if o.excludedSymlinkPaths == nil {
-		o.excludedSymlinkPaths = make(map[string]struct{})
-	}
-
-	o.excludedSymlinkPaths[path] = struct{}{}
-}
-
-func (o *LocalObserver) forgetExcludedSymlink(path string) {
-	if o.excludedSymlinkPaths == nil {
-		return
-	}
-
-	delete(o.excludedSymlinkPaths, path)
-}
-
-func (o *LocalObserver) hasExcludedSymlinkAncestor(path string) bool {
-	if o.excludedSymlinkPaths == nil {
-		return false
-	}
-
-	for current := path; current != ""; {
-		if _, ok := o.excludedSymlinkPaths[current]; ok {
-			return true
-		}
-
-		idx := strings.LastIndex(current, "/")
-		if idx < 0 {
-			break
-		}
-
-		current = current[:idx]
-	}
-
-	return false
 }
 
 func (o *LocalObserver) walkFollowedDirectory(
@@ -199,7 +157,8 @@ func (o *LocalObserver) walkObservedEntry(
 	entryRelPath := joinObservedPath(parentRelPath, namekey.Stored(entry.Name()))
 	entryFsPath := filepath.Join(parentFsPath, entry.Name())
 
-	if entry.Type()&fs.ModeSymlink != 0 {
+	isSymlink := entry.Type()&fs.ModeSymlink != 0
+	if isSymlink && o.followsSymlinks() {
 		descend, err := o.processSymlinkPath(entryFsPath, entryRelPath, scan)
 		if err != nil || !descend {
 			return err
@@ -209,7 +168,12 @@ func (o *LocalObserver) walkObservedEntry(
 	}
 
 	kind := dirEntryKind(entry)
-	named := o.admitName(entryFsPath, entryRelPath, false, kind, entry.Info)
+	named := o.admitName(entryFsPath, entryRelPath, isSymlink, kind, entry.Info)
+	if named.verdict == entryIsSymlink { // only in a new folder: this walk is a full scan's behind links it follows
+		o.reportLeftOut(entryRelPath, &named, nil)
+
+		return nil
+	}
 	if named.verdict == entryIsProtectedRoot {
 		o.sawSharedFolder(scan, entryRelPath, entryFsPath, &named)
 

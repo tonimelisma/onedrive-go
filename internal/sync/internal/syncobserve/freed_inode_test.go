@@ -15,7 +15,7 @@ import (
 
 // A disk without creation times gives the number of a deleted entry to the next new
 // one. When that is of another kind it is not the synced item, renamed to where sync
-// does not look: the item is deleted, for the scan and for the watch. One of the same
+// does not look: the item is deleted. One of the same
 // kind may be the item, so its delete is held, and the user is told no more than that.
 //
 // Validates: R-6.2.14
@@ -51,9 +51,6 @@ func TestLeftOutEntry_IsASyncedItemOnlyOfItsKind(t *testing.T) {
 			result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 			require.NoError(t, err)
 			held := findSkipped(result.Skipped, "b")
-			info, err := os.Lstat(leftOut)
-			require.NoError(t, err)
-			assert.Equal(t, tc.held, obs.hidesSyncedItem("hidden", info), "the watch")
 			if !tc.held {
 				assert.Nil(t, held, "a deleted item is a delete")
 				return

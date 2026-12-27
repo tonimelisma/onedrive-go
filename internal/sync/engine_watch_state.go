@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 type loopState struct {
@@ -78,19 +77,18 @@ type lookState struct {
 }
 
 type watchResources struct {
-	// Dirty debounce buffer. Local and remote observers mark coarse replan or
-	// full-refresh requests here; the watch loop refreshes snapshots and replans
+	// Dirty debounce buffer. The local observer and the loop mark coarse replan
+	// requests here; the watch loop refreshes snapshots and replans
 	// from SQLite current truth after the debounce window closes.
 	dirtyBuf *syncobserve.DirtyBuffer
 
 	// Observer lifecycle is runtime-owned. startObservers populates these fields
 	// directly; the watch loop nils channels as sources close and tracks how many
 	// observer goroutines still own the shared error stream.
-	observerErrs        <-chan error
-	localBatches        <-chan syncobserve.LocalObservation
-	protectedRootEvents <-chan syncshortcut.ProtectedRootEvent
-	remoteBatches       <-chan syncobserve.RemoteObservationBatch
-	activeObservers     int
+	observerErrs    <-chan error
+	localBatches    <-chan syncobserve.LocalObservation
+	remoteBatches   <-chan syncobserve.RemoteObservationBatch
+	activeObservers int
 
 	// localObs is the running local observer, nil once the pipeline stops.
 	localObs *syncobserve.LocalObserver

@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -184,25 +183,6 @@ func TestDeleteLocalFolder_OnlyIgnoredChildrenConverges(t *testing.T) {
 	require.NoError(t, outcome.Err)
 	assert.FileExists(t, filepath.Join(syncRoot, "X", ".env"), "ignored content is never deleted")
 	assert.True(t, work.Kept, "the step says that its folder stayed")
-}
-
-// Validates: R-6.7.20
-func TestHandleDelete_PathThatStillExistsEmitsNoDelete(t *testing.T) {
-	t.Parallel()
-
-	syncRoot := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "file.txt"), []byte("still here\n"), 0o600))
-	batches := make(chan syncobserve.LocalObservation, 10)
-	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:  syncfixture.EmptySyncedState(),
-		Logger:  synctest.TestLogger(t),
-		Batches: batches,
-	})
-
-	obs.HandleDelete(t.Context(), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, syncRoot),
-		filepath.Join(syncRoot, "file.txt"), "file.txt", "file.txt")
-
-	assert.Empty(t, drainLocalPatches(batches), "a delete event for a path that still exists must not become a delete")
 }
 
 // What the look saw at the path of a deleted item, or in place of a folder

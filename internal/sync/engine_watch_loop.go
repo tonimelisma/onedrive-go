@@ -10,7 +10,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // runUntilSettled runs the loop until the installed plan has settled:
@@ -261,9 +260,6 @@ func (rt *engineFlow) runLiveStep(
 		return rt.handleCompletionSignal(ctx, p, &completion, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.localBatches):
 		return rt.handleWatchLocalObservationBatchSignal(ctx, &batch, ok)
-	case event, ok := <-recvIf(observe, rt.resources.protectedRootEvents):
-		rt.handleWatchProtectedRootEventSignal(&event, ok)
-		return false, nil
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
 		return rt.handleWatchRemoteBatchSignal(ctx, &batch, ok)
 	case result := <-rt.resources.refreshResults:
@@ -340,18 +336,6 @@ func (rt *engineFlow) handleWatchLocalObservationBatchSignal(
 	}
 
 	return false, rt.handleWatchLocalObservationBatch(ctx, batch)
-}
-
-func (rt *engineFlow) handleWatchProtectedRootEventSignal(event *syncshortcut.ProtectedRootEvent, ok bool) {
-	if !ok {
-		rt.resources.protectedRootEvents = nil
-		return
-	}
-	rt.deps.logger.Debug("a shared folder's local folder changed; checking the shared folders again",
-		slog.String("path", event.Path),
-		slog.String("binding_id", event.BindingID),
-	)
-	rt.resources.dirtyBuf.MarkDirty()
 }
 
 // finishSettledPlan does what waited for the installed plan's actions, once

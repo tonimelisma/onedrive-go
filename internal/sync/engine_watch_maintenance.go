@@ -24,8 +24,7 @@ func (rt *engineFlow) recoverDroppedLocalObservation(ctx context.Context) {
 	}
 
 	droppedEvents := rt.resources.localObs.ResetDroppedEvents()
-	droppedRetries := rt.resources.localObs.ResetDroppedRetries()
-	if droppedEvents == 0 && droppedRetries == 0 {
+	if droppedEvents == 0 {
 		return
 	}
 
@@ -33,7 +32,7 @@ func (rt *engineFlow) recoverDroppedLocalObservation(ctx context.Context) {
 		Kind:           syncobserve.LocalTruthSuspect,
 		RecoveryReason: syncdomain.LocalTruthRecoveryDroppedEvents,
 	}); err != nil {
-		rt.resources.localObs.RestoreDropped(droppedEvents, droppedRetries)
+		rt.resources.localObs.RestoreDropped(droppedEvents)
 		level := slog.LevelWarn
 		if errText := err.Error(); errText == rt.loop.lastDroppedRescanErr {
 			// Already reported; the next maintenance tick retries it.
@@ -43,7 +42,6 @@ func (rt *engineFlow) recoverDroppedLocalObservation(ctx context.Context) {
 		}
 		rt.deps.logger.Log(ctx, level, "Could not schedule a rescan of the sync folder after missed changes; will retry",
 			slog.Int64("dropped_events", droppedEvents),
-			slog.Int64("dropped_hash_requests", droppedRetries),
 			slog.Any("error", err),
 		)
 		return
@@ -53,7 +51,6 @@ func (rt *engineFlow) recoverDroppedLocalObservation(ctx context.Context) {
 	// Info: self-healing, the engine rescans by itself.
 	rt.deps.logger.Info("Many local changes arrived at once; rescanning the sync folder to catch up",
 		slog.Int64("dropped_events", droppedEvents),
-		slog.Int64("dropped_hash_requests", droppedRetries),
 	)
 }
 

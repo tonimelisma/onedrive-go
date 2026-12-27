@@ -90,7 +90,7 @@ func TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes(t *testing.T) {
 	}
 
 	d := folderBothSidesHave(t)
-	require.NoError(t, d.ApplyLocalStatePatch(t.Context(), nil, []string{"dir", "dir/f"}))
+	changeLocalStateForTest(t, d.SyncStore, nil, []string{"dir", "dir/f"})
 	require.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
 	did, err := d.CommitObservationWindow(t.Context(), &ObservationWindow{
 		Items: []syncdomain.ObservedItem{tombstone("dir", syncdomain.ItemTypeFolder)}, DriveID: drive,

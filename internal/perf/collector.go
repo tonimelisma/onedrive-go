@@ -82,9 +82,6 @@ type Snapshot struct {
 	SupersededLiveRemotePreconditionCount  int `json:"superseded_live_remote_precondition_count,omitempty"`
 	SupersededPendingReplanRetirementCount int `json:"superseded_pending_replan_retirement_count,omitempty"`
 
-	LocalObservationScopedCommitCount            int `json:"local_observation_scoped_commit_count,omitempty"`
-	LocalObservationScopedUpsertCount            int `json:"local_observation_scoped_upsert_count,omitempty"`
-	LocalObservationPrefixDeleteCount            int `json:"local_observation_prefix_delete_count,omitempty"`
 	LocalObservationFullSnapshotReplacementCount int `json:"local_observation_full_snapshot_replacement_count,omitempty"`
 	LocalObservationSuspectDroppedEventsCount    int `json:"local_observation_suspect_dropped_events_count,omitempty"`
 	LocalObservationSuspectWatcherErrorCount     int `json:"local_observation_suspect_watcher_error_count,omitempty"`
@@ -261,14 +258,6 @@ func (c *Collector) RecordSuperseded(source SupersededSource, count int) {
 		case SupersededSourcePendingReplanRetirement:
 			snapshot.SupersededPendingReplanRetirementCount += count
 		}
-	})
-}
-
-func (c *Collector) RecordLocalObservationScopedCommit(upserts, prefixDeletes int) {
-	c.apply(func(snapshot *Snapshot) {
-		snapshot.LocalObservationScopedCommitCount++
-		snapshot.LocalObservationScopedUpsertCount += upserts
-		snapshot.LocalObservationPrefixDeleteCount += prefixDeletes
 	})
 }
 

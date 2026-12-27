@@ -1,11 +1,9 @@
 package syncobserve
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/assert"
@@ -36,17 +34,19 @@ func TestWatch_DetectsFileDelete(t *testing.T) {
 	})
 
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 
 	require.NoError(t, os.Remove(filepath.Join(dir, "doomed.txt")))
 
-	waitForLocalRemoval(t, batches, "doomed.txt")
+	marks.waitForScan(t, dir, &LocalObserverInputs{Synced: synced}, func(rows []syncdomain.LocalStateRow) bool {
+		return len(rows) == 0
+	}, "that the file is gone")
 	synctest.StopWatch(t, cancel, done)
 }
 
 // TestWatch_DeleteDirectoryRemovesWatch verifies that deleting a watched
-// directory removes its subtree from local truth and drops its watch.
+// directory marks a change and drops its watch.
 // Validates: R-2.1.2
 //
 //stress:repeat
@@ -63,104 +63,59 @@ func TestWatch_DeleteDirectoryRemovesWatch(t *testing.T) {
 	})
 
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	batches := localBatches(obs, 10)
+	marks := marksOf(obs)
 	cancel, done := startLocalWatch(t, obs, dir)
 	require.True(t, obs.watchedDirs.has(subDir), "the directory is watched before its delete")
 
 	// Delete the subdirectory.
 	require.NoError(t, os.Remove(subDir))
 
-	waitForLocalRemoval(t, batches, "subdir")
+	synctest.ReceiveWithin(t, marks.next, "the removal's mark")
 	synctest.StopWatch(t, cancel, done)
 
 	assert.False(t, obs.watchedDirs.has(subDir), "a deleted directory's watch is dropped")
 }
 
 // Validates: R-2.4.6
-func TestHandleFsEvent_DefaultSymlinkPolicyIgnoresTransientSymlinkDelete(t *testing.T) {
+//
+// A link that sync does not follow has no row, whether it is there or gone, and
+// while it stands at a synced path the item there is unavailable, not deleted.
+func TestFullScan_ALinkNotFollowedIsNoItemBeforeAndAfterItsDelete(t *testing.T) {
 	t.Parallel()
 
 	syncRoot := t.TempDir()
 	syncfixture.WriteTestFile(t, syncRoot, "real.txt", "content")
-
+	for _, link := range []string{"link.txt", "never synced.txt"} {
+		require.NoError(t, os.Symlink(filepath.Join(syncRoot, "real.txt"), filepath.Join(syncRoot, link)))
+	}
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:        syncfixture.EmptySyncedState(),
-		Logger:        synctest.TestLogger(t),
-		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: false},
+		Synced: syncfixture.SyncedStateWith(
+			&syncdomain.SyncedEntry{Path: "real.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "content")},
+			&syncdomain.SyncedEntry{Path: "link.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "content")},
+		),
+		Logger: synctest.TestLogger(t),
 	})
-
-	watcher := syncfixture.NewRecordingFsWatcher()
-	batches := localBatches(obs, 4)
-	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
-	linkPath := filepath.Join(syncRoot, "link.txt")
-
-	require.NoError(t, os.Symlink(filepath.Join(syncRoot, "real.txt"), linkPath))
-
-	obs.HandleFsEvent(
-		t.Context(),
-		fsnotify.Event{Name: linkPath, Op: fsnotify.Create},
-		watcher,
-		tree,
-	)
-
-	require.NoError(t, os.Remove(linkPath))
-
-	obs.HandleFsEvent(
-		t.Context(),
-		fsnotify.Event{Name: linkPath, Op: fsnotify.Remove},
-		watcher,
-		tree,
-	)
-
-	requireNoLocalPatch(t, batches, "the skipped transient symlink's events")
-}
-
-// Validates: R-2.4.6
-func TestSkipSymlinkDelete_RemainsIgnoredThroughSafetyScan(t *testing.T) {
-	t.Parallel()
-
-	syncRoot := t.TempDir()
-	syncfixture.WriteTestFile(t, syncRoot, "real.txt", "content")
-	linkPath := filepath.Join(syncRoot, "link.txt")
-	require.NoError(t, os.Symlink(filepath.Join(syncRoot, "real.txt"), linkPath))
-
-	synced := syncfixture.SyncedStateWith(
-		&syncdomain.SyncedEntry{
-			Path: "real.txt", DriveID: driveid.New("d"), ItemID: "real",
-			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "content"),
-		},
-		&syncdomain.SyncedEntry{
-			Path: "link.txt", DriveID: driveid.New("d"), ItemID: "link",
-			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "content"),
-		},
-	)
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:        synced,
-		Logger:        synctest.TestLogger(t),
-		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: false},
-	})
-
-	watcher := syncfixture.NewRecordingFsWatcher()
-	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+	marks, watcher, tree := marksOf(obs), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, syncRoot)
 	require.NoError(t, watchTree(t, obs, watcher, tree))
+	scan := func() ScanResult {
+		result, err := obs.FullScan(t.Context(), tree)
+		require.NoError(t, err)
+		require.Len(t, result.Rows, 1, "a link has no row")
+		assert.Equal(t, "real.txt", result.Rows[0].Path)
 
-	require.NoError(t, os.Remove(linkPath))
+		return result
+	}
+	finding := findSkipped(scan().Skipped, "link.txt")
+	require.NotNil(t, finding)
+	assert.Equal(t, syncdomain.IssueLocalUnsyncableReplacement, finding.Reason)
 
-	batches := localBatches(obs, 4)
-	obs.HandleFsEvent(
-		t.Context(),
-		fsnotify.Event{Name: linkPath, Op: fsnotify.Remove},
-		watcher,
-		tree,
-	)
+	for _, link := range []string{"link.txt", "never synced.txt"} {
+		require.NoError(t, os.Remove(filepath.Join(syncRoot, link)))
+		handleEvent(t, obs, watcher, tree, filepath.Join(syncRoot, link), fsnotify.Remove)
+	}
 
-	requireNoLocalPatch(t, batches, "the skipped symlink's delete")
-
-	result, err := obs.FullScan(t.Context(), tree)
-	require.NoError(t, err)
-	assert.Nil(t, findRow(result.Rows, "link.txt"), "a safety scan holds no row for an excluded symlink")
-	assert.NotNil(t, findRow(result.Rows, "real.txt"))
+	assert.Equal(t, int64(2), marks.made.Load(), "what it was is for the scan to say")
+	assert.Empty(t, scan().Skipped)
 }
 
 // Validates: R-2.4.6
@@ -249,223 +204,42 @@ func (a *addTrackingWatcher) Close() error                  { return nil }
 func (a *addTrackingWatcher) Events() <-chan fsnotify.Event { return a.events }
 func (a *addTrackingWatcher) Errors() <-chan error          { return a.errs }
 
-// ---------------------------------------------------------------------------
-// HandleDelete NFC fix tests
-// ---------------------------------------------------------------------------
-
-// Validates: R-6.7.20
-func TestHandleDelete_UsesOriginalFsPath(t *testing.T) {
-	t.Parallel()
-
-	// On macOS HFS+, fsnotify delivers NFD paths. HandleDelete must pass the
-	// original filesystem path (from fsEvent.Name) to watcher.Remove(), not a
-	// reconstructed NFC path. Otherwise watcher.Remove() silently fails and
-	// the watch leaks.
-
-	tests := []struct {
-		name       string
-		fsPath     string // original path from fsnotify (potentially NFD)
-		dbRelPath  string // NFC-normalized for synced-state lookup
-		baseType   syncdomain.ItemType
-		wantRemove bool   // expect watcher.Remove() to be called
-		wantPath   string // expected path passed to watcher.Remove()
-	}{
-		{
-			name:       "NFC folder path",
-			fsPath:     "/sync/r\u00e9sum\u00e9",
-			dbRelPath:  "r\u00e9sum\u00e9",
-			baseType:   syncdomain.ItemTypeFolder,
-			wantRemove: true,
-			wantPath:   "/sync/r\u00e9sum\u00e9",
-		},
-		{
-			name:       "NFD folder path (decomposed)",
-			fsPath:     "/sync/re\u0301sume\u0301",
-			dbRelPath:  "r\u00e9sum\u00e9",
-			baseType:   syncdomain.ItemTypeFolder,
-			wantRemove: true,
-			wantPath:   "/sync/re\u0301sume\u0301", // must use original, NOT reconstructed NFC
-		},
-		{
-			name:       "ASCII folder path",
-			fsPath:     "/sync/photos",
-			dbRelPath:  "photos",
-			baseType:   syncdomain.ItemTypeFolder,
-			wantRemove: true,
-			wantPath:   "/sync/photos",
-		},
-		{
-			name:       "file (not folder) — no Remove call",
-			fsPath:     "/sync/file.txt",
-			dbRelPath:  "file.txt",
-			baseType:   syncdomain.ItemTypeFile,
-			wantRemove: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			watcher := syncfixture.NewRecordingFsWatcher()
-			synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-				Path:     tt.dbRelPath,
-				DriveID:  driveid.New("d"),
-				ItemID:   "item1",
-				ItemType: tt.baseType,
-			})
-
-			obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-			obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
-			obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
-
-			if tt.baseType == syncdomain.ItemTypeFolder {
-				registerWatchedForTest(obs, tt.fsPath)
-			}
-			name := filepath.Base(tt.dbRelPath)
-
-			obs.HandleDelete(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, "/sync"), tt.fsPath, tt.dbRelPath, name)
-
-			removed := watcher.GetRemovedPaths()
-			if tt.wantRemove {
-				require.Len(t, removed, 1, "expected exactly one Remove call")
-				assert.Equal(t, tt.wantPath, removed[0],
-					"watcher.Remove() should receive the original filesystem path")
-			} else {
-				assert.Empty(t, removed, "file deletes should not call watcher.Remove()")
-			}
-		})
-	}
-}
-
-// Validates: R-6.7.20
-func TestHandleDelete_SendsTheRemovalOfThePath(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		baseType syncdomain.ItemType
-	}{
-		{"file deletion", syncdomain.ItemTypeFile},
-		{"folder deletion", syncdomain.ItemTypeFolder},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			watcher := syncfixture.NewRecordingFsWatcher()
-			synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-				Path:     "target",
-				DriveID:  driveid.New("d"),
-				ItemID:   "item1",
-				ItemType: tt.baseType,
-			})
-
-			obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-			obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
-			obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
-
-			batches := localBatches(obs, 10)
-			obs.HandleDelete(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, "/sync"), "/sync/target", "target", "target")
-
-			patches := drainLocalPatches(batches)
-			require.Len(t, patches, 1, "one delete sends one patch")
-			assert.Equal(t, []string{"target"}, patches[0].DeletedPrefixes)
-			assert.Empty(t, patches[0].Rows)
-			assert.True(t, patches[0].Dirty)
-		})
-	}
-}
-
-// Validates: R-2.8.16
-// TestHandleDelete_CancelsCoalesceTimer verifies that HandleDelete cancels
-// any pending write coalesce timer for the deleted path.
+// Validates: R-6.7.20, R-2.8.14
 //
-//stress:repeat
-func TestHandleDelete_CancelsCoalesceTimer(t *testing.T) {
+// On macOS HFS+ fsnotify delivers decomposed names, and a watch is held by the
+// name it was added under: ending it by the composed one would leave it.
+func TestHandleFsEvent_EndsAWatchByTheNameItWasAddedUnder(t *testing.T) {
 	t.Parallel()
 
-	watcher := syncfixture.NewRecordingFsWatcher()
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: syncfixture.EmptySyncedState(),
-		Logger: synctest.TestLogger(t),
-	})
-	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
-	obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
+	for name, folder := range map[string]string{
+		"composed": "r\u00e9sum\u00e9", "decomposed": "re\u0301sume\u0301", "ASCII": "photos",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	// Set up a pending timer for "file.txt".
-	obs.PendingTimers["file.txt"] = syncdomain.RealClock{}.AfterFunc(time.Hour, func() {})
+			obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+			watcher, tree := syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, "/sync")
+			registerWatchedForTest(obs, "/sync/"+folder)
 
-	obs.HandleDelete(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, "/sync"), "/sync/file.txt", "file.txt", "file.txt")
+			handleEvent(t, obs, watcher, tree, "/sync/file.txt", fsnotify.Remove)
+			assert.Empty(t, watcher.GetRemovedPaths(), "a file has no watch")
+			handleEvent(t, obs, watcher, tree, "/sync/"+folder, fsnotify.Remove)
 
-	assert.Empty(t, obs.PendingTimers, "HandleDelete should cancel pending timer")
-}
-
-// Validates: R-6.7.20
-func TestHandleFsEvent_DeletePassesFsPath(t *testing.T) {
-	t.Parallel()
-
-	// This test verifies the full call chain: HandleFsEvent → HandleDelete
-	// passes fsEvent.Name (the original filesystem path) to watcher.Remove().
-
-	syncRoot := t.TempDir()
-	dirPath := filepath.Join(syncRoot, "folder")
-	require.NoError(t, os.MkdirAll(dirPath, 0o700))
-
-	watcher := syncfixture.NewRecordingFsWatcher()
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		DriveID:  driveid.New("d"),
-		ItemID:   "f1",
-		ItemType: syncdomain.ItemTypeFolder,
-	})
-
-	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
-	obs.HashRequests = make(chan HashRequest, HashRequestBufSize)
-
-	registerWatchedForTest(obs, dirPath)
-
-	fsEvent := fsnotify.Event{
-		Name: dirPath,
-		Op:   fsnotify.Remove,
+			assert.Equal(t, []string{"/sync/" + folder}, watcher.GetRemovedPaths())
+		})
 	}
-	// The event reports a removal that happened: a delete event for a path
-	// that still exists is ignored.
-	require.NoError(t, os.Remove(dirPath))
-
-	obs.HandleFsEvent(t.Context(), fsEvent, watcher, syncfixture.MustOpenSyncTree(t, syncRoot))
-
-	removed := watcher.GetRemovedPaths()
-	require.Len(t, removed, 1, "expected Remove call for folder delete")
-	assert.Equal(t, dirPath, removed[0],
-		"should pass original fsEvent.Name to watcher.Remove()")
 }
 
 // Validates: R-2.8.1
-func TestHandleFsEvent_SyncRootLifecycleEventDoesNotEmitContentDelete(t *testing.T) {
+func TestHandleFsEvent_SyncRootLifecycleEventMarksNoChange(t *testing.T) {
 	t.Parallel()
 
 	syncRoot := t.TempDir()
-	watcher := syncfixture.NewRecordingFsWatcher()
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "child.txt",
-		DriveID:  driveid.New("d"),
-		ItemID:   "child-id",
-		ItemType: syncdomain.ItemTypeFile,
-	})
-	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
-	batches := localBatches(obs, 10)
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+	marks, watcher := marksOf(obs), syncfixture.NewRecordingFsWatcher()
 
-	obs.HandleFsEvent(t.Context(), fsnotify.Event{
-		Name: syncRoot,
-		Op:   fsnotify.Remove,
-	}, watcher, syncfixture.MustOpenSyncTree(t, syncRoot))
+	handleEvent(t, obs, watcher, syncfixture.MustOpenSyncTree(t, syncRoot), syncRoot, fsnotify.Remove)
 
-	assert.Empty(t, drainLocalPatches(batches))
+	assert.Zero(t, marks.made.Load())
 	assert.Empty(t, watcher.GetRemovedPaths())
 }
-
-// Needed for context usage in test helpers — keep the import.
-var _ = context.Background
