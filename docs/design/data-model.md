@@ -277,7 +277,12 @@ full scan compare the folder at the sync path against the record:
   otherwise by device number; a btrfs subvolume root (inode 256) also needs the
   device to match, because sibling subvolumes share fsid and root inode.
 
-A token that does not read back after it is written counts as no token. A
+A token that does not read back after it is written counts as no token. A folder
+or marker that cannot be read (no free file handle, a denied right, an I/O
+error) says nothing about which folder it is: `RootIdentity` fails, the refusal
+names that reason and not `drive rebind-root`, and a shared folder's state is
+kept (`TestResolveExpectedSyncRoot_AMarkerThatCannotBeReadSaysNothing`,
+`TestNewEngine_ASyncFolderThatCannotBeReadIsNotCalledAnother`). A
 marker found on the folder at startup while the state has no binding (after
 `drive reset-sync-state`) is ignored, because the bind replaces it. The
 expected identity has one owner per engine (`SyncRootIdentity`): the executor
@@ -288,7 +293,7 @@ holds a binding, the folder is re-marked with the recorded token.
 A mismatch is `ErrMountRootUnavailable`, so an unmounted disk, a wiped folder
 or a re-pointed symlink is refused instead of scanned as a deletion of
 everything. A state that has synced items but no recorded
-folder is refused the same way. Every refusal of a primary root (startup,
+folder is refused the same way. Every refusal of another folder for a primary root (startup,
 full scan, remote delete) says whether the folder lacks the
 `user.onedrive-go.root` marker (replaced, or copied or restored without
 extended attributes) or carries a different one, and names `drive

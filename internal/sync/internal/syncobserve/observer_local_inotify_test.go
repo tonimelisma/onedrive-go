@@ -198,8 +198,8 @@ func TestFullScan_NonexistentSyncRoot_ReturnsError(t *testing.T) {
 	_, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, nonexistent))
 
 	require.Error(t, err)
-	assert.ErrorIs(t, err, errSyncRootMissing,
-		"FullScan should return errSyncRootMissing, got: %v", err)
+	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+	assert.ErrorContains(t, err, "is missing or is not a folder")
 }
 
 // Validates: R-6.2.12
