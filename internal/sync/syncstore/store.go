@@ -56,7 +56,9 @@ const sqlitePrimaryResultMask = 0xff
 
 // IsLocalDiskFull reports whether err means the local disk is out of space:
 // a local write that hit ENOSPC/EDQUOT or the min_free_space reserve, or the
-// sync state database failing with SQLITE_FULL. The store is the only
+// sync state database failing with SQLITE_FULL, or with SQLITE_IOERR_SHMSIZE,
+// which is how SQLite says that it could not make the file it shares between
+// processes longer when it opened a database. The store is the only
 // boundary that knows SQLite result codes, so it answers for them. A full
 // database cannot record a disk:local scope, so the run stops; this lets the
 // CLI say so in plain words instead of "database or disk is full (13)".
@@ -66,7 +68,8 @@ func IsLocalDiskFull(err error) bool {
 	}
 
 	var sqliteErr *sqlite.Error
-	return errors.As(err, &sqliteErr) && sqliteErr.Code()&sqlitePrimaryResultMask == sqlite3.SQLITE_FULL
+	return errors.As(err, &sqliteErr) &&
+		(sqliteErr.Code()&sqlitePrimaryResultMask == sqlite3.SQLITE_FULL || sqliteErr.Code() == sqlite3.SQLITE_IOERR_SHMSIZE)
 }
 
 const syncStoreDirPerm = 0o700
