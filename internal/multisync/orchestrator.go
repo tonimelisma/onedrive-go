@@ -61,7 +61,7 @@ func (a engineRunnerAdapter) Close(ctx context.Context) error {
 }
 
 func (a engineRunnerAdapter) ShortcutChildAckHandle() shortcutChildAckHandle {
-	return a.engine.ShortcutChildAckHandle()
+	return a.engine
 }
 
 func (a engineRunnerAdapter) ConfirmHeldDeletes(ctx context.Context, confirmation syncdomain.HeldDeleteConfirmation) error {

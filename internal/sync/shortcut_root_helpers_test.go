@@ -131,7 +131,7 @@ func acknowledgeFinalSync(t *testing.T, eng *testEngine, binding string) (syncsh
 	t.Helper()
 
 	record := sharedFolderRecord(t, eng, binding)
-	err := eng.ShortcutChildAckHandle().AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
+	err := eng.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
 		Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 	})
 	if err != nil {

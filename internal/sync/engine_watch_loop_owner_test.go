@@ -523,9 +523,8 @@ func TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	eng, syncRoot := newSharedFolderEngine(t, mock)
 	// The watch runtime takes the sink when it is built.
 	var published syncshortcut.ShortcutChildWorkSnapshot
-	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(publication syncshortcut.ShortcutChildWorkSnapshot) {
 		published = publication
-		return nil
 	}
 	setupWatchEngine(t, eng)
 

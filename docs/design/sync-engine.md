@@ -75,7 +75,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
   loop goroutine before every observation and off it on three goroutines: the
   full-refresh goroutine, the remote observer's expired-delta recovery, and
   the multisync orchestrator's goroutine, whose final-drain acknowledgement
-  through `ShortcutChildAckHandle` reconciles the shortcut roots (R-6.3.4).
+  (`Engine.AcknowledgeChildFinalDrain`) reconciles the shortcut roots (R-6.3.4).
 - Error Boundary: the engine translates observer, decision, executor,
   permission, and store outcomes into engine-owned reports, retries, scope
   transitions, and durable authority writes.
@@ -120,7 +120,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | The protected roots are the one `Engine` field rewritten while a run is live; the lock keeps the loop's observer construction and the off-loop refreshes race-free (R-6.3.4). | `TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree` (run under `-race`), `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots` |
 | Housekeeping's transfer-artifact cleanup reads the protected roots through the lock, so a parent's final-drain acknowledgement, which rederives them on the multisync orchestrator's goroutine, cannot race it (R-6.3.4). | `TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock` (run under `-race`) |
 | Parent engines persist shortcut-root state, merge that state into protected-root observation filters on startup, route protected-root lifecycle signals through the parent engine, and suppress/report protected roots without turning them into parent content. | `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots`, `TestNewMountEngine_DoesNotProtectCleanupPendingShortcutRoot`, `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestShortcutTopology_PersistsParentStateBeforeHandler`, `TestFullScan_SeesWhereASharedFoldersFolderIs`, `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestEngine_AFolderDeletedHereDuringItsFinalSyncIsCleanedUp` |
-| State changes of a shared folder are checked against a table, and only child work snapshots reach multisync. Ack handles are live-parent capabilities and zero handles fail loudly. | `TestShortcutRootStates_EachHasItsChangesItsWordsAndItsRunMode`, `TestValidateShortcutRootChange_RefusesWhatTheTableDoesNotHave`, `TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere`, `TestShortcutChildAckHandleZeroReturnsExplicitErrors` |
+| State changes of a shared folder are checked against a table, and only child work snapshots reach multisync. An acknowledgement goes to the live parent engine. | `TestShortcutRootStates_EachHasItsChangesItsWordsAndItsRunMode`, `TestValidateShortcutRootChange_RefusesWhatTheTableDoesNotHave`, `TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere` |
 | Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_AnObserverThatEndsEndsTheRun`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestLoop_DroppedObservationRescanFailureWarnsOnce`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
 | The local findings batch manages every issue type a local scan reports, held to the scanner's source by a test, so a full scan clears a finding it no longer reports (an interrupted removal's leftover the user deleted) and keeps one it reports again; while watching is unavailable the periodic fallback scan (`runFallbackScan`) hands its finding set over like a safety scan, the empty set included (R-6.4.9, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLoop_FallbackScanRecordsAndClearsFindings` |
 | A rescan that changes no committed truth schedules no replan and leaves the admitted plan dispatchable. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange` |
@@ -1461,10 +1461,9 @@ filter picks the shortcut up on the next pass.
 
 A child final drain ends by releasing its local tree (below), and when it
 completes, multisync acknowledges that completion to
-the already-running parent engine through the concrete sync-owned
-`shortcutChildAckHandle` obtained from that live engine. A zero handle is an
-error, not a no-op, so multisync cannot synthesize an acknowledgement path
-outside a live parent runner. The parent engine first persists
+the already-running parent engine (`Engine.AcknowledgeChildFinalDrain`). Without a live
+parent there is nobody to acknowledge to, and that is an error of the shared folder's
+sync, not a no-op. The parent engine first persists
 `removed_release_pending`, then removes the shared folder's folder, which the child has
 emptied, only as an empty directory (`RemoveEmptyDirNoFollow`; it never walks
 a tree it does not sync). A root that is not empty at that moment (something arrived after

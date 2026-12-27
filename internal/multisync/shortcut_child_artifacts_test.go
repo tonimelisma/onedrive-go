@@ -336,18 +336,21 @@ func TestRunOnce_CleansUpEachRemovedSharedFolderOnce(t *testing.T) {
 		publish := req.Mount.shortcutChildWorkSink()
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				return &syncengine.Report{}, publish(ctx, processSnapshot(namespaceID, children...))
+				publish(processSnapshot(namespaceID, children...))
+				return &syncengine.Report{}, nil
 			},
 			ackDrainFn: func(ctx context.Context, _ syncshortcut.ShortcutChildDrainAck) error {
 				released++
 				steps = append(steps, "release")
-				return publish(ctx, cleanupRequestSnapshot(namespaceID, asked[:released]...))
+				publish(cleanupRequestSnapshot(namespaceID, asked[:released]...))
+				return nil
 			},
 			ackCleanupFn: func(
 				ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck,
 			) error {
 				cleaned++
-				return publish(ctx, cleanupRequestSnapshot(namespaceID, asked[cleaned:]...))
+				publish(cleanupRequestSnapshot(namespaceID, asked[cleaned:]...))
+				return nil
 			},
 		}, nil
 	}

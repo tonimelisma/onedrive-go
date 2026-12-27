@@ -30,9 +30,7 @@ func (s *shortcutRoots) publishChildWork(ctx context.Context) (syncshortcut.Shor
 		return syncshortcut.ShortcutChildWorkSnapshot{}, err
 	}
 	for s.namespaceID != "" && s.sink != nil {
-		if err := s.sink(ctx, snapshot); err != nil {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: publish shortcut child work snapshot: %w", err)
-		}
+		s.sink(snapshot)
 		s.logger.Debug("shared folders to sync published",
 			slog.Int("run", len(snapshot.RunCommands)), slog.Int("clean_up", len(snapshot.CleanupCommands)))
 		stored, err := s.readChildWork(ctx)
@@ -64,22 +62,17 @@ func (s *shortcutRoots) readChildWork(ctx context.Context) (syncshortcut.Shortcu
 	return snapshot, nil
 }
 
-// ShortcutChildAckHandle is how the multisync orchestrator, on its own
-// goroutine, acknowledges a shortcut child's final drain and artifact
-// cleanup. Each acknowledgement goes to the engine's shortcut roots as they
-// are when it arrives.
-func (e *Engine) ShortcutChildAckHandle() syncshortcut.ShortcutChildAckHandle {
-	if e == nil {
-		return syncshortcut.ShortcutChildAckHandle{}
-	}
-	return syncshortcut.NewShortcutChildAckHandle(
-		func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error {
-			return e.shortcutRoots().acknowledgeChildFinalDrain(ctx, ack)
-		},
-		func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
-			return e.shortcutRoots().acknowledgeChildArtifactsPurged(ctx, ack)
-		},
-	)
+// AcknowledgeChildFinalDrain takes note that a removed shared folder's last sync is done,
+// and AcknowledgeChildArtifactsPurged that nothing of it is left. The multisync
+// orchestrator calls them on its own goroutine. Each goes to the engine's shortcut roots as
+// they are when it arrives, and what is to be done next is published as everything is.
+func (e *Engine) AcknowledgeChildFinalDrain(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error {
+	return e.shortcutRoots().acknowledgeChildFinalDrain(ctx, ack)
+}
+
+// AcknowledgeChildArtifactsPurged is described at AcknowledgeChildFinalDrain.
+func (e *Engine) AcknowledgeChildArtifactsPurged(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
+	return e.shortcutRoots().acknowledgeChildArtifactsPurged(ctx, ack)
 }
 
 func (s *shortcutRoots) acknowledgeChildFinalDrain(

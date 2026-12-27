@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,9 +23,8 @@ func TestShortcutTopology_ForwardsEmptyCompleteBatch(t *testing.T) {
 
 	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	var got []syncshortcut.ShortcutChildWorkSnapshot
-	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(publication syncshortcut.ShortcutChildWorkSnapshot) {
 		got = append(got, publication)
-		return nil
 	}
 	refreshTestFlowInputs(eng)
 
@@ -44,15 +42,14 @@ func TestShortcutTopology_PersistsParentStateBeforeHandler(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
-	eng.shortcutChildWorkSink = func(ctx context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
-		roots, err := eng.store.ListShortcutRoots(ctx)
+	eng.shortcutChildWorkSink = func(publication syncshortcut.ShortcutChildWorkSnapshot) {
+		roots, err := eng.store.ListShortcutRoots(t.Context())
 		require.NoError(t, err)
 		require.Len(t, roots, 1)
 		assert.Equal(t, "binding-1", roots[0].BindingItemID)
 		assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
 		require.Len(t, publication.RunCommands, 1)
 		assert.Equal(t, config.ChildMountID("personal:owner-example-com", roots[0].ID()), publication.RunCommands[0].ChildMountID)
-		return nil
 	}
 	refreshTestFlowInputs(eng)
 
@@ -67,9 +64,8 @@ func TestShortcutTopology_SkipsEmptyIncrementalBatch(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	eng.shortcutChildWorkSink = func(_ context.Context, _ syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(_ syncshortcut.ShortcutChildWorkSnapshot) {
 		require.FailNow(t, "empty incremental topology batch should not be applied")
-		return nil
 	}
 
 	takeShortcutTopology(t, eng, &syncshortcut.ShortcutTopologyBatch{
@@ -91,9 +87,8 @@ func TestRunOncePublishesEmptyCompleteChildChildWorkSnapshotBeforeCommittingCurs
 	}
 	eng, _ := newSharedFolderEngine(t, mock)
 	var got []syncshortcut.ShortcutChildWorkSnapshot
-	eng.shortcutChildWorkSink = func(_ context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(publication syncshortcut.ShortcutChildWorkSnapshot) {
 		got = append(got, publication)
-		return nil
 	}
 	refreshTestFlowInputs(eng)
 
@@ -107,7 +102,7 @@ func TestRunOncePublishesEmptyCompleteChildChildWorkSnapshotBeforeCommittingCurs
 }
 
 // What OneDrive says of the shortcuts is recorded before the position after it is
-// saved. A run that could not hand the shared folders' work over fails, and the next
+// saved. After a run that was stopped as it handed the shared folders' work over, the next
 // one hands it over from the record, though the change list tells of it no more.
 //
 // Validates: R-2.4.3, R-2.4.8
@@ -131,16 +126,15 @@ func TestRunOnce_ASharedFoldersWorkThatWasNotHandedOverIsHandedOverByTheNextRun(
 		},
 	}
 	eng, _ := newSharedFolderEngine(t, mock)
-	refused := errors.New("the orchestrator is gone")
-	eng.shortcutChildWorkSink = func(context.Context, syncshortcut.ShortcutChildWorkSnapshot) error { return refused }
+	stopping, stop := context.WithCancel(t.Context())
+	eng.shortcutChildWorkSink = func(syncshortcut.ShortcutChildWorkSnapshot) { stop() }
 	refreshTestFlowInputs(eng)
-	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-	require.ErrorIs(t, err, refused)
+	_, err := eng.RunOnce(stopping, syncdomain.SyncBidirectional, RunOptions{})
+	require.ErrorIs(t, err, context.Canceled)
 
 	var work syncshortcut.ShortcutChildWorkSnapshot
-	eng.shortcutChildWorkSink = func(_ context.Context, got syncshortcut.ShortcutChildWorkSnapshot) error {
+	eng.shortcutChildWorkSink = func(got syncshortcut.ShortcutChildWorkSnapshot) {
 		work = got
-		return nil
 	}
 	refreshTestFlowInputs(eng)
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})

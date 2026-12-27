@@ -1,8 +1,6 @@
 package multisync
 
 import (
-	"context"
-
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
@@ -13,9 +11,8 @@ func (o *Orchestrator) attachParentChildWorkSink(mount *mountSpec, cache *parent
 	if mount.parent == nil {
 		return
 	}
-	mount.parent.childWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
+	mount.parent.childWorkSink = func(snapshot syncshortcut.ShortcutChildWorkSnapshot) {
 		o.receiveParentChildWorkSnapshotFromParent(cache, mount, snapshot)
-		return nil
 	}
 }
 

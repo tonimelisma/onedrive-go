@@ -105,9 +105,7 @@ func TestRunOnce_AShortcutEngineThatDoesNotCloseIsNotAcknowledged(t *testing.T) 
 		}
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				if err := req.Mount.shortcutChildWorkSink()(ctx, processSnapshot(parent.CanonicalID.String(), child)); err != nil {
-					return nil, err
-				}
+				req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
 				return &syncengine.Report{}, nil
 			},
 			ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {

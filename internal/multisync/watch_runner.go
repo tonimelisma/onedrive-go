@@ -401,7 +401,7 @@ func watchParentAckers(runners map[mountID]*watchRunner) map[mountID]shortcutChi
 		if runner.mount.kind() != MountKindStandalone {
 			continue
 		}
-		if shortcutChildAckHandleIsZero(runner.parentAck) {
+		if runner.parentAck == nil {
 			continue
 		}
 		ackers[id] = runner.parentAck

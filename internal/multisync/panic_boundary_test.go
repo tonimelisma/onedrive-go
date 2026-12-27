@@ -421,9 +421,7 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 		}
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				if err := req.Mount.shortcutChildWorkSink()(ctx, processSnapshot(parent.CanonicalID.String(), child)); err != nil {
-					return nil, err
-				}
+				req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
 				return &syncengine.Report{}, nil
 			},
 		}, nil
@@ -614,9 +612,7 @@ func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 		default:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if err := req.Mount.shortcutChildWorkSink()(ctx, processSnapshot(withShortcuts.CanonicalID.String(), child)); err != nil {
-						return nil, err
-					}
+					req.Mount.shortcutChildWorkSink()(processSnapshot(withShortcuts.CanonicalID.String(), child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
