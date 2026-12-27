@@ -144,3 +144,31 @@ func TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem(t *testin
 		})
 	}
 }
+
+// Validates: R-2.4.19, R-2.4.21
+//
+// A folder deleted on OneDrive holds the folder of a shared folder, whose name sync takes
+// for a temporary file's: that is no junk to go with it, and the folder stays around it.
+func TestExecuteLocalDelete_ASharedFolderNamedLikeJunkIsNotJunk(t *testing.T) {
+	t.Parallel()
+
+	for name, at := range map[string]string{"directly in it": "a/old.tmp", "in junk in it": "a/b.tmp/old.tmp"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, syncRoot := newTestExecutorConfig(t,
+				&syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			setTestContentFilter(cfg, syncdomain.ContentFilterConfig{IgnoreJunkFiles: true})
+			require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, at), 0o700))
+			cfg.isSharedFolder = func(relPath string, _ fs.FileInfo) bool { return relPath == at }
+
+			action := StepForTest{Does: LocalDeleteForTest, Path: "a", ItemID: "item1", Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder}}
+			work := action.Work()
+			outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), work)
+
+			require.NoError(t, outcome.Err)
+			assert.True(t, work.Kept)
+			assert.DirExists(t, filepath.Join(syncRoot, at))
+		})
+	}
+}

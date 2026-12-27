@@ -70,8 +70,8 @@ sync leaves out too:
 
 | The second look | Answer |
 | --- | --- |
-| finds it where sync looks: it moved during the walk | there |
-| finds it in an ignored or excluded folder, in another shared folder or behind a link | unknown, `FolderOutOfReach` |
+| finds it where sync looks, since it moved during the walk, or in another shared folder's folder | there |
+| finds it in an ignored or excluded folder or behind a link | unknown, `FolderOutOfReach` |
 | finds a folder with its number on a disk without creation times, where neither it nor a move of this client's was | unknown, `FolderMaybeAt` |
 | finds something else where it was | unknown, `FolderReplaced` |
 | cannot read a folder, meets another or an unmounted disk, or a followed link or a recorded mount point leads nowhere | unknown, `FolderPathUnread` |
@@ -134,9 +134,11 @@ the shortcut.
 
 A shared folder whose folder is known syncs wherever that is. While its folder
 and its shortcut cannot come to one place it is `active` with the reason for the
-user (`HeldBack`): a name OneDrive refuses, a place the filters exclude, a parent
-folder that is not on OneDrive yet, a name something else has. Only one whose
-folder is not known, not made or perhaps gone waits (`Waiting`).
+user (`HeldBack`): a name OneDrive refuses, a place of its shortcut that the
+filters exclude, a parent folder that is not on OneDrive yet, a name something else
+has. One whose folder is not known, not made or perhaps gone waits (`Waiting`), and
+so does one whose folder the user moved to where the filters exclude it, wherever
+that is: it does not sync there (`TestRunOnce_ASharedFolderTheSettingsLeaveOutWaits`).
 
 ### Deleting a shared folder's folder is a delete
 
@@ -375,8 +377,22 @@ until it has another name.
 
 The engine of a shared folder leaves out the
 drive's other shared folders in the same way (`OtherSharedFolders`), by identity:
-one that the user moved into it is not uploaded to the wrong friend. The look that
-the drive's sync decides from has the shared folders and the shortcuts as entries
+one that the user moved into it is not uploaded to the wrong friend. No record of that
+engine says where such a folder is. Its scan does: the paths at which it left out a folder by
+identity and no record has them (`ScanResult.SharedFoldersAt`) are kept in the look that the plan is made from
+(`protectedRootSet.asLookedAt`), and the executor asks about the same identities before each
+write. So the plan makes nothing at a name that such a folder has here. What OneDrive has
+under that name is left for a later look (`lookGaps.blocked`): the engine cannot move the
+folder, so it looks again after a while and not at once.
+
+The one that was moved is in a known place. It syncs there, and a removed one syncs its last
+changes there and leaves. Its shortcut stays where it is, since no shortcut goes into a
+friend's folder, and `status` asks the user to move the folder back (`WaitsInAnother`). When
+the outer shared folder is removed, its folder stays around the other one until that is moved
+out or leaves, which `status` says (`Draining`), and the end of its last sync takes away
+nothing that is in the other one, not even a running download.
+
+The look that the drive's sync decides from has the shared folders and the shortcuts as entries
 that are left alone (`LookOptions.Protected`, `LookOptions.Shortcuts`), so a folder
 deleted on one side is made again there when the other side has a shared folder in
 it (R-2.4.26, [sync-decision.md](sync-decision.md)).
@@ -397,7 +413,7 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | Behavior | Evidence |
 | --- | --- |
 | The rule: named cases, and its properties over every combination of the facts, the scan's answers and the modes. | `TestNextPlaceStep`, `TestNextPlaceStep_EveryCombinationOfTheFacts` |
-| A shared folder is gone only when nothing the scan left out could hold it; otherwise it waits, `status` says why, and nothing of the friends' is uploaded as the user's own (R-2.4.22). | `TestRunOnce_ASharedFolderMovedWhereSyncDoesNotLookIsNotDeleted`, `TestRunOnce_ASharedFolderInAFolderThatCannotBeReadIsNotDeleted`, `TestRunOnce_ACopyInASharedFoldersPlaceIsNotTheUsersOwn`, `TestRunOnce_AFileInASharedFoldersPlaceIsNotTheUsersOwn`, `TestRunOnce_ADryRunChangesNothingForASharedFolder`, `TestRunOnce_ASymbolicLinkAtOrAboveASharedFoldersPlaceIsNotFollowed`, `TestRunOnce_ASharedFolderMovedDuringTheScanIsNotDeleted`, `TestRunOnce_ASharedFolderIsKnownAfterADeviceNumberChanges`, `TestSameFolder`, `TestPlanFolderSightings_WhatTheScanCouldNotReadIsKept`, `TestRunOnce_AFolderFoundWithoutCreationTimes`, `TestFolderUnsure_Sentences` |
+| A shared folder is gone only when nothing the scan left out could hold it; otherwise it waits, `status` says why, and nothing of the friends' is uploaded as the user's own (R-2.4.22). | `TestRunOnce_ASharedFolderMovedWhereItsShortcutCannotFollow`, `TestRunOnce_ASharedFolderInAFolderThatCannotBeReadIsNotDeleted`, `TestRunOnce_ACopyInASharedFoldersPlaceIsNotTheUsersOwn`, `TestRunOnce_AFileInASharedFoldersPlaceIsNotTheUsersOwn`, `TestRunOnce_ADryRunChangesNothingForASharedFolder`, `TestRunOnce_ASymbolicLinkAtOrAboveASharedFoldersPlaceIsNotFollowed`, `TestRunOnce_ASharedFolderMovedDuringTheScanIsNotDeleted`, `TestRunOnce_ASharedFolderIsKnownAfterADeviceNumberChanges`, `TestSameFolder`, `TestPlanFolderSightings_WhatTheScanCouldNotReadIsKept`, `TestRunOnce_AFolderFoundWithoutCreationTimes`, `TestFolderUnsure_Sentences` |
 | A removed shared folder nobody can find is said, and syncs its last changes once it is found (R-2.4.8). | `TestRunOnce_ARemovedSharedFolderSyncsItsLastChangesOnceItIsFound`, `TestRunOnce_ARemovedSharedFolderThatOnlyAwaitsCleanupSaysNothing` |
 | Where the shared folders are outlives a database that is lost, reset or damaged, and a rebind; without a record nothing goes to anybody new (R-2.4.19, R-2.4.22, R-2.5.10). | `TestRunOnce_AStoreMadeAnewLosesNoSharedFolder`, `TestRunOnce_WithNoRecordTheFolderAtItsPlaceIsKnownByWhatIsInIt`, `TestRunOnce_ADamagedRecordIsMadeAnew`, `TestRunOnce_CopiedFoldersUnderEachOthersNamesWait`, `TestRunOnce_NoFriendsFilesGoToAnother`, `TestRunOnce_AMovedSyncFolderTakesNoFolderByItsPath`, `TestRunOnce_ATemporaryNameIsNoPlaceOnceTheStoreIsLost`, `TestRunOnce_ARebindGivesNoSharedFolderAnothersFolder`, `TestRunOnce_ARebindTakesNoFolderByItsPath`, `TestPlanFolderSightings_NothingWasDeletedInASyncFolderBoundAnew` |
 | A record is missing, read or unreadable: what is written is read as it was, any change to the file is told, one that goes during a sync ends the pass, and one of a newer version stops the drive (R-2.5.8, R-2.5.10). | `TestSharedFoldersFile_EveryRecordThatIsWrittenIsRead`, `TestSharedFoldersFile_AnyChangeIsTold`, `TestSyncStore_ARecordThatIsLostIsNoEmptyOne`, `TestRunOnce_ARecordThatGoesDuringASyncEndsIt`, `TestRunOnce_ARecordOfANewerVersionStopsTheDrive`, `TestReadDriveStatusSnapshot_SaysThatTheRecordIsOfANewerVersion` |
@@ -418,7 +434,7 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | A folder is forgotten only once it was seen gone, also when its shortcut went away and came back meanwhile. | `TestRunOnce_ASharedFolderNotFoundWhileItsShortcutWasAwayIsStillKnown`, `TestRunOnce_ASharedFolderBehindALinkThatLeadsNowhereIsNotGone`, `TestFolderLook_AFolderMovedBehindTheLookIsNotGone`, `TestFullScan_APlaceNobodyCanReadIsNotCalledTaken` |
 | Deleting the folders here is held with the drive's own deletes (R-2.4.23, R-6.2.5), and a watch removes the shortcut in the same run. | `TestRunOnce_ShortcutsAreHeldWithTheDeletesOfAnEmptiedFolder`, `TestDecide_ShortcutsAreHeldWithTheOtherDeletes`, `TestRunOnce_AFolderIsHeldWithTheSharedFolderInIt`, `TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere`, `TestRunOnce_ASharedFolderGoesWhereADeletedOneWas` |
 | A shared folder that is not at its shortcut's place syncs where it is, and `status` says why (R-2.4.18). | `TestRunOnce_ANameThatOneDriveRefusesIsSaid`, `TestRunOnce_AShortcutInAnExcludedFolderSaysWhyItHasNoFolder`, `TestRunOnce_ASharedFolderMovedWhereSyncDoesNotLookThenRemoved`, `TestRunOnce_ARemovedFolderWaitsForATwoWaySync` |
-| One shared folder in another is not uploaded there (R-2.4.10). | `TestRunOnce_ASharedFolderInAnotherIsNotUploadedThere` |
+| One shared folder in another is not uploaded there and syncs where it is, or syncs its last changes there once it is removed; nothing is planned at the name it has there (R-2.4.10, R-2.4.8). | `TestRunOnce_ASharedFolderInAnotherIsNotUploadedThere`, `TestRunOnce_ARemovedSharedFolderInAnotherSyncsItsLastChanges`, `TestRunOnce_ASharedFolderAtANameOfAnother`, `TestRunOnce_ASharedFolderAddedAgainGetsItsOldFolder`, `TestRunOnce_ARemovedSharedFolderHoldsAnother`, `TestRunOnce_ASharedFolderInAnOwnFolderPutIntoAnother`, `TestRunOnce_TheEndOfTheOuterSharedFolderLeavesTheInnerOnesDownload`, `TestRunOnce_AFinalDrainKeepsASharedFolderNamedLikeJunk`, `TestEngine_NoPlanMakesAFolderWhereAnotherSharedFoldersIs`, `TestGapsOf`, `TestWhatNext` |
 | A shortcut that leads to another folder gets a folder of its own (R-2.4.19). | `TestRunOnce_ShortcutsThatLeadElsewhereGetFoldersOfTheirOwn`, `TestPlanShortcutRootTopology_AShortcutHasOneRecordPerSharedFolderItLedTo` |
 | A one-way sync changes only its side for a shared folder (R-2.4.26). | `TestRunOnce_AOneWaySyncChangesOnlyItsSideForASharedFolder`, `TestRunOnce_AnUploadOnlySyncMakesNoSharedFoldersFolder` |
 | What stands in the way is said in every sync mode, and the sync that ends with it left work; a wait the user asked for is none (R-2.4.26, R-6.6.28). | `TestRunOnce_ATakenPlaceIsSaidInEveryMode`, `TestRunOnce_ANameTakenOnOneDriveIsSeenByADownloadOnlySync`, `TestRunOnce_ANameOneDriveRefusesIsSaidByADownloadOnlySync`, `TestRunOnce_AWaitTheUserAskedForLeavesNoWork` |

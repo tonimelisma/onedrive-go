@@ -68,7 +68,9 @@ type fullScan struct {
 
 	// sharedFolders are the shared folders as they were when the scan started,
 	// and sharedFoldersSeen those the walk met, by record ID.
-	sharedFolders     []syncshortcut.ProtectedRoot
+	sharedFolders []syncshortcut.ProtectedRoot
+	// sharedFoldersAt is ScanResult.SharedFoldersAt.
+	sharedFoldersAt   []string
 	sharedFoldersSeen map[string]syncshortcut.FolderSighting
 }
 

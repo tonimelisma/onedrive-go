@@ -88,7 +88,7 @@ func sharedFolderSightingCases() []sharedFolderSightingCase {
 		},
 		{
 			name: "moved into another shared folder", act: move("Theirs/Docs"),
-			says: unsure(syncshortcut.FolderOutOfReach, "Theirs/Docs"),
+			says: there("Theirs/Docs"),
 		},
 		{name: "a copy in its place", act: replace(was, "folder"), says: unsure(syncshortcut.FolderReplaced, was)},
 		{
@@ -399,4 +399,42 @@ func TestFullScan_APlaceNobodyCanReadIsNotCalledTaken(t *testing.T) {
 	require.Len(t, result.SharedFolders, 1)
 	assert.Equal(t, syncshortcut.FolderPathUnread, result.SharedFolders[0].Unsure)
 	assert.Equal(t, "Shared", result.SharedFolders[0].Path)
+}
+
+// A scan says at which paths it left out a folder that nobody told it the place of: that
+// of a shared folder beside this one, and one that only may be a shared folder's. Where
+// the drive's own shared folders are, their records say.
+//
+// Validates: R-2.4.10, R-2.4.21
+func TestFullScan_SaysWhereItLeftOutAFolderNoRecordHas(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, folder := range []string{"Docs", "Box/Beside", "Maybe"} {
+		syncfixture.WriteTestFile(t, root, folder+"/report.txt", "a friend's file")
+	}
+	tree := syncfixture.MustOpenSyncTree(t, root)
+	identityOf := func(folder string) *synctree.RootIdentity {
+		identity, err := tree.FolderIdentity(folder)
+		require.NoError(t, err)
+
+		return &identity
+	}
+	maybe := identityOf("Maybe")
+	maybe.BirthTime = 0
+	obs := NewLocalObserver(&LocalObserverInputs{
+		Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
+		ProtectedRoots: func() []syncshortcut.ProtectedRoot {
+			return []syncshortcut.ProtectedRoot{
+				{BindingID: "docs", LocalPath: "Docs", OnlinePath: "Docs", Identity: identityOf("Docs")},
+				{Identity: identityOf("Box/Beside")},
+				{BindingID: "maybe", LocalPath: "Was", OnlinePath: "Was", Identity: maybe},
+			}
+		},
+	})
+
+	result, err := obs.FullScan(t.Context(), tree)
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"Box/Beside", "Maybe"}, result.SharedFoldersAt)
 }

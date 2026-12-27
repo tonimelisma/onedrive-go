@@ -12,6 +12,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -23,8 +24,19 @@ func isDisposable(name string, isDir bool) bool {
 	return syncdomain.IsBundledJunkName(name) || (!isDir && syncdomain.IsBundledJunkFileName(name))
 }
 
-func (e *Executor) IsDisposable(name string, isDir bool) bool {
-	return e.ignoreJunkFiles && isDisposable(name, isDir)
+// IsDisposable reports whether what is at relPath may go with the folder it is in: junk,
+// by its name, that sync leaves out. The folder of a shared folder never is, whatever
+// its name: another engine syncs it. One that cannot be read may be such a folder.
+func (e *Executor) IsDisposable(relPath string, isDir bool) bool {
+	if !e.ignoreJunkFiles || !isDisposable(filepath.Base(relPath), isDir) {
+		return false
+	}
+	if !isDir || e.isSharedFolder == nil {
+		return true
+	}
+	info, err := e.syncTree.Lstat(relPath)
+
+	return err == nil && !e.isSharedFolder(namekey.StoredPath(filepath.ToSlash(relPath)), info)
 }
 
 func (e *Executor) FindNonDisposable(dirPath string) string {
@@ -38,12 +50,13 @@ func findNonDisposable(tree *synctree.Root, dirPath string, isDisposable func(st
 	}
 
 	for _, entry := range entries {
-		if !isDisposable(entry.Name(), entry.IsDir()) {
+		entryPath := filepath.Join(dirPath, entry.Name())
+		if !isDisposable(entryPath, entry.IsDir()) {
 			return entry.Name()
 		}
 
 		if entry.IsDir() {
-			if sub := findNonDisposable(tree, filepath.Join(dirPath, entry.Name()), isDisposable); sub != "" {
+			if sub := findNonDisposable(tree, entryPath, isDisposable); sub != "" {
 				if sub == "." {
 					return entry.Name()
 				}
@@ -136,7 +149,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, work *StepWork, relPat
 		var blockers []string
 		for _, entry := range entries {
 			entryPath := filepath.Join(relPath, entry.Name())
-			if !e.IsDisposable(entry.Name(), entry.IsDir()) {
+			if !e.IsDisposable(entryPath, entry.IsDir()) {
 				blockers = append(blockers, entry.Name())
 			} else if entry.IsDir() {
 				if nonDisp := e.FindNonDisposable(entryPath); nonDisp != "" {

@@ -24,6 +24,7 @@ import (
 const (
 	actionChildren = "children"
 	actionDelta    = "delta"
+	actionContent  = "content"
 )
 
 const friendsCloudDate = "2026-04-03T00:00:00Z"
@@ -349,7 +350,7 @@ func (c *friendsCloud) read(w http.ResponseWriter, r *http.Request, item *friend
 			return
 		}
 		c.answer(w, http.StatusOK, c.body(item))
-	case "content":
+	case actionContent:
 		if _, err := io.WriteString(w, item.content); err != nil {
 			assert.Fail(c.t, "answer with a file", err)
 		}

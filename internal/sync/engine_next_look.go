@@ -17,9 +17,12 @@ type lookGaps struct {
 	// stands here. The pass moves the folder, and the next look finds the place
 	// free.
 	covered bool
+	// blocked: the same, and no pass of this sync moves that folder: the user put it
+	// there, or a sync beside this one empties it.
+	blocked bool
 }
 
-func (g lookGaps) any() bool { return len(g.missed) > 0 || g.covered }
+func (g lookGaps) any() bool { return len(g.missed) > 0 || g.covered || g.blocked }
 
 // passState is what a pass came to, and all that whatNext reads.
 type passState struct {
@@ -95,6 +98,7 @@ func (p *passState) logFields(runID string, next nextStep) []any {
 		slog.Bool("pass_limit_reached", p.pass >= p.maxPasses),
 		slog.Int("look_missed", len(p.gaps.missed)),
 		slog.Bool("shared_folder_covered", p.gaps.covered),
+		slog.Bool("shared_folder_blocks", p.gaps.blocked),
 		slog.Int("succeeded", p.succeeded),
 		slog.Int("superseded", p.superseded),
 		slog.Int("failed", p.left.failures()),

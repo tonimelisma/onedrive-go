@@ -30,10 +30,13 @@ func PartialOf(partialPath string) string {
 }
 
 // PartialCleanupOptions says where CleanStalePartials looks. SkipDirs are
-// rooted slash paths it leaves untouched. IncludedDirs narrows it to these
-// folders and what is in them, as sync's include filter does.
+// rooted slash paths it leaves untouched, and IsAnothers, when set, says of the
+// folder found at a stored path that another engine syncs it, whose downloads may be
+// running. IncludedDirs narrows it to these folders and what is in them, as sync's
+// include filter does.
 type PartialCleanupOptions struct {
 	SkipDirs     []string
+	IsAnothers   func(relPath string, info fs.FileInfo) bool
 	IncludedDirs []string
 }
 
@@ -68,7 +71,7 @@ func CleanStalePartials(
 		}
 
 		if d.IsDir() {
-			if shouldSkipPartialCleanupDir(relPath, skipDirs, includedDirs) {
+			if shouldSkipPartialCleanupDir(relPath, skipDirs, includedDirs) || opts.isAnothers(relPath, d) {
 				return filepath.SkipDir
 			}
 
@@ -112,6 +115,17 @@ func CleanStalePartials(
 	)
 
 	return deleted, errors.Join(failures...)
+}
+
+// isAnothers reports whether the folder d at relPath is another engine's. One that
+// cannot be read may be.
+func (o *PartialCleanupOptions) isAnothers(relPath string, d fs.DirEntry) bool {
+	if o.IsAnothers == nil || relPath == "." {
+		return false
+	}
+	info, err := d.Info()
+
+	return err != nil || o.IsAnothers(namekey.StoredPath(relPath), info)
 }
 
 func normalizePartialCleanupSkipDirs(skipDirs []string) map[string]struct{} {

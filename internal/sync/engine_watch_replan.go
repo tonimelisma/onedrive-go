@@ -50,7 +50,7 @@ func (rt *engineFlow) runSteadyStateReplan(
 
 	planStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventPlanningStarted, "", 0, replanStart)
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, localLook{goneFolders: gone, partials: localResult.Partials})
+	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, lookedAt(&localResult, gone))
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhasePlanning, planStart, rt.totalWorkers())
 	if errors.Is(err, errTransfersEnding) {
 		return true, nil

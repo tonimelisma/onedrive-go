@@ -30,9 +30,9 @@ type itemLook struct {
 // readItemLook reads the look at both sides from store, and from OneDrive
 // what its listing cannot answer.
 func (flow *engineFlow) readItemLook(
-	ctx context.Context, store *syncstore.SyncStore, goneFolders map[string]bool,
+	ctx context.Context, store *syncstore.SyncStore, local *localLook,
 ) (*itemLook, error) {
-	protected, shortcuts := flow.roots.asLookedAt(goneFolders)
+	protected, shortcuts := flow.roots.asLookedAt(local)
 	now := syncdomain.StoredTimeNano(flow.deps.now())
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
@@ -66,7 +66,7 @@ func (flow *engineFlow) readItemLook(
 				missed[syncdecide.Read{Ref: itemID}] = true
 			}
 
-			return &itemLook{known: known, seen: seen, gaps: lookGaps{missed: missed, covered: covers(protected, look)}}, nil
+			return &itemLook{known: known, seen: seen, gaps: gapsOf(missed, protected, look)}, nil
 		}
 		for _, read := range reads {
 			if _, answered := options.Answers[read]; answered { // by a read of the item by its name
@@ -134,12 +134,15 @@ func (flow *engineFlow) saveLearned(
 	return forgot, nil
 }
 
-// covers reports whether OneDrive's listing has an item of the drive's own at one
-// of the paths where the folder of a shared folder is. It cannot come here
-// before that is moved.
-func covers(kept map[string]syncstore.ProtectedPath, look *syncdecide.Look) bool {
+// gapsOf is what a look leaves open: missed, and the items of the drive's own that
+// OneDrive's listing has at a path where the folder of a shared folder is. They cannot
+// come here before that is moved.
+func gapsOf(
+	missed map[syncdecide.Read]bool, kept map[string]syncstore.ProtectedPath, look *syncdecide.Look,
+) lookGaps {
+	gaps := lookGaps{missed: missed}
 	if len(kept) == 0 {
-		return false
+		return gaps
 	}
 	entries := look[syncdecide.OneDrive].Entries
 	byRef := make(map[string]*syncdecide.Entry, len(entries))
@@ -147,14 +150,19 @@ func covers(kept map[string]syncstore.ProtectedPath, look *syncdecide.Look) bool
 		byRef[entries[i].Ref] = &entries[i]
 	}
 
-	return slices.ContainsFunc(entries, func(e syncdecide.Entry) bool {
+	for i := range entries {
+		e := &entries[i]
 		path := e.Name
 		for up, n := byRef[e.Parent], 0; up != nil && n < maxPathFolders; up, n = byRef[up.Parent], n+1 {
 			path = slashpath.Join(up.Name, path)
 		}
+		if at := kept[namekey.StoredPath(path)]; at.There && e.Facts.ID != "" {
+			gaps.covered = gaps.covered || !at.Fixed
+			gaps.blocked = gaps.blocked || at.Fixed
+		}
+	}
 
-		return e.Facts.ID != "" && kept[namekey.StoredPath(path)].There
-	})
+	return gaps
 }
 
 // notRead stands for what a direct read could not tell: something is, or was,

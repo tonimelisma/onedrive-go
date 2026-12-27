@@ -85,11 +85,17 @@ type currentObservation struct {
 }
 
 // localLook is what a look at the sync folder found that is not in the store:
-// the shared folders whose folder it found nowhere, by record ID, and the partial
-// files of downloads it met.
+// the shared folders whose folder it found nowhere, by record ID, the paths where it
+// met a shared folder's folder that no record has there, and the partial files of downloads
+// it met.
 type localLook struct {
-	goneFolders map[string]bool
-	partials    []string
+	goneFolders     map[string]bool
+	sharedFoldersAt []string
+	partials        []string
+}
+
+func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
+	return localLook{goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials}
 }
 
 // heldShortcut is the held delete of one of the deleted shortcuts.
@@ -182,7 +188,7 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 
 	flow.deps.progress(Progress{Kind: ProgressPlanning})
 
-	return localLook{goneFolders: gone, partials: result.Partials}, nil
+	return lookedAt(&result, gone), nil
 }
 
 func (flow *engineFlow) observeAndCommitRemoteCurrentState(ctx context.Context, fullReconcile bool) error {
@@ -383,7 +389,7 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 		return syncobserve.ScanResult{}, nil, err
 	}
 	scan := scanned(&seen)
-	scan.decide = flow.decideAsLookedAt(localLook{goneFolders: seen.Gone, partials: localResult.Partials})
+	scan.decide = flow.decideAsLookedAt(lookedAt(&localResult, seen.Gone))
 	shared, err := flow.placeSharedFolders(ctx, scan, seen.Changed)
 	if err != nil {
 		return syncobserve.ScanResult{}, nil, err
@@ -533,7 +539,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
 	}
 
-	return flow.readCurrentObservation(ctx, scratchStore, localLook{})
+	return flow.readCurrentObservation(ctx, scratchStore, localLook{sharedFoldersAt: localResult.SharedFoldersAt})
 }
 
 // readCurrentObservation reads from store what a plan is made from, after
@@ -547,7 +553,7 @@ func (flow *engineFlow) readCurrentObservation(
 		return nil, err
 	}
 	flow.roots.letGoOnline(deletedShortcuts)
-	items, err := flow.readItemLook(ctx, store, seen.goneFolders)
+	items, err := flow.readItemLook(ctx, store, &seen)
 	if err != nil {
 		return nil, err
 	}
