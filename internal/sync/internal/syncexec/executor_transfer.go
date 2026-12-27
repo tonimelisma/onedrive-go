@@ -42,9 +42,9 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		return e.failed(work, targetPreconditionErr, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
-	var placed os.FileInfo
+	var placed, renamed os.FileInfo
 	opts := work.download()
-	opts.Target = syncDownloadTarget{Root: e.syncTree}
+	opts.Target = syncDownloadTarget{Root: e.syncTree, renamed: &renamed}
 	opts.Progress = e.transferBytes(work)
 	opts.ReadyToPublish = func(partial string) error {
 		file, err := e.syncTree.Lstat(partial)
@@ -72,7 +72,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	return e.downloaded(work, target, placed, result)
+	return downloaded(placed, renamed, result)
 }
 
 // download is what a download of the step's file is to bring.
@@ -125,26 +125,23 @@ func (e *Executor) downloadTargetSpelling(work *StepWork) string {
 	return e.syncTree.SpellingOfParent(work.Path)
 }
 
-// downloaded is what a download put at target, the rooted spelling on disk of
-// work.Path: the file placed, as it was before it got that name. From then on
+// downloaded is what a download put in place: the file placed, as it was before
+// it got its name. From then on
 // the user can save another content there, and what stands at the path is no
 // evidence of what was downloaded. Its time is the one the filesystem holds, not
 // the one asked for, since a filesystem with coarse timestamps (FAT, SMB, some
 // FUSE mounts) rounds it, and every later scan would see a local change.
 //
-// Taking the name changes the change time, so that one is read afterwards. A save
-// since then left another time or another file, so the next scan reads what it
-// left (R-2.2.4). Unknown, the change time has the next scan read the file too.
-func (e *Executor) downloaded(work *StepWork, target string, placed os.FileInfo, result *driveops.DownloadResult) Outcome {
-	facts := syncdecide.Facts{Hash: result.LocalHash, Size: result.Size, ModTime: placed.ModTime().UnixNano()}
-	facts.Identity, facts.HasIdentity = synctree.IdentityFromFileInfo(placed)
-
-	if now, err := e.syncTree.Lstat(target); err == nil {
-		facts.ChangeTime = syncdomain.FileChangeTime(now)
-	} else {
-		e.logger.Debug("change time of the download unavailable",
-			slog.String("path", work.Path), slog.Any("error", err))
+// Taking the name changes the change time, so that one is of renamed, the file as
+// the rename left it (synctree.Root.Rename). A save since then left a later one,
+// also when it set the file's time back, so the next scan reads what it left
+// (R-2.2.4). Unknown, the change time has the next scan read the file too.
+func downloaded(placed, renamed os.FileInfo, result *driveops.DownloadResult) Outcome {
+	facts := syncdecide.Facts{
+		Hash: result.LocalHash, Size: result.Size, ModTime: placed.ModTime().UnixNano(),
+		ChangeTime: syncdomain.FileChangeTime(renamed),
 	}
+	facts.Identity, facts.HasIdentity = synctree.IdentityFromFileInfo(placed)
 
 	return Outcome{Facts: facts, Size: result.Size, SizeKnown: true}
 }
@@ -230,6 +227,14 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 // not observe; a missing parent is a stale plan, and the engine replans.
 type syncDownloadTarget struct {
 	*synctree.Root
+	// renamed takes the file as the rename to its name left it.
+	renamed *os.FileInfo
+}
+
+func (t syncDownloadTarget) Rename(oldName, newName string) (err error) {
+	*t.renamed, err = t.Root.Rename(oldName, newName)
+
+	return err //nolint:wrapcheck // synctree names both paths
 }
 
 func (t syncDownloadTarget) PrepareParent(dir string) error {

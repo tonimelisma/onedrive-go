@@ -339,11 +339,10 @@ func (r *Root) withRoot(
 	rel string,
 	errorFormat string,
 	operate func(root Handle, clean string) error,
-	more ...any,
 ) error {
 	_, err := inRoot(r, rel, errorFormat, func(root Handle, clean string) (struct{}, error) {
 		return struct{}{}, operate(root, clean)
-	}, more...)
+	})
 
 	return err
 }
@@ -766,18 +765,26 @@ func (r *Root) RemoveAll(rel string) error {
 // outside the root fails closed, which matters more here than elsewhere:
 // rename silently replaces its destination, so an escaping rename destroys
 // data the sync tree never owned.
-func (r *Root) Rename(srcRel, dstRel string) error {
+//
+// It returns the entry as the rename left it, read before the folders are
+// flushed: a flush can take long, and what is changed at dstRel meanwhile is not
+// the rename's. It is nil when the entry could not be read.
+func (r *Root) Rename(srcRel, dstRel string) (os.FileInfo, error) {
 	dstClean, err := cleanRelative(dstRel)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return r.withRoot(srcRel, "renaming %s to %s", func(root Handle, srcClean string) error {
+	return inRoot(r, srcRel, "renaming %s to %s", func(root Handle, srcClean string) (os.FileInfo, error) {
 		if err := r.ops.rename(root, srcClean, dstClean); err != nil {
-			return err
+			return nil, err
+		}
+		var left os.FileInfo
+		if info, err := root.Lstat(dstClean); err == nil {
+			left = info
 		}
 
-		return r.flushParents(root, srcClean, dstClean)
+		return left, r.flushParents(root, srcClean, dstClean)
 	}, r.nameForMessage(dstClean))
 }
 

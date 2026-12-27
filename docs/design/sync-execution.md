@@ -161,14 +161,16 @@ A step records only what was observed or proven (R-2.17.3,
 `Outcome.Facts`). A move here keeps what is known of the file: the
 precondition proved the source, and a rename preserves content, size, mtime and
 identity. The one fact a rename changes is a file's inode change time (Linux
-filesystems update it), so the executor reads it again at the destination when
+filesystems update it), so the executor records the one the rename gave it, which
+`Root.Rename` and `Root.RenameNoReplace` read before they flush the folders, when
 that entry still has the moved file's identity (`movedHere`,
-`TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`). A move on OneDrive says
+`TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`,
+`TestRunOnce_AnEditOfAFileJustMovedIsUploaded`). A move on OneDrive says
 nothing about content, so an edit waiting on either side still waits after it.
 A download records the size, time and identity its temporary file had before it
-took its name, and the change time of what stands there afterwards: the user can
-save the file from the moment it has its name, and a look at it then would record
-the save as the download
+took its name, and the change time the rename gave it: the user can save the file from the moment it has
+its name, and a look at it after the flush would record the save as the download,
+also one that kept the size and set the time back
 (`TestRunOnce_ASaveOverADownloadJustPutInPlaceIsUploaded`).
 
 Executor live-precondition rejections carry

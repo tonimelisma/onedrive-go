@@ -449,7 +449,7 @@ func (p *placement) setFolderAside(ctx context.Context, i int) error {
 	from := p.records[i].LocalPath
 	for attempt := range syncshortcut.ShortcutRootTemporaryNameAttempts {
 		to := path.Join(path.Dir(from), syncshortcut.Place{}.TemporaryPlace(attempt).Name)
-		err := p.syncTree.RenameNoReplace(p.shortcutRootOnDisk(from), filepath.FromSlash(to))
+		_, err := p.syncTree.RenameNoReplace(p.shortcutRootOnDisk(from), filepath.FromSlash(to))
 		if errors.Is(err, synctree.ErrTargetExists) {
 			continue
 		}
@@ -686,7 +686,7 @@ func (p *placement) renameFolder(from, to string) error {
 		err = p.syncTree.RenameWithTemporarySibling(p.shortcutRootOnDisk(from), filepath.FromSlash(to),
 			syncshortcut.ShortcutRootTemporaryName, syncshortcut.ShortcutRootTemporaryNameAttempts)
 	} else {
-		err = p.syncTree.RenameNoReplace(p.shortcutRootOnDisk(from), p.shortcutRootOnDisk(to))
+		_, err = p.syncTree.RenameNoReplace(p.shortcutRootOnDisk(from), p.shortcutRootOnDisk(to))
 	}
 	if err != nil {
 		return fmt.Errorf("sync: move a shared folder's folder: %w", err)
