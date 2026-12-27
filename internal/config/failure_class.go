@@ -7,11 +7,12 @@ import (
 )
 
 // ErrInvalidConfig marks a failure that lasts until somebody changes the
-// configuration or the catalog beside it: what was read is no config or
-// catalog, a value failed validation, a drive selector matched nothing, or the
-// path to read cannot be read as it stands (markFailedRead). Callers branch on it with errors.Is
-// (the CLI exits 78, EX_CONFIG, so a service manager does not restart a run
-// that would fail the same way). The wrapped error's text is unchanged.
+// configuration, or the catalog or a saved sign-in beside it: what was read is
+// no config or catalog, a value failed validation, a drive selector matched
+// nothing, or the path to read cannot be read as it stands (MarkFailedRead).
+// Callers branch on it with errors.Is (the CLI exits 78, EX_CONFIG, so a
+// service manager does not restart a run that would fail the same way). The
+// wrapped error's text is unchanged.
 var ErrInvalidConfig = errors.New("invalid configuration")
 
 // invalidConfigError tags err as ErrInvalidConfig without changing its text
@@ -26,13 +27,13 @@ func (e *invalidConfigError) Unwrap() error { return e.err }
 
 func (e *invalidConfigError) Is(target error) bool { return target == ErrInvalidConfig }
 
-// markFailedRead judges a config file, a catalog or a sync folder that could
-// not be read or looked at. An answer about the path itself lasts until somebody
+// MarkFailedRead judges a config file, a catalog, a saved sign-in or a sync folder that
+// could not be read or looked at. An answer about the path itself lasts until somebody
 // changes it, so it is ErrInvalidConfig: the right is denied, something else stands
 // there or on the way, a link leads back to itself, or no file can have that name.
 // Every other failure (a failing disk, no free file handle) says nothing about the
 // path or the content, and the next read may succeed.
-func markFailedRead(err error) error {
+func MarkFailedRead(err error) error {
 	errno, _ := errors.AsType[syscall.Errno](err)
 	switch {
 	case errors.Is(err, fs.ErrPermission),
