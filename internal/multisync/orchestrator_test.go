@@ -2804,6 +2804,28 @@ func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts
 	synctest.StopWatch(t, cancel, done)
 }
 
+// The status answer of a running watch says why a drive did not start for as long as it
+// does not run: nothing else tells status, since the drive's state database holds only
+// what the last sync that ran recorded.
+//
+// Validates: R-2.3.3, R-2.9.1
+func TestOrchestrator_ControlStatus_NamesADriveThatDidNotStartUntilItDoes(t *testing.T) {
+	rd := testStandaloneMount(t, "personal:full-example-com", "Full")
+	orch := NewOrchestrator(testOrchestratorConfigWithPath(t, writeTestConfig(t, rd.CanonicalID), rd))
+	id := testStandaloneMountIdentity(rd.CanonicalID)
+	orch.cfg.DescribeStartFailure = func(result *MountStartupResult) synccontrol.StartFailure {
+		return synccontrol.StartFailure{Cause: result.Err.Error(), Action: "Free some space."}
+	}
+
+	failed := MountStartupResult{Identity: id, Status: MountStartupFatal, Err: errors.New("the local disk is full")}
+	orch.emitStartWarning([]MountStartupResult{failed})
+	assert.Equal(t, map[string]synccontrol.StartFailure{id.MountID: {Cause: "the local disk is full", Action: "Free some space."}},
+		orch.controlStatus(synccontrol.OwnerModeWatch).StartFailures)
+
+	orch.emitStartWarning([]MountStartupResult{{Identity: id, Status: MountStartupRunnable}})
+	assert.Empty(t, orch.controlStatus(synccontrol.OwnerModeWatch).StartFailures)
+}
+
 //stress:repeat
 func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:reset-example-com", "Reset")
