@@ -299,11 +299,7 @@ func (flow *engineFlow) buildPlan(
 	ctx context.Context, mode syncdomain.SyncMode, opts RunOptions, observation *currentObservation,
 ) (*runtimePlan, error) {
 	start := flow.deps.now()
-	approved, err := flow.approvedHeldDeletes(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	policy, err := flow.itemPolicy(ctx, approved, observation)
+	policy, err := flow.itemPolicy(ctx, observation)
 	if err != nil {
 		return nil, err
 	}
@@ -311,11 +307,11 @@ func (flow *engineFlow) buildPlan(
 	if err != nil {
 		return nil, fmt.Errorf("sync: deciding: %w", err)
 	}
+	flow.approved = decision.Approved
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, nil)
 	if endingErr := flow.resumeRunning(steps); endingErr != nil {
 		return nil, endingErr
 	}
-	flow.confirmedHeldDeletes = nil // this plan carries them out
 	forecast, err := flow.forecastPlan(ctx, observation, decision, mode, opts)
 	if err != nil {
 		return nil, err
@@ -332,11 +328,6 @@ func (flow *engineFlow) buildPlan(
 		if observation.items.known.Releasing && !opts.ReleaseLocalTree { // the folder is shared again
 			if err = flow.deps.store.EndRelease(ctx); err != nil {
 				return nil, fmt.Errorf("sync: ending the release of the local tree: %w", err)
-			}
-		}
-		if len(approved) > 0 {
-			if err = flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(approved)); err != nil {
-				return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)
 			}
 		}
 	}
@@ -388,11 +379,8 @@ func (flow *engineFlow) resumeRunning(steps *stepWork) (err error) {
 	return err
 }
 
-// itemPolicy is what a decision needs besides the look. approved are the deletes the
-// user confirmed.
-func (flow *engineFlow) itemPolicy(
-	ctx context.Context, approved []syncdomain.HeldDelete, observation *currentObservation,
-) (*syncdecide.Policy, error) {
+// itemPolicy is what a decision needs besides the look.
+func (flow *engineFlow) itemPolicy(ctx context.Context, observation *currentObservation) (*syncdecide.Policy, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
 	}
@@ -405,7 +393,7 @@ func (flow *engineFlow) itemPolicy(
 		return nil, fmt.Errorf("sync: reading the recorded mount points the hold guards: %w", err)
 	}
 	policy := &syncdecide.Policy{
-		Approved: map[syncdecide.ItemDelete]bool{}, MountPoints: map[syncdecide.Key]bool{},
+		Approved: flow.approved, MountPoints: map[syncdecide.Key]bool{},
 		Now: flow.deps.now(), SharedFolders: observation.sharedFolders,
 	}
 	for i := range observation.deletedShortcuts {
@@ -417,9 +405,6 @@ func (flow *engineFlow) itemPolicy(
 	policy.RecentDeletes[syncdecide.Here] = recent[syncdomain.DeleteSafetySideLocal]
 	policy.RecentDeletes[syncdecide.OneDrive] = recent[syncdomain.DeleteSafetySideRemote]
 
-	for i := range approved {
-		policy.Approved[syncdecide.ItemDelete{ID: approved[i].ItemID, From: decideSide(approved[i].Side)}] = true
-	}
 	if len(boundaries) == 0 {
 		return policy, nil
 	}

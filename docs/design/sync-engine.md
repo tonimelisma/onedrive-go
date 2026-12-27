@@ -1338,21 +1338,26 @@ The loop checks the confirmation against the held set the store records now
 (`acceptHeldDeleteConfirmation`). Only exactly that set is taken: a set that
 changed since it was shown (a delete held or released after the user looked)
 is `ErrHeldDeletesChanged`, and a drive holding none is `ErrNoHeldDeletes`;
-neither keeps anything. A taken set is kept on the flow
-(`confirmedHeldDeletes`, owned by the loop goroutine) and a replan is asked
-for; the next plan that stands takes it once (`approvedHeldDeletes`) as the approved set
-of the delete-safety hold, exactly as a one-shot `--confirm-deletes` approves
-the recorded set, so deletes held after the confirmation are judged by the
-hold again. A replan that is given up before that, because it failed or because it
-met a transfer that has to end first, leaves the confirmation for the next one
-(`TestRunWatch_AConfirmationOutlivesALookThatEndsATransfer`); a plan that fails
-after taking it has released nothing, and the deletes stay held until the user
-confirms again.
+neither approves anything. A taken set is approved delete by delete
+(`engineFlow.approve`), by OneDrive's ID of the item and the side, exactly as a
+one-shot `--confirm-deletes` approves the recorded set before its first pass, and
+a replan is asked for.
+
+An approval is a fact about one delete and not about a plan. Each decision
+returns those that are still to be done (`Decision.Approved`), and the run goes on
+with them. So a plan that fails, is replaced before its steps ran, or has a step that
+fails leaves the rest approved for the next one
+(`TestRunWatch_AConfirmationOutlivesALookThatEndsATransfer`). An approval ends when
+the delete is done, when the item is back on the side it was gone from, or when it is
+gone from both; another item at the same path has another ID. It ends with the
+run too: files can come back and go again while nothing looks, and the hold judges
+what is left at the next start. A delete that was held later is never among them.
 
 | Behavior | Evidence |
 | --- | --- |
 | The next plan releases exactly the confirmed set; deletes made after the user looked are held again; a confirmation of a set no longer held is refused and releases nothing. | `TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames` |
-| The watch loop takes only the held set recorded now, asks for a replan only then, and the plan after the one that released it releases nothing. | `TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet` |
+| The watch loop takes only the held set recorded now, and asks for a replan only then. | `TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet` |
+| A confirmed delete stays confirmed through plans that did not run it, and is held again when its item was back meanwhile. | `TestHeldDeleteConfirmation_StaysWithEachDeleteUntilItIsDoneOrNoLongerWanted` |
 | A confirmation no running watch takes is refused. | `TestEngine_ConfirmHeldDeletes_WithoutARunningWatchIsNotTaken` |
 | A confirmation names exactly one held set, whatever the order of its deletes, and its written form reads back as itself. | `TestConfirmationOf_NamesExactlyTheHeldSet` |
 

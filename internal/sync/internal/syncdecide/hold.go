@@ -76,7 +76,9 @@ func (d *decider) shortcutsOn(on Side) (shortcuts []Shortcut) {
 		return nil
 	}
 	for _, shortcut := range d.policy.Shortcuts {
-		if !d.policy.Approved[ItemDelete{ID: shortcut.ID, From: OneDrive}] {
+		if at := (ItemDelete{ID: shortcut.ID, From: OneDrive}); d.policy.Approved[at] {
+			d.Approved[at] = true
+		} else {
 			shortcuts = append(shortcuts, shortcut)
 		}
 	}
@@ -118,8 +120,12 @@ func (d *decider) holdShortcuts(shortcuts []Shortcut, reason syncdomain.DeleteSa
 func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 	kept := d.keptForShared(on)
 	for _, x := range d.rows {
-		if x.Sides[on.Other()].Presence != Gone || x.Sides[on].Presence != Has ||
-			d.policy.Approved[x.deleteOn(on)] {
+		if x.Sides[on.Other()].Presence != Gone || x.Sides[on].Presence != Has {
+			continue
+		}
+		if at := x.deleteOn(on); d.policy.Approved[at] {
+			d.Approved[at] = true
+
 			continue
 		}
 		if on == Here && x.Sides[OneDrive].Facts.ID == "" || on == OneDrive && x.leftAlone[OneDrive] {
