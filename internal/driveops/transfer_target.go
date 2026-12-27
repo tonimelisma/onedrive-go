@@ -44,10 +44,10 @@ type localTarget struct {
 	syncDir func(dir string) error
 }
 
-// LocalTarget returns the TargetFS for arbitrary local paths (CLI get). It
+// newLocalTarget returns the TargetFS for arbitrary local paths (CLI get). It
 // creates a missing parent directory as a folder in the user's tree:
 // localpath.UserTreeDirPerm, 0777 minus the umask (R-5.10.2).
-func LocalTarget() TargetFS { return localTarget{syncDir: localpath.SyncDir} }
+func newLocalTarget() TargetFS { return localTarget{syncDir: localpath.SyncDir} }
 
 func (localTarget) PrepareParent(dir string) error {
 	return localpath.MkdirAll(dir, localpath.UserTreeDirPerm) //nolint:wrapcheck // localpath already names the path
