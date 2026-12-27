@@ -568,3 +568,66 @@ func TestEngine_ASharedFoldersStoreStartsAnewInAnotherFolder(t *testing.T) {
 		})
 	}
 }
+
+// A sync folder that cannot be read now, for want of a file handle or a right or on a
+// failing disk, has shown nothing of itself. The start fails with that reason, and says
+// neither that the folder is missing nor how to take another one.
+//
+// Validates: R-6.2.12
+func TestNewEngine_ASyncFolderThatCannotBeReadIsNotCalledAnother(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder without rights")
+	}
+
+	remote := seedRootSafetyRemote(t)
+	paths := newRootSafetyPaths(t)
+	eng, err := openRootSafetyEngine(t, paths, remote.client(t))
+	require.NoError(t, err)
+	runScenarioPass(t, eng)
+	closeRootSafetyEngine(t, eng)
+	require.NoError(t, os.Chmod(paths.syncRoot, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(paths.syncRoot, 0o700)) }) //nolint:gosec // a folder has to be entered
+
+	_, err = openRootSafetyEngine(t, paths, remote.client(t))
+
+	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+	require.ErrorIs(t, err, os.ErrPermission)
+	assert.NotContains(t, err.Error(), "missing")
+	assert.NotContains(t, err.Error(), "rebind-root")
+}
+
+// The marker that tells the sync folder cannot be read. That is no missing marker: the
+// folder is not refused as another, and the sync state of a shared folder is not
+// thrown away.
+//
+// Validates: R-6.2.12, R-2.5.9
+func TestResolveExpectedSyncRoot_AMarkerThatCannotBeReadSaysNothing(t *testing.T) {
+	t.Parallel()
+
+	for name, isShared := range map[string]bool{"the user's drive": false, "a shared folder": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			paths := newRootSafetyPaths(t)
+			eng, err := openRootSafetyEngine(t, paths, seedRootSafetyRemote(t).client(t))
+			require.NoError(t, err)
+			runScenarioPass(t, eng)
+			tree := syncfixture.MustOpenSyncTree(t, paths.syncRoot)
+			var issued *synctree.RootIdentity
+			if isShared {
+				identity, identityErr := tree.FolderIdentity(".")
+				require.NoError(t, identityErr)
+				issued = &identity
+			}
+
+			_, err = resolveExpectedSyncRoot(t.Context(), eng.store, tree.WithUnreadableRootMarkForTest(unix.EIO), issued)
+
+			require.ErrorIs(t, err, unix.EIO)
+			require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+			require.NotErrorIs(t, err, errStoreOfAnotherFolder)
+			assert.NotContains(t, err.Error(), "rebind-root")
+			closeRootSafetyEngine(t, eng)
+		})
+	}
+}

@@ -106,6 +106,18 @@ func TestMarkRoot_FilesystemWithoutXattrsFallsBack(t *testing.T) {
 }
 
 // Validates: R-6.2.12
+func TestRootIdentity_AMarkerThatCannotBeReadIsNotAMissingOne(t *testing.T) {
+	t.Parallel()
+
+	root, err := Open(t.TempDir())
+	require.NoError(t, err)
+
+	_, err = root.WithUnreadableRootMarkForTest(unix.EIO).RootIdentity()
+
+	require.ErrorIs(t, err, unix.EIO)
+}
+
+// Validates: R-6.2.12
 func TestMarkRoot_TokenThatDoesNotReadBackIsUnsupported(t *testing.T) {
 	t.Parallel()
 

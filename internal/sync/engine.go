@@ -129,8 +129,8 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	}
 	logEngineOpening(cfg)
 
-	if !syncobserve.SyncRootExists(cfg.SyncRoot) {
-		return nil, fmt.Errorf("%w: %s is missing or is not a folder", syncdomain.ErrMountRootUnavailable, cfg.SyncRoot)
+	if err := syncobserve.CheckSyncRoot(cfg.SyncRoot); err != nil {
+		return nil, err
 	}
 
 	// The folder and store locks come first and go last (engine_locks.go): a

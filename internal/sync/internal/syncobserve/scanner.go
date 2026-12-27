@@ -25,8 +25,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -212,11 +214,8 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 	// Guard: abort if the sync root directory does not exist. Without this,
 	// WalkDir silently succeeds with no rows (walkFn's skipEntry returns
 	// filepath.SkipDir for the root error, so WalkDir returns nil).
-	if !SyncRootExists(syncRoot) {
-		// Debug: the returned error is reported once by the caller.
-		o.logger.Debug("sync root missing, aborting scan",
-			slog.String("sync_root", syncRoot))
-		return errSyncRootMissing
+	if err := CheckSyncRoot(syncRoot); err != nil {
+		return err // reported once by the caller
 	}
 	if err := o.expectedRoot.Validate(tree); err != nil {
 		o.logger.Debug("sync root identity changed, aborting scan",
@@ -669,15 +668,19 @@ func dirEntryKind(d fs.DirEntry) syncdomain.ObservedKind {
 // Filtering and validation helpers
 // ---------------------------------------------------------------------------
 
-// SyncRootExists returns true if the sync root directory exists and is a directory.
-func SyncRootExists(syncRoot string) bool {
-	tree, err := synctree.Open(syncRoot)
-	if err != nil {
-		return false
+// CheckSyncRoot returns nil when syncRoot is a folder, and an error wrapping
+// ErrMountRootUnavailable otherwise. Only a look that found no folder there says that it
+// is missing; a look that failed says why.
+func CheckSyncRoot(syncRoot string) error {
+	info, err := localpath.Stat(syncRoot)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR), err == nil && !info.IsDir():
+		return fmt.Errorf("%w: %s is missing or is not a folder", syncdomain.ErrMountRootUnavailable, syncRoot)
+	case err != nil:
+		return fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
 
-	info, err := tree.Stat(".")
-	return err == nil && info.IsDir()
+	return nil
 }
 
 // skipEntry returns filepath.SkipDir for directories (to skip the subtree)
@@ -689,7 +692,3 @@ func skipEntry(d fs.DirEntry) error {
 
 	return nil
 }
-
-// errSyncRootMissing is returned when the sync root directory does not exist
-// or is not a directory.
-var errSyncRootMissing = errors.New("sync folder does not exist")

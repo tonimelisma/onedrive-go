@@ -1347,60 +1347,6 @@ func TestFullScan_HashFailureModifyStillEmitsEvent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Sync root deletion detection
-// ---------------------------------------------------------------------------
-
-// Validates: R-6.2.13
-func TestSyncRootExists(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		setup func(t *testing.T) string
-		want  bool
-	}{
-		{
-			name: "existing directory",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return t.TempDir()
-			},
-			want: true,
-		},
-		{
-			name: "nonexistent path",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				return filepath.Join(t.TempDir(), "does-not-exist")
-			},
-			want: false,
-		},
-		{
-			name: "file not directory",
-			setup: func(t *testing.T) string {
-				t.Helper()
-				dir := t.TempDir()
-				p := filepath.Join(dir, "afile")
-				require.NoError(t, os.WriteFile(p, []byte("x"), 0o600))
-				return p
-			},
-			want: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			p := tt.setup(t)
-			got := SyncRootExists(p)
-
-			assert.Equal(t, tt.want, got, "SyncRootExists(%q)", p)
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Path too long (observation filter)
 // ---------------------------------------------------------------------------
 
