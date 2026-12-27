@@ -248,9 +248,9 @@ file in between refuses it and both versions are kept
 
 A 409 on the create is resolved, not retried as is (`resolveCreateConflict`).
 The children that hold the name come from one read of the name
-(`childrenHoldingName`: `GetChildByName`, as OneDrive holds one item per
+(`graph.SeekChild`: `GetChildByName`, as OneDrive holds one item per
 name), and from the folder's listing only when that read cannot settle it
-(`graph.ReadCannotSettleName`: not found, as the path route can lag behind the
+(not found, as the path route can lag behind the
 listing, not addressable, or 400), read a page at a time up to the page that
 holds the name as spelled (`graph.NameSeek`), so a refused create costs one
 request instead of every page of a large folder (R-6.7.37,

@@ -165,11 +165,10 @@ func createOutcomeUnknown(err error) bool {
 	return graphErr.StatusCode >= http.StatusInternalServerError || graphErr.StatusCode == http.StatusRequestTimeout
 }
 
-// readCreatedFileByName finds a file the create answered without an item: one
-// read of its name (GetChildByName), and its folder's listing only when that
-// read cannot settle the name (ReadCannotSettleName), a page at a time up to
-// the page that holds it (listedChildNamed). A folder of the name is not the
-// created file.
+// readCreatedFileByName finds a file the create answered without an item: what
+// its folder holds under the name (SeekChild). A folder of the name is not the
+// created file, and of several items none of which is spelled as asked none is
+// taken for it.
 // The create itself succeeded, so every failure here wraps
 // ErrCreateOutcomeUnknown: the file exists and the caller has no ID for it.
 // A file the folder does not show yet is that failure too, and never
@@ -177,20 +176,12 @@ func createOutcomeUnknown(err error) bool {
 // answers that error by looking the name up and checking the file against the
 // content, which fails an empty file as a bad upload and loses the mark.
 func (c *Client) readCreatedFileByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
-	item, err := c.GetChildByName(ctx, driveID, parentID, name)
-	ambiguous := false
-	if err != nil && ReadCannotSettleName(err) {
-		c.logger.Debug("reading the name did not settle it, listing its folder",
-			slog.String("parent_id", parentID),
-			slog.String("name", name),
-			slog.Any("error", err),
-		)
-		item, ambiguous, err = c.listedChildNamed(ctx, driveID, parentID, name)
-	}
+	seek, err := SeekChild(ctx, c, driveID, parentID, name)
 	if err != nil {
 		return nil, fmt.Errorf("graph: reading back created file %q: %w: %w", name, ErrCreateOutcomeUnknown, err)
 	}
-	if ambiguous {
+	item, match := seek.Match()
+	if match.Ambiguous {
 		return nil, fmt.Errorf("graph: reading back created file %q: its folder holds more than one item of that name: %w",
 			name, ErrCreateOutcomeUnknown)
 	}
@@ -200,30 +191,6 @@ func (c *Client) readCreatedFileByName(ctx context.Context, driveID driveid.ID, 
 	c.logItem("created file", item)
 
 	return item, nil
-}
-
-// ReadCannotSettleName reports whether a failed GetChildByName leaves the
-// name to its folder's listing: the read found nothing (the path route can
-// lag behind the listing), the route cannot carry the name, or Graph answered
-// 400 (measured for a child named $value, which the listing holds). Every
-// lookup of one name that falls back to a listing asks it here.
-func ReadCannotSettleName(err error) bool {
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrNameNotPathAddressable) || errors.Is(err, ErrBadRequest)
-}
-
-// listedChildNamed is the child of the folder parentID that holds name, read
-// a page at a time and no further than the page that holds it as spelled
-// (NameSeek), or nil when no page holds it. ambiguous reports that more than
-// one child holds a name OneDrive treats as the same and none is spelled as
-// asked: none of them is taken for the created file.
-func (c *Client) listedChildNamed(ctx context.Context, driveID driveid.ID, parentID, name string) (item *Item, ambiguous bool, err error) {
-	seek := NewNameSeek(name)
-	if err := c.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
-		return nil, false, err
-	}
-	found, match := seek.Match()
-
-	return found, match.Ambiguous, nil
 }
 
 // CreatedFunc is called after a new file's empty item exists and before any
