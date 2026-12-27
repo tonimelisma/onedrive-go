@@ -33,6 +33,12 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx := t.Context()
+	folder := syncdecide.Item{Key: 9, Type: syncdomain.ItemTypeFolder}
+	for side := range folder.Sides {
+		folder.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "docs"}}
+	}
+	folder.Sides[syncdecide.OneDrive].Facts.ID = "folder-docs"
+	require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&folder}}))
 	for key, create := range []struct {
 		syncdomain.PendingCreate
 
@@ -44,11 +50,11 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 	} {
 		item := syncdecide.Item{Key: syncdecide.Key(key + 1), Type: syncdomain.ItemTypeFile}
 		item.Sides[syncdecide.Here] = syncdecide.Held{
-			Presence: syncdecide.Has, Place: syncdecide.Place{Name: create.Path}, Version: 1, Facts: syncdecide.Facts{Hash: "h", Size: 5},
+			Presence: syncdecide.Has, Place: syncdecide.Place{Parent: folder.Key, Name: create.Path}, Version: 1, Facts: syncdecide.Facts{Hash: "h", Size: 5},
 		}
 		require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 		step := &syncdecide.Step{
-			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: create.Path}, Version: 1,
+			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Parent: folder.Key, Name: create.Path}, Version: 1,
 		}
 		note := noteOf(step, &syncdecide.Facts{ID: create.ItemID, Hash: "h", Size: 5}, 1)
 		note.Claimed = create.claimed
@@ -58,6 +64,5 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 	creates, err := listUnfinishedMakes(ctx, store.db)
 	require.NoError(t, err)
 	require.Len(t, creates, 1)
-	assert.Equal(t, "named", creates[0].ItemID)
-	assert.Equal(t, "named.txt", creates[0].Path)
+	assert.Equal(t, syncdomain.PendingCreate{Path: "docs/named.txt", ItemID: "named", ParentID: "folder-docs"}, creates[0])
 }

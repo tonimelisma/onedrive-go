@@ -85,7 +85,7 @@ func (w *StepWork) stillIs(item *graph.Item, op string) error {
 	if differs := w.differsThere(item); differs != "" {
 		return stalePreconditionError("%s remote item %s changed since planning: %s", op, w.ItemID(), differs)
 	}
-	if name := w.there().On().Name; !sitsAt(item, name, w.In) {
+	if name := w.there().On().Name; !item.SitsAt(graph.Place{ParentID: w.In, Name: name}) {
 		return stalePreconditionError("%s remote item %s is no longer %s where it was", op, w.ItemID(), name)
 	}
 
@@ -107,7 +107,8 @@ func (w *StepWork) movedThere(item *graph.Item) bool {
 	moved := *item
 	moved.ETag = ""
 
-	return item.Name != "" && parentKnown && w.Into != "" && sitsAt(item, slashpath.Base(w.Path), w.Into) && w.differsThere(&moved) == ""
+	return item.Name != "" && parentKnown && w.Into != "" &&
+		item.SitsAt(graph.Place{ParentID: w.Into, Name: slashpath.Base(w.Path)}) && w.differsThere(&moved) == ""
 }
 
 // differsThere names the first fact the live item no longer shares with the one
@@ -145,21 +146,6 @@ func differ[T comparable](a, b T) bool {
 	var unknown T
 
 	return a != unknown && b != unknown && a != b
-}
-
-// sitsAt reports whether a live item has name in the folder parentID. Names
-// compare in NFC, so a remote NFD spelling (L-04) is no other name. The drive
-// root's alias GraphRootID names no item, so there parentReference.path
-// decides. What the answer leaves out differs from nothing.
-func sitsAt(item *graph.Item, name, parentID string) bool {
-	if item.Name != "" && namekey.Stored(item.Name) != namekey.Stored(name) {
-		return false
-	}
-	if parentID == GraphRootID {
-		return !item.ParentPathKnown || item.ParentPath == ""
-	}
-
-	return !differ(item.ParentID, parentID)
 }
 
 // remoteParentGone turns the not-found answer of a create or a move into the

@@ -525,7 +525,7 @@ func (e *Executor) resolveCreateConflict(
 	case createConflictRival:
 		return nil, false, &RemoteNameTakenError{localName: name, remoteName: child.Name, err: conflictErr}
 	case createConflictWanted:
-		if priorIntent && isEmptyLiveFile(child) {
+		if priorIntent && child.IsEmptyFile() {
 			return e.claimLostCreate(ctx, work, driveID, parentID, source, localPath, child, conflictErr)
 		}
 
@@ -641,10 +641,8 @@ func classifyCreateConflict(children []graph.Item, name string) (*graph.Item, cr
 // finishIntoPlaceholder uploads action's content into the empty item itemID,
 // conditional on the eTag it reads now (not the creation eTag, which a
 // canceled upload session moves). finished is false, and nothing was sent,
-// when the item is gone, is no longer an empty live file (isEmptyLiveFile: a
-// folder, a deleted item or a package of size 0 is no placeholder of this
-// client's), or is no longer where this create puts the file
-// (sitsAt): renamed or moved online before observation took
+// when the item is gone or is no longer the create's
+// (graph.Item.IsUnfilledCreate): renamed or moved online before observation took
 // its record along, it would receive the user's file under another name or
 // in another folder. A read that fails otherwise is that read's failure,
 // classified by its own answer like every read made while resolving the 409,
@@ -664,7 +662,7 @@ func (e *Executor) finishIntoPlaceholder(
 	case getErr != nil:
 		return nil, true, fmt.Errorf("resolving the refused create of %s: reading its placeholder %s: %w",
 			work.Path, itemID, getErr)
-	case !isEmptyLiveFile(item), !sitsAt(item, filepath.Base(work.Path), parentID):
+	case !item.IsUnfilledCreate(graph.Place{ParentID: parentID, Name: filepath.Base(work.Path)}):
 		e.logger.Debug("placeholder of an earlier create now holds content or sits elsewhere",
 			slog.String("path", work.Path), slog.String("item_id", itemID),
 			slog.String("name", item.Name), slog.Int64("size", item.Size))
@@ -711,14 +709,6 @@ func (e *Executor) claimLostCreate(
 	}
 
 	return nil, false, conflictErr
-}
-
-// isEmptyLiveFile reports whether item, as listed, is a plain file holding no
-// bytes: the only thing a create whose answer was lost can have left. The
-// negative size Graph sometimes reports (R-2.4.16) is unknown, not empty.
-func isEmptyLiveFile(item *graph.Item) bool {
-	return item.ID != "" && !item.IsDeleted && !item.IsFolder && !item.IsRoot &&
-		!item.IsPackage && !item.IsBundle && !item.TypeFacetMissing && item.Size == 0
 }
 
 // RemoteNameTakenError is a create refused because OneDrive already holds a

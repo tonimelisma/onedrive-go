@@ -530,7 +530,8 @@ func TestRemoveEmptyItem(t *testing.T) {
 			srv := newSessionUploadServer(t, tc.rec, http.StatusOK)
 			defer srv.Close()
 
-			removed, err := newTestClient(t, srv.URL).RemoveEmptyItem(t.Context(), driveid.New("d"), "small-item")
+			removed, err := newTestClient(t, srv.URL).RemoveEmptyItem(
+				t.Context(), driveid.New("d"), "small-item", Place{ParentID: "folder", Name: "small.txt"})
 
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
@@ -542,6 +543,35 @@ func TestRemoveEmptyItem(t *testing.T) {
 			assert.Equal(t, tc.wantDeletes, tc.rec.deleteIfMatch)
 			assert.Equal(t, tc.wantReads, tc.rec.reads)
 			assert.Empty(t, tc.rec.other)
+		})
+	}
+}
+
+// Validates: R-5.6.14
+func TestRemoveEmptyItem_LeavesWhatSomebodyRenamedOrMoved(t *testing.T) {
+	for name, tc := range map[string]struct {
+		readBacks   []createdItemReadBack
+		wantDeletes []string
+	}{
+		"renamed": {readBacks: []createdItemReadBack{{etag: `"renamed"`, name: "theirs.txt"}}},
+		"moved":   {readBacks: []createdItemReadBack{{etag: `"moved"`, parentID: "elsewhere"}}},
+		"renamed after a refused delete": {
+			readBacks:   []createdItemReadBack{{etag: `"read-1"`}, {etag: `"read-2"`, name: "theirs.txt"}},
+			wantDeletes: []string{`"read-1"`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := &sessionUploadRecorder{readBacks: tc.readBacks, deleteStatuses: []int{http.StatusPreconditionFailed}}
+			srv := newSessionUploadServer(t, rec, http.StatusOK)
+			defer srv.Close()
+
+			removed, err := newTestClient(t, srv.URL).RemoveEmptyItem(
+				t.Context(), driveid.New("d"), "small-item", Place{ParentID: "folder", Name: "small.txt"})
+
+			require.NoError(t, err)
+			assert.False(t, removed)
+			assert.Equal(t, tc.wantDeletes, rec.deleteIfMatch)
+			assert.Equal(t, len(tc.readBacks), rec.reads)
 		})
 	}
 }

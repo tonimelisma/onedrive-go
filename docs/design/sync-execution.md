@@ -270,7 +270,8 @@ resolved:
 - into our own placeholder from an interrupted attempt: upload by ID with
   If-Match on the eTag just read while it is still an empty live file (a
   folder, a deleted item or a package of size 0 is none) at the create's own
-  path: the name in NFC, under the create's parent (`sitsAt`;
+  path: the name in NFC, under the create's parent (`graph.Item.IsUnfilledCreate`,
+  the one rule for what is still a create's own, by which every removal goes too;
   the drive root's alias `root` names no item, so an item read back for a
   create there is placed by its parent path, and only a location known to be
   elsewhere refuses it). An item renamed or moved online before observation
@@ -446,7 +447,7 @@ It is one question for every operation: does the live item still equal what the
 step was decided from? The step carries those facts once
 (`syncdecide.Step`, `Before` and `Source`) and no operation has a copy of its
 own. `stillThere` asks it of OneDrive (`differsThere` for type, drive and
-content, where a folder that became a notebook is of another type, `sitsAt` for the name and the parent folder's ID), `differsHere` and
+content, where a folder that became a notebook is of another type, `graph.Item.SitsAt` for the name and the parent folder's ID), `differsHere` and
 `otherFile` of the entry here. A fact that either side lacks differs from
 nothing. Two operations have a second answer that lets them go on: a move that
 is already done (`movedThere`), and a delete whose place another entry has

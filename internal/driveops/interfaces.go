@@ -50,7 +50,7 @@ type Uploader interface {
 	// the item and deletes it only while it is still empty, conditional on
 	// the eTag just read, and reads again when that eTag moved in between (a
 	// bounded number of times). removed is true when the item is gone.
-	RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID string) (removed bool, err error)
+	RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID string, at graph.Place) (removed bool, err error)
 
 	uploadSessions
 	itemReader

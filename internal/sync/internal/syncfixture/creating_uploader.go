@@ -52,7 +52,7 @@ func (u *CreatingTestUploader) ListChildrenPages(context.Context, driveid.ID, st
 	return errors.New("a create's outcome is looked up by its item ID, never by listing its folder")
 }
 
-func (u *CreatingTestUploader) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string) (bool, error) {
+func (u *CreatingTestUploader) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string, _ graph.Place) (bool, error) {
 	u.removedEmpty = append(u.removedEmpty, itemID)
 	return true, nil
 }
