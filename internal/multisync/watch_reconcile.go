@@ -105,8 +105,8 @@ func (o *Orchestrator) applyWatchMountSet(
 		o.setControlMountIDs(sortedRunnerMountIDs(runners))
 		return stopped, 0, nil, err
 	}
-	parentArtifactAckers := watchParentAckers(runners)
-	o.reportShortcutCleanup(o.purgeShortcutChildArtifactsForDecisions(ctx, decisions, parentArtifactAckers, childWork))
+	o.reportShortcutCleanup(o.purgeAndAcknowledgeShortcutChildArtifacts(
+		ctx, decisions.CleanupChildren, watchParentAckers(runners), childWork))
 	started, startResults := o.startMissingWatchRunners(ctx, runners, runnable, decisions.Mounts, mode, opts, runnerEvents, childWork)
 	o.setControlMountIDs(sortedRunnerMountIDs(runners))
 
@@ -114,8 +114,8 @@ func (o *Orchestrator) applyWatchMountSet(
 }
 
 // reportShortcutCleanup warns about a failed removed-shortcut cleanup once
-// per distinct failure. Cleanup is retried on every pass, and the failure is
-// also kept in the status diagnostics, so repeating it every pass adds nothing.
+// per distinct failure: every pass tries again. `status` shows the shared folder
+// as removed and being cleaned up until it succeeds.
 func (o *Orchestrator) reportShortcutCleanup(err error) {
 	const key = "shortcut-cleanup"
 	if err == nil {
