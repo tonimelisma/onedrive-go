@@ -82,3 +82,28 @@ func benchDrive(items int) (Known, *Look) {
 
 	return known, look
 }
+
+// BenchmarkForesee asks beforehand about one name of a drive of 10,000 items: a folder
+// of half the items renamed, and every item new on the other side.
+//
+// go test ./internal/sync/internal/syncdecide -run '^$' -bench BenchmarkForesee
+func BenchmarkForesee(b *testing.B) {
+	const items = 10_000
+	for _, shape := range []string{"rename", "all-new"} {
+		b.Run(fmt.Sprintf("items=%d/%s", items, shape), func(b *testing.B) {
+			known, look := benchDrive(items)
+			look[OneDrive].Entries[0].Name = otherName
+			if shape == "all-new" {
+				known, look[Here].Entries = Known{NextKey: 1}, nil
+			}
+			seen, _, err := Recognize(known, look)
+			require.NoError(b, err)
+			decision, err := Decide(seen, &Policy{Now: time.Unix(1_700_000_000, 0)})
+			require.NoError(b, err)
+			b.ResetTimer()
+			for b.Loop() {
+				require.NotEqual(b, Running, Foresee(decision, nil).KeepsHere("moved"))
+			}
+		})
+	}
+}

@@ -159,34 +159,13 @@ func (s *stepWork) undone() []syncdecide.Key {
 	if s == nil {
 		return nil
 	}
-	left := s.Left()
-	at := make(map[syncdecide.ItemSide]syncdecide.Left, len(left))
-	for _, l := range left {
-		at[l.ItemSide] = l
-	}
-	verdict := make(map[syncdecide.ItemSide]bool, len(left))
 	var items []syncdecide.Key
-	for _, l := range left {
-		var path []syncdecide.ItemSide
-		end := l.ItemSide
-		for {
-			if _, known := verdict[end]; known || at[end].Reason != syncdecide.Waits {
-				break
-			}
-			path = append(path, end)
-			verdict[end] = false // a ring leads back here
-			end = at[end].On
-		}
-		if _, known := verdict[end]; !known {
-			reason := at[end].Reason
-			verdict[end] = (reason == syncdecide.Running || reason == syncdecide.Refused) &&
-				(!s.leftOut[end.Item] || end.Side != syncdecide.Here)
-		}
-		for _, waiting := range path {
-			verdict[waiting] = verdict[end]
-		}
-		if verdict[l.ItemSide] {
-			items = append(items, l.Item)
+	causes := s.Causes()
+	for _, left := range s.Left() {
+		end := causes[left.ItemSide]
+		isLeftOut := s.leftOut[end.Item] && end.Side == syncdecide.Here
+		if (end.Reason == syncdecide.Running || end.Reason == syncdecide.Refused) && !isLeftOut {
+			items = append(items, left.Item)
 		}
 	}
 

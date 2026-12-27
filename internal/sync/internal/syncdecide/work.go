@@ -25,6 +25,7 @@ const (
 	HoldsOthers Reason = "the folder holds something sync leaves alone"
 	OtherWay    Reason = "this run does not change that side"
 	Refused     Reason = "the step was refused"
+	Stays       Reason = "it is where it belongs"
 )
 
 // Left is one thing a decision wants that is not done.
@@ -281,10 +282,75 @@ func (w *Work) Done(step *Step, result *Result) {
 func (w *Work) Left() []Left {
 	left := make([]Left, 0, len(w.open))
 	for _, at := range w.sorted() {
-		left = append(left, Left{ItemSide: at, Reason: cmp.Or(w.open[at].reason, Running), On: w.open[at].on})
+		left = append(left, w.left(at))
 	}
 
 	return left
+}
+
+func (w *Work) left(at ItemSide) Left {
+	return Left{ItemSide: at, Reason: cmp.Or(w.open[at].reason, Running), On: w.open[at].on}
+}
+
+// Causes says of everything left what it comes to: itself, or what is at the end of
+// what it waits for. A ring that nothing breaks comes to one of it, which waits.
+func (w *Work) Causes() map[ItemSide]Left {
+	causes := make(map[ItemSide]Left, len(w.open))
+	for at := range w.open {
+		w.cause(at, causes)
+	}
+
+	return causes
+}
+
+func (w *Work) cause(at ItemSide, causes map[ItemSide]Left) Left {
+	if _, known := causes[at]; !known {
+		causes[at] = w.left(at) // a ring leads back here
+		if on := causes[at]; on.Reason == Waits {
+			causes[at] = w.cause(on.On, causes)
+		}
+	}
+
+	return causes[at]
+}
+
+// playOut carries out what is left as if every step went well. The transfers that run
+// go on, and so does each step that has to wait for one: it stays Running. Beside them no
+// ring comes apart, as in Ready.
+func (w *Work) playOut() {
+	for steps := w.Ready(); len(steps) > 0; steps = w.Ready() {
+		for i := range steps {
+			if !slices.ContainsFunc(w.transfers, func(s *Step) bool { return w.Collide(s, &steps[i]) }) {
+				w.Done(&steps[i], steps[i].WentWell())
+			}
+		}
+	}
+}
+
+// Collide reports whether two steps must not run at once: they are of one item, which
+// a move changes the tag of on OneDrive, or one moves or deletes a folder that the other
+// has a path through.
+func (w *Work) Collide(a, b *Step) bool {
+	return a.Item == b.Item || w.disturbs(a, b) || w.disturbs(b, a)
+}
+
+// disturbs reports whether folder, a step that moves or deletes a folder,
+// changes a path the other step uses.
+func (w *Work) disturbs(folder, other *Step) bool {
+	if folder.Type != syncdomain.ItemTypeFolder || folder.Kind == Make {
+		return false
+	}
+
+	return w.isIn(other.Item, folder) || other.Side == folder.Side && w.isIn(other.To.Parent, folder)
+}
+
+func (w *Work) isIn(key Key, folder *Step) bool {
+	x := w.by[key]
+	for n := 0; x != nil && x.Key != folder.Item && n < maxFolders; n++ {
+		x = w.by[x.Sides[folder.Side].On().Parent]
+	}
+
+	return x != nil && x.Key == folder.Item
 }
 
 // Item is what is known now of an item, nil when the work does not have it.

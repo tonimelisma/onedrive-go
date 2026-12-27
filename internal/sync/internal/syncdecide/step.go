@@ -1,6 +1,10 @@
 package syncdecide
 
-import "github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+import (
+	"fmt"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
 
 // StepKind is what a step does.
 type StepKind string
@@ -77,6 +81,26 @@ type Result struct {
 	At      int64
 	// NameLeft is a name the file moved here has kept beside its new one.
 	NameLeft *Place
+}
+
+// WentWell is the result of the step when nothing goes wrong, as far as it can be told
+// beforehand.
+func (s *Step) WentWell() *Result {
+	result := &Result{Facts: s.Before.Facts, Version: s.Version}
+	switch s.Kind {
+	case Delete:
+		result.Facts = Facts{}
+	case Make, Write:
+		result.Facts = s.Source.Facts
+		result.Facts.ID = s.Before.Facts.ID
+	case Move, SetAside:
+		result.Version = s.Before.Version
+	}
+	if s.Side == OneDrive && result.Facts.ID == "" {
+		result.Facts.ID = fmt.Sprintf("new:%d", s.Item)
+	}
+
+	return result
 }
 
 // After is the item once step has ended with result.

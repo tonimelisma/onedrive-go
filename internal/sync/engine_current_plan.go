@@ -313,8 +313,8 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 // decideAsLookedAt makes the decision that the plan will be made of, to be asked: only
 // what OneDrive answered for it is saved, and none of it is carried out. seen is what the
 // scan before it found.
-func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*syncdecide.Work, error) {
-	return func(ctx context.Context) (*syncdecide.Work, error) {
+func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*syncdecide.Foresight, error) {
+	return func(ctx context.Context) (*syncdecide.Foresight, error) {
 		start := flow.deps.now()
 		if err := flow.roots.refresh(ctx); err != nil {
 			return nil, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
@@ -332,11 +332,11 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 			return nil, fmt.Errorf("sync: deciding what is at the shared folders' places: %w", err)
 		}
 
-		work := syncdecide.OpenWork(decision, syncdomain.SyncBidirectional)
-		running := flow.sched.RunningSteps()
-		for _, transfer := range running {
-			work.Resume(&transfer.Step)
+		var running []*syncdecide.Step
+		for _, transfer := range flow.sched.RunningSteps() {
+			running = append(running, &transfer.Step)
 		}
+		foresight := syncdecide.Foresee(decision, running)
 
 		flow.deps.logger.Debug("asked what becomes of the items at the shared folders' places",
 			slog.String("run_id", flow.runID),
@@ -344,7 +344,7 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 			slog.Int("transfers", len(running)),
 			slog.Duration("duration", flow.deps.since(start)))
 
-		return work, nil
+		return foresight, nil
 	}
 }
 
