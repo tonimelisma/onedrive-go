@@ -17,7 +17,6 @@ func (o *Orchestrator) buildRuntimeWorkSet(
 		return nil, err
 	}
 	decisions := buildRuntimeWorkForParents(parents, childWork.forParents(parents), o.cfg.DataDir)
-	decisions.CleanupScopeAllParents = len(decisions.Broken) == 0
 	decisions.Skipped = initialStartup
 
 	return decisions, nil

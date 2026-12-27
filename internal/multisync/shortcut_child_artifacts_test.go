@@ -14,18 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
-	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
-
-// shortcutChildArtifactCleanupClass is the failure class of the first cleanup
-// error in err's chain.
-func shortcutChildArtifactCleanupClass(err error) (shortcutChildArtifactCleanupFailureClass, bool) {
-	var cleanupErr shortcutChildArtifactCleanupError
-	if errors.As(err, &cleanupErr) {
-		return cleanupErr.class, true
-	}
-	return "", false
-}
 
 // Validates: R-2.4.8
 func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
@@ -70,7 +59,6 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsStateArtifactRemoveFailure(
 	err := executor.purge(context.Background(), shortcutChildArtifactScope{mountID: childMountID})
 
 	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupStateArtifactFailure)
 	assert.Contains(t, err.Error(), "delete its sync state")
 	assert.Contains(t, err.Error(), "state db locked")
 }
@@ -108,7 +96,6 @@ func TestShortcutChildArtifactCleanupExecutor_KeepsTheStateWhileAnEngineHoldsIt(
 
 	err = executor.purge(t.Context(), shortcutChildArtifactScope{mountID: childMountID})
 	require.ErrorIs(t, err, syncengine.ErrSyncStoreInUse)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupStateArtifactFailure)
 	assert.Empty(t, touched, "nothing of a child whose store is in use is cleaned up")
 
 	require.NoError(t, release())
@@ -135,13 +122,12 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *tes
 	err := executor.purge(context.Background(), shortcutChildArtifactScope{mountID: childMountID})
 
 	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupUploadSessionFailure)
 	assert.Contains(t, err.Error(), "discard its unfinished uploads")
 	assert.Contains(t, err.Error(), "session store unavailable")
 }
 
 // Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor(t *testing.T) {
+func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsUsesInjectedExecutor(t *testing.T) {
 	t.Parallel()
 
 	childMountID := config.ChildMountID("personal:parent-example-com", "binding-cleanup")
@@ -163,14 +149,12 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 			return nil
 		},
 	}
-	decisions := &runtimeWorkSet{
-		CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-cleanup"),
-			displayName: "Shortcut",
-		}},
-	}
+	cleanups := []shortcutChildArtifactCleanup{{
+		mountID:     childMountID,
+		namespaceID: "personal:parent-example-com",
+		ackRef:      testShortcutChildAckRef(t, "binding-cleanup"),
+		displayName: "Shortcut",
+	}}
 	ackers := map[mountID]shortcutChildAckHandle{
 		"personal:parent-example-com": mockShortcutChildAckHandle{
 			ackCleanupFn: func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
@@ -181,7 +165,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 		},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers, newParentChildWorkSnapshots())
 
 	require.NoError(t, err)
 	assert.Len(t, removed, 4)
@@ -191,7 +175,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 }
 
 // Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAfterCleanup(t *testing.T) {
+func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsAckFailureAfterCleanup(t *testing.T) {
 	t.Parallel()
 
 	childMountID := config.ChildMountID("personal:parent-example-com", "binding-ack-fail")
@@ -210,13 +194,11 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 			return nil
 		},
 	}
-	decisions := &runtimeWorkSet{
-		CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
-		}},
-	}
+	cleanups := []shortcutChildArtifactCleanup{{
+		mountID:     childMountID,
+		namespaceID: "personal:parent-example-com",
+		ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
+	}}
 	ackers := map[mountID]shortcutChildAckHandle{
 		"personal:parent-example-com": mockShortcutChildAckHandle{
 			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
@@ -225,21 +207,15 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 		},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers, newParentChildWorkSnapshots())
 
 	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupParentAckFailure)
 	assert.Contains(t, err.Error(), "parent store temporarily unavailable")
 	assert.Equal(t, []string{childMountID}, cleaned, "the artifacts are cleaned before the acknowledgement fails")
-	diagnostics := orch.shortcutCleanupDiagnosticSnapshot()
-	require.Len(t, diagnostics, 1)
-	assert.Equal(t, string(shortcutChildArtifactCleanupParentAckFailure), diagnostics[0].Class)
-	assert.Equal(t, shortcutCleanupDiagnosticParentAckFailed, diagnostics[0].Phase)
-	assert.Contains(t, diagnostics[0].Message, "parent store temporarily unavailable")
 }
 
 // Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAck(t *testing.T) {
+func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsRequiresLiveParentAck(t *testing.T) {
 	t.Parallel()
 
 	childMountID := config.ChildMountID("personal:parent-example-com", "binding-no-ack")
@@ -256,26 +232,20 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 			return nil
 		},
 	}
-	decisions := &runtimeWorkSet{
-		CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-no-ack"),
-		}},
-	}
+	cleanups := []shortcutChildArtifactCleanup{{
+		mountID:     childMountID,
+		namespaceID: "personal:parent-example-com",
+		ackRef:      testShortcutChildAckRef(t, "binding-no-ack"),
+	}}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, nil, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, nil, newParentChildWorkSnapshots())
 
 	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupParentAckFailure)
 	assert.Contains(t, err.Error(), "parent mount personal:parent-example-com is unavailable for child artifact cleanup acknowledgement")
-	diagnostics := orch.controlStatus(synccontrol.OwnerModeOneShot).ShortcutCleanupFailures
-	require.Len(t, diagnostics, 1)
-	assert.Equal(t, shortcutCleanupDiagnosticParentAckFailed, diagnostics[0].Phase)
 }
 
 // Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t *testing.T) {
+func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailure(t *testing.T) {
 	t.Parallel()
 
 	artifactFailMountID := config.ChildMountID("personal:parent-example-com", "binding-artifact-fail")
@@ -296,20 +266,18 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 			return nil
 		},
 	}
-	decisions := &runtimeWorkSet{
-		CleanupChildren: []shortcutChildArtifactCleanup{
-			{
-				mountID:     artifactFailMountID,
-				namespaceID: "personal:parent-example-com",
-				ackRef:      testShortcutChildAckRef(t, "binding-artifact-fail"),
-				displayName: "ArtifactFail",
-			},
-			{
-				mountID:     ackFailMountID,
-				namespaceID: "personal:parent-example-com",
-				ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
-				displayName: "AckFail",
-			},
+	cleanups := []shortcutChildArtifactCleanup{
+		{
+			mountID:     artifactFailMountID,
+			namespaceID: "personal:parent-example-com",
+			ackRef:      testShortcutChildAckRef(t, "binding-artifact-fail"),
+			displayName: "ArtifactFail",
+		},
+		{
+			mountID:     ackFailMountID,
+			namespaceID: "personal:parent-example-com",
+			ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
+			displayName: "AckFail",
 		},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
@@ -320,156 +288,9 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 		},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, ackers, newParentChildWorkSnapshots())
 
 	require.Error(t, err)
-	diagnostics := orch.shortcutCleanupDiagnosticSnapshot()
-	require.Len(t, diagnostics, 2)
-	assert.Equal(t, string(shortcutChildArtifactCleanupUploadSessionFailure), diagnostics[0].Class)
-	assert.Equal(t, shortcutCleanupDiagnosticArtifactsRemaining, diagnostics[0].Phase)
-	assert.Equal(t, string(shortcutChildArtifactCleanupParentAckFailure), diagnostics[1].Class)
-	assert.Equal(t, shortcutCleanupDiagnosticParentAckFailed, diagnostics[1].Phase)
-	assert.Contains(t, diagnostics[1].Message, "parent store temporarily unavailable")
-}
-
-// Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessfulRetry(t *testing.T) {
-	t.Parallel()
-
-	childMountID := config.ChildMountID("personal:parent-example-com", "binding-retry-success")
-	orch := NewOrchestrator(&OrchestratorConfig{
-		Logger: slog.New(slog.DiscardHandler),
-	})
-	orch.artifactCleanup = shortcutChildArtifactCleanupExecutor{
-		dataDir: t.TempDir(),
-		logger:  orch.logger,
-		remove: func(string) error {
-			return nil
-		},
-		deleteUploadSessions: func(string) error {
-			return nil
-		},
-	}
-	decisions := &runtimeWorkSet{
-		CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-retry-success"),
-			displayName: "RetrySuccess",
-		}},
-	}
-
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, nil, newParentChildWorkSnapshots())
-	require.Error(t, err)
-	require.NotEmpty(t, orch.shortcutCleanupDiagnosticSnapshot())
-
-	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent-example-com": mockShortcutChildAckHandle{
-			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-				return syncshortcut.ShortcutChildWorkSnapshot{}, nil
-			},
-		},
-	}
-	err = orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
-
-	require.NoError(t, err)
-	assert.Empty(t, orch.shortcutCleanupDiagnosticSnapshot())
-}
-
-// Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWorkRemains(t *testing.T) {
-	t.Parallel()
-
-	childMountID := config.ChildMountID("personal:parent-example-com", "binding-no-work-remains")
-	orch := NewOrchestrator(&OrchestratorConfig{
-		Logger: slog.New(slog.DiscardHandler),
-	})
-	orch.artifactCleanup = shortcutChildArtifactCleanupExecutor{
-		dataDir: t.TempDir(),
-		logger:  orch.logger,
-		remove: func(string) error {
-			return nil
-		},
-		deleteUploadSessions: func(string) error {
-			return nil
-		},
-	}
-	err := orch.purgeShortcutChildArtifactsForDecisions(
-		context.Background(),
-		&runtimeWorkSet{CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-no-work-remains"),
-			displayName: "NoWorkRemains",
-		}}},
-		nil,
-		nil,
-	)
-	require.Error(t, err)
-	require.NotEmpty(t, orch.shortcutCleanupDiagnosticSnapshot())
-
-	err = orch.purgeShortcutChildArtifactsForDecisions(
-		context.Background(),
-		&runtimeWorkSet{CleanupScopeAllParents: true},
-		nil,
-		nil,
-	)
-
-	require.NoError(t, err)
-	assert.Empty(t, orch.shortcutCleanupDiagnosticSnapshot())
-}
-
-// Validates: R-2.4.8
-func TestOrchestratorPurgeShortcutChildArtifactsKeepsDiagnosticsForParentScopedNoCleanupWork(t *testing.T) {
-	t.Parallel()
-
-	childMountID := config.ChildMountID("personal:parent-a-example-com", "binding-parent-a")
-	orch := NewOrchestrator(&OrchestratorConfig{
-		Logger: slog.New(slog.DiscardHandler),
-	})
-	orch.artifactCleanup = shortcutChildArtifactCleanupExecutor{
-		dataDir: t.TempDir(),
-		logger:  orch.logger,
-		remove: func(string) error {
-			return nil
-		},
-		deleteUploadSessions: func(string) error {
-			return nil
-		},
-	}
-	err := orch.purgeShortcutChildArtifactsForDecisions(
-		context.Background(),
-		&runtimeWorkSet{CleanupChildren: []shortcutChildArtifactCleanup{{
-			mountID:     childMountID,
-			namespaceID: "personal:parent-a-example-com",
-			ackRef:      testShortcutChildAckRef(t, "binding-parent-a"),
-			displayName: "ParentA",
-		}}},
-		nil,
-		nil,
-	)
-	require.Error(t, err)
-	require.NotEmpty(t, orch.shortcutCleanupDiagnosticSnapshot())
-
-	err = orch.purgeShortcutChildArtifactsForDecisions(
-		context.Background(),
-		&runtimeWorkSet{},
-		nil,
-		nil,
-	)
-
-	require.NoError(t, err)
-	assert.NotEmpty(t, orch.shortcutCleanupDiagnosticSnapshot())
-}
-
-func assertShortcutCleanupClass(
-	t *testing.T,
-	err error,
-	want shortcutChildArtifactCleanupFailureClass,
-) {
-	t.Helper()
-
-	got, ok := shortcutChildArtifactCleanupClass(err)
-	require.True(t, ok, "cleanup error class missing from %v", err)
-	assert.Equal(t, want, got)
+	assert.EqualError(t, err, "removed shortcut ArtifactFail: discard its unfinished uploads: session store unavailable\n"+
+		"acknowledge child artifact cleanup for mount "+ackFailMountID+": parent store temporarily unavailable")
 }
