@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +89,46 @@ func TestPutFile_ExistingFileIsOverwrittenByIDConditionally(t *testing.T) {
 	require.ErrorIs(t, err, graph.ErrPreconditionFailed)
 	assert.Contains(t, *log, `POST /drives/000000000000000d/items/existing/createUploadSession if-match="e,3"`,
 		"the overwrite goes to the existing item, conditional on the eTag just read")
+}
+
+// Validates: R-1.3.8, R-5.6.14
+//
+// A folder just made can answer the create of a file in it with a 409 that says the
+// folder has changed (LI-20261227-01). No name is taken: put sends the create again
+// and replaces nothing.
+func TestPutFile_AFolderJustMadeThatSaysItChangedIsAskedAgain(t *testing.T) {
+	t.Parallel()
+
+	var creates atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/items/fresh/children"):
+			if creates.Add(1) == 1 {
+				w.WriteHeader(http.StatusConflict)
+				writePutTestBody(t, w, []byte(`{"error":{"code":"resourceModified"}}`))
+
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			writePutTestBody(t, w, []byte(`{"id":"made","name":"empty.txt","eTag":"\"e,1\"","file":{}}`))
+		case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/items/made"):
+			writePutTestBody(t, w, []byte(`{"id":"made","name":"empty.txt","eTag":"\"e,2\"","file":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			writePutTestBody(t, w, []byte(`{"error":{"code":"itemNotFound"}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := newTestGraphClient(t, srv.URL)
+	tm := driveops.NewTransferManager(client, client, nil, slog.Default())
+	local := filepath.Join(t.TempDir(), "empty.txt")
+	require.NoError(t, os.WriteFile(local, nil, 0o600))
+
+	result, err := putFile(t.Context(), client, tm, driveid.New("d"), "fresh", "empty.txt", local, driveops.UploadOpts{}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	assert.Equal(t, "made", result.Item.ID)
+	assert.Equal(t, int32(2), creates.Load())
 }
 
 // Validates: R-1.3.8

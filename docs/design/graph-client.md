@@ -266,7 +266,7 @@ All API quirks handled at the graph boundary — downstream code never sees them
 - Exact transient 403 retry on `GET /me/drives` when the Graph code chain contains `accessDenied`, using the named drive-discovery policy (5 total attempts, 1s base, 2x multiplier, ±25% jitter)
 - Exact transient 404 retry on `GET /drives/{driveID}/items/root/children` when the Graph code chain contains `itemNotFound`
 - Exact transient 404 retry on `GET /drives/{driveID}/items/{itemID}` when `Download()` or `DownloadRange()` are fetching pre-authenticated download metadata and the Graph code chain contains `itemNotFound`
-- Exact transient 404 retry on the create of a file or a folder `POST /drives/{driveID}/items/{parentID}/children` when a freshly created parent is already visible by path but the create still reports `itemNotFound`
+- Exact retry on the create of a file or a folder `POST /drives/{driveID}/items/{parentID}/children` when a folder just made can already be read but the create still answers `404 itemNotFound` or `409 resourceModified` (`isUnsettledItemError`, `TestCreate_InAFolderJustMadeIsSentAgain`)
 - Exact transient 404 retry on `POST /drives/{driveID}/items/{itemID}/copy` when Graph says it failed to verify the destination location even though the destination folder is already path-visible
 
 The graph boundary intentionally stops at those exact request/response quirks.
@@ -298,7 +298,7 @@ The client owns its safety guards and Graph-specific request metadata:
 - `RootChildrenPolicy`: transient 404 retry policy for `root/children`
 - `DownloadMetadataPolicy`: transient 404 retry policy for item-by-ID download metadata lookup
 - `VisibilityPolicy`: the wait for OneDrive to show a change (`retry.md`), here for the folder an empty create answer named no item for and for the time set on a file just uploaded
-- `FreshParentPolicy`: transient 404 retry policy for writes into a folder that may be new, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet; a create does not use it when the caller says the folder is not new (`WithParentNotNew`)
+- `FreshParentPolicy`: retry policy for writes into a folder that may be new, the create of a new file or folder (`CreateFile`, `CreateFolder`) and the copy requests whose destination Graph's copy verifier does not accept yet; a create does not use it when the caller says the folder is not new (`WithParentNotNew`)
 - `deltaPreferHeader`: prebuilt alias-ID delta header plus `Include-Feature=AddToOneDrive`
 - `childrenPreferHeader`: prebuilt `Include-Feature=AddToOneDrive` header for child listing
 
@@ -388,7 +388,7 @@ instead of a raw "any write/owner role means writable" heuristic:
 ## Transfers
 
 - `download.go`: streaming download with content URL. `@microsoft.graph.downloadUrl` is server-supplied, so both routes pass it through `validatedDownloadURL` — HTTPS, no IP literal, a host on the content allow-list shared with upload sessions (`preAuthContentHosts`) — before building the request, and the refusal never echoes the URL (R-6.8.22, `TestDownload_RejectsUntrustedDownloadURL`). A ranged read is bound to a `DownloadVersion` and accepted only as a 206 whose Content-Range starts at the offset and spans the item (`validateContentRange`, `ErrRangeResumeRejected`); for a hashless item, an HTML or JSON answer of another type whose length is not the item's is `ErrUnexpectedDownloadBody` (`checkDownloadBodyType`); hashed items are never gated by type, since the hash decides
-- `item_create.go`: new files. `CreateFile` posts the name in a JSON body with `conflictBehavior=fail`; `Upload` and `CreateUploadSession` then send the content by item ID through a session conditional on the created eTag, and a zero-byte file is the created item alone (R-5.6.14, L-01). No name ever goes into a URL: a path route turned `v1.0` into folder `_api` holding `v2.0` (probe 4). A failed `CreateFile` that does not say whether the file was created carries `ErrCreateOutcomeUnknown`: no response, a context that ended while the request was out, a 5xx, a 408, and a 2xx whose item could not be decoded or read back. A definite refusal (409, 429, any other 4xx) does not, and neither does a create that never left the client (`errRequestNotSent`: the token source failed, the context had already ended, the request could not be built, or the retry after a 401 or a fresh parent's 404 was never sent; every attempt the graph client itself made before it was a refusal). Only the answers the client sees are judged: a retrying transport's own attempts inside one dispatch are not, and because the create is marked replay safe, under the CLI's transport a 5xx attempt can sit unseen before the last refusal. Sync, the only reader of the mark, uses a transport that retries nothing (R-6.8.8), so the sync executor keeps its create intent for exactly the first kind (R-5.6.15, `TestCreateFile_MarksOnlyAFailureThatMayHaveCreatedTheFile`, `TestCreateFile_TokenFailureIsNotOutcomeUnknown`, `TestCreateFile_RequestBuildFailureIsNotOutcomeUnknown`, `TestCreateFile_UnsentRetryIsNotOutcomeUnknown`)
+- `item_create.go`: new files. `CreateFile` posts the name in a JSON body with `conflictBehavior=fail`; `Upload` and `CreateUploadSession` then send the content by item ID through a session conditional on the created eTag, and a zero-byte file is the created item alone (R-5.6.14, L-01). No name ever goes into a URL: a path route turned `v1.0` into folder `_api` holding `v2.0` (probe 4). A failed `CreateFile` that does not say whether the file was created carries `ErrCreateOutcomeUnknown`: no response, a context that ended while the request was out, a 5xx, a 408, and a 2xx whose item could not be decoded or read back. A definite refusal (409, 429, any other 4xx) does not, and neither does a create that never left the client (`errRequestNotSent`: the token source failed, the context had already ended, the request could not be built, or the retry after a 401 or a new folder's refusal was never sent; every attempt the graph client itself made before it was a refusal). Only the answers the client sees are judged: a retrying transport's own attempts inside one dispatch are not, and because the create is marked replay safe, under the CLI's transport a 5xx attempt can sit unseen before the last refusal. Sync, the only reader of the mark, uses a transport that retries nothing (R-6.8.8), so the sync executor keeps its create intent for exactly the first kind (R-5.6.15, `TestCreateFile_MarksOnlyAFailureThatMayHaveCreatedTheFile`, `TestCreateFile_TokenFailureIsNotOutcomeUnknown`, `TestCreateFile_RequestBuildFailureIsNotOutcomeUnknown`, `TestCreateFile_UnsentRetryIsNotOutcomeUnknown`)
 - `upload.go`: upload sessions for every non-empty file (320 KiB-aligned chunks) and the zero-byte simple PUT overwrite
 - `shares.go`: raw share-link resolution into underlying shared item identity
 - `upload_transfer.go` / `upload_session.go`: existing-item overwrite helpers
@@ -523,8 +523,8 @@ PATCH (L-09).
 Every non-empty upload, create or overwrite, goes through an upload session
 whose creation carries `fileSystemInfo`, so content and mtime land in one
 version; zero-byte files are the created item, or a simple PUT overwrite, plus
-an mtime PATCH (live probe 7). The create by body retries the exact
-fresh-parent `404 itemNotFound` with `FreshParentPolicy()`, unless the caller
+an mtime PATCH (live probe 7). The create by body retries a new
+folder's `404 itemNotFound` and `409 resourceModified` with `FreshParentPolicy()`, unless the caller
 knows the parent is not new (`WithParentNotNew`); a
 read-only shared folder answers it with the correct `403`, which is not
 retried. A create never replaces: 409 `nameAlreadyExists` is `ErrConflict`
@@ -744,7 +744,7 @@ optionally project the attached retry evidence through `ExtractQuirkEvidence`
 when they intentionally degrade or summarize verifier output.
 
 Each documented quirk has an exported name constant (`graph.Quirk*`, for
-example `QuirkChildCreateTransient404`). That name is the stable
+example `QuirkCreateInNewFolder`). That name is the stable
 identifier: it is `QuirkRetryError.Quirk`, and it is the `graph.QuirkLogKey`
 (`graph_quirk`) field on the one debug record logged when a budget runs out
 (per-attempt records use `quirk`). Code and tests that must recognize a quirk

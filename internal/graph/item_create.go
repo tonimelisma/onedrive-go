@@ -64,8 +64,8 @@ type createFileRequest struct {
 
 // CreateFile creates an empty file named name under parentID. It never
 // replaces: an existing item with that name, or with a name OneDrive treats
-// as the same, fails with ErrConflict. A transient 404 for a just-created
-// parent is retried (QuirkChildCreateTransient404). A failure that leaves open
+// as the same, fails with ErrConflict. The refusals of a folder just made are
+// retried (QuirkCreateInNewFolder). A failure that leaves open
 // whether the file was created wraps ErrCreateOutcomeUnknown; one before the
 // create left the client never does.
 func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
@@ -121,17 +121,17 @@ func WithParentNotNew(ctx context.Context) context.Context {
 
 // postChild sends the create of a file or a folder to its parent's children
 // route. That route can answer for a while that a folder just made is not
-// there, even when the folder can be read, so exactly that answer is retried,
-// unless the folder is known not to be new (WithParentNotNew).
+// there, even when the folder can be read, or that it has changed, so exactly
+// those answers are retried (isUnsettledItemError), unless the folder is known not to be new (WithParentNotNew).
 func (c *Client) postChild(ctx context.Context, path string, body []byte) (*http.Response, error) {
 	if notNew, ok := ctx.Value(parentNotNewKey{}).(bool); ok && notNew {
 		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, body)
 	}
 
 	return doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
-		name:   QuirkChildCreateTransient404,
+		name:   QuirkCreateInNewFolder,
 		policy: c.policies.freshParent,
-		match:  isTransientItemNotFoundError,
+		match:  isUnsettledItemError,
 	}, func() (*http.Response, error) {
 		return c.do(retry.WithReplaySafe(ctx), http.MethodPost, path, body)
 	})
@@ -141,8 +141,8 @@ func (c *Client) postChild(ctx context.Context, path string, body []byte) (*http
 // creates a file, leaves open whether the file was created. A request that
 // never left (errRequestNotSent) created nothing, and so did every attempt
 // the graph client itself made before it in the same call: doOnce sends again
-// only after a 401 and the quirk retry only after a 404 itemNotFound, both
-// refusals. Any other answer short of a definite refusal leaves it open: no
+// only after a 401 and the quirk retry only after a 404 itemNotFound or a 409
+// resourceModified, all refusals. Any other answer short of a definite refusal leaves it open: no
 // answer at all (a transport failure, a context that ended while the request
 // was out: nothing that is a *GraphError), a 5xx, or a 408. A 4xx other than
 // 408 is a refusal: nothing was created.

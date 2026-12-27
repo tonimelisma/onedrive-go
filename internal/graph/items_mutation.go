@@ -21,8 +21,8 @@ import (
 // That makes the create safe for a retrying transport to resend after a
 // transient failure (retry.WithReplaySafe, R-6.8.21): if the first attempt
 // did commit, the replay answers 409 and creates nothing, and callers that
-// get a 409 look the name up (driveops.Session.EnsureFolder). A transient 404
-// for a just-created parent is retried (QuirkChildCreateTransient404).
+// get a 409 look the name up (driveops.Session.EnsureFolder). The refusals
+// of a folder just made are retried (QuirkCreateInNewFolder).
 func (c *Client) CreateFolder(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
 	c.logger.Debug("creating folder",
 		slog.String("drive_id", driveID.String()),
