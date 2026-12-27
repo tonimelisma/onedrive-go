@@ -290,7 +290,9 @@ So when a list names any deleted folder,
 name, as for one that a full listing leaves out. It lists the folder the shortcut was
 last in, each folder once, and only one that is not there is asked for by its item ID.
 A list that names a shortcut both as there and as deleted, in any order, says neither, so
-OneDrive is asked for that one too. Found by neither means removed. Found by one means
+OneDrive is asked for that one too. A deletion names nothing but the ID, so for a shortcut
+without a record the list's earlier report of it tells that it was one
+(`itemConverter.isShortcut`, `TestRunOnce_AShortcutThatAChangeListNamesTwice`). Found by neither means removed. Found by one means
 kept, at the place and leading to the folder that the answer says.
 
 A lookup that failed is no answer. The shortcut's record says so (`Unanswered`) until
