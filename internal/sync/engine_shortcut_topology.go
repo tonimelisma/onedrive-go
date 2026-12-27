@@ -63,16 +63,16 @@ func (s *shortcutRoots) readChildWork(ctx context.Context) (syncshortcut.Shortcu
 }
 
 // AcknowledgeChildFinalDrain takes note that a removed shared folder's last sync is done,
-// and AcknowledgeChildArtifactsPurged that nothing of it is left. The multisync
+// and AcknowledgeChildArtifactCleanup that nothing of it is left, or why not. The multisync
 // orchestrator calls them on its own goroutine. Each goes to the engine's shortcut roots as
 // they are when it arrives, and what is to be done next is published as everything is.
 func (e *Engine) AcknowledgeChildFinalDrain(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error {
 	return e.shortcutRoots().acknowledgeChildFinalDrain(ctx, ack)
 }
 
-// AcknowledgeChildArtifactsPurged is described at AcknowledgeChildFinalDrain.
-func (e *Engine) AcknowledgeChildArtifactsPurged(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
-	return e.shortcutRoots().acknowledgeChildArtifactsPurged(ctx, ack)
+// AcknowledgeChildArtifactCleanup is described at AcknowledgeChildFinalDrain.
+func (e *Engine) AcknowledgeChildArtifactCleanup(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
+	return e.shortcutRoots().acknowledgeChildArtifactCleanup(ctx, ack)
 }
 
 func (s *shortcutRoots) acknowledgeChildFinalDrain(
@@ -109,7 +109,7 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 	return err
 }
 
-func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
+func (s *shortcutRoots) acknowledgeChildArtifactCleanup(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
 ) error {
@@ -119,11 +119,12 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 	if s.store == nil || s.namespaceID == "" {
 		return nil
 	}
-	forgotten, err := s.store.AcknowledgeShortcutChildArtifactsPurged(ctx, ack)
+	changed, err := s.store.AcknowledgeShortcutChildArtifactCleanup(ctx, ack)
 	if err != nil {
 		return fmt.Errorf("sync: acknowledge shortcut child artifact cleanup: %w", err)
 	}
-	s.logger.Debug("a removed shared folder's saved state is cleaned up", slog.Bool("changed", forgotten))
+	s.logger.Debug("a removed shared folder's saved state was cleaned up, or not",
+		slog.String("failure", ack.Failure), slog.Bool("changed", changed))
 
 	_, err = s.publishChildWork(ctx)
 
