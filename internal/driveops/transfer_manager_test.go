@@ -176,7 +176,7 @@ func (m *tmMockUploader) CreateUploadSessionForItem(
 	return nil, errors.New("CreateUploadSessionForItem not mocked")
 }
 
-func (m *tmMockUploader) RemoveEmptyItem(context.Context, driveid.ID, string) (bool, error) {
+func (m *tmMockUploader) RemoveEmptyItem(context.Context, driveid.ID, string, graph.Place) (bool, error) {
 	return false, errors.New("RemoveEmptyItem not mocked")
 }
 

@@ -20,13 +20,15 @@ import (
 type unfinishedCreateDrive struct {
 	removeErr map[string]error
 	removed   []string
+	places    []graph.Place // where each was made
 }
 
-func (d *unfinishedCreateDrive) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string) (bool, error) {
+func (d *unfinishedCreateDrive) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string, at graph.Place) (bool, error) {
 	if err := d.removeErr[itemID]; err != nil {
 		return false, err
 	}
 	d.removed = append(d.removed, itemID)
+	d.places = append(d.places, at)
 
 	return true, nil
 }
@@ -43,10 +45,11 @@ func TestRemoveUnfinishedCreates(t *testing.T) {
 	err := RemoveUnfinishedCreates(t.Context(), drive, driveid.New("d"), []syncdomain.PendingCreate{
 		{Path: "a/offline.txt", ItemID: "offline"},
 		{Path: "a/withdrawn.txt", ItemID: "withdrawn"},
-		{Path: "a/recorded.txt", ItemID: "recorded"},
+		{Path: "a/recorded.txt", ItemID: "recorded", ParentID: "folder-a"},
 	}, slog.New(slog.DiscardHandler))
 
 	assert.Equal(t, []string{"recorded"}, drive.removed)
+	assert.Equal(t, []graph.Place{{ParentID: "folder-a", Name: "recorded.txt"}}, drive.places)
 	require.ErrorContains(t, err, "remove the empty file left at a/offline.txt: no route to host",
 		"a failure that may pass is tried again")
 	assert.NotContains(t, err.Error(), "withdrawn", "a folder no longer shared with this account is no failure")

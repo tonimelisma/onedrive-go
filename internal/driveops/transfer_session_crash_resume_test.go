@@ -112,6 +112,8 @@ type targetsUploader struct {
 	items   map[string]int64 // the size of each item
 	resumed []string
 	onSend  func(itemID string) error
+	// canceledBeforeRead is canceledSessions when an item was last read.
+	canceledBeforeRead []graph.UploadURL
 }
 
 const targetsUploadURL = "https://upload.example.com/"
@@ -275,11 +277,10 @@ func TestUpload_TwoAtOnceKeepTheirOwnSessions(t *testing.T) {
 
 // Validates: R-5.2.4, R-5.6.13
 //
-// The file changed after its create was interrupted. The create's session is
-// canceled, which leaves the empty item it made on OneDrive: the create meets
-// it as a taken name and changes nothing, and the overwrite that follows (put
-// and sync both send one) fills it.
-func TestUploadFile_ChangedContentLeavesTheInterruptedCreatesEmptyItem(t *testing.T) {
+// A file that changed since its create was interrupted is sent from the start,
+// into the empty item the create made: a create by name would meet that item
+// as a taken name.
+func TestUploadFile_ChangedContentGoesOnInTheInterruptedCreatesEmptyItem(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -293,19 +294,23 @@ func TestUploadFile_ChangedContentLeavesTheInterruptedCreatesEmptyItem(t *testin
 	ul.onSend = nil
 
 	const created = "item of a/big.bin"
+	assert.Zero(t, ul.items[created], "the item is still empty")
+	ul.getItemFn = func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+		ul.canceledBeforeRead = slices.Clone(ul.canceledSessions)
+		ul.canceledSessions = nil // the next session of the item is another one
+
+		return &graph.Item{ID: itemID, Size: ul.items[itemID], ETag: "moved"}, nil
+	}
 	changed := append(bytes.Clone(data), 'x')
 	require.NoError(t, os.WriteFile(localPath, changed, 0o600))
-	_, err = tm.UploadFile(t.Context(), driveid.New("d1"), "a", "big.bin", localPath, UploadOpts{})
-	require.ErrorIs(t, err, graph.ErrConflict)
-	assert.Equal(t, []graph.UploadURL{targetsUploadURL + created}, ul.canceledSessions)
-	assert.Contains(t, ul.items, created, "a canceled session does not take the item with it")
-	assert.Zero(t, ul.items[created], "the item is still empty")
-	assert.False(t, hasUploadRecord(t, store, localPath))
-
-	ul.canceledSessions = nil // the next session of the item is another one
-	_, err = tm.UploadFileToItem(t.Context(), driveid.New("d1"), created, localPath, UploadOpts{})
+	result, err := tm.UploadFile(t.Context(), driveid.New("d1"), "a", "big.bin", localPath, UploadOpts{})
 	require.NoError(t, err)
+	assert.Equal(t, created, result.Item.ID)
 	assert.Equal(t, int64(len(changed)), ul.items[created])
+	assert.Equal(t, []graph.UploadURL{targetsUploadURL + created}, ul.canceledBeforeRead,
+		"the old session is canceled before the item's eTag is read, which that moves")
+	assert.Empty(t, ul.resumed)
+	assert.False(t, hasUploadRecord(t, store, localPath))
 }
 
 // Validates: R-5.2.4

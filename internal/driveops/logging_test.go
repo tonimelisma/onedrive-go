@@ -122,8 +122,8 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 			resume:    expired,
 			want: append([]synctest.WantRecord{
 				{Message: "attempting upload session resume"},
-				{Message: "the saved upload session did not finish the upload", Attrs: map[string]string{"error": synctest.AnyValue}},
 				{Message: "the stored item is not provably this upload's", Attrs: map[string]string{"item_id": "item-1", "remote_size": "1"}},
+				{Message: "the attempt through the upload session failed", Attrs: map[string]string{"session": "start over", "error": synctest.AnyValue}},
 			}, fresh...),
 		},
 		{

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
@@ -39,6 +38,12 @@ type upload struct {
 	// createdItem is the empty item this create made (ID and creation eTag),
 	// once known.
 	createdItem *graph.Item
+	// record is the session record on disk that this upload found or saved, nil
+	// when there is none.
+	record *SessionRecord
+	// verdict is what became of the last session content was sent through,
+	// empty before there was one.
+	verdict sessionVerdict
 }
 
 // placeholderRemovalTimeout bounds the best-effort removal of the empty item a
@@ -74,15 +79,69 @@ func (tm *TransferManager) persistedSessionUpload(ctx context.Context, up *uploa
 	up.recordKey = recordKey(recordPath, up.target.itemID)
 
 	item, err := tm.persistedSessionUploadOnce(ctx, up)
-	var created *graph.CreatedItemError
-	if err != nil && up.createdItem != nil && !errors.As(err, &created) {
-		// Failures after this upload created its item name that item, so the
-		// caller looks the outcome up by ID (M2). One that already names it
-		// (a removed placeholder) is not wrapped in a second one.
-		return nil, &graph.CreatedItemError{Item: up.createdItem, Err: err}
+	removed := tm.endUpload(ctx, up, err)
+	if err == nil || up.createdItem == nil {
+		return item, err
 	}
 
-	return item, err
+	// A failure after this upload created its item names that item, so the
+	// caller looks the outcome up by ID (M2).
+	return nil, &graph.CreatedItemError{Item: up.createdItem, Err: err, Removed: removed}
+}
+
+// endUpload ends what an upload that ended with err leaves, unless a later
+// attempt can resume its session: first the empty item, then the record that
+// points to it. An item that may still be there keeps the record, which then
+// says that the session is over, so that the next attempt goes on in the item
+// with a new one. It reports whether the item is gone.
+func (tm *TransferManager) endUpload(ctx context.Context, up *upload, err error) (removed bool) {
+	if up.verdict == sessionKept && up.record != nil {
+		return false
+	}
+
+	settled := true
+	if err != nil && up.createdItem != nil && up.verdict != sessionLanded {
+		removed, settled = tm.removePlaceholder(ctx, up.target)
+	}
+	if settled {
+		tm.endRecord(up)
+		return removed
+	}
+
+	if up.record != nil {
+		up.record.ExpiresAt = time.Time{}
+		tm.saveRecord(up, up.record)
+	}
+
+	return removed
+}
+
+// endRecord deletes the upload's session record, if it has one.
+func (tm *TransferManager) endRecord(up *upload) {
+	if up.record != nil {
+		tm.deleteSession(up.target.driveID.String(), up.recordKey)
+		up.record = nil
+	}
+}
+
+// saveRecord writes rec as the upload's session record. One that cannot be
+// written leaves none: the old one names a session that is over.
+func (tm *TransferManager) saveRecord(up *upload, rec *SessionRecord) {
+	if err := tm.sessionStore.Save(up.target.driveID.String(), up.recordKey, rec); err != nil {
+		tm.logger.Warn("failed to save upload session — resume after crash will not work for this file",
+			slog.String("path", up.localPath),
+			slog.Any("error", err),
+		)
+		tm.endRecord(up)
+
+		return
+	}
+	up.record = rec
+	tm.logger.Debug("saved the upload session record",
+		slog.String("path", up.localPath),
+		slog.String("item_id", rec.ItemID),
+		slog.Time("expires", rec.ExpiresAt),
+	)
 }
 
 // findSessionRecord finds the record an earlier attempt of this upload left.
@@ -90,7 +149,8 @@ func (tm *TransferManager) persistedSessionUpload(ctx context.Context, up *uploa
 // overwrite or the create that made the item opened the session. A create
 // does not know the item an earlier attempt of it made, so it looks for the
 // record of the name in the folder that it creates.
-func (tm *TransferManager) findSessionRecord(up *upload, driveStr string) (*SessionRecord, bool, error) {
+func (tm *TransferManager) findSessionRecord(up *upload) (*SessionRecord, bool, error) {
+	driveStr := up.target.driveID.String()
 	if up.target.itemID != "" {
 		return tm.sessionStore.Load(driveStr, up.recordKey)
 	}
@@ -107,12 +167,13 @@ func (tm *TransferManager) findSessionRecord(up *upload, driveStr string) (*Sess
 	return nil, false, err
 }
 
-// loadUsableSessionRecord loads the session record of this upload. One for
-// other content is dropped. A create adopts the item an earlier attempt of it
-// made; an overwrite does not, since one that fails must leave the item, not
-// remove it as its own placeholder.
-func (tm *TransferManager) loadUsableSessionRecord(ctx context.Context, up *upload, driveStr string) (*SessionRecord, bool) {
-	rec, found, loadErr := tm.findSessionRecord(up, driveStr)
+// loadUsableSessionRecord loads the session record of this upload. A create
+// adopts the item an earlier attempt of it made; an overwrite does not, since
+// one that fails must leave the item, not remove it as its own placeholder. A
+// record for other content is not resumed and its session canceled; a create
+// still goes on in the item.
+func (tm *TransferManager) loadUsableSessionRecord(ctx context.Context, up *upload) (*SessionRecord, bool) {
+	rec, found, loadErr := tm.findSessionRecord(up)
 	if loadErr != nil {
 		// The upload proceeds with a fresh session, which for a large file
 		// means sending every byte again. The store returns a file it could
@@ -128,20 +189,21 @@ func (tm *TransferManager) loadUsableSessionRecord(ctx context.Context, up *uplo
 		tm.logger.Debug("no saved upload session to resume", slog.String("path", up.localPath))
 		return nil, false
 	}
+	up.record = rec
+	if up.target.itemID == "" && rec.ItemID != "" && rec.CreatedETag != "" {
+		// The record names the item a create made: look it up by ID, not
+		// by name (M2).
+		up.target.itemID = rec.ItemID
+		up.createdItem = &graph.Item{ID: rec.ItemID, ETag: rec.CreatedETag}
+	}
 	if rec.FileHash != up.sent.quickXorHash {
 		tm.logger.Debug("the saved upload session is for other content, dropping it",
 			slog.String("path", up.localPath),
 			slog.String("local_hash", up.sent.quickXorHash),
 			slog.String("session_hash", rec.FileHash),
 		)
-		tm.dropSession(ctx, driveStr, up.recordKey, graph.UploadURL(rec.SessionURL))
+		tm.cancelSession(ctx, up.recordKey, graph.UploadURL(rec.SessionURL))
 		return nil, false
-	}
-	if up.target.itemID == "" && rec.ItemID != "" && rec.CreatedETag != "" {
-		// The record names the item a create made: look it up by ID, not
-		// by name (M2).
-		up.target.itemID = rec.ItemID
-		up.createdItem = &graph.Item{ID: rec.ItemID, ETag: rec.CreatedETag}
 	}
 
 	return rec, true
@@ -152,13 +214,15 @@ func (tm *TransferManager) loadUsableSessionRecord(ctx context.Context, up *uplo
 // one that creates the file: creating it again would meet its own placeholder
 // with 409.
 func (tm *TransferManager) createSession(ctx context.Context, up *upload) (*graph.UploadSession, error) {
+	if up.createdItem != nil {
+		if err := tm.goOnInCreatedItem(ctx, up); err != nil {
+			return nil, err
+		}
+	}
+
 	to, size, mtime := up.target, up.sent.size, up.sent.mtime
 	switch {
 	case up.createdItem != nil:
-		tm.logger.Debug("opening a new session on the item an earlier attempt created",
-			slog.String("path", up.localPath),
-			slog.String("item_id", up.createdItem.ID),
-		)
 		session, err := tm.uploads.CreateUploadSessionForItem(ctx, to.driveID, up.createdItem.ID, up.createdItem.ETag, size, mtime)
 		if session != nil {
 			session.CreatedETag = up.createdItem.ETag
@@ -174,11 +238,40 @@ func (tm *TransferManager) createSession(ctx context.Context, up *upload) (*grap
 	}
 }
 
+// goOnInCreatedItem reads the item an earlier attempt of this create made, for
+// a new session on it. Its eTag has moved since it was created: opening and
+// canceling a session does that. An item that is gone, or that is no longer this
+// create's (graph.Item.IsUnfilledCreate), ends the record that points to it: the
+// file is created by its name, which OneDrive refuses when it is taken.
+func (tm *TransferManager) goOnInCreatedItem(ctx context.Context, up *upload) error {
+	itemID := up.createdItem.ID
+	current, err := tm.lookupUploadTarget(ctx, up.target)
+	switch {
+	case err != nil && !errors.Is(err, graph.ErrNotFound):
+		return err
+	case err == nil && current.IsUnfilledCreate(up.target.place()) && current.ETag != "":
+		up.createdItem.ETag = current.ETag
+	default:
+		tm.endRecord(up)
+		up.createdItem, up.target.itemID = nil, ""
+	}
+	tm.logger.Debug("looked at the item an earlier attempt created",
+		slog.String("path", up.localPath),
+		slog.String("item_id", itemID),
+		slog.Bool("still_its_own", up.createdItem != nil),
+	)
+	if up.createdItem != nil {
+		return nil
+	}
+
+	return up.opts.changes(true)
+}
+
 // openSessionForUpload opens the session a fresh attempt uploads through and,
 // for a create, records the created item through onCreated before any
 // content is sent. A session request that failed after the create made its
 // item records that item too (recordItemOfFailedSession).
-func (tm *TransferManager) openSessionForUpload(ctx context.Context, up *upload, driveStr string) (*graph.UploadSession, error) {
+func (tm *TransferManager) openSessionForUpload(ctx context.Context, up *upload) (*graph.UploadSession, error) {
 	session, err := tm.createSession(ctx, up)
 	if err != nil {
 		tm.recordItemOfFailedSession(up, err)
@@ -193,13 +286,8 @@ func (tm *TransferManager) openSessionForUpload(ctx context.Context, up *upload,
 	up.createdItem = &graph.Item{ID: session.ItemID, ETag: session.CreatedETag}
 	if up.opts.OnCreated != nil {
 		if hookErr := up.opts.OnCreated(session.ItemID); hookErr != nil {
-			tm.dropSession(ctx, driveStr, up.recordKey, session.UploadURL)
-			removed := tm.removePlaceholder(ctx, up.target.driveID, session.ItemID)
-			return nil, &graph.CreatedItemError{
-				Item:    up.createdItem,
-				Err:     fmt.Errorf("recording the new file: %w", hookErr),
-				Removed: removed,
-			}
+			tm.cancelSession(ctx, up.recordKey, session.UploadURL)
+			return nil, fmt.Errorf("recording the new file: %w", hookErr)
 		}
 	}
 
@@ -236,9 +324,7 @@ func (tm *TransferManager) recordItemOfFailedSession(up *upload, err error) {
 }
 
 func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *upload) (*graph.Item, error) {
-	driveStr := up.target.driveID.String()
-
-	rec, found := tm.loadUsableSessionRecord(ctx, up, driveStr)
+	rec, found := tm.loadUsableSessionRecord(ctx, up)
 
 	if found {
 		item, done, err := tm.resumePersistedSession(ctx, up, rec)
@@ -247,12 +333,12 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *u
 		}
 	}
 
-	session, err := tm.openSessionForUpload(ctx, up, driveStr)
+	session, err := tm.openSessionForUpload(ctx, up)
 	if err != nil {
 		return nil, err
 	}
 
-	if saveErr := tm.sessionStore.Save(driveStr, up.recordKey, &SessionRecord{
+	tm.saveRecord(up, &SessionRecord{
 		LocalPath:   up.recordPath,
 		MountID:     tm.sessionMountID,
 		SessionURL:  string(session.UploadURL),
@@ -262,56 +348,11 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *u
 		Name:        up.target.name,
 		ItemID:      cmp.Or(session.ItemID, up.target.itemID),
 		CreatedETag: session.CreatedETag,
-	}); saveErr != nil {
-		tm.logger.Warn("failed to save upload session — resume after crash will not work for this file",
-			slog.String("path", up.localPath),
-			slog.Any("error", saveErr),
-		)
-	} else {
-		tm.logger.Debug("saved the upload session record",
-			slog.String("path", up.localPath),
-			slog.String("item_id", session.ItemID),
-			slog.Time("expires", session.ExpirationTime),
-		)
-	}
+	})
 
 	item, err := tm.uploads.UploadFromSession(ctx, session, up.content, up.sent.size, up.opts.Progress)
-	if err == nil {
-		tm.deleteSession(driveStr, up.recordKey)
-		return item, nil
-	}
-	tm.logger.Debug("the upload through the session failed",
-		slog.String("path", up.localPath),
-		slog.Any("error", err),
-	)
 
-	switch {
-	case errors.Is(err, graph.ErrUploadCompletedWithoutItem):
-		// The session finished; settleUploadedItem looks the item up.
-		tm.deleteSession(driveStr, up.recordKey)
-	case graph.IsFinalFragmentUncertain(err):
-		landed, adopted, lookupErr := tm.adoptLandedUpload(ctx, up.target, up.sent)
-		if lookupErr != nil {
-			// Unknown outcome: keep the record, the next attempt resumes
-			// or looks again.
-			return nil, outcomeUnknownAfter("sending the file: "+err.Error(), lookupErr)
-		}
-		if adopted {
-			tm.deleteSession(driveStr, up.recordKey)
-			return landed, nil
-		}
-		if errors.Is(err, graph.ErrNotFound) {
-			tm.deleteSession(driveStr, up.recordKey)
-			return nil, fmt.Errorf("sending the file: %w", ErrUploadSessionInvalidated)
-		}
-	case errors.Is(err, graph.ErrNotFound):
-		// A fragment's session vanished mid-upload: invalidated (L-02).
-		tm.deleteSession(driveStr, up.recordKey)
-		return nil, fmt.Errorf("sending the file: %w", ErrUploadSessionInvalidated)
-	}
-
-	// Otherwise the session file persists for the next attempt to resume.
-	return nil, fmt.Errorf("sending the file: %w", err)
+	return tm.settleSession(ctx, up, session, "sending the file", item, err)
 }
 
 // resumePersistedSession resumes a recorded session. done is false when the
@@ -319,7 +360,6 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *u
 func (tm *TransferManager) resumePersistedSession(
 	ctx context.Context, up *upload, rec *SessionRecord,
 ) (item *graph.Item, done bool, err error) {
-	driveStr := up.target.driveID.String()
 	tm.logger.Debug("attempting upload session resume",
 		slog.String("path", up.localPath),
 		slog.String("item_id", rec.ItemID),
@@ -331,78 +371,106 @@ func (tm *TransferManager) resumePersistedSession(
 		UploadURL: graph.UploadURL(rec.SessionURL), ExpirationTime: rec.ExpiresAt, ItemID: rec.ItemID,
 	}
 
-	item, resumeErr := tm.uploads.ResumeUpload(ctx, session, up.content, up.sent.size, up.opts.Progress)
-	if resumeErr == nil {
-		tm.deleteSession(driveStr, up.recordKey)
-		return item, true, nil
-	}
-	tm.logger.Debug("the saved upload session did not finish the upload",
-		slog.String("path", up.localPath),
-		slog.Any("error", resumeErr),
-	)
-
-	if ctx.Err() != nil {
-		// Shutting down: keep the record so the next run resumes.
-		return nil, true, fmt.Errorf("resuming the upload: %w", resumeErr)
-	}
-
-	switch {
-	case graph.IsFinalFragmentUncertain(resumeErr),
-		errors.Is(resumeErr, graph.ErrUploadSessionExpired),
-		errors.Is(resumeErr, graph.ErrUploadSessionComplete):
-		// The session finished or is gone: it completed (a crash after
-		// the final fragment, or a status with no range left to upload),
-		// expired, or was invalidated by a concurrent change. Look before
-		// deciding.
-	case errors.Is(resumeErr, graph.ErrNotFound):
-		// A fragment answered 404 mid-upload: invalidated (L-02).
-		tm.deleteSession(driveStr, up.recordKey)
-		return nil, true, fmt.Errorf("resuming the upload: %w", ErrUploadSessionInvalidated)
-	case !graph.UploadSessionRefused(resumeErr):
-		// The connection, a stall or the server ended the attempt, not the
-		// session: it still holds every byte that arrived. The next attempt
-		// resumes it again; a session that never finishes expires.
-		return nil, true, fmt.Errorf("resuming the upload: %w", resumeErr)
-	default:
-		// The session refuses to go on, and would refuse again: drop it
-		// (canceled on the server), so that the next attempt starts fresh.
-		tm.dropSession(ctx, driveStr, up.recordKey, session.UploadURL)
-		return nil, true, fmt.Errorf("resuming the upload: %w", resumeErr)
-	}
-
-	landed, adopted, lookupErr := tm.adoptLandedUpload(ctx, up.target, up.sent)
-	if lookupErr != nil {
-		// Unknown outcome: keep the record and retry; never conclude
-		// "invalidated" from a lookup that failed.
-		return nil, true, outcomeUnknownAfter("resuming the upload: "+resumeErr.Error(), lookupErr)
-	}
-
-	if adopted {
-		tm.deleteSession(driveStr, up.recordKey)
-		return landed, true, nil
-	}
-
-	if errors.Is(resumeErr, graph.ErrUploadSessionComplete) ||
-		(graph.IsFinalFragmentUncertain(resumeErr) && !errors.Is(resumeErr, graph.ErrNotFound)) {
-		// The session has nothing left to upload, or the final fragment
-		// failed for another reason, and the item is not ours: drop the
-		// session (canceled on the server) and start over.
-		tm.logger.Debug("the finished session did not store this file, starting the upload over",
-			slog.String("path", up.localPath),
-		)
-		tm.dropSession(ctx, driveStr, up.recordKey, session.UploadURL)
+	item, err = tm.uploads.ResumeUpload(ctx, session, up.content, up.sent.size, up.opts.Progress)
+	item, err = tm.settleSession(ctx, up, session, "resuming the upload", item, err)
+	if up.verdict == sessionStartOver {
 		return nil, false, nil
 	}
 
-	tm.deleteSession(driveStr, up.recordKey)
+	return item, true, err
+}
 
-	if !rec.ExpiresAt.IsZero() && tm.now().Before(rec.ExpiresAt) {
-		return nil, true, fmt.Errorf("resuming the upload: %w", ErrUploadSessionInvalidated)
+// sessionVerdict is what became of an upload session once an attempt to send
+// a file through it ended.
+type sessionVerdict string
+
+const (
+	// sessionLanded: the session stored this upload's file; its record goes.
+	sessionLanded sessionVerdict = "landed"
+	// sessionKept: nothing says that the session is over. It holds every byte
+	// that arrived, so its record stays for the next attempt to resume.
+	sessionKept sessionVerdict = "kept"
+	// sessionInvalidated: another writer changed the item, which ended the
+	// session (L-02). The upload fails with ErrUploadSessionInvalidated.
+	sessionInvalidated sessionVerdict = "invalidated"
+	// sessionRefused: the session refuses to go on and would refuse again. It
+	// is dropped, and the upload fails with its answer.
+	sessionRefused sessionVerdict = "refused"
+	// sessionStartOver: the session is over without this upload's file, and
+	// nobody else's change says why. It is dropped, and a fresh one sends the
+	// file.
+	sessionStartOver sessionVerdict = "start over"
+)
+
+// settleSession settles the session after an attempt, fresh or resumed, to
+// send the upload through it ended with item and err: judgeSession says what
+// became of it (up.verdict), and one that is over is canceled on OneDrive.
+// endUpload ends its record. step names the attempt in the error.
+func (tm *TransferManager) settleSession(
+	ctx context.Context, up *upload, session *graph.UploadSession, step string, item *graph.Item, err error,
+) (*graph.Item, error) {
+	up.verdict = sessionLanded
+	if err != nil {
+		answer := err
+		up.verdict, item, err = tm.judgeSession(ctx, up, session.ExpirationTime, fmt.Errorf("%s: %w", step, answer))
+		tm.logger.Debug("the attempt through the upload session failed",
+			slog.String("path", up.localPath),
+			slog.String("session", string(up.verdict)),
+			slog.Any("error", answer),
+		)
 	}
 
-	tm.logger.Info("upload session expired, creating fresh session", slog.String("path", up.localPath))
+	if up.verdict == sessionRefused || up.verdict == sessionStartOver {
+		tm.cancelSession(ctx, up.recordKey, session.UploadURL)
+	}
+	if up.verdict == sessionInvalidated {
+		err = fmt.Errorf("%s: %w", step, ErrUploadSessionInvalidated)
+	}
 
-	return nil, false, nil
+	return item, err
+}
+
+// judgeSession says what became of the session that failed the upload with
+// err. When the file may have landed, the item is looked up first, and it is
+// the upload's only when adoptLandedUpload can prove it; a lookup that failed
+// concludes nothing. The error is what the upload fails with, nil when the
+// item found is its own.
+func (tm *TransferManager) judgeSession(
+	ctx context.Context, up *upload, expires time.Time, err error,
+) (sessionVerdict, *graph.Item, error) {
+	sentAll := graph.IsFinalFragmentUncertain(err)
+	gone := errors.Is(err, graph.ErrUploadSessionExpired)
+	finished := errors.Is(err, graph.ErrUploadSessionComplete)
+	switch {
+	case errors.Is(err, graph.ErrUploadCompletedWithoutItem):
+		// settleUploadedItem looks the item up.
+		return sessionLanded, nil, err
+	case ctx.Err() != nil:
+		return sessionKept, nil, err // shutting down: the next run resumes
+	case sentAll || gone || finished:
+		landed, adopted, lookupErr := tm.adoptLandedUpload(ctx, up.target, up.sent)
+		if lookupErr != nil {
+			return sessionKept, nil, outcomeUnknownAfter(err.Error(), lookupErr)
+		}
+		if adopted {
+			return sessionLanded, landed, nil
+		}
+	}
+
+	switch {
+	case gone && !tm.now().Before(expires):
+		return sessionStartOver, nil, err
+	case gone || errors.Is(err, graph.ErrNotFound):
+		return sessionInvalidated, nil, err
+	case finished && !sentAll:
+		return sessionStartOver, nil, err
+	case graph.UploadSessionRefused(err):
+		return sessionRefused, nil, err
+	default:
+		// The connection, a stall or the server ended the attempt, or the
+		// last fragment was sent and OneDrive may still be storing the file.
+		return sessionKept, nil, err
+	}
 }
 
 // adoptLandedUpload looks the upload's item up after an uncertain outcome
@@ -467,55 +535,54 @@ func committedByThisUpload(sent uploadedContent, item *graph.Item) bool {
 }
 
 // removePlaceholder removes the empty item a create made once its upload
-// failed, through the uploader's RemoveEmptyItem: that reads the item and
-// deletes it only while it is still empty, conditional on the eTag just read,
+// failed, target's, through the uploader's RemoveEmptyItem: that reads the item
+// and deletes it only while it is the create's, conditional on the eTag just read,
 // and reads again when the delete answers 412 (R-5.6.14). The creation eTag
 // does not work for this: opening and canceling an upload session on the
 // empty item moves its eTag although no content landed (live, e2e
 // TestE2E_SyncWatch_FileModification). The context is detached from the
 // caller's, because the upload may be failing because that was canceled.
-// It reports whether the item is gone, which the caller hands on in its
-// *graph.CreatedItemError so sync ends its record of the item. Best effort: a
+// removed says whether the item is gone, which the caller hands on in its
+// *graph.CreatedItemError so sync ends its record of the item; settled, whether
+// it is that or no longer the create's. Best effort: a
 // leftover is an ordinary remote file, which sync's pending-create record
 // identifies when one was written (R-5.6.15), and a removal that failed
 // reports the item as not removed.
-func (tm *TransferManager) removePlaceholder(ctx context.Context, driveID driveid.ID, itemID string) bool {
-	if itemID == "" {
-		return false
-	}
-
+func (tm *TransferManager) removePlaceholder(ctx context.Context, target uploadTarget) (removed, settled bool) {
+	itemID := target.itemID
 	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeholderRemovalTimeout)
 	defer cancel()
 
-	removed, err := tm.uploads.RemoveEmptyItem(removeCtx, driveID, itemID)
+	removed, err := tm.uploads.RemoveEmptyItem(removeCtx, target.driveID, itemID, target.place())
 	if err != nil {
 		tm.logger.Debug("couldn't remove the empty file a failed upload created",
 			slog.String("item_id", itemID),
 			slog.Any("error", err),
 		)
-		return false
+		return false, false
 	}
 	if !removed {
-		tm.logger.Debug("left the file a failed upload created in place: it holds content, or has no eTag to delete it by",
+		tm.logger.Debug("left the file a failed upload created in place: it holds content, sits elsewhere, or has no eTag to delete it by",
 			slog.String("item_id", itemID),
 		)
 
-		return false
+		return false, true
 	}
 	tm.logger.Debug("the empty file a failed upload created is gone", slog.String("item_id", itemID))
 
-	return true
+	return true, true
 }
 
 // DropUploadSessions ends the uploads of localPaths (absolute paths) that the
 // caller gave up: sync no longer wants them (a conflict took the path, the
 // file moved or was deleted). The record of such an upload is deleted and its
-// server session canceled best-effort (dropSession), so no session outlives
+// server session canceled best-effort (cancelSession), so no session outlives
 // its upload and a later upload of the path starts fresh
 // (R-5.6.13). A failed cancel still drops the record: the session expires on
-// its own. It returns how many records it dropped and the failures to read the
-// store. It performs Graph calls, one bounded cancel per record, so it must
-// never run under a store transaction.
+// its own. The empty item a create made stays: sync has its own record of it,
+// and the plan decides on it (R-5.6.15). It returns how many records it dropped
+// and the failures to read the store. It performs Graph calls, one bounded
+// cancel per record, so it must never run under a store transaction.
 func (tm *TransferManager) DropUploadSessions(ctx context.Context, localPaths []string) (int, error) {
 	if tm.sessionStore == nil || len(localPaths) == 0 {
 		return 0, nil
@@ -528,7 +595,9 @@ func (tm *TransferManager) DropUploadSessions(ctx context.Context, localPaths []
 	records, err := tm.sessionStore.RecordsForLocalPaths(wanted)
 	for i := range records {
 		rec := &records[i]
-		tm.dropSession(ctx, rec.DriveID, recordKey(rec.LocalPath, rec.ItemID), graph.UploadURL(rec.SessionURL))
+		key := recordKey(rec.LocalPath, rec.ItemID)
+		tm.deleteSession(rec.DriveID, key)
+		tm.cancelSession(ctx, key, graph.UploadURL(rec.SessionURL))
 	}
 	tm.logger.Debug("dropped the upload sessions of files no longer uploaded",
 		slog.Int("paths", len(localPaths)),
@@ -541,12 +610,10 @@ func (tm *TransferManager) DropUploadSessions(ctx context.Context, localPaths []
 	return len(records), nil
 }
 
-// dropSession cancels a server session best-effort, on a context detached
-// from the caller's (the upload may be failing because that was canceled),
-// and deletes its record.
-func (tm *TransferManager) dropSession(ctx context.Context, driveID, key string, uploadURL graph.UploadURL) {
-	tm.deleteSession(driveID, key)
-
+// cancelSession cancels a server session best-effort, on a context detached
+// from the caller's (the upload may be failing because that was canceled). key
+// is its record's.
+func (tm *TransferManager) cancelSession(ctx context.Context, key string, uploadURL graph.UploadURL) {
 	if uploadURL == "" {
 		return
 	}
