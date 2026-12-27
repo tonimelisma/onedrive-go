@@ -85,13 +85,11 @@ func (flow *engineFlow) acceptHeldDeleteConfirmation(
 }
 
 // approvedHeldDeletes is the held set this plan releases: the set a running
-// watch's user confirmed (acceptHeldDeleteConfirmation), taken once, or the
+// watch's user confirmed (acceptHeldDeleteConfirmation), until a plan stands, or the
 // recorded set a `sync --confirm-deletes` run confirms; nil releases nothing.
 func (flow *engineFlow) approvedHeldDeletes(ctx context.Context, opts RunOptions) ([]syncdomain.HeldDelete, error) {
 	if flow.confirmedHeldDeletes != nil {
-		approved := flow.confirmedHeldDeletes
-		flow.confirmedHeldDeletes = nil
-		return approved, nil
+		return flow.confirmedHeldDeletes, nil
 	}
 	if !opts.ConfirmDeletes {
 		return nil, nil

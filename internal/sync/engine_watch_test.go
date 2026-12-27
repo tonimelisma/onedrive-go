@@ -442,8 +442,6 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	assert.False(t, replanned)
 	assert.Empty(t, rt.currentOutbox())
 	assert.True(t, rt.hasPendingReplan())
-
-	assert.True(t, rt.takePendingReplan())
 }
 
 // Validates: R-2.1.3

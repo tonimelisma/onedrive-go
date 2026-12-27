@@ -211,6 +211,9 @@ func (w *treeWindow) takeOut(ctx context.Context, items []*syncdomain.ObservedIt
 }
 
 func (w *treeWindow) put(ctx context.Context, item *syncdomain.ObservedItem) error {
+	if _, old := w.takenBack.Load(item.ItemID); old {
+		return nil
+	}
 	was, wasIn, known, err := remoteEntryTx(ctx, w.tx, item.ItemID)
 	if err != nil {
 		return err
@@ -282,6 +285,7 @@ func sameButFolderFacts(a, b *syncdecide.Entry) bool {
 }
 
 func (w *treeWindow) remove(ctx context.Context, item *syncdomain.ObservedItem) error {
+	w.takenBack.Delete(item.ItemID)
 	var hides bool
 	if err := w.tx.QueryRowContext(ctx, sqlHidesDeletes, item.ItemID, item.ItemType).Scan(&hides); err != nil {
 		return fmt.Errorf("syncstore: looking for the deleted folder %s: %w", item.ItemID, err)

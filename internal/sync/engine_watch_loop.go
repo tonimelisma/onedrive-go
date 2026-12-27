@@ -183,15 +183,14 @@ func (rt *engineFlow) runPendingWatchReplan(
 	ctx context.Context,
 	p *runPipeline,
 ) (bool, error) {
-	if !rt.canPrepareNow() {
+	if !rt.hasPendingReplan() || len(rt.outbox) > 0 || !rt.gate.BeginLook(rt.sched.RunningSteps()) {
 		return false, nil
 	}
+	defer rt.gate.EndLook()
 
 	pendingStartedAt := rt.pendingReplanStartedAt()
 	rt.advancePendingReplanDrainIdleTracking()
-	if !rt.takePendingReplan() {
-		return false, nil
-	}
+	rt.takePendingReplan()
 	rt.emitRuntimeDebugEvent(engineDebugEventRunningActionsDrained, "", 0, pendingStartedAt)
 
 	applied, err := rt.runSteadyStateReplan(ctx, p)
@@ -274,6 +273,8 @@ func (rt *engineFlow) runLiveStep(
 		return false, nil
 	case observerErr := <-recvIf(runInputOn(phase, runInputObserverErrs), rt.resources.observerErrs):
 		return false, rt.handleWatchObserverError(ctx, observerErr)
+	case <-rt.gate.Left():
+		return false, nil // the next step makes a plan that waited for it
 	case <-rt.wake.ch:
 		// The next step does what is due, or waits for it again.
 		rt.wake.stop()

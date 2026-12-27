@@ -405,6 +405,67 @@ func TestUploadChunk_AStallInTheLocalReadSaysTheLocalSideStalled(t *testing.T) {
 	require.NotErrorIs(t, err, context.Canceled)
 }
 
+// pacedChunk is content whose last byte is not to be read before a wait is over.
+type pacedChunk struct {
+	*bytes.Reader
+
+	wait   time.Duration
+	waited sync.Once
+	err    error
+}
+
+func (c *pacedChunk) AwaitRead(off, n int64) error {
+	if off+n < c.Size() {
+		return nil
+	}
+	c.waited.Do(func() { <-time.After(c.wait) })
+
+	return c.err
+}
+
+func (c *pacedChunk) ReadAt(p []byte, off int64) (int, error) {
+	if err := c.AwaitRead(off, int64(len(p))); err != nil {
+		return 0, err
+	}
+
+	return c.Reader.ReadAt(p, off) //nolint:wrapcheck // as the reader it stands for
+}
+
+// Validates: R-6.8.20, R-2.8.6
+//
+// The content of an upload has the reader wait for longer than the stall timeout before
+// its last byte. That is no stall: the file has not been asked for anything.
+func TestUploadChunk_AWaitBeforeAReadIsNoStall(t *testing.T) {
+	refused := errors.New("no longer wanted")
+	for _, c := range []struct {
+		name string
+		err  error
+	}{{"the wait ends", nil}, {"the read is refused", refused}} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if sent, err := io.Copy(io.Discard, r.Body); err != nil || sent != r.ContentLength {
+					return
+				}
+				_, err := io.WriteString(w, `{"id":"f"}`)
+				assert.NoError(t, err)
+			}))
+			defer srv.Close()
+			client := newNoRetryTestClient(t, srv.URL)
+			client.stallTimeout = testStallTimeout
+
+			content := &pacedChunk{Reader: bytes.NewReader(bytes.Repeat([]byte("u"), 100_000)), wait: 3 * testStallTimeout, err: c.err}
+			item, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+				io.NewSectionReader(content, 50_000, 50_000), 50_000, 50_000, 100_000, nil)
+
+			require.ErrorIs(t, err, c.err)
+			require.NotErrorIs(t, err, ErrTransferStalled)
+			if c.err == nil {
+				assert.Equal(t, "f", item.ID)
+			}
+		})
+	}
+}
+
 // Validates: R-6.8.20
 //
 // A fragment whose network side goes quiet (the server stops reading) is a

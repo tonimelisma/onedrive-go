@@ -653,15 +653,10 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 				})
 			}
 
-			// The two that the slow start allows ended as another drive's, so
-			// their room was never given back.
+			// The slow start counts as many as it allows, and none runs.
 			rt.sched.ResetColdStart(8)
 			for id := range int64(syncsched.ColdStartInitialAllowance) {
-				ta := upload(id + 1)
-				rt.sched.Running(ta)
-				ta.DriveID = driveid.New("0000000000000099")
-				require.True(t, rt.sched.Finished(ta))
-				require.True(t, rt.sched.Complete(ta))
+				rt.sched.LoseColdStartRoomForTest(upload(id + 1))
 			}
 			rt.replaceOutbox([]*syncexec.StepWork{upload(3)})
 

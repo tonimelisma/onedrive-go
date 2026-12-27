@@ -14,8 +14,8 @@ import (
 
 // Validates: R-2.4.22
 //
-// An item is the drive's own from when both sides had it until neither has it, whatever
-// OneDrive did with it since. Everything the synced state names is.
+// An item is the drive's own from when both sides had it, or it began to go up, until
+// neither has it, whatever OneDrive did with it since. Everything the synced state names is.
 func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 	t.Parallel()
 
@@ -28,6 +28,7 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 		atOneDrive     string // its name there, when that is not the agreed one
 		own, synced    bool
 		left           bool // it is the drive's own, and not at its agreed path
+		sending        bool // the step that gives it to OneDrive has begun
 	}{
 		"both sides have it":                         {agreed: true, here: has, oneDrive: has, own: true, synced: true},
 		"deleted on OneDrive, not yet here":          {agreed: true, here: has, oneDrive: gone, own: true, synced: true},
@@ -40,6 +41,8 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 		"kept here, and renamed since":               {agreed: true, here: has, oneDrive: none, at: "mi:ne", own: true, left: true},
 		"kept here, and not found since":             {agreed: true, here: has, oneDrive: none, missed: 5, own: true, left: true},
 		"new here, and OneDrive never had it":        {here: has, oneDrive: none},
+		"new here, and going up":                     {here: has, oneDrive: none, sending: true, own: true, left: true},
+		"new, and renamed there before both had it":  {here: has, oneDrive: has, atOneDrive: "old", own: true, left: true},
 		"new on OneDrive, and never downloaded here": {here: none, oneDrive: has},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -56,6 +59,9 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 				item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: oneDrive, Place: place}
 				if oneDrive != none {
 					item.Sides[syncdecide.OneDrive].Facts.ID = id
+				}
+				if tc.sending && key == 8 {
+					item.Sides[syncdecide.OneDrive].Begun = &syncdecide.Begun{Kind: syncdecide.Make, To: place}
 				}
 				require.NoError(t, store.PutItem(t.Context(), &item))
 			}

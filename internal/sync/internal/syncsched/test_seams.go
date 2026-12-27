@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -53,4 +54,10 @@ func (s *Scheduler) IsQueuedForTest(id int64) bool {
 // method on steps taken up runs first; nil removes it.
 func (s *Scheduler) SetOwnerCheckForTest(check func()) {
 	s.ownerCheck = check
+}
+
+// LoseColdStartRoomForTest counts work in its target's slow start as a step in
+// flight that never finishes, which no sequence of Running and Finished does.
+func (s *Scheduler) LoseColdStartRoomForTest(work *syncexec.StepWork) {
+	s.coldStartRampFor(work.ThrottleTarget()).inFlight++
 }

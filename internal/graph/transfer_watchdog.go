@@ -208,8 +208,13 @@ func (w *stallWatchdog) disarm(attempt int64) {
 // named path: its reads run on the transfer's local I/O goroutine, so a read
 // that hangs past the stall timeout is abandoned instead of holding the
 // transport, and with it the worker.
-func (w *stallWatchdog) localBody(r io.Reader, path string) io.Reader {
-	return w.reader(&localReader{inner: r, local: w.local, path: path}, true)
+// A wait for content that is a PacedContent is over before the read begins, and is
+// no part of it.
+func (w *stallWatchdog) localBody(r *io.SectionReader, path string) io.Reader {
+	body := w.reader(&localReader{inner: r, local: w.local, path: path}, true)
+	body.content = r
+
+	return body
 }
 
 // localWriter wraps a download's local file. Writes to an AbandonableWriter
@@ -237,7 +242,7 @@ func (w *stallWatchdog) networkBody(r io.Reader) io.Reader {
 // watchdog alone: its own timer has the same window and would race it, and a
 // download that failed as a stalled response rather than a stalled transfer
 // would lose its partial.
-func (w *stallWatchdog) reader(r io.Reader, isLocal bool) io.Reader {
+func (w *stallWatchdog) reader(r io.Reader, isLocal bool) *progressReader {
 	if body, ok := r.(*responseBody); ok {
 		body.leaveBoundToTransfer()
 	}
@@ -282,16 +287,50 @@ func explainStall(cause error, timeout time.Duration, err error) error {
 	return fmt.Errorf("%w: no data moved for %s (%v)", cause, timeout, err)
 }
 
+// PacedContent is an upload's content that can have its reader wait, for something else
+// than its disk, or refuse it.
+type PacedContent interface {
+	io.ReaderAt
+	// AwaitRead returns when the n bytes at off may be read.
+	AwaitRead(off, n int64) error
+}
+
+// awaitRead waits for the n bytes at off of content that is a PacedContent, possibly
+// inside section readers.
+func awaitRead(content io.ReaderAt, off, n int64) error {
+	for {
+		switch r := content.(type) {
+		case PacedContent:
+			return r.AwaitRead(off, n) //nolint:wrapcheck // the content's own answer, as from a read
+		case *io.SectionReader:
+			outer, base, size := r.Outer()
+			content, off, n = outer, base+off, min(n, size-off)
+		default:
+			return nil
+		}
+	}
+}
+
 type progressReader struct {
 	inner    io.Reader
 	watchdog *stallWatchdog
 	attempt  int64
+	// content is what a local body is read from, and read how much of it has been.
+	content io.ReaderAt
+	read    int64
 }
 
 func (p *progressReader) Read(b []byte) (int, error) {
+	if p.content != nil {
+		p.watchdog.disarm(p.attempt)
+		if err := awaitRead(p.content, p.read, int64(len(b))); err != nil {
+			return 0, err
+		}
+	}
 	p.watchdog.arm(p.attempt)
 
 	n, err := p.inner.Read(b)
+	p.read += int64(n)
 	if err != nil {
 		// Drained or failed: no more body bytes are expected from here.
 		p.watchdog.disarm(p.attempt)

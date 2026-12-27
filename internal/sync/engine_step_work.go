@@ -311,11 +311,17 @@ func (flow *engineFlow) buildPlan(
 	if err != nil {
 		return nil, fmt.Errorf("sync: deciding: %w", err)
 	}
+	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, nil)
+	if endingErr := flow.resumeRunning(steps); endingErr != nil {
+		return nil, endingErr
+	}
+	flow.confirmedHeldDeletes = nil // this plan carries them out
 	forecast, err := flow.forecastPlan(ctx, observation, decision, mode, opts)
 	if err != nil {
 		return nil, err
 	}
 	plan := forecast.plan
+	steps.leftOut = forecast.leftOut
 	if plan.DeferredByMode, err = flow.forecastDeferred(decision, mode); err != nil {
 		return nil, err
 	}
@@ -353,7 +359,6 @@ func (flow *engineFlow) buildPlan(
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	observation.items = nil // the steps have what they need of it
-	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
 	if steps.clashes, err = steps.takenNames(); err != nil {
 		return nil, err
 	}
@@ -362,6 +367,25 @@ func (flow *engineFlow) buildPlan(
 		Plan: plan, Report: report, Steps: steps, Progress: forecast.progress, Gaps: gaps,
 		Shortcuts: observation.shortcuts, Leftovers: forecast.partialsToRemove(),
 	}, nil
+}
+
+// errTransfersEnding: the look met transfers that are not wanted any more. They
+// are being ended, which may change what it saw.
+var errTransfersEnding = errors.New("sync: a transfer that is no longer wanted is being ended")
+
+// resumeRunning takes the running transfers over into steps, or ends those that
+// the decision does not want.
+func (flow *engineFlow) resumeRunning(steps *stepWork) (err error) {
+	for _, work := range flow.sched.RunningSteps() {
+		if !steps.Resume(&work.Step) {
+			flow.gate.Drop(work)
+			flow.deps.logger.Debug("ending a transfer that is no longer wanted", flow.actionLogFields(work)...)
+			err = errTransfersEnding
+		}
+		work.TakenOver = true
+	}
+
+	return err
 }
 
 // itemPolicy is what a decision needs besides the look. approved are the deletes the
@@ -753,7 +777,7 @@ type planForecast struct {
 	// leftOut are the items a tree being released does not get.
 	leftOut map[syncdecide.Key]bool
 	// leftovers are the partial files the look met, by what each is a partial of,
-	// without those a step goes on from.
+	// without those a step goes on from or writes.
 	leftovers map[string][]string
 }
 
@@ -834,6 +858,16 @@ func (flow *engineFlow) forecastPlan(
 		f.plan.HeldDeletes = append(f.plan.HeldDeletes, syncdomain.HeldDelete{
 			Path: path, Side: side, Reason: held.Reason, ItemType: x.Type, ItemID: held.ID,
 		})
+	}
+	for _, running := range flow.sched.RunningSteps() {
+		s.Resume(&running.Step)
+		// It keeps the name it was begun with, and a partial is in its folder's place by now.
+		work := &syncexec.StepWork{Step: running.Step, Path: running.Path, OldPath: running.OldPath}
+		if path, err := syncdecide.PathOf(s.find, syncdecide.Here, work.Step.To); err == nil && work.Partial() != "" {
+			work.Path = path
+		}
+		f.add(work, isListed(work))
+		s.Done(&work.Step, forecastResult(&work.Step))
 	}
 	if err := s.forecast(func(work *syncexec.StepWork) {
 		f.add(work, isListed(work))

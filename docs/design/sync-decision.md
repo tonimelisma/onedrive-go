@@ -271,6 +271,12 @@ and that name is then free, wherever a move here has put the item meanwhile
 the item that waits for it undone, and a running watch looks again only when
 something changes (`TestRunOnce_ANameLeftHereIsTakenInTheSameSync`).
 
+A decision made while transfers run is told of each before the first `Ready`
+(`Resume`). Its item and its name are in use as if this decision had begun it, and
+the answer says whether its content still belongs on that side
+(`TestWork_ResumesTheStepThatIsStillWanted`), and still into the file it is written
+to, which may be gone (`TestWork_EndsAWriteIntoAFileThatIsGone`).
+
 `Ready` hands out a bounded number of steps at a time, folders before what goes
 into them, so that a first sync does not hold an action for every file.
 
@@ -330,13 +336,17 @@ with an ID on OneDrive, before anything is carried out.
 | Answer | When |
 |---|---|
 | `Leaves` | it is to move or to be deleted, and nothing keeps it from that |
+| `InTransfer` | it leaves too, but a transfer of it, of what it waits for or of something in it still runs, or a running transfer is to put a file there |
 | `Unconfirmed` | its delete, or one it waits for, is held |
 | `Stays` | it is where it belongs, something sync leaves alone is in it, or such a thing has the name it is to get |
 | `Unseen` | it, a folder around it or what it waits for could not be read |
 
 The answer follows what the item waits for, and in a folder that goes all that is in
 it. A name that a shared folder has counts as free, since that one makes room, and a
-ring comes apart
+ring comes apart. Which transfers of an earlier decision run is told with `Work.Resume`:
+one that is bringing a new file uses a name at which nothing stands yet, here
+(`LeavingHere`) or, before a listing tells of the file, on OneDrive
+(`LeavingPlaceOneDrive`; `TestWork_ARunningTransferKeepsItsNames`)
 (`TestWork_WhetherAnItemLeavesItsName`,
 `TestWork_WhatLeavesIsGoneFromItsNameOnceSynced`, which holds the answers to what the
 sync then does in every history of `TestDecide_Rules`). The mode of the run has no

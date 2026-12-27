@@ -424,6 +424,8 @@ const (
 	chaosResponseLostSuffix = ":response-lost"
 	chaosOpCreate           = "create"
 	chaosCreateResponseLost = chaosOpCreate + chaosResponseLostSuffix
+	chaosOpContent          = "content" // after the first byte of a slow transfer
+	chaosOpRemove           = "remove-unfilled"
 )
 
 // lostResponseError is what the client sees when the request took effect but

@@ -63,6 +63,10 @@ type StepWork struct {
 	// earlier is the note an earlier try to make the item left. The note this
 	// try writes is no evidence of an earlier one.
 	earlier *syncdecide.Begun
+	// TakenOver marks a step that runs on from an earlier plan.
+	TakenOver bool
+	// try is the last a worker began of the step, the ChangeGate's.
+	try *try
 	// nameLeft is a name a move here could not take away.
 	nameLeft *syncdecide.Place
 }
@@ -216,12 +220,11 @@ func (w *StepWork) expected() *syncdecide.Begun {
 }
 
 // executeStep runs a step and records what it left.
-func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionResult {
+func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *StepWork) actionResult {
 	if work.Clash != nil {
 		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
 	}
 	work.Result, work.Kept, work.earlier, work.nameLeft = nil, false, work.begunMake(), nil
-	exec := NewExecution(wp.cfg)
 	outcome, ended := exec.takeSecondNameAway(ctx, work)
 	if !ended {
 		// A move writes its note once its checks have passed.
@@ -234,6 +237,9 @@ func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionRes
 	}
 	if outcome.Err != nil {
 		return actionResult{outcome: &outcome, err: outcome.Err}
+	}
+	if err := exec.comeIn(ctx, work); err != nil { // an upload can end without sending its last byte
+		return actionResult{err: err, stage: "record the finished step"}
 	}
 	result := work.result(outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
 	result.NameLeft = work.nameLeft

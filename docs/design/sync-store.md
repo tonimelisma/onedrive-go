@@ -369,7 +369,15 @@ An action carries out one step of an item, and the store records it twice
 (`l_begun`, `r_begun`), so that the next look tells its result from a change of
 the user, also when the process died in between
 (`TestStoreItems_ACrashLosesTheRecordNotTheNote`). Given no note, it takes back
-the one of a step that changed nothing. `CommitStep` records in one transaction
+the one of a step that changed nothing. A note into a folder that a decision has
+forgotten meanwhile is refused, and the step is stale: no look could read an item
+that names a folder which is none
+(`TestStoreItems_ANoteOfAStepIntoAForgottenFolderIsRefused`). A look during a transfer can have taken in
+the empty item of a create that then fails and is removed: the item gets back the
+side it had when the step began, and the removed one leaves `remote_tree`, where
+its absence would read as the user's delete, and stays out until OneDrive reports it
+gone: a change list asked for before the removal still has it
+(`TestStoreItems_AMakeTakenBackAfterALookLeavesTheItemAsItWas`). `CommitStep` records in one transaction
 what the step left: on the item, and in `remote_tree` or `local_state`, with
 the delete ledger, so that the next look finds the two agreeing before
 OneDrive's change list or a scan reports it.
@@ -736,7 +744,7 @@ re-report every full scan makes of a persistent finding (R-2.8.21,
 `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`).
 
 Whether something is the drive's own is asked of `items` alone (`HasOwnAt` by path, `HasOwnFolder`
-by identity): both sides have had it, and one has it still. By path, an item counts only
+by identity): both sides have had it, or it has begun to go up, and one has it still. By path, an item counts only
 where the side that has it has it now, this one first. `HasOwnFolder` has no index and reads
 all items, so it is asked only of a folder found at the place of a shared folder whose own
 folder is not known. `IsProvenOwn` reads the same and asks for more, a creation time for a
