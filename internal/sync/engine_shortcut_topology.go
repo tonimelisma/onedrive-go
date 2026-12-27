@@ -73,10 +73,10 @@ func (e *Engine) ShortcutChildAckHandle() syncshortcut.ShortcutChildAckHandle {
 		return syncshortcut.ShortcutChildAckHandle{}
 	}
 	return syncshortcut.NewShortcutChildAckHandle(
-		func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+		func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error {
 			return e.shortcutRoots().acknowledgeChildFinalDrain(ctx, ack)
 		},
-		func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+		func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 			return e.shortcutRoots().acknowledgeChildArtifactsPurged(ctx, ack)
 		},
 	)
@@ -85,52 +85,56 @@ func (e *Engine) ShortcutChildAckHandle() syncshortcut.ShortcutChildAckHandle {
 func (s *shortcutRoots) acknowledgeChildFinalDrain(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildDrainAck,
-) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+) error {
 	if ctx == nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("sync: shortcut child drain ack context is required")
+		return errors.New("sync: shortcut child drain ack context is required")
 	}
 	if s.store == nil || s.namespaceID == "" {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		return nil
 	}
 	marked, err := s.store.MarkShortcutChildFinalDrainReleasePending(ctx, ack)
 	if err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: mark shortcut child final drain release pending: %w", err)
+		return fmt.Errorf("sync: mark shortcut child final drain release pending: %w", err)
 	}
 	s.logger.Debug("a removed shared folder finished its final sync", slog.Bool("release_pending", marked))
 	if _, err = s.place(ctx, placementScan{}); err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: place shared folders after child final drain: %w", err)
+		return fmt.Errorf("sync: place shared folders after child final drain: %w", err)
 	}
 	records, err := s.store.ListShortcutRoots(ctx)
 	if err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read shared folders after child final drain: %w", err)
+		return fmt.Errorf("sync: read shared folders after child final drain: %w", err)
 	}
 	for i := range records {
 		if ack.Ref.Matches(&records[i]) && records[i].State == syncshortcut.ShortcutRootStateRemovedReleasePending {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf(
+			return fmt.Errorf(
 				"sync: remove a released shared folder's local folder: %s", records[i].StateDetail)
 		}
 	}
 
-	return s.publishChildWork(ctx)
+	_, err = s.publishChildWork(ctx)
+
+	return err
 }
 
 func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
-) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+) error {
 	if ctx == nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("sync: shortcut child artifact cleanup ack context is required")
+		return errors.New("sync: shortcut child artifact cleanup ack context is required")
 	}
 	if s.store == nil || s.namespaceID == "" {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		return nil
 	}
 	forgotten, err := s.store.AcknowledgeShortcutChildArtifactsPurged(ctx, ack)
 	if err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: acknowledge shortcut child artifact cleanup: %w", err)
+		return fmt.Errorf("sync: acknowledge shortcut child artifact cleanup: %w", err)
 	}
 	s.logger.Debug("a removed shared folder's saved state is cleaned up", slog.Bool("changed", forgotten))
 
-	return s.publishChildWork(ctx)
+	_, err = s.publishChildWork(ctx)
+
+	return err
 }
 
 // confirmUnreportedShortcuts looks up, before an observation is applied, every

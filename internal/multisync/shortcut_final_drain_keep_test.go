@@ -150,9 +150,9 @@ func TestRunOnce_FinalDrainChildThatLeftWorkKeepsItsLocalCopy(t *testing.T) {
 			var acks atomic.Int32
 			orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 				return &mockEngine{
-					ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+					ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
 						acks.Add(1)
-						return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+						return nil
 					},
 					runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 						if req.Mount.kind() == MountKindStandalone {

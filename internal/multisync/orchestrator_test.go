@@ -658,33 +658,31 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 	calls := make([]runCall, 0, 2)
 	cleanupAckRef := testShortcutChildAckRef(t, "binding-drain")
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		ackDrainFn := func(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		ackDrainFn := func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
+			return nil
 		}
-		ackCleanupFn := func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		ackCleanupFn := func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
+			return nil
 		}
 		if req.Mount.kind() == MountKindStandalone {
-			ackDrainFn = func(_ context.Context, ack syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			ackDrainFn = func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error {
 				assert.False(t, ack.Ref.IsZero())
 				//nolint:testifylint // the ack runs on the pass's goroutine, where require cannot end the test
 				if !assert.NoError(t, os.RemoveAll(childRoot)) {
-					return syncshortcut.ShortcutChildWorkSnapshot{}, assert.AnError
+					return assert.AnError
 				}
-				snapshot := cleanupRequestSnapshot(
+				return req.Mount.shortcutChildWorkSink()(ctx, cleanupRequestSnapshot(
 					parent.CanonicalID.String(),
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: childID,
 						DisplayName:  filepath.Base(childRoot),
 						AckRef:       cleanupAckRef,
 					},
-				)
-				return snapshot, nil
+				))
 			}
-			ackCleanupFn = func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			ackCleanupFn = func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
-				snapshot := syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: parent.CanonicalID.String()}
-				return snapshot, nil
+				return req.Mount.shortcutChildWorkSink()(ctx, syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: parent.CanonicalID.String()})
 			}
 		}
 		return &mockEngine{
@@ -858,10 +856,9 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 				))
 				return &syncengine.Report{}, err
 			},
-			ackCleanupFn: func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+			ackCleanupFn: func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
-				snapshot := syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: parent.CanonicalID.String()}
-				return snapshot, nil
+				return req.Mount.shortcutChildWorkSink()(ctx, syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: parent.CanonicalID.String()})
 			},
 		}, nil
 	}
@@ -1291,9 +1288,9 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 
 	ackCount := 0
 	parentEngine := &mockEngine{
-		ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+		ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
 			ackCount++
-			return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+			return nil
 		},
 	}
 	runners := map[mountID]*watchRunner{
@@ -1744,9 +1741,9 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 					}
 					return &syncengine.Report{}, nil
 				},
-				ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+				ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
 					ackedOnce.Do(func() { close(acked) })
-					return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+					return nil
 				},
 			}, nil
 		case childID:
@@ -1819,9 +1816,9 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 		work: mountWork{
 			mount: parentMounts[0],
 			parentAck: mockShortcutChildAckHandle{
-				ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+				ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
 					ackedOnce.Do(func() { close(acked) })
-					return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+					return nil
 				},
 			},
 		},
@@ -2613,8 +2610,8 @@ type mockEngine struct {
 	runOnceFn    func(ctx context.Context, mode syncdomain.SyncMode, opts syncengine.RunOptions) (*syncengine.Report, error)
 	runWatchFn   func(ctx context.Context, mode syncdomain.SyncMode, opts syncengine.WatchOptions) error
 	closeFn      func(ctx context.Context) error
-	ackDrainFn   func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error)
-	ackCleanupFn func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error)
+	ackDrainFn   func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error
+	ackCleanupFn func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error
 	confirmFn    func(ctx context.Context, confirmation syncdomain.HeldDeleteConfirmation) error
 }
 
@@ -2670,8 +2667,8 @@ func (m *mockEngine) ShortcutChildAckHandle() shortcutChildAckHandle {
 }
 
 type mockShortcutChildAckHandle struct {
-	ackDrainFn   func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) (syncshortcut.ShortcutChildWorkSnapshot, error)
-	ackCleanupFn func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error)
+	ackDrainFn   func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error
+	ackCleanupFn func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error
 }
 
 func (h mockShortcutChildAckHandle) IsZero() bool {
@@ -2681,9 +2678,9 @@ func (h mockShortcutChildAckHandle) IsZero() bool {
 func (h mockShortcutChildAckHandle) AcknowledgeChildFinalDrain(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildDrainAck,
-) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+) error {
 	if h.ackDrainFn == nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		return nil
 	}
 	return h.ackDrainFn(ctx, ack)
 }
@@ -2691,9 +2688,9 @@ func (h mockShortcutChildAckHandle) AcknowledgeChildFinalDrain(
 func (h mockShortcutChildAckHandle) AcknowledgeChildArtifactsPurged(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
-) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+) error {
 	if h.ackCleanupFn == nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
+		return nil
 	}
 	return h.ackCleanupFn(ctx, ack)
 }

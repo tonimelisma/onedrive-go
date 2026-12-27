@@ -139,7 +139,7 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 			case <-stop:
 				return
 			case <-refreshed:
-				_, err := ack.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
+				err := ack.AcknowledgeChildFinalDrain(t.Context(), syncshortcut.ShortcutChildDrainAck{
 					Ref: syncshortcut.NewShortcutChildAckRefForTest(&record),
 				})
 				acked <- err
