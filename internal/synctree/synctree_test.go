@@ -119,7 +119,8 @@ func TestRoot_FileLifecycleOperations(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "file.txt", entries[0].Name())
 
-	require.NoError(t, root.Rename(filepath.Join("nested", "file.txt"), filepath.Join("nested", "renamed.txt")))
+	_, err = root.Rename(filepath.Join("nested", "file.txt"), filepath.Join("nested", "renamed.txt"))
+	require.NoError(t, err)
 
 	info, err := root.Stat(filepath.Join("nested", "renamed.txt"))
 	require.NoError(t, err)
@@ -444,7 +445,7 @@ func TestRoot_Rename_FailureInjection(t *testing.T) {
 		return renameErr
 	}
 
-	err = root.Rename("old.txt", "new.txt")
+	_, err = root.Rename("old.txt", "new.txt")
 	require.Error(t, err)
 	require.ErrorIs(t, err, renameErr)
 	assert.Contains(t, err.Error(), "renaming")

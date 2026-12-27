@@ -93,11 +93,13 @@ func TestCaseInsensitive_RenameRespellsOrReplaces(t *testing.T) {
 
 	tree, dir := shimmedTree(t, CaseInsensitive)
 	writeTreeFile(t, tree, "edit.txt", "edit")
-	require.NoError(t, tree.Rename("edit.txt", "EDIT.txt"))
+	_, err := tree.Rename("edit.txt", "EDIT.txt")
+	require.NoError(t, err)
 	assert.Equal(t, []string{"EDIT.txt"}, storedNames(t, dir), "a rename onto its own variant respells the entry")
 
 	writeTreeFile(t, tree, "other.txt", "other")
-	require.NoError(t, tree.Rename("other.txt", "edit.TXT"))
+	_, err = tree.Rename("other.txt", "edit.TXT")
+	require.NoError(t, err)
 	assert.Equal(t, []string{"edit.TXT"}, storedNames(t, dir), "a rename onto another entry's variant replaces it")
 	data, err := os.ReadFile(filepath.Join(dir, "edit.TXT")) //nolint:gosec // the test's own temp tree
 	require.NoError(t, err)
@@ -125,7 +127,7 @@ func TestErrnoShim_FailsMatchingOperationsUntilHealed(t *testing.T) {
 	require.NoError(t, err, "a read under the full path is not a write")
 	require.NoError(t, dirFile.Close())
 
-	err = tree.Rename("fine/f", "ro/f")
+	_, err = tree.Rename("fine/f", "ro/f")
 	require.ErrorIs(t, err, syscall.EROFS, "a rename matches by either name")
 
 	_, err = tree.ReadDir("bad")

@@ -267,7 +267,9 @@ func (e *Executor) takeSecondNameAway(ctx context.Context, work *StepWork) (outc
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite), true
 	}
 	if finished {
-		outcome = e.movedHere(work, e.syncTree.Spelling(work.Path))
+		// Taking the name away changed the file's change time, which nothing has
+		// read, so the next scan reads the file.
+		outcome = movedHere(work, nil)
 	}
 
 	return outcome, finished
