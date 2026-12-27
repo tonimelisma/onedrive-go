@@ -8,7 +8,6 @@ import (
 
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // reconcileWatchRunners brings the runner set in line with the configured
@@ -25,30 +24,42 @@ func (o *Orchestrator) reconcileWatchRunners(
 ) error {
 	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
-		o.warnOnChange(reconcileWarningKey(""),
-			"Couldn't update shared-folder shortcuts; the shortcuts already syncing keep syncing", err)
+		o.warnOnChange(driveSetWarningKey, "Couldn't update the drives and shortcuts being synced; those already syncing keep syncing", err)
 		return nil
 	}
-	o.clearWarnOnChange(reconcileWarningKey(""))
+	o.clearWarnOnChange(driveSetWarningKey)
 
 	stopped, started, startResults, err := o.applyWatchMountSet(ctx, runners, decisions, mode, opts, runnerEvents, childWork)
 	if err != nil {
 		return err
 	}
-	o.emitStartWarning(startResults, startAnnounceFull)
-	o.logReconcileOutcome("", started, stopped, len(runners), startResults)
+	o.emitStartWarning(startResults)
+	o.logReconcileOutcome(started, stopped, len(runners), startResults)
 
 	return nil
 }
 
-func reconcileWarningKey(parentID mountID) string {
-	return "reconcile:" + parentID.String()
+// driveSetWarningKey is the warnOnChange key of a set of mounts that could not be
+// computed. The key of one drive's broken snapshot adds the drive's ID.
+const driveSetWarningKey = "reconcile:"
+
+// reportBrokenSnapshots warns once per distinct error about each drive whose
+// shared folders decisions lacks.
+func (o *Orchestrator) reportBrokenSnapshots(decisions *runtimeWorkSet) {
+	for _, mount := range decisions.Mounts {
+		key := driveSetWarningKey + mount.id().String()
+		if err := decisions.Broken[mount.id()]; err != nil {
+			o.warnOnChange(key, fmt.Sprintf("Couldn't update shared-folder shortcuts for %s; the shortcuts already syncing keep syncing",
+				mount.label()), err)
+		} else {
+			o.clearWarnOnChange(key)
+		}
+	}
 }
 
 // logReconcileOutcome stays at DEBUG for the common pass that changed
 // nothing, which runs every reconcile tick.
 func (o *Orchestrator) logReconcileOutcome(
-	parentID mountID,
 	started int,
 	stopped int,
 	active int,
@@ -60,9 +71,6 @@ func (o *Orchestrator) logReconcileOutcome(
 		slog.Int("active", active),
 		slog.Int("skipped", len(summarizeStartupResults(startResults).SkippedResults())),
 	}
-	if parentID != "" {
-		attrs = append(attrs, slog.String("parent_mount_id", parentID.String()))
-	}
 	if started == 0 && stopped == 0 {
 		o.logger.Debug("drive set unchanged", attrs...)
 		return
@@ -71,7 +79,8 @@ func (o *Orchestrator) logReconcileOutcome(
 }
 
 // applyWatchMountSet stops the runners decisions no longer runs as they are,
-// cleans up removed shortcuts, and starts what is missing. A runner that
+// cleans up removed shortcuts, and starts what is missing. The shortcuts of a
+// drive whose snapshot is broken stay as they are. A runner that
 // misses its stop bound ends the pass before anything starts, with an error
 // wrapping ErrSyncStuck.
 func (o *Orchestrator) applyWatchMountSet(
@@ -83,12 +92,13 @@ func (o *Orchestrator) applyWatchMountSet(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) (int, int, []MountStartupResult, error) {
+	o.reportBrokenSnapshots(decisions)
 	runnable := runnableMountMap(decisions.Mounts)
 	o.forgetUnselectedRestarts(runnable)
 	restartingParents := parentWatchRunnersNeedingStop(runners, runnable)
 	removeChildRunnablesForParents(runnable, restartingParents)
 	removeCleanupWorkForParents(decisions, restartingParents)
-	stopped, err := o.stopInactiveWatchRunners(ctx, runners, runnable, childWork, restartingParents)
+	stopped, err := o.stopInactiveWatchRunners(ctx, runners, runnable, childWork, restartingParents, decisions.Broken)
 	if err != nil {
 		o.setControlMountIDs(sortedRunnerMountIDs(runners))
 		return stopped, 0, nil, err
@@ -120,122 +130,6 @@ func (o *Orchestrator) reportShortcutCleanup(err error) {
 		return
 	}
 	o.warnOnChange(key, "Couldn't clean up local state for removed shortcuts; will retry", err)
-}
-
-// reconcileWatchRunnersForParent applies one parent's new child-work snapshot
-// to that parent's shortcut children. Like reconcileWatchRunners, it returns
-// an error only when a child it had to stop missed its bound.
-func (o *Orchestrator) reconcileWatchRunnersForParent(
-	ctx context.Context,
-	parentID mountID,
-	snapshot syncshortcut.ShortcutChildWorkSnapshot,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runners map[mountID]*watchRunner,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-) error {
-	parents, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts, o.cfg.DataDir)
-	if err != nil {
-		o.warnParentReconcileFailure(parentID, err)
-		return nil
-	}
-	var parent *mountSpec
-	for i := range parents {
-		if parents[i].id() == parentID {
-			parent = parents[i]
-			break
-		}
-	}
-	if parent == nil {
-		stopped, stopErr := o.stopChildWatchRunnersForParent(ctx, runners, parentID)
-		o.setControlMountIDs(sortedRunnerMountIDs(runners))
-		if stopErr != nil {
-			return stopErr
-		}
-		childWork.forget(parentID)
-		o.logger.Debug("stopped shortcuts of a drive that is no longer selected",
-			slog.String("parent_mount_id", parentID.String()),
-			slog.Int("stopped", stopped),
-		)
-		return nil
-	}
-	decisions, err := o.buildRuntimeWorkForParentSnapshot(parent, snapshot)
-	if err != nil {
-		o.warnParentReconcileFailure(parentID, err)
-		return nil
-	}
-	o.clearWarnOnChange(reconcileWarningKey(parentID))
-	stopped, started, startResults, err := o.applyWatchMountSetForParent(
-		ctx,
-		runners,
-		parentID,
-		decisions,
-		mode,
-		opts,
-		runnerEvents,
-		childWork,
-	)
-	if err != nil {
-		return err
-	}
-	o.emitStartWarning(startResults, startAnnouncePartial)
-	o.logReconcileOutcome(parentID, started, stopped, len(runners), startResults)
-
-	return nil
-}
-
-func (o *Orchestrator) warnParentReconcileFailure(parentID mountID, err error) {
-	o.warnOnChange(reconcileWarningKey(parentID),
-		fmt.Sprintf("Couldn't update shared-folder shortcuts for %s; the shortcuts already syncing keep syncing",
-			o.standaloneDisplayName(parentID)),
-		err,
-	)
-}
-
-// standaloneDisplayName names a configured drive by its mount ID for messages,
-// falling back to the ID when the drive is not (or no longer) configured.
-func (o *Orchestrator) standaloneDisplayName(id mountID) string {
-	for i := range o.cfg.StandaloneMounts {
-		mount := &o.cfg.StandaloneMounts[i]
-		if mount.CanonicalID.String() == id.String() && mount.DisplayName != "" {
-			return mount.DisplayName
-		}
-	}
-	return id.String()
-}
-
-func (o *Orchestrator) applyWatchMountSetForParent(
-	ctx context.Context,
-	runners map[mountID]*watchRunner,
-	parentID mountID,
-	decisions *runtimeWorkSet,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-) (int, int, []MountStartupResult, error) {
-	children := childMounts(decisions.Mounts)
-	runnable := runnableMountMap(children)
-	stopped, err := o.stopInactiveChildWatchRunnersForParent(ctx, runners, parentID, runnable)
-	if err != nil {
-		o.setControlMountIDs(sortedRunnerMountIDs(runners))
-		return stopped, 0, nil, err
-	}
-	parentArtifactAckers := watchParentAckers(runners)
-	o.reportShortcutCleanup(o.purgeShortcutChildArtifactsForDecisions(ctx, decisions, parentArtifactAckers, childWork))
-	started, startResults := o.startReloadWatchRunners(
-		ctx,
-		runners,
-		runnable,
-		decisions.Skipped,
-		mode,
-		opts,
-		runnerEvents,
-		childWork,
-	)
-	o.setControlMountIDs(sortedRunnerMountIDs(runners))
-	return stopped, started, startResults, nil
 }
 
 func runnableMountMap(mounts []*mountSpec) map[mountID]*mountSpec {

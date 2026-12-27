@@ -142,6 +142,7 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 	runnable map[mountID]*mountSpec,
 	childWork *parentChildWorkSnapshots,
 	restartingParents map[mountID]struct{},
+	brokenParents map[mountID]error,
 ) (int, error) {
 	stopped := 0
 	for _, id := range stopOrderForWatchRunners(runners) {
@@ -149,6 +150,9 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 		parentRestarting := false
 		if wr.mount.kind() == MountKindChild {
 			_, parentRestarting = restartingParents[wr.mount.childParentMountID()]
+		}
+		if !parentRestarting && brokenParents[wr.mount.childParentMountID()] != nil {
+			continue // nothing says what became of the shortcut
 		}
 		next, ok := runnable[id]
 		if ok && !parentRestarting {
@@ -163,6 +167,7 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 		}
 		o.logger.Info("Stopped syncing drive",
 			slog.String("drive", wr.mount.label()),
+			slog.String("kind", string(wr.mount.kind())),
 			slog.String("mount_id", id.String()),
 			slog.String("reason", stopReason(ok, parentRestarting)),
 		)
@@ -176,13 +181,16 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 	return stopped, nil
 }
 
+// stopReasonParent is the stopReason of a shared folder that stops with its drive.
+const stopReasonParent = "parent_drive_stopping"
+
 // stopReason is why a reconcile stopped a runner: its parent drive stops or
 // restarts and takes it along, or the mount set no longer has it (removed or
 // paused), or has it with other settings.
 func stopReason(stillSelected, parentRestarting bool) string {
 	switch {
 	case parentRestarting:
-		return "parent_drive_stopping"
+		return stopReasonParent
 	case !stillSelected:
 		return "removed_or_paused"
 	default:
@@ -224,17 +232,20 @@ func removeCleanupWorkForParents(
 	decisions.CleanupChildren = kept
 }
 
+// parentWatchRunnersNeedingStop are the drives with a runner, their own or a
+// shared folder's, that no longer run or are not to run as they are.
 func parentWatchRunnersNeedingStop(
 	runners map[mountID]*watchRunner,
 	runnable map[mountID]*mountSpec,
 ) map[mountID]struct{} {
 	parents := make(map[mountID]struct{})
 	for id, wr := range runners {
-		if wr.mount.kind() != MountKindStandalone {
-			continue
+		if wr.mount.kind() == MountKindChild {
+			id = wr.mount.childParentMountID()
 		}
+		parent, runs := runners[id]
 		next, ok := runnable[id]
-		if !ok || !mountSpecsEquivalentForWatchRestart(wr.mount, next) {
+		if !runs || !ok || !mountSpecsEquivalentForWatchRestart(parent.mount, next) {
 			parents[id] = struct{}{}
 		}
 	}
@@ -257,66 +268,4 @@ func stopOrderForWatchRunners(runners map[mountID]*watchRunner) []mountID {
 		return ids[i].String() < ids[j].String()
 	})
 	return ids
-}
-
-func (o *Orchestrator) stopChildWatchRunnersForParent(
-	ctx context.Context,
-	runners map[mountID]*watchRunner,
-	parentID mountID,
-) (int, error) {
-	stopped := 0
-	for _, id := range stopOrderForWatchRunners(runners) {
-		wr := runners[id]
-		if wr.mount.kind() != MountKindChild {
-			continue
-		}
-		if wr.mount.childParentMountID() != parentID {
-			continue
-		}
-		if err := o.retireWatchRunner(ctx, runners, id); err != nil {
-			return stopped, err
-		}
-		o.logger.Info("Stopped syncing shortcut because its drive stopped",
-			slog.String("shortcut", wr.mount.label()),
-			slog.String("mount_id", id.String()),
-			slog.String("parent_mount_id", parentID.String()),
-		)
-		stopped++
-	}
-	return stopped, nil
-}
-
-func (o *Orchestrator) stopInactiveChildWatchRunnersForParent(
-	ctx context.Context,
-	runners map[mountID]*watchRunner,
-	parentID mountID,
-	runnable map[mountID]*mountSpec,
-) (int, error) {
-	stopped := 0
-	for _, id := range stopOrderForWatchRunners(runners) {
-		wr := runners[id]
-		if wr.mount.kind() != MountKindChild {
-			continue
-		}
-		if wr.mount.childParentMountID() != parentID {
-			continue
-		}
-		if next, ok := runnable[id]; ok {
-			if mountSpecsEquivalentForWatchRestart(wr.mount, next) {
-				wr.mount = next
-				continue
-			}
-		}
-
-		if err := o.retireWatchRunner(ctx, runners, id); err != nil {
-			return stopped, err
-		}
-		o.logger.Info("Stopped syncing shortcut after it changed on OneDrive",
-			slog.String("shortcut", wr.mount.label()),
-			slog.String("mount_id", id.String()),
-			slog.String("parent_mount_id", parentID.String()),
-		)
-		stopped++
-	}
-	return stopped, nil
 }

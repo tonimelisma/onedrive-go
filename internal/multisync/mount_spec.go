@@ -95,10 +95,13 @@ type runtimeWorkSet struct {
 	// Skipped are the drives whose settings could not start them.
 	Skipped         []MountStartupResult
 	CleanupChildren []shortcutChildArtifactCleanup
+	// Broken are the drives whose snapshot does not say which mounts to run, and
+	// why: the set lacks their shared folders and clean-ups.
+	Broken map[mountID]error
 	// CleanupScopeAllParents means an empty CleanupChildren set proves no
-	// parent currently requests published child artifact cleanup. Parent-scoped
-	// reconciliations leave it false so they cannot clear another parent's
-	// active cleanup diagnostics.
+	// parent currently requests published child artifact cleanup. A set of one
+	// drive, or without what a broken one asks for, leaves it false so that it
+	// cannot clear another parent's active cleanup diagnostics.
 	CleanupScopeAllParents bool
 }
 
@@ -136,28 +139,27 @@ func buildStandaloneMountSpecs(configs []StandaloneMountConfig, dataDir string) 
 
 // buildRuntimeWorkForParents is each drive in its selected order, followed by
 // its shared folders in the order of their IDs, with the clean-ups the drives
-// asked for.
+// asked for. A drive whose snapshot is broken holds up none of the others.
 func buildRuntimeWorkForParents(
 	parents []*mountSpec,
 	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
 	dataDir string,
-) (*runtimeWorkSet, error) {
-	mounts := make([]*mountSpec, 0, len(parents))
+) *runtimeWorkSet {
+	work := &runtimeWorkSet{Mounts: make([]*mountSpec, 0, len(parents)), Broken: make(map[mountID]error)}
 	for _, parent := range parents {
-		mounts = append(mounts, parent)
-		children, err := buildChildMountSpecs(parent, snapshots[parent.id()].RunCommands, dataDir)
-		if err != nil {
-			return nil, err
+		work.Mounts = append(work.Mounts, parent)
+		snapshot := snapshots[parent.id()]
+		children, err := buildChildMountSpecs(parent, snapshot.RunCommands, dataDir)
+		cleanups, cleanupErr := shortcutChildArtifactCleanups(parent.id(), snapshot.CleanupCommands)
+		if err = errors.Join(err, cleanupErr); err != nil {
+			work.Broken[parent.id()] = err
+			continue
 		}
-		mounts = append(mounts, children...)
+		work.Mounts = append(work.Mounts, children...)
+		work.CleanupChildren = append(work.CleanupChildren, cleanups...)
 	}
 
-	cleanupChildren, err := shortcutChildArtifactCleanups(snapshots)
-	if err != nil {
-		return nil, err
-	}
-
-	return &runtimeWorkSet{Mounts: mounts, CleanupChildren: cleanupChildren}, nil
+	return work
 }
 
 // buildChildMountSpecs is the mounts of the shared folders parent asks to run.

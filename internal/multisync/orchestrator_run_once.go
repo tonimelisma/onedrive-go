@@ -497,9 +497,7 @@ func acknowledgeSuccessfulFinalDrains(
 		if err != nil {
 			return nil, fmt.Errorf("release removed shortcut %s: %w", mount.label(), err)
 		}
-		publishedCleanups, cleanupErr := shortcutChildArtifactCleanups(map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
-			parentID: snapshot,
-		})
+		publishedCleanups, cleanupErr := shortcutChildArtifactCleanups(parentID, snapshot.CleanupCommands)
 		if cleanupErr != nil {
 			return nil, cleanupErr
 		}
