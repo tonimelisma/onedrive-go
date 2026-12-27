@@ -7,9 +7,12 @@ import (
 	"runtime"
 	stdsync "sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // holdWriter has one write stay in its transaction until released, so that
@@ -144,4 +147,44 @@ func TestShareTx_AStepThatIsCanceledWhileItWaitsIsNotWritten(t *testing.T) {
 	release()
 	require.NoError(t, store.shareTx(&stepWrite{ctx: t.Context(), write: insertPath("next")}))
 	assert.Equal(t, 1, countPaths(t, store))
+}
+
+// Steps that end while another process holds the store wait for it together: when
+// the wait is over, it is over for all of them.
+//
+// Validates: R-2.5.2
+func TestShareTx_StepsWaitForAnotherConnectionOnce(t *testing.T) {
+	t.Parallel()
+
+	const steps, wait = 6, time.Second
+	store, _ := storeHeldByAnother(t)
+	_, err := store.db.ExecContext(t.Context(), fmt.Sprintf(`PRAGMA busy_timeout = %d`, wait.Milliseconds()))
+	require.NoError(t, err)
+	ended := make(chan error, steps)
+	asked := time.Now()
+	for i := range steps {
+		go func() {
+			ended <- store.shareTx(&stepWrite{ctx: t.Context(), write: insertPath(fmt.Sprintf("step-%d", i))})
+		}()
+	}
+	for range steps {
+		require.ErrorContains(t, synctest.ReceiveWithin(t, ended, "a step"), "database is locked")
+	}
+	assert.Less(t, time.Since(asked), 2*wait)
+}
+
+// The transaction of several steps cannot begin once the step that writes it is
+// stopped. That is no word on the store: the others are written.
+func TestShareTx_AStoppedStepStopsNoOther(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	other := &stepWrite{ctx: t.Context(), write: insertPath("other"), turn: make(chan stepTurn, 1)}
+	store.stepWrites.waiting = []*stepWrite{other}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	require.ErrorIs(t, store.shareTx(&stepWrite{ctx: stopped, write: insertPath("stopped")}), context.Canceled)
+	require.Equal(t, stepWritten, synctest.ReceiveWithin(t, other.turn, "the other step"))
+	require.NoError(t, other.err)
 }

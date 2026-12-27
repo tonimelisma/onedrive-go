@@ -41,8 +41,21 @@ type perfTx struct {
 	ended func() error
 }
 
+// beginPerfTx begins a transaction that writes. It has the store's write lock from
+// here on (sqliteTxLockParam), after a wait for whoever has it that the end of ctx
+// ends too.
 func beginPerfTx(ctx context.Context, db *sql.DB) (*perfTx, error) {
-	tx, err := db.BeginTx(ctx, nil)
+	return beginPerfTxAs(ctx, db, nil)
+}
+
+// beginPerfReadTx begins a transaction that writes to temporary tables at most. It
+// waits for no writer.
+func beginPerfReadTx(ctx context.Context, db *sql.DB) (*perfTx, error) {
+	return beginPerfTxAs(ctx, db, &sql.TxOptions{ReadOnly: true})
+}
+
+func beginPerfTxAs(ctx context.Context, db *sql.DB, opts *sql.TxOptions) (*perfTx, error) {
+	tx, err := db.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
