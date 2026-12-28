@@ -100,6 +100,7 @@ except that the type had once been public.
 | A full scan schedules a replan only when it changes committed truth, and a due scan is deferred while the runtime has not taken the last one, with one recovery scan armed at the base pace until it has. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange`, `TestBuildObservationReconcilePlan_ReportsChangeOnlyWhenTheIssueSetDiffers`, `TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations`, `TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations` |
 | fsnotify reporting an error never holds up the watch, and a watch it has lost is given up without ending the watching of the drive. | `TestFsnotifyWatcher_AnErrorNobodyReadsStopsNothing`, `TestWatch_FoldersMovedAwayAndDeletedWhileTheLoopIsBusy`, `TestFsnotifyWatcher_RemovesAPathWhoseWatchWentToAnother` |
 | A full scan has each folder watched before it reads it, listed as watched or not, until an add ends the watching. | `TestFullScan_WatchesAFolderBeforeItReadsIt`, `TestFullScan_WatchesTheFolderThatIsAtAPathNow`, `TestFullScan_WatchesAFolderWhoseLinkIsGone`, `TestFullScan_FailedWatchAddIsRetriedAtNextScan`, `TestFullScan_AsksForNoWatchOnceWatchingEnds` |
+| A folder that a plan's scan went into, and no scan or event of the watch, gets its watch then, and the next plan finds what changed in it meanwhile. A folder that cannot be watched asks for no plan. | `TestRunWatch_AFolderThatWasLeftOutIsWatchedOnceItSyncs`, `TestWatchFoldersRead_AsksForAPlanOnlyWhenAFolderGetsItsWatch`, `TestWatchFoldersRead_AFolderWithTwoNamesHasOneWatch`, `TestFullScan_SaysWhichFoldersItRead`, `TestWatchRead_KeepsTheLastListAlone` |
 | Whatever is done to folders, and whether events or a scan find it first, a change in any folder is an event afterwards. | `TestWatch_EveryFolderIsWatchedAfterEveryChange`, `TestWatch_EveryFolderIsWatchedAfterRandomChanges`, `TestWatch_KqueueReportsBothHalvesOfARename` |
 | A watch starts with a full scan, which adds its watches; one that fails or has to wait runs again as a recovery scan, and a stop ends it. | `TestWatch_FirstScanSeesAFileMadeWhileItAddsWatches`, `TestWatch_AFirstScanThatFailsRunsAgainSoon`, `TestWatch_ALimitInADeferredFirstScanEndsTheWatching`, `TestWatch_AStopDuringTheFirstScanEndsTheWatch` |
 | A folder renamed, or renamed away and back, stays watched whatever finds it first at its new name, and a followed link takes no watch from the folder it leads to, nor ends the drive's watching when it leads elsewhere and goes. | `TestWatch_ARenamedFolderKeepsItsWatch`, `TestWatch_AFolderWithTwoNamesKeepsBoth`, `TestWatch_ALinkThatLeadsElsewhereCanGo`, `TestWatchFolder_GivesUpOnlyItsOwnOldNames` |
@@ -504,6 +505,21 @@ the scan with it: the runtime falls back to periodic scans, the first at once. S
 lists and the kernel has no more lasts until the next full scan at most. For a
 folder that has its watch the add changes nothing.
 
+Two observers scan during a watch: the watching one, and one that the engine makes for
+each plan. What the plan's scan reads is synced, so it has to be watched, and it can
+read a folder that the watching observer never went into. The watch starts with two
+folders whose names differ only in their Unicode form, say, so the scan leaves one of
+them out. When the other is renamed, the events are about that one alone, and the
+plan's scan is the first to go into the folder that was left out. The same holds for a
+folder that could not be read, or whose add failed. So a scan says which folders it
+read (`ScanResult.Folders`), the engine passes on those of each plan's scan
+(`WatchRead`), and the watch loop, which alone changes the watches, watches those that
+have none. The plan's scan read them unwatched, so the loop then marks the folder as
+changed, and the next plan finds what changed in between. Only a folder that did get
+its watch makes that mark. One whose add fails again makes none, nor does one that has
+its watch under another name it still has: plans would never end. The first limit met
+ends the look, since every other folder would meet it.
+
 The watch belongs to the folder, not to a name. inotify has one watch for a
 folder, and fsnotify goes on naming it by the path it was first added at, so a
 renamed folder added at its new name would hold the watch of its old one: its
@@ -557,7 +573,7 @@ descriptor-limit failure on a new folder after startup, because on kqueue every
 watched directory holds a descriptor and keeping them starves hashing,
 transfers and SQLite. A watch or memory limit hit for a new folder after
 startup leaves existing watches healthy: it warns once per limit and the
-safety scan covers that folder. A folder that cannot be watched for any other
+safety scan covers that folder. After each plan's scan the watch is asked for again. A folder that cannot be watched for any other
 reason, such as its permissions, is named at Info once while that lasts
 (`TestFullScan_SaysOnceThatAFolderIsNotWatched`).
 

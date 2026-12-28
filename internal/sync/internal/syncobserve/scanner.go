@@ -55,6 +55,8 @@ type ScanResult struct {
 	// Partials are the partial files of the client's downloads the scan met, by
 	// their stored paths.
 	Partials []string
+	// Folders are the folders the scan read, by their paths on disk (WatchRead).
+	Folders []string
 }
 
 // Constants for the local scanner.
@@ -141,6 +143,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		SharedFolders:   sharedFolders,
 		SharedFoldersAt: scan.sharedFoldersAt,
 		Partials:        scan.partials,
+		Folders:         scan.folderPaths(),
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 

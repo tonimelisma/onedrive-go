@@ -56,6 +56,10 @@ type localWatchState struct {
 	// watch loop is the single writer, so no mutex is needed.
 	watchedDirs watchRegistry
 
+	// foldersRead holds the folders that the last scan of another observer read,
+	// until the watch loop takes them (WatchRead).
+	foldersRead chan []string
+
 	// eventsSeen and eventsIgnored count file-system events since the last
 	// full scan; ignored ones (attribute changes, writes to entries sync
 	// skips) are too many for a record each. Watch-loop only.
@@ -92,6 +96,7 @@ type localWatchState struct {
 
 func newLocalWatchState() localWatchState {
 	return localWatchState{
+		foldersRead:          make(chan []string, 1),
 		recoveryScanRequests: make(chan struct{}, 1),
 		recoveryScanDue:      make(chan uint64, 1),
 	}
@@ -600,6 +605,20 @@ func (o *LocalObserver) ReplaceMountBoundaryFlags(paths []string) {
 		flags[flagged] = struct{}{}
 	}
 	o.mountBoundaryFlags.Store(&flags)
+}
+
+// WatchRead tells the observer which folders a scan read that the runtime made
+// with another one, for a plan (ScanResult.Folders). What sync goes into has to be
+// watched, and that scan can have gone where no scan or event of this observer has:
+// into a folder that was left out until something else in the sync folder changed.
+// The watch loop looks at the last list alone, which has every folder there is. The
+// runtime calls it from one goroutine, and never waits.
+func (o *LocalObserver) WatchRead(folders []string) {
+	select {
+	case <-o.foldersRead:
+	default:
+	}
+	o.foldersRead <- folders
 }
 
 // SendScan hands a full scan to the runtime, which commits all it says together:
