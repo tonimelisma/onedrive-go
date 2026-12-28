@@ -42,8 +42,8 @@ type fullScan struct {
 	// names is every entry the walk accepts, under its on-disk spelling: the
 	// collision phase compares new and changed entries against it.
 	names ScanNames
-	// unreadable counts the entries the walk itself could not read.
-	unreadable int
+	// chain is the sync folder's, the first of every walk of it.
+	chain *folderChain
 
 	// synced finds the synced item a skipped entry was.
 	synced identityIndex

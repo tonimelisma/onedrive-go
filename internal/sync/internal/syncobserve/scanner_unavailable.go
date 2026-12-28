@@ -160,16 +160,30 @@ func MountBoundarySkippedItem(dbRelPath string) syncdomain.SkippedItem {
 	}
 }
 
-// recordUnreadableEntry turns an entry the walk listed but could not stat
-// into a read boundary. Only "it vanished" is absence; an I/O error is not.
-func recordUnreadableEntry(skipped *[]syncdomain.SkippedItem, dbRelPath string, err error) {
-	if errors.Is(err, fs.ErrNotExist) {
+const (
+	unreadableDirectoryDetail     = "directory not accessible (check filesystem permissions)"
+	unreadableEntryDetail         = "not accessible (check filesystem permissions); it is kept as it was"
+	unreadableSymlinkTargetDetail = "symlink target is missing or unreadable (is its disk mounted?)"
+)
+
+// recordUnreadable marks a path the walk could not read as a read boundary. What
+// is synced there and below is in no row, and without the boundary it would look
+// deleted and be removed from OneDrive. With it, the decision treats local truth
+// at and under the path as unavailable and leaves remote content alone (R-2.4.12).
+// A path that no longer exists is a real deletion and gets no boundary, unless it
+// is what a link leads to.
+//
+// It is said in the finding alone, which the engine reports once and status
+// lists: a warning here would come with every scan.
+func (o *LocalObserver) recordUnreadable(scan *fullScan, dbRelPath string, err error, detail string) {
+	o.logSkip("could not read an entry", dbRelPath, slog.String("detail", detail), slog.Any("error", err))
+	if errors.Is(err, fs.ErrNotExist) && detail != unreadableSymlinkTargetDetail {
 		return
 	}
-	*skipped = append(*skipped, syncdomain.SkippedItem{
+	scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
 		Path:               dbRelPath,
 		Reason:             syncdomain.IssueLocalReadDenied,
-		Detail:             fmt.Sprintf("could not read this entry (%v); it is kept as it was", err),
+		Detail:             detail,
 		BlocksReadBoundary: true,
 	})
 }

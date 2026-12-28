@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -249,4 +250,20 @@ func shouldObserveWithFilter(
 	}
 
 	return nil
+}
+
+func observedKindFromInfo(info os.FileInfo) syncdomain.ObservedKind {
+	if info.IsDir() {
+		return syncdomain.ObservedKindDir
+	}
+
+	return syncdomain.ObservedKindFile
+}
+
+func joinObservedPath(parent, name string) string {
+	if parent == "." || parent == "" {
+		return name
+	}
+
+	return parent + "/" + name
 }

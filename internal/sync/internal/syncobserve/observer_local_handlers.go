@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"path"
 	"path/filepath"
 
 	"github.com/fsnotify/fsnotify"
@@ -278,11 +279,15 @@ func (o *LocalObserver) followFolder(ctx context.Context, tree *synctree.Root, f
 // those in it. It goes where a full scan goes, by a scan's own walk, and drops
 // what that finds: the scan that comes next finds it again.
 func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string) error {
-	above, err := o.chainAbove(tree.Path(), fsPath)
-	if err != nil {
+	in := walkedFolder{fsPath: filepath.Dir(fsPath), dbRelPath: path.Dir(dbRelPath)}
+	var err error
+	if in.chain, err = chainOf(tree.Path(), in.fsPath); err != nil {
 		return err
 	}
-	parent, _, err := statObservedPath(filepath.Dir(fsPath))
+	if in.tree, err = synctree.Open(in.fsPath); err != nil { // the way there can be through a link
+		return fmt.Errorf("open folder of new folder: %w", err)
+	}
+	parent, _, err := statObservedPath(in.fsPath)
 	if err != nil {
 		return err
 	}
@@ -299,8 +304,7 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	}
 	scan.synced.rows = map[deviceInode][]*syncdomain.SyncedEntry{} // which synced item a skipped entry was is not asked
 
-	return o.walkObservedEntry(ctx, filepath.Dir(fsPath), parentRelPath(dbRelPath),
-		fs.FileInfoToDirEntry(entry), scan, above, "in a new folder")
+	return o.walkEntry(ctx, scan, &in, fs.FileInfoToDirEntry(entry))
 }
 
 // forgetWatchedSubtree removes the watch on a deleted or renamed-away
