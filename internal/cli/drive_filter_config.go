@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"slices"
+
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -12,12 +15,23 @@ import (
 // the store family owns, does not reference the engine family.
 func contentFilterConfigFor(f *config.DriveFilterConfig) syncdomain.ContentFilterConfig {
 	return syncdomain.ContentFilterConfig{
-		IgnoredDirs:      append([]string(nil), f.IgnoredDirs...),
-		IncludedDirs:     append([]string(nil), f.IncludedDirs...),
-		IgnoredPaths:     append([]string(nil), f.IgnoredPaths...),
+		IgnoredDirs:      storedPaths(f.IgnoredDirs),
+		IncludedDirs:     storedPaths(f.IncludedDirs),
+		IgnoredPaths:     storedPaths(f.IgnoredPaths),
 		IgnoreDotfiles:   f.IgnoreDotfiles,
 		IgnoreJunkFiles:  f.JunkFilesIgnored(),
 		FollowSymlinks:   f.FollowSymlinks,
 		CrossFilesystems: f.CrossFilesystems,
 	}
+}
+
+// storedPaths is the list of a filter in the form in which sync stores the paths it is
+// matched against (R-2.13.1), however the user's keyboard or a copied name wrote it.
+func storedPaths(paths []string) []string {
+	stored := slices.Clone(paths)
+	for i := range stored {
+		stored[i] = namekey.StoredPath(stored[i])
+	}
+
+	return stored
 }

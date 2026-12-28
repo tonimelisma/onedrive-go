@@ -684,7 +684,9 @@ about, so each rule says of a file in a shared folder what it says of the same p
 in the drive (`TestContentFilter_InAFolderAnswersAsTheDrives`,
 `TestRunOnce_APatternHidesOnlyItsOwnPathInASharedFolder`,
 `TestRunOnce_APatternFindsASharedFolderInAnother`). A folder that moves has another
-filter, so what is hidden in it may change. As with any change of the filter, that
+filter, so what is hidden in it may change. The lists come from the configuration in
+the stored form of the paths (NFC, `contentFilterConfigFor`,
+`TestContentFilterConfigFor_ReadsNamesInTheFormTheyAreComparedIn`). As with any change of the filter, that
 deletes nothing on either side (`TestRunOnce_WhatComesAndGoesFromSightInASharedFolderStays`).
 
 Full local scans persist `local_device`, `local_inode`, `local_birth_time` and
