@@ -2,6 +2,7 @@ package syncdecide
 
 import (
 	"cmp"
+	"path"
 	"strings"
 	"testing"
 
@@ -10,18 +11,19 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// leaving is what the decision about p says of the item at entry on side.
-func (p *play) leaving(side Side, entry string) Leaving {
+// keeps is what the decision about p says keeps the name of entry on side in use.
+func (p *play) keeps(f *Foresight, side Side, entry string) Reason {
 	p.t.Helper()
-	d, err := p.sync.workOut()
-	require.NoError(p.t, err)
-	work := OpenWork(d, syncdomain.SyncBidirectional)
 	if side == Here {
-		return work.LeavingHere(entry)
+		return f.KeepsHere(entry)
 	}
+	_, name := path.Split(entry)
 
-	return work.LeavingOneDrive(p.w.sides[OneDrive].find(entry).id)
+	return f.KeepsOneDrive(p.parent(p.w.sides[OneDrive], entry), name)
 }
+
+// leaves is that nothing keeps the name in use.
+const leaves Reason = ""
 
 // Validates: R-2.4.19, R-2.4.23, R-6.2.5
 //
@@ -39,29 +41,29 @@ func TestWork_WhetherAnItemLeavesItsName(t *testing.T) {
 		// path asked about.
 		alone, dark, at string
 		hold            bool
-		want            Leaving
+		want            Reason
 	}{
 		{name: "nothing changed", at: here, want: Stays},
 		{name: "nothing is there", at: "here x", want: Stays},
 		{name: "new here", steps: []string{"here: mkdir x"}, at: "here x", want: Stays},
-		{name: "renamed there", steps: []string{"onedrive: mv d e"}, at: here, want: Leaves},
-		{name: "renamed there, with a new file here", steps: []string{"onedrive: mv d e", "here: put d/n =n"}, at: here, want: Leaves},
-		{name: "renamed here", steps: []string{"here: mv d e"}, at: there, want: Leaves},
+		{name: "renamed there", steps: []string{"onedrive: mv d e"}, at: here, want: leaves},
+		{name: "renamed there, with a new file here", steps: []string{"onedrive: mv d e", "here: put d/n =n"}, at: here, want: leaves},
+		{name: "renamed here", steps: []string{"here: mv d e"}, at: there, want: leaves},
 		{name: "respelled there", steps: []string{"onedrive: mv d D"}, at: here, want: Stays},
-		{name: "deleted there", steps: []string{"onedrive: rm d"}, at: here, want: Leaves},
-		{name: "deleted here", steps: []string{"here: rm d"}, at: there, want: Leaves},
+		{name: "deleted there", steps: []string{"onedrive: rm d"}, at: here, want: leaves},
+		{name: "deleted here", steps: []string{"here: rm d"}, at: there, want: leaves},
 		{name: "deleted there, with a new file here", steps: []string{"onedrive: rm d", "here: put d/n =n"}, at: here, want: Stays},
 		{name: "deleted here, with an edit there", steps: []string{"here: rm d", "onedrive: put d/a =n"}, at: there, want: Stays},
-		{name: "deleted there, with what sync leaves alone here", steps: []string{"here: put d/n =n", "onedrive: rm d"}, alone: "d/n", at: here, want: Stays},
-		{name: "deleted there, with that in a folder in it", steps: []string{"here: put d/in/n =n", "onedrive: rm d"}, alone: "d/in/n", at: here, want: Stays},
-		{name: "renamed there to a name that something left alone has", steps: []string{"here: put e =n", "onedrive: mv d e"}, alone: "e", at: here, want: Stays},
-		{name: "renamed there to the name of one that stays", steps: []string{"here: put e =n", "onedrive: mv k e; mv d k"}, alone: "e", at: here, want: Stays},
-		{name: "renamed there into a folder that cannot be read here", steps: []string{"onedrive: mv d k/d"}, dark: "k", at: here, want: Unseen},
-		{name: "a folder that cannot be read, renamed there", steps: []string{"onedrive: mv d e"}, dark: "d", at: here, want: Unseen},
-		{name: "renamed there to the name of one that goes where nobody can read", start: "d/a m/b k/c", steps: []string{"onedrive: mv m k/m; mv d m"}, dark: "k", at: here, want: Unseen},
-		{name: "a swap there", steps: []string{"onedrive: mv d t; mv k d; mv t k"}, at: here, want: Leaves},
-		{name: "deleted there and held", start: "d/a", steps: []string{"onedrive: rm d"}, hold: true, at: here, want: Unconfirmed},
-		{name: "deleted here and held", start: "d/a", steps: []string{"here: rm d"}, hold: true, at: there, want: Unconfirmed},
+		{name: "deleted there, with what sync leaves alone here", steps: []string{"here: put d/n =n", "onedrive: rm d"}, alone: "d/n", at: here, want: HoldsOthers},
+		{name: "deleted there, with that in a folder in it", steps: []string{"here: put d/in/n =n", "onedrive: rm d"}, alone: "d/in/n", at: here, want: HoldsOthers},
+		{name: "renamed there to a name that something left alone has", steps: []string{"here: put e =n", "onedrive: mv d e"}, alone: "e", at: here, want: NameTaken},
+		{name: "renamed there to the name of one that stays", steps: []string{"here: put e =n", "onedrive: mv k e; mv d k"}, alone: "e", at: here, want: NameTaken},
+		{name: "renamed there into a folder that cannot be read here", steps: []string{"onedrive: mv d k/d"}, dark: "k", at: here, want: NotSeen},
+		{name: "a folder that cannot be read, renamed there", steps: []string{"onedrive: mv d e"}, dark: "d", at: here, want: NotSeen},
+		{name: "renamed there to the name of one that goes where nobody can read", start: "d/a m/b k/c", steps: []string{"onedrive: mv m k/m; mv d m"}, dark: "k", at: here, want: NotSeen},
+		{name: "a swap there", steps: []string{"onedrive: mv d t; mv k d; mv t k"}, at: here, want: leaves},
+		{name: "deleted there and held", start: "d/a", steps: []string{"onedrive: rm d"}, hold: true, at: here, want: HeldBack},
+		{name: "deleted here and held", start: "d/a", steps: []string{"here: rm d"}, hold: true, at: there, want: HeldBack},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -80,7 +82,9 @@ func TestWork_WhetherAnItemLeavesItsName(t *testing.T) {
 			p.sync.confirm = !c.hold
 			word, entry, _ := strings.Cut(c.at, " ")
 
-			require.Equal(t, c.want, p.leaving(map[string]Side{"here": Here, "onedrive": OneDrive}[word], entry))
+			d, err := p.sync.workOut()
+			require.NoError(t, err)
+			require.Equal(t, c.want, p.keeps(Foresee(d, nil), map[string]Side{"here": Here, "onedrive": OneDrive}[word], entry))
 		})
 	}
 }
@@ -99,48 +103,97 @@ func TestWork_ARunningTransferKeepsItsNames(t *testing.T) {
 		run   Step // Item is that at the path of, when that is set
 		of    string
 		at    string
-		want  Leaving
+		want  Reason
 	}{
-		{name: "a new file comes down", run: Step{Side: Here, Kind: Make, To: Place{Name: "x"}}, at: "here x", want: InTransfer},
+		{name: "a new file comes down", run: Step{Side: Here, Kind: Make, To: Place{Name: "x"}}, at: "here x", want: Running},
 		{name: "a new file comes down elsewhere", run: Step{Side: Here, Kind: Make, To: Place{Name: "y"}}, at: "here x", want: Stays},
 		{name: "a new file comes down, another folder", run: Step{Side: Here, Kind: Make, To: Place{Name: "x"}}, at: "here d/x", want: Stays},
-		{name: "a new file goes up", run: Step{Side: OneDrive, Kind: Make, To: Place{Name: "x"}}, at: "onedrive x", want: InTransfer},
+		{name: "a new file goes up", run: Step{Side: OneDrive, Kind: Make, To: Place{Name: "x"}}, at: "onedrive x", want: Running},
 		{name: "a new file goes up elsewhere", run: Step{Side: OneDrive, Kind: Make, To: Place{Name: "y"}}, at: "onedrive x", want: Stays},
-		{name: "what is sent is read here", run: Step{Side: OneDrive, Kind: Write, Source: Held{Place: Place{Name: "x"}}}, at: "here x", want: InTransfer},
-		{name: "it is renamed there", steps: []string{"onedrive: mv f g"}, run: Step{Side: Here, Kind: Write}, of: "f", at: "here f", want: InTransfer},
-		{name: "it is renamed here", steps: []string{"here: mv f g"}, run: Step{Side: Here, Kind: Write}, of: "g", at: "onedrive f", want: InTransfer},
-		{name: "it is in a folder that goes", steps: []string{"onedrive: rm d"}, run: Step{Side: OneDrive, Kind: Write}, of: "d/a", at: "here d", want: InTransfer},
-		{name: "another one is transferred", steps: []string{"onedrive: mv f g; put d/a =n"}, run: Step{Side: Here, Kind: Write}, of: "d/a", at: "here f", want: Leaves},
+		{name: "what is sent is read here", run: Step{Side: OneDrive, Kind: Write, Source: Held{Place: Place{Name: "x"}}}, at: "here x", want: Running},
+		{name: "it is renamed there", steps: []string{"onedrive: mv f g"}, run: Step{Side: Here, Kind: Write}, of: "f", at: "here f", want: Running},
+		{name: "it is renamed here", steps: []string{"here: mv f g"}, run: Step{Side: Here, Kind: Write}, of: "g", at: "onedrive f", want: Running},
+		{name: "it is in a folder that goes", steps: []string{"onedrive: rm d"}, run: Step{Side: OneDrive, Kind: Write}, of: "d/a", at: "here d", want: Running},
+		{name: "it is in a folder that is renamed", steps: []string{"onedrive: mv d g; put g/a =n"}, run: Step{Side: Here, Kind: Write}, of: "d/a", at: "here d", want: Running},
+		{name: "it waits for a folder that is renamed", steps: []string{"onedrive: mv d g; mv f d; put g/a =n"}, run: Step{Side: Here, Kind: Write}, of: "d/a", at: "here f", want: Running},
+		{name: "another one is transferred", steps: []string{"onedrive: mv f g; put d/a =n"}, run: Step{Side: Here, Kind: Write}, of: "d/a", at: "here f", want: leaves},
+		{name: "it brings the second of two new files that a delete waits for", steps: []string{"here: rm e; put x =e; put y =e"}, run: Step{Side: OneDrive, Kind: Make}, of: "y", at: "onedrive e", want: Running},
+		{name: "a swap beside it", steps: []string{"onedrive: mv e t; mv f e; mv t f; put d/a =n"}, run: Step{Side: Here, Kind: Write}, of: "d/a", at: "here f", want: Running},
 		{name: "it stays", steps: []string{"onedrive: put f =n"}, run: Step{Side: Here, Kind: Write}, of: "f", at: "here f", want: Stays},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := newPlay(t, 1, "d/a f")
+			p := newPlay(t, 1, "d/a e f")
 			for _, step := range c.steps {
 				p.step(step)
 			}
 			d, err := p.sync.workOut()
 			require.NoError(t, err)
-			work := OpenWork(d, syncdomain.SyncBidirectional)
 			c.run.Item = 1000
 			if c.of != "" {
-				item, _ := work.StandsHere(c.of)
+				item, _ := OpenWork(d, syncdomain.SyncBidirectional).StandsHere(c.of)
 				require.NotNil(t, item)
 				c.run.Item = item.Key
 				c.run.To, c.run.Source.Place = Place{Parent: Root, Name: "elsewhere"}, Place{Parent: Root, Name: "elsewhere"}
 			}
-			work.Resume(&c.run)
-
 			side, at, _ := strings.Cut(c.at, " ")
-			switch found := p.w.sides[OneDrive].find(at); {
-			case side == Here.String():
-				require.Equal(t, c.want, work.LeavingHere(at))
-			case found != nil:
-				require.Equal(t, c.want, work.LeavingOneDrive(found.id))
-			default:
-				require.Equal(t, c.want, work.LeavingPlaceOneDrive("", at))
+			require.Equal(t, c.want, p.keeps(Foresee(d, []*Step{&c.run}), map[string]Side{"here": Here, "onedrive": OneDrive}[side], at))
+		})
+	}
+}
+
+// Validates: R-2.4.19, R-2.4.23
+//
+// A folder that OneDrive has no more, or that the decision never knew, has nothing in it:
+// what has the name in the drive's own folder, or gets it now, is not asked about.
+func TestWork_AFolderThatIsGoneIsNotTheDrivesOwn(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "d/a f")
+	gone := p.w.sides[OneDrive].find("d").id
+	p.step("onedrive: rm d; mv f g")
+	d, err := p.sync.workOut()
+	require.NoError(t, err)
+	comesUp := &Step{Item: 1000, Side: OneDrive, Kind: Make, To: Place{Parent: Root, Name: "x"}}
+	foresight := Foresee(d, []*Step{comesUp})
+	require.Equal(t, Running, foresight.KeepsOneDrive("", "x"))
+	for _, id := range []string{gone, "never seen"} {
+		require.Equal(t, Stays, foresight.KeepsOneDrive(id, "x"), id)
+	}
+}
+
+// Validates: R-2.4.19, R-2.4.23
+//
+// Sync died after it gave a file a temporary name to swap two. The file leaves that name
+// also when the swap was taken back since, but not while the side it is to follow is gone.
+func TestWork_ATemporaryNameIsGivenUp(t *testing.T) {
+	t.Parallel()
+
+	const swap = "onedrive: mv a t; mv b a; mv t b"
+	for _, c := range []struct {
+		name  string
+		steps []string
+		hold  bool
+		want  Reason
+	}{
+		{name: "the swap goes on", want: leaves},
+		{name: "swapped back", steps: []string{swap}, want: leaves},
+		{name: "the rest here is deleted", steps: []string{"here: rm b; rm c", "onedrive: mv b z"}, hold: true, want: Vanished},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newPlay(t, 1, "a b c")
+			p.step(swap)
+			p.dieAfter(func(s *Step) bool { return s.Kind == SetAside })
+			for _, step := range c.steps {
+				p.step(step)
 			}
+			p.sync.confirm = !c.hold
+			d, err := p.sync.workOut()
+			require.NoError(t, err)
+			require.Equal(t, c.want, p.keeps(Foresee(d, nil), Here, ".swap-1-a"))
 		})
 	}
 }
@@ -165,9 +218,9 @@ func TestWork_WhatLeavesIsGoneFromItsNameOnceSynced(t *testing.T) {
 			}
 			d, err := p.sync.workOut()
 			require.NoError(t, err)
-			work := OpenWork(d, syncdomain.SyncBidirectional)
+			foresight := Foresee(d, nil)
 			type at struct{ parent, name, path string }
-			said := map[Side]map[string]Leaving{Here: {}, OneDrive: {}}
+			said := map[Side]map[string]Reason{Here: {}, OneDrive: {}}
 			was := map[string]at{}
 			for side, says := range said {
 				s := p.w.sides[side]
@@ -176,9 +229,7 @@ func TestWork_WhatLeavesIsGoneFromItsNameOnceSynced(t *testing.T) {
 						continue
 					}
 					was[id] = at{thing.parent, thing.name, s.pathOf(id)}
-					if says[id] = work.LeavingHere(s.pathOf(id)); side == OneDrive {
-						says[id] = work.LeavingOneDrive(id)
-					}
+					says[id] = p.keeps(foresight, side, s.pathOf(id))
 				}
 			}
 			p.settle()
@@ -187,7 +238,8 @@ func TestWork_WhatLeavesIsGoneFromItsNameOnceSynced(t *testing.T) {
 				for id, says := range says {
 					now := p.w.sides[side].things[id]
 					stayed := now != nil && now.parent == was[id].parent && nameKeyOf(now.name) == nameKeyOf(was[id].name)
-					require.Equal(t, map[bool]Leaving{true: Stays, false: Leaves}[stayed], says, "%d %s", side, was[id].path)
+					require.Equal(t, stayed, says != leaves, "%d %s: %s", side, was[id].path, says)
+					require.NotContains(t, []Reason{Running, HeldBack, Vanished, NotSeen}, says, "%d %s", side, was[id].path)
 				}
 			}
 		})
