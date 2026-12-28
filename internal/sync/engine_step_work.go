@@ -627,13 +627,18 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	step.Before.Begun = begun
 	work.DriveID = s.flow.cfg.driveID
 	work.Path, work.OldPath = paths.of(step, &x.Sides[syncdecide.Here], &x.Sides[syncdecide.OneDrive])
-	work.SecondName, work.In, work.Into, work.IntoIsNew, work.StandsHere = "", "", "", false, nil
+	work.SecondName, work.In, work.Into, work.IntoIsNew, work.StandsHere, work.StandsAbove = "", "", "", false, nil, nil
 	if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
 		work.In = s.folderID(there.On().Parent)
 	}
 	if step.Side == syncdecide.OneDrive && step.Kind == syncdecide.Delete {
 		if known, at := s.StandsHere(work.Path); known != nil && known != x {
-			work.StandsHere = &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
+			work.StandsHere = standing(known, at)
+		}
+		for up := slashpath.Dir(work.Path); up != "."; up = slashpath.Dir(up) {
+			if known, at := s.StandsHere(up); known != nil && at == up {
+				work.StandsAbove = append(work.StandsAbove, *standing(known, at))
+			}
 		}
 	} else if step.Side == syncdecide.OneDrive {
 		if folder := s.folderID(step.To.Parent); !s.goneThere[folder] {
@@ -648,6 +653,11 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	}
 
 	return nil
+}
+
+// standing is a known item as the look saw it at a path here.
+func standing(known *syncdecide.Item, at string) *syncexec.Standing {
+	return &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
 }
 
 // folderID is OneDrive's ID of a folder, empty when OneDrive does not have it.

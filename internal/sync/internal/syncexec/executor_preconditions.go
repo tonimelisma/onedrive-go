@@ -9,6 +9,7 @@ import (
 	"os"
 	slashpath "path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -212,75 +213,178 @@ func liveFacts(item *graph.Item) syncdecide.Facts {
 	}
 }
 
-// validateUploadSourcePrecondition requires the file at source, the rooted
-// spelling on disk of work.Path, to still be the file the plan observed.
-func (e *Executor) validateUploadSourcePrecondition(work *StepWork, source string) error {
-	info, err := e.uploadSourceInfo(source)
-	if err != nil {
-		return err
+// uploadSource requires the file at the step's path to still be the file the
+// plan observed, and returns its path as spelled on disk (R-2.13.2).
+func (e *Executor) uploadSource(work *StepWork) (string, error) {
+	found, err := e.findAsObserved(work.Path, nil)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", stalePreconditionError("upload source %s is missing", work.Path)
 	}
-	if !info.Mode().IsRegular() {
-		return stalePreconditionError("upload source %s is no longer a regular file", work.Path)
+	if err != nil {
+		return "", err
+	}
+	if !found.info.Mode().IsRegular() {
+		return "", stalePreconditionError("upload source %s is no longer a regular file", work.Path)
+	}
+	if differs := cmp.Or(work.differsHere(found.info), work.otherFile(found.info)); differs != "" {
+		return "", stalePreconditionError("upload source %s changed %s", work.Path, differs)
 	}
 
-	if differs := cmp.Or(work.differsHere(info), work.otherFile(info)); differs != "" {
-		return stalePreconditionError("upload source %s changed %s", work.Path, differs)
+	return found.spelled, nil
+}
+
+// observedEntry is an entry as findAsObserved finds it: what a followed link
+// leads to in place of the link.
+type observedEntry struct {
+	info os.FileInfo
+	// spelled is its path as spelled on disk, by the names of the links on it,
+	// and at where that is, by what the links before the last name lead to.
+	spelled, at string
+	isLink      bool
+}
+
+// stored is its path as the store has it.
+func (o *observedEntry) stored() string { return namekey.Stored(filepath.ToSlash(o.spelled)) }
+
+// observedWalk goes down a stored path the way the scan does.
+type observedWalk struct {
+	exec *Executor
+	// tree holds rest, what is left of the path, spelled as it is there: the
+	// sync folder, or the folder the last link led to. down is the way in it so
+	// far, and spelled that from the sync folder.
+	tree          *synctree.Root
+	rest          []string
+	down, spelled string
+	// in are the folders the walk is in, links resolved, once it has met a link.
+	in []string
+}
+
+// findAsObserved finds the entry at a stored path by the rules of the scan. It
+// is the one way to read a path for a step that changes nothing here: an upload
+// and a delete on OneDrive. A step that changes something here asks the sync
+// tree, which goes through no link (validateLocalWritePath).
+//
+// os.ErrNotExist says that a scan would find nothing there: a name is missing,
+// or it is in a folder the scan does not go into, a shared folder's or one that
+// leads back to a folder the scan is in. Where a scan could not tell, the
+// answer is a stale plan, never os.ErrNotExist: at a link that is not followed
+// or leads nowhere (R-2.4.12), and below a file. through, unless nil, is asked at
+// each followed link above the entry, and what it refuses ends the walk.
+func (e *Executor) findAsObserved(stored string, through func(link *observedEntry) error) (observedEntry, error) {
+	if _, err := e.syncTree.Abs(stored); err != nil {
+		return observedEntry{}, normalizeSyncTreePathError(err)
+	}
+	walk := observedWalk{exec: e}
+	walk.open(e.syncTree, slashpath.Clean(filepath.ToSlash(stored)))
+	for {
+		found, err := walk.next()
+		if err != nil || len(walk.rest) == 0 {
+			return found, err
+		}
+		if found.isLink && through != nil {
+			if err := through(&found); err != nil {
+				return observedEntry{}, err
+			}
+		}
+		if err := walk.enter(&found); err != nil {
+			return observedEntry{}, err
+		}
+	}
+}
+
+// open goes on in tree with what is left of the path.
+func (w *observedWalk) open(tree *synctree.Root, rest string) {
+	w.tree, w.down = tree, ""
+	w.rest = strings.Split(filepath.ToSlash(tree.Spelling(filepath.FromSlash(rest))), "/")
+}
+
+// next is the entry of the next name.
+func (w *observedWalk) next() (observedEntry, error) {
+	w.down, w.spelled = filepath.Join(w.down, w.rest[0]), filepath.Join(w.spelled, w.rest[0])
+	w.rest = w.rest[1:]
+	info, err := w.tree.Lstat(w.down)
+	if errors.Is(err, os.ErrNotExist) && w.tree != w.exec.syncTree {
+		// Only a folder that is still there itself can lack a name.
+		if _, goneErr := localpath.Stat(w.tree.Path()); goneErr != nil {
+			return observedEntry{}, w.leadsNowhere(goneErr)
+		}
+	}
+	if err != nil {
+		return observedEntry{}, normalizeSyncTreePathError(err)
+	}
+	found := observedEntry{info: info, spelled: w.spelled, at: filepath.Join(w.tree.Path(), w.down)}
+	if info.Mode()&os.ModeSymlink != 0 {
+		if !w.exec.contentFilter.ShouldFollowSymlinks() {
+			return observedEntry{}, stalePreconditionError("%s is a symbolic link, which sync does not follow", w.spelled)
+		}
+		target, statErr := localpath.Stat(found.at)
+		if statErr != nil {
+			return observedEntry{}, w.leadsNowhere(statErr)
+		}
+		found.info, found.isLink = synctree.AttachBirthTime(target, found.at), true
+	}
+	if w.exec.isSharedFolder != nil && w.exec.isSharedFolder(found.stored(), found.info) {
+		return observedEntry{}, os.ErrNotExist
+	}
+
+	return found, nil
+}
+
+// enter goes into the folder that next found.
+func (w *observedWalk) enter(folder *observedEntry) error {
+	if !folder.info.IsDir() {
+		return stalePreconditionError("%s is no folder any more", folder.spelled)
+	}
+	if !folder.isLink && w.in == nil {
+		return nil // only a link leads back
+	}
+	resolved := folder.at
+	if folder.isLink {
+		if w.in == nil {
+			if err := w.resolveWayHere(); err != nil {
+				return err
+			}
+		}
+		var err error
+		if resolved, err = localpath.EvalSymlinks(folder.at); err != nil {
+			return w.leadsNowhere(err)
+		}
+		tree, err := synctree.Open(resolved)
+		if err != nil {
+			return fmt.Errorf("opening what %s leads to: %w", folder.spelled, err)
+		}
+		w.open(tree, strings.Join(w.rest, "/"))
+	}
+	if slices.Contains(w.in, resolved) {
+		return os.ErrNotExist
+	}
+	w.in = append(w.in, resolved)
+
+	return nil
+}
+
+// resolveWayHere notes the folders above the first link: the sync folder, whose
+// own path can hold links, and those down to the link, which are none.
+func (w *observedWalk) resolveWayHere() error {
+	folder, err := localpath.EvalSymlinks(w.tree.Path())
+	if err != nil {
+		return fmt.Errorf("resolving the sync folder: %w", err)
+	}
+	w.in = []string{folder}
+	for name := range strings.SplitSeq(filepath.ToSlash(filepath.Dir(w.down)), "/") {
+		if name != "." {
+			folder = filepath.Join(folder, name)
+			w.in = append(w.in, folder)
+		}
 	}
 
 	return nil
 }
 
-// uploadSourceInfo returns the facts of the file an upload is about to read.
-func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
-	info, err := e.statAsObserved(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, stalePreconditionError("upload source %s is missing", path)
-	}
-
-	return info, err
-}
-
-// statAsObserved states a path the way observation did.
-//
-// Uploading reads through a followed alias (R-2.4.6): observation recorded the
-// followed target's facts, and the transfer manager reads the followed path.
-// So when the path itself or any of its ancestors is a symbolic link, it is
-// stated by following links, exactly as observation stated it.
-//
-// The rooted sync tree must not answer that question. It refuses every name
-// that resolves outside the sync root, which is the correct answer for a write
-// and the wrong one for this read: a file beneath a directory alias that
-// points at another disk would otherwise never upload. Containment is not
-// weakened by this. The path is still checked lexically first, the boundary
-// walk itself is rooted and no-follow, and a path with no link on it is
-// stated through the rooted capability as before. Writes beneath an alias
-// stay refused by validateNoSymlinkBoundary and by synctree.
-func (e *Executor) statAsObserved(path string) (os.FileInfo, error) {
-	absPath, err := e.syncTree.Abs(path)
-	if err != nil {
-		return nil, normalizeSyncTreePathError(err)
-	}
-
-	_, readsThroughLink, err := e.SymlinkBoundaryForPath(path)
-	if err != nil {
-		return nil, normalizeSyncTreePathError(err)
-	}
-
-	if !readsThroughLink {
-		info, lstatErr := e.syncTree.Lstat(path)
-		if lstatErr != nil {
-			return nil, normalizeSyncTreePathError(lstatErr)
-		}
-
-		return info, nil
-	}
-
-	info, err := localpath.Stat(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("stating the target of %s: %w", path, err)
-	}
-
-	return info, nil
+// leadsNowhere is the answer at a link whose target cannot be read, as while
+// its disk is not mounted: nothing is known of what it led to.
+func (w *observedWalk) leadsNowhere(err error) error {
+	return stalePreconditionError("the target of the symbolic link %s cannot be read: %v", w.spelled, err)
 }
 
 // validateDownloadTargetPrecondition requires target, the rooted path the
@@ -618,7 +722,7 @@ func (e *Executor) SymlinkBoundaryForPath(relPath string) (string, bool, error) 
 // through it would modify — and, for rename, silently replace — content the
 // sync tree never owned. synctree fails such calls closed on its own; this
 // check exists so the refusal is a stated policy with an actionable message
-// and a durable blocked-scope classification, rather than a rooted-descriptor
+// and a condition of its own (ErrBehindLink), rather than a rooted-descriptor
 // error leaking through.
 //
 // Deletes do not route through here: ExecuteLocalDelete has to special-case
@@ -633,8 +737,21 @@ func (e *Executor) validateNoSymlinkBoundary(relPath string, verb string) error 
 		return nil
 	}
 
-	return fmt.Errorf("won't %s %s: %s is a symbolic link, and sync never writes through one", verb, relPath, boundary)
+	return &behindLinkError{verb: verb, path: relPath, link: boundary}
 }
+
+// ErrBehindLink means that a change here would go through a symbolic link: it
+// is refused until the user removes the link or makes the change (R-2.4.6).
+var ErrBehindLink = errors.New("sync never changes anything through a symbolic link")
+
+// behindLinkError is ErrBehindLink for one path.
+type behindLinkError struct{ verb, path, link string }
+
+func (e *behindLinkError) Error() string {
+	return fmt.Sprintf("won't %s %s: %s is a symbolic link, and sync never changes anything through one", e.verb, e.path, e.link)
+}
+
+func (e *behindLinkError) Is(target error) bool { return target == ErrBehindLink }
 
 // validateLocalWritePath refuses a local write that would go through a
 // symbolic link or into a shared folder's local folder.

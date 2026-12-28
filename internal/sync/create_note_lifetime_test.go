@@ -478,7 +478,7 @@ func runFinishIntoPlaceholderCase(t *testing.T, tc *finishIntoPlaceholderCase) (
 	local := syncfixture.WriteExecTestFile(t, syncRoot, tc.path, "my words\n")
 
 	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt(tc.path), Path: tc.path}).Work(),
-		driveid.New(syncfixture.TestDriveID), tc.parentID, testPlaceholderID, tc.path, local)
+		driveid.New(syncfixture.TestDriveID), tc.parentID, testPlaceholderID, local)
 	if tc.wantErr != "" {
 		require.ErrorContains(t, err, tc.wantErr)
 	} else {
@@ -519,7 +519,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 
 			e, local := newExecutor(t, read.err)
 			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
-				driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
+				driveID, syncexec.GraphRootID, testPlaceholderID, local)
 
 			assert.True(t, finished, "the failed read settles the attempt")
 			requireClassifiedAsTheRead(t, read, syncexec.UploadForTest, driveID, syncexec.UploadTransferError(err))
@@ -531,7 +531,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 
 		e, local := newExecutor(t, graph.ErrNotFound)
 		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
-			driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
+			driveID, syncexec.GraphRootID, testPlaceholderID, local)
 
 		require.NoError(t, err)
 		assert.False(t, finished, "a placeholder that is gone is no placeholder")

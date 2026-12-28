@@ -44,6 +44,9 @@ type StepWork struct {
 	// StandsHere is, for a delete on OneDrive, what is known to stand at
 	// Path here, or the file at a folder above it. Nil is nothing.
 	StandsHere *Standing
+	// StandsAbove are, for a delete on OneDrive, the folders above Path that are
+	// known to stand here.
+	StandsAbove []Standing
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
 	// Clash is why the step cannot run at all, and what it ends with.

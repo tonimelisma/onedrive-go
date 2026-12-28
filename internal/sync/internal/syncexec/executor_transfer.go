@@ -162,9 +162,8 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 	if freshnessErr != nil {
 		return e.failed(work, freshnessErr, syncdomain.PermissionCapabilityRemoteRead)
 	}
-	// Read by its spelling on disk, not the stored NFC path (R-2.13.2).
-	source := e.syncTree.Spelling(work.Path)
-	if sourceErr := e.validateUploadSourcePrecondition(work, source); sourceErr != nil {
+	source, sourceErr := e.uploadSource(work)
+	if sourceErr != nil {
 		return e.failed(work, sourceErr, syncdomain.PermissionCapabilityLocalRead)
 	}
 
@@ -183,7 +182,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 		// while a long upload runs answers 412 instead of being replaced
 		// (L-02). Not the planned eTag: a planned remote move bumps it
 		// before this content upload.
-		opts := e.uploadOpts(ctx, work, source)
+		opts := e.uploadOpts(ctx, work)
 		opts.IfMatch = eTag
 		e.goOut()
 		e.logger.Debug("upload overwrites the synced remote item",
@@ -201,7 +200,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 
 		e.logger.Debug("upload creates a new remote item",
 			slog.String("path", work.Path), slog.String("parent_id", parentID))
-		result, err = e.uploadNewFile(work.creating(ctx), work, driveID, parentID, source, localPath)
+		result, err = e.uploadNewFile(work.creating(ctx), work, driveID, parentID, localPath)
 		if gone := remoteParentGone(err, "upload create", parentID); gone != nil {
 			return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
 		}
@@ -317,9 +316,8 @@ func uploaded(result *driveops.UploadResult) Outcome {
 	return Outcome{Facts: liveFacts(result.Item), Size: result.Size, SizeKnown: true}
 }
 
-// uploadOpts are the transfer options of action's upload, whose source is the
-// rooted path source (its spelling on disk).
-func (e *Executor) uploadOpts(ctx context.Context, work *StepWork, source string) driveops.UploadOpts {
+// uploadOpts are the transfer options of action's upload.
+func (e *Executor) uploadOpts(ctx context.Context, work *StepWork) driveops.UploadOpts {
 	return driveops.UploadOpts{
 		Changes: func(changes bool) error {
 			if !changes {
@@ -338,7 +336,9 @@ func (e *Executor) uploadOpts(ctx context.Context, work *StepWork, source string
 			return work.holdsOtherContent("upload source", expectedHash, actualHash)
 		},
 		ValidateSourceBeforeRead: func() error {
-			return e.validateUploadSourcePrecondition(work, source)
+			_, err := e.uploadSource(work)
+
+			return err
 		},
 	}
 }
@@ -365,10 +365,10 @@ func (e *Executor) uploadOpts(ctx context.Context, work *StepWork, source string
 // the user's file renamed to a conflict copy and the empty one downloaded in
 // its place (live, 2026-11-11, during a network outage).
 func (e *Executor) uploadNewFile(
-	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, localPath string,
 ) (*driveops.UploadResult, error) {
 	priorIntent := work.lostCreate(e.nowFunc())
-	opts := e.uploadOpts(ctx, work, source)
+	opts := e.uploadOpts(ctx, work)
 	created := false
 	opts.OnCreated = e.recordPendingCreate(ctx, work, parentID, &created)
 	e.goOut()
@@ -388,7 +388,7 @@ func (e *Executor) uploadNewFile(
 		e.logger.Debug("kept the pending create intent of a create whose outcome is unknown",
 			slog.String("path", work.Path), slog.Any("error", err))
 	case errors.Is(err, graph.ErrConflict):
-		result, keepIntent, err = e.resolveCreateConflict(ctx, work, driveID, parentID, source, localPath, err, priorIntent)
+		result, keepIntent, err = e.resolveCreateConflict(ctx, work, driveID, parentID, localPath, err, priorIntent)
 	}
 	var createdErr *graph.CreatedItemError
 	switch {
@@ -506,11 +506,11 @@ func (e *Executor) forgetNote(ctx context.Context, work *StepWork) {
 //
 // keepIntent tells the caller to leave the intent of this path in place.
 func (e *Executor) resolveCreateConflict(
-	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, localPath string,
 	conflictErr error, priorIntent bool,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
 	if itemID := work.placeholder(); itemID != "" {
-		uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, source, localPath)
+		uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, localPath)
 		if finished {
 			return uploaded, false, uploadErr
 		}
@@ -528,7 +528,7 @@ func (e *Executor) resolveCreateConflict(
 		return nil, false, &RemoteNameTakenError{localName: name, remoteName: child.Name, err: conflictErr}
 	case createConflictWanted:
 		if priorIntent && child.IsEmptyFile() {
-			return e.claimLostCreate(ctx, work, driveID, parentID, source, localPath, child, conflictErr)
+			return e.claimLostCreate(ctx, work, driveID, parentID, localPath, child, conflictErr)
 		}
 
 		return nil, false, conflictErr
@@ -622,7 +622,7 @@ func classifyCreateConflict(children []graph.Item, name string) (*graph.Item, cr
 // and it settles the attempt (finished, with the error): taken for "no
 // placeholder", it came back as a stale plan under the 409's status.
 func (e *Executor) finishIntoPlaceholder(
-	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, itemID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, itemID, localPath string,
 ) (result *driveops.UploadResult, finished bool, err error) {
 	item, getErr := e.items.GetItem(ctx, driveID, itemID)
 	switch {
@@ -648,7 +648,7 @@ func (e *Executor) finishIntoPlaceholder(
 	e.logger.Debug("finishing the upload into its placeholder",
 		slog.String("path", work.Path), slog.String("item_id", itemID))
 
-	opts := e.uploadOpts(ctx, work, source)
+	opts := e.uploadOpts(ctx, work)
 	opts.IfMatch = eTag
 	result, err = e.transferMgr.UploadFileToItem(ctx, driveID, itemID, localPath, opts)
 
@@ -667,7 +667,7 @@ func (e *Executor) finishIntoPlaceholder(
 // taken for the lost one; it held nothing, and content written to it since it
 // was read changes its eTag and refuses the upload.
 func (e *Executor) claimLostCreate(
-	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, localPath string,
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
 	if recordErr := e.noteCreated(ctx, work, parentID, child.ID, true); recordErr != nil {
@@ -676,7 +676,7 @@ func (e *Executor) claimLostCreate(
 	e.logger.Debug("claimed the empty file of a create whose answer was lost",
 		slog.String("path", work.Path), slog.String("item_id", child.ID))
 
-	uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, child.ID, source, localPath)
+	uploaded, finished, uploadErr := e.finishIntoPlaceholder(ctx, work, driveID, parentID, child.ID, localPath)
 	if finished {
 		return uploaded, false, uploadErr
 	}

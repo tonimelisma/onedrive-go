@@ -39,7 +39,16 @@ func newSymlinkBoundaryFixture(t *testing.T) symlinkBoundaryFixture {
 func newSymlinkBoundaryFixtureWithUploader(t *testing.T, ul *syncfixture.ExecutorMockUploader) symlinkBoundaryFixture {
 	t.Helper()
 
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
+	return newSymlinkBoundaryFixtureWith(t, &syncfixture.ExecutorMockItemClient{}, ul)
+}
+
+func newSymlinkBoundaryFixtureWith(
+	t *testing.T, items *syncfixture.ExecutorMockItemClient, ul *syncfixture.ExecutorMockUploader,
+) symlinkBoundaryFixture {
+	t.Helper()
+
+	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
+	cfg.contentFilter = syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{FollowSymlinks: true})
 	exec := NewExecution(cfg)
 
 	outside := t.TempDir()
@@ -195,7 +204,7 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 // plannedLocalStateFor builds the local view observation would have planned
 // for a file read through the alias: the followed target's size, mtime and
 // identity.
-func plannedLocalStateFor(t *testing.T, absPath string, hash string) *HereForTest {
+func plannedLocalStateFor(t *testing.T, absPath string) *HereForTest {
 	t.Helper()
 
 	info, err := os.Stat(absPath)
@@ -205,7 +214,6 @@ func plannedLocalStateFor(t *testing.T, absPath string, hash string) *HereForTes
 
 	return &HereForTest{
 		ItemType:         syncdomain.ItemTypeFile,
-		Hash:             hash,
 		Size:             info.Size(),
 		Mtime:            info.ModTime().UnixNano(),
 		LocalDevice:      identity.Device,
@@ -245,7 +253,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
-		Local:   plannedLocalStateFor(t, targetPath, ""),
+		Local:   plannedLocalStateFor(t, targetPath),
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action.Work())
@@ -277,7 +285,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 	f := newSymlinkBoundaryFixtureWithUploader(t, ul)
 	f.writeTarget(t, "photo.txt")
 	targetPath := filepath.Join(f.outside, "target", "photo.txt")
-	planned := plannedLocalStateFor(t, targetPath, "")
+	planned := plannedLocalStateFor(t, targetPath)
 	require.NoError(t, os.WriteFile(targetPath, []byte(outsideContent+" and more"), 0o600))
 
 	action := &StepForTest{
@@ -317,7 +325,7 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
-		Local:   plannedLocalStateFor(t, targetPath, ""),
+		Local:   plannedLocalStateFor(t, targetPath),
 	}
 	uploadOutcome := f.exec.ExecuteUpload(t.Context(), upload.Work())
 	require.NoError(t, uploadOutcome.Err)
@@ -353,4 +361,100 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 	require.Error(t, o.Err)
 	require.ErrorContains(t, o.Err, "path leaves the sync folder")
 	require.ErrorIs(t, o.Err, synctree.ErrUnsafePath)
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// A delete on OneDrive changes nothing here, so a followed link on the way is no
+// reason to refuse it. What the look saw must still hold: the file is gone in the
+// folder that the look read, and a link that leads nowhere, elsewhere or is not
+// followed says nothing of it.
+func TestExecuteRemoteDelete_BehindAFollowedLink(t *testing.T) {
+	t.Parallel()
+
+	inTarget := func(name string) func(t *testing.T, f *symlinkBoundaryFixture) {
+		return func(t *testing.T, f *symlinkBoundaryFixture) {
+			t.Helper()
+			f.writeTarget(t, name)
+		}
+	}
+	relink := func(to string) func(t *testing.T, f *symlinkBoundaryFixture) {
+		return func(t *testing.T, f *symlinkBoundaryFixture) {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Join(f.outside, "empty"), 0o700))
+			require.NoError(t, os.Remove(filepath.Join(f.syncRoot, "alias")))
+			require.NoError(t, os.Symlink(filepath.Join(f.outside, to), filepath.Join(f.syncRoot, "alias")))
+		}
+	}
+	for name, tc := range map[string]struct {
+		since   func(t *testing.T, f *symlinkBoundaryFixture)
+		deletes bool
+	}{
+		"nothing changed":                     {since: func(*testing.T, *symlinkBoundaryFixture) {}, deletes: true},
+		"another file came":                   {since: inTarget("other"), deletes: true},
+		"the file is back":                    {since: inTarget("caf\u00e9")},
+		"the file is back, spelled otherwise": {since: inTarget("cafe\u0301")},
+		"the link leads nowhere":              {since: relink("gone")},
+		"the link leads to another folder":    {since: relink("empty")},
+		"the target is away, an empty folder in its place": {since: func(t *testing.T, f *symlinkBoundaryFixture) {
+			t.Helper()
+			require.NoError(t, os.Rename(filepath.Join(f.outside, "target"), filepath.Join(f.outside, "away")))
+			require.NoError(t, os.Mkdir(filepath.Join(f.outside, "target"), 0o700))
+		}},
+		"links are not followed": {since: func(_ *testing.T, f *symlinkBoundaryFixture) {
+			f.exec.contentFilter = syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			deleted := false
+			f := newSymlinkBoundaryFixtureWith(t, &syncfixture.ExecutorMockItemClient{
+				GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
+					return &graph.Item{ID: "item-f", Name: "caf\u00e9", ETag: "e1"}, nil
+				},
+				DeleteItemIfMatchFn: func(context.Context, driveid.ID, string, string) error {
+					deleted = true
+
+					return nil
+				},
+			}, &syncfixture.ExecutorMockUploader{})
+			in := plannedLocalStateFor(t, filepath.Join(f.outside, "target"))
+			in.At, in.ItemType = "alias", syncdomain.ItemTypeFolder
+			tc.since(t, &f)
+
+			outcome := f.exec.ExecuteRemoteDelete(t.Context(), (&StepForTest{
+				Does: RemoteDeleteForTest, Path: "alias/caf\u00e9", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-f",
+				Remote: &ThereForTest{ItemID: "item-f", ItemType: syncdomain.ItemTypeFile, ETag: "e1"}, In: in,
+			}).Work())
+
+			assert.Equal(t, tc.deletes, deleted)
+			if tc.deletes {
+				require.NoError(t, outcome.Err)
+			} else {
+				require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+			}
+		})
+	}
+}
+
+// Validates: R-2.4.12
+//
+// What the link leads to goes away while the path is read: a missing name in a
+// folder that is not there itself is no sign that the item is gone.
+func TestFindAsObserved_TheTargetGoesAwayWhileItIsRead(t *testing.T) {
+	t.Parallel()
+
+	f := newSymlinkBoundaryFixture(t)
+	walk := observedWalk{exec: f.exec}
+	walk.open(f.exec.syncTree, "alias/f")
+	link, err := walk.next()
+	require.NoError(t, err)
+	require.NoError(t, walk.enter(&link))
+	require.NoError(t, os.Rename(filepath.Join(f.outside, "target"), filepath.Join(f.outside, "away")))
+
+	_, err = walk.next()
+
+	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
+	require.NotErrorIs(t, err, os.ErrNotExist)
 }

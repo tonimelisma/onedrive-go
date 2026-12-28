@@ -1406,6 +1406,7 @@ func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *tes
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
+	cfg.contentFilter = syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{FollowSymlinks: true})
 	e := NewExecution(cfg)
 
 	targetPath := syncfixture.WriteExecTestFile(t, syncRoot, "target.txt", execHelloWorldContent)

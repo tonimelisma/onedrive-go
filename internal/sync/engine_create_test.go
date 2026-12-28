@@ -94,7 +94,7 @@ func TestExecutor_Upload_ListingFailureAfterACreateConflictIsClassifiedByItsOwnA
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "mine\n")
 
 			_, err := e.UploadNewFileForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Path: "doc.txt"}).Work(),
-				remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+				remote.driveID, syncexec.GraphRootID, local)
 
 			requireClassifiedAsTheRead(t, read, syncexec.UploadForTest, remote.driveID, syncexec.UploadTransferError(err))
 			assert.Equal(t, map[string]string{"doc.txt": "theirs\n"}, remote.tree(), "nothing was written")
