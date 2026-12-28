@@ -154,7 +154,7 @@ func (q *stepWrites) handOver(batch []*stepWrite) {
 }
 
 func (s *SyncStore) writeTogether(ctx context.Context, batch []*stepWrite) (err error) {
-	perf, err := beginPerfTx(ctx, s.db)
+	perf, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		if ctx.Err() == nil {
 			err = fmt.Errorf("%w: %w", errNotBegun, err)

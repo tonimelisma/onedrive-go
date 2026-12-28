@@ -25,7 +25,7 @@ type HeldDeleteRow struct {
 // `sync --confirm-deletes` approves. An empty list (the hold released,
 // confirmed, or no longer warranted) clears it.
 func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.HeldDelete) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin held deletes transaction: %w", err)
 	}

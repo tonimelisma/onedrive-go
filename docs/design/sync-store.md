@@ -441,6 +441,20 @@ the close goes on; a second close does nothing
 (`TestSyncStore_CloseSaysAFailedCheckpointAtWarn`,
 `TestSyncStore_SecondCloseDoesNothing`).
 
+Only the store ends a transaction it began. The end of a run's context ends the wait
+to begin (for the connection, for the write lock) and each statement, which then fails
+with the context's error, and no commit begins after it, but for the one that makes the
+schema in an empty database, which holds nothing yet; a commit that has begun is
+finished. The transaction itself begins on a context of its own (`beginTx`), because
+`database/sql` rolls back one whose context ends by itself, between any two statements,
+and what runs next would fail as if the store had. SQLite does roll back by itself when
+a stop interrupts a write, so the rollback that then finds nothing is no failure. Any
+other failure of a rollback is returned, or noted at Debug after a stop
+(`tx.go`, `TestPerfTx_AStopLeavesTheEndOfTheTransactionToItsOwner`,
+`TestPerfTx_AStopInterruptsAWrite`, `TestPerfTx_AStopEndsTheWaitToBegin`,
+`TestPerfTx_AStopDuringACommitLetsItFinish`, `TestPerfTx_AFailedRollbackIsReported`,
+`TestSyncStore_AStopWhileManyRowsAreWrittenSaysSo`).
+
 The store does not own a mixed failure table, failure-role transitions,
 timer-time stale-row cleanup, or a store-owned grouped condition projection.
 

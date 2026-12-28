@@ -16,6 +16,9 @@ const FaultDriverName = "sqlite-fault"
 // FaultCommit is the fragment that arms the next transaction commit.
 const FaultCommit = "COMMIT"
 
+// FaultRollback is the fragment that arms the next rollback of a transaction.
+const FaultRollback = "ROLLBACK"
+
 var ErrInjectedFault = errors.New("injected fault: disk I/O error (SQLITE_FULL)")
 
 // errNoContextForm says that the driver under the fault driver has only the
@@ -33,8 +36,8 @@ type SqlFault struct {
 	ran map[string]int
 }
 
-// Arm makes the next statement whose SQL contains match (or the next commit,
-// for FaultCommit) fail with err. One shot: the fault disarms when it fires.
+// Arm makes the next statement whose SQL contains match (or the next commit
+// or rollback, for FaultCommit and FaultRollback) fail with err. One shot: the fault disarms when it fires.
 func (f *SqlFault) Arm(match string, err error) {
 	f.ArmAfter(match, 0, err)
 }
@@ -261,7 +264,7 @@ func (t *faultTx) Commit() error {
 	if err := t.fault.take(FaultCommit); err != nil {
 		// The statements ran; the commit is what failed. Roll back so the
 		// connection is reusable, as SQLite would after a failed commit.
-		if rbErr := t.Rollback(); rbErr != nil {
+		if rbErr := t.Tx.Rollback(); rbErr != nil {
 			return errors.Join(err, rbErr)
 		}
 		return err
@@ -270,4 +273,13 @@ func (t *faultTx) Commit() error {
 		return fmt.Errorf("fault driver: commit: %w", err)
 	}
 	return nil
+}
+
+// Rollback rolls back also where it fails by the fault, so the connection is reusable.
+func (t *faultTx) Rollback() error {
+	if err := t.Tx.Rollback(); err != nil {
+		return fmt.Errorf("fault driver: rollback: %w", err)
+	}
+
+	return t.fault.take(FaultRollback)
 }

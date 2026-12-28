@@ -64,7 +64,7 @@ func (c *storeLocalHashCache) Record(ctx context.Context, entries []syncdomain.L
 	if len(entries) == 0 {
 		return nil
 	}
-	tx, err := beginPerfTx(ctx, c.store.db)
+	tx, err := beginPerfTx(ctx, c.store.db, c.store.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin local hash cache transaction: %w", err)
 	}

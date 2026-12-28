@@ -94,7 +94,7 @@ func (s *SyncStore) RecordRetryWorkFailure(
 	if failure.Work.Path == "" {
 		return nil, errors.New("syncstore: record retry_work failure: missing path")
 	}
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: beginning retry_work failure transaction for %s: %w", failure.Work.Path, err)
 	}
@@ -168,7 +168,7 @@ func (s *SyncStore) ResolveRetryWork(
 	ctx context.Context,
 	work RetryWork,
 ) (row *RetryWorkRow, found bool, err error) {
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return nil, false, fmt.Errorf("syncstore: beginning resolve retry_work for %s: %w", work.Path, err)
 	}
@@ -247,7 +247,7 @@ func (s *SyncStore) PruneRetryWorkToCurrentActions(
 		keep[w.Task] = w
 	}
 
-	tx, err := beginPerfTx(ctx, s.db)
+	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: beginning retry_work prune: %w", err)
 	}
