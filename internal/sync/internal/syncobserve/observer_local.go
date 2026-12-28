@@ -453,6 +453,9 @@ type LocalObserver struct {
 	// changed is LocalObserverInputs.Changed, never nil.
 	changed func()
 
+	// scannedInstead is LocalObserverInputs.ScannedInstead.
+	scannedInstead func()
+
 	// scans is LocalObserverInputs.Scans.
 	scans chan<- *ScanResult
 
@@ -515,6 +518,9 @@ type LocalObserverInputs struct {
 	// watch runtime looks at all of it again before it makes the next plan. Nil
 	// tells nobody.
 	Changed func()
+	// ScannedInstead is told of each full scan handed over while there is no
+	// watcher (ScanInstead). Nil tells nobody.
+	ScannedInstead func()
 	// ObservationRules are the platform-derived local validation rules, kept
 	// apart from user filter knobs so drive semantics are not conflated with
 	// local exclusions.
@@ -574,6 +580,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		protectedRoots:     protectedRootsOrNone(in.ProtectedRoots),
 		scannedHash:        scannedHash,
 		changed:            changed,
+		scannedInstead:     in.ScannedInstead,
 		isOwn:              in.IsOwn,
 		observationRules:   in.ObservationRules,
 		expectedRoot:       in.RootIdentity,
@@ -624,10 +631,6 @@ func (o *LocalObserver) SendScan(ctx context.Context, result *ScanResult) {
 	case <-ctx.Done():
 	}
 }
-
-// MarkChanged marks the sync folder as changed after a scan that failed: what
-// changed is unknown, and the next plan looks again.
-func (o *LocalObserver) MarkChanged() { o.changed() }
 
 // scanUntaken reports whether the runtime has not taken the last scan yet.
 func (o *LocalObserver) scanUntaken() bool {
@@ -774,7 +777,29 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 		o.hooks.BeforeWatchLoop()
 	}
 
-	return o.watchLoop(ctx, watcher, tree)
+	return o.watchLoop(ctx, o.clock, tree, watcher.Events(), watcher.Errors(), nil)
+}
+
+// ScanInstead stands in for Watch while there can be no watcher: the same loop
+// with no events, so the same full scans, one at once, which covers what the
+// stopped watcher had pending, and then at the safety-scan interval. It returns
+// nil once retryAfter has passed, when the caller tries to watch again, or the
+// context has ended, and ErrSyncRootGone as Watch does. Its waits are on clock,
+// the run's.
+func (o *LocalObserver) ScanInstead(
+	ctx context.Context, clock syncdomain.SyncClock, tree *synctree.Root, retryAfter time.Duration,
+) error {
+	o.watchUnavailable = nil
+	o.watchesTree = false
+	defer o.cancelRecoveryScan()
+
+	retryDue := make(chan struct{})
+	timer := clock.AfterFunc(retryAfter, func() { close(retryDue) })
+	defer timer.Stop()
+
+	o.runSafetyScan(ctx, tree)
+
+	return o.watchLoop(ctx, clock, tree, nil, nil, retryDue)
 }
 
 // filesystemInfo describes the filesystem holding the sync root.

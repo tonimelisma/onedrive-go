@@ -67,7 +67,7 @@ type engineHooks struct {
 	// clock replaces the engine's run clock (runClock); nil runs on the
 	// engine's real clock. The watch's observers stay on the real clock
 	// either way (localSource.observer, remoteSource.observer): only the date
-	// of a poll of OneDrive is the run clock's. A one-shot scan, which runs no
+	// of a poll of OneDrive and the waits of ScanInstead are the run clock's. A one-shot scan, which runs no
 	// timers, measures its racily-clean window on the run clock (observeLocal).
 	clock syncdomain.SyncClock
 	// exec, store and observe are the test seams of the executor, the state

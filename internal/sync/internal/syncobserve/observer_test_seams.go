@@ -35,6 +35,10 @@ func (o *LocalObserver) RunSafetyScanForTest(ctx context.Context, tree *synctree
 	return o.runSafetyScan(ctx, tree)
 }
 
+// MarkChangedForTest tells LocalObserverInputs.Changed that the sync folder
+// changed, as an event does.
+func (o *LocalObserver) MarkChangedForTest() { o.changed() }
+
 // MountBoundaryFlagsForTest is the set of folders flagged as crossed mount
 // points; nil when none was ever set.
 func (o *LocalObserver) MountBoundaryFlagsForTest() map[string]struct{} {

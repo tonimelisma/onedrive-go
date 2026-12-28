@@ -3,6 +3,7 @@ package syncobserve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -57,11 +59,15 @@ func TestSocketIOWakeSource_LogsPacketsWithoutTheirContent(t *testing.T) {
 		return nil
 	})
 	capture, logger := synctest.NewLogCapture()
+	var events []syncdomain.EngineDebugEvent
 	source := NewSocketIOWakeSourceWithOptions(&syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{{
 			NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=" + secret),
 		}},
-	}, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{Logger: logger})
+	}, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
+		Logger:        logger,
+		LifecycleHook: func(event syncdomain.EngineDebugEvent) { events = append(events, event) },
+	})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -72,6 +78,8 @@ func TestSocketIOWakeSource_LogsPacketsWithoutTheirContent(t *testing.T) {
 	require.NoError(t, synctest.RunWithin(t, ctx, "the wake source to stop after the disconnect", func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	}))
+	assert.True(t, containsLifecycleEvent(events, SocketIOEventConnected))
+	assert.NotContains(t, fmt.Sprintf("%+v", events), secret, "the debug events say no more than the log")
 
 	records := capture.Records()
 	for _, record := range records {

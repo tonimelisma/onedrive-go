@@ -92,7 +92,7 @@ except that the type had once been public.
 | A full local scan clears every finding it no longer reports and keeps every one it reports again, an interrupted removal's leftover included; every watch-mode full scan (safety, recovery, and the fallback scan while watching is unavailable) sends its finding set in its snapshot even when it is empty; every issue type a scan reports is a managed type of the local findings batch, checked against the scanner's source; only a regular file under a set-aside name is reported as an interrupted removal (R-6.4.9, R-2.8.21, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet`, `TestLoop_FallbackScanRecordsAndClearsFindings`, `TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`, `TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval` |
 | An event is a fact about one path and no statement of what is there: it marks the sync folder as changed and brings the watches of folders up to date, and the full scan that every plan starts with says what changed. So a lone MOVED_FROM, an atomic save, the event of a Unicode-form twin or a misattributed event never deletes a file that is still there. | `TestHandleFsEvent_BothHalvesOfAMoveMarkAChange`, `TestHandleFsEvent_AnExcludedFileMarksNoChange`, `TestWatch_ADeletesRowsGoWithThePlansScan`, `TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
-| Watch-mode local observation sends its full scans, which the run applies to `local_state`; none is lost, and what a watcher error or a failed scan missed is a mark, so the next plan finds it. | `TestLocalObserver_RunSafetyScanSendsTheScan`, `TestLoop_AScanReplacesLocalTruth`, `TestSendScan_WaitsUntilTheRuntimeHasTakenTheOneBefore`, `TestWatch_AFirstScanThatFailsRunsAgainSoon`, `TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain` |
+| Watch-mode local observation sends its full scans, which the run applies to `local_state`; none is lost, and what a watcher error or a failed scan missed is a mark, so the next plan finds it. | `TestLocalObserver_RunSafetyScanSendsTheScan`, `TestLoop_AScanReplacesLocalTruth`, `TestSendScan_WaitsUntilTheRuntimeHasTakenTheOneBefore`, `TestWatch_AFirstScanThatFailsRunsAgainSoon`, `TestScanInstead_AFirstScanThatFailsRunsAgainSoon`, `TestLoop_WithoutAWatcherAScanWaitsUntilTheLastOneIsTaken`, `TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain` |
 | Normal drive content observation suppresses embedded shared-folder shortcut placeholders from content events, including Graph items whose local placeholder is not a folder but whose `remoteItem.folder` target is a folder. Parent drive engines convert those placeholders into parent-owned shortcut-root state before publishing child work commands to the control plane. | `TestChangeList_EmitsShortcutFactsAndSuppressesContent`, `TestFullDelta_WhereItemsAre`, `internal/sync/remote_state_mirror_test.go` |
 | Mount-root runtimes still support remote observation rooted at their configured remote root. Separately configured shared folders and managed shortcut child mounts use this path when their content root is below the backing drive root. | `internal/sync/engine_phase0_test.go` (`TestBootstrapSync_WithChanges`, `TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta`), `internal/sync/internal/syncobserve/observer_remote_test.go` |
 | A watcher that cannot be created, for whatever reason, or not extended because of an operating-system limit (inotify watches or instances, open files, kernel memory) degrades to periodic full scans with one warning, naming the limit and its fix where it is one; a descriptor-limit failure after startup stops watching so the watcher's descriptors are released (R-2.8.22). | `TestWatchLimit_SaysWhatLiftsIt`, `TestWatchLimit_NamesTheInotifyInstances`, `TestWatch_EMFILEAtTheStartReturnsWatchUnavailable`, `TestWatch_ENOSPCAtTheStartLeavesNoWatch`, `TestWatch_ALimitInADeferredFirstScanEndsTheWatching`, `TestWatch_ALimitInTheFirstScanOfALaterWatchEndsTheWatching`, `TestRunWatch_AWatcherThatCannotBeMadeMeansScans`, `TestRunWatch_ASyncFolderGoneWhileScansRunEndsTheRun`, `TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain`, `TestWatch_NewDirectoryEMFILEStopsWatchingForFallback`, `TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval`, `TestRunWatch_WatchFallbackRetriesTheWatcher` |
@@ -538,7 +538,13 @@ the observer returns the error as it is, and the run falls back to full scans
 with one warning, which names a limit and its fix (`WatchLimit`, for the words
 alone). Only a look that saw no sync folder, or
 another one, ends the run (`ErrSyncRootGone`), and every full scan is such a
-look, with a watcher or without. A scan that could not look, as
+look, with a watcher or without. The scans without one are the observer's own loop
+with no events (`ScanInstead`), so a scan is deferred while the run has not
+taken the last one, a first scan that fails runs again after the recovery delay,
+and failures are warned about once for each run of them, as with a watcher. Two
+things are its own: it ends when it is time to try to watch again, and each
+periodic scan waits up to a tenth of the interval more, so that drives that lost
+their watchers to one limit do not all scan at once. A scan that could not look, as
 when the folder cannot be read or no file can be opened, is tried again. The fallback scans at once
 (the stopped watcher's pending marks and recovery scan are gone with it), then
 at the safety-scan interval, and retries the watcher after
@@ -939,9 +945,8 @@ as a set-aside file.
 
 In watch mode every full scan goes to the engine with its finding set
 (`SendScan`), the empty set included, because the
-empty set is what clears the last finding: the safety and recovery scans
-(`runSafetyScan`) and the periodic full scan that replaces watching while the
-watcher is unavailable (`runFallbackScan`, `sync-engine.md`).
+empty set is what clears the last finding. The safety scan, the recovery scan
+and the scans while there can be no watcher are one (`runSafetyScan`).
 
 A synced item moved *into* an excluded folder is still invisible: the walk
 does not descend excluded folders, so its identity is never seen. That case

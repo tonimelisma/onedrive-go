@@ -12,13 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
-
-// periodicScanJitterDivisor controls the jitter window for periodic full
-// scans. With a divisor of 10, each tick sleeps 0-10% of the interval to
-// prevent thundering-herd I/O spikes in multi-drive mode.
-const periodicScanJitterDivisor = 10
 
 // Default watch intervals.
 const (
@@ -296,15 +290,20 @@ func (rt *engineFlow) buildWatchLocalObserver(
 	}
 
 	return rt.local.observer(&syncobserve.LocalObserverInputs{
-		Synced:             rt.deps.store,
-		Logger:             rt.deps.logger,
-		HashCache:          hashCache,
-		ContentFilter:      rt.cfg.contentFilter,
-		ProtectedRoots:     rt.roots.current,
-		IsOwn:              rt.isOwn(ctx),
-		ObservationRules:   rt.cfg.localRules,
-		ScannedHash:        rt.deps.store.ScannedLocalHash,
-		Changed:            changed,
+		Synced:           rt.deps.store,
+		Logger:           rt.deps.logger,
+		HashCache:        hashCache,
+		ContentFilter:    rt.cfg.contentFilter,
+		ProtectedRoots:   rt.roots.current,
+		IsOwn:            rt.isOwn(ctx),
+		ObservationRules: rt.cfg.localRules,
+		ScannedHash:      rt.deps.store.ScannedLocalHash,
+		Changed:          changed,
+		ScannedInstead: func() {
+			rt.deps.emit(syncdomain.EngineDebugEvent{
+				Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
+			})
+		},
 		MountBoundaryFlags: mountFlags,
 		Scans:              localScans,
 		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
@@ -379,11 +378,11 @@ func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syn
 			)
 		}
 
-		scanErr := rt.runPeriodicFullScan(ctx, localObs, tree, interval, retryDelay)
+		scanErr := localObs.ScanInstead(ctx, rt.deps.clock, tree, retryDelay)
 		rt.deps.emit(syncdomain.EngineDebugEvent{
 			Type: engineDebugEventObserverFallbackStopped, Observer: engineDebugObserverLocal,
 		})
-		if scanErr != nil {
+		if scanErr != nil || ctx.Err() != nil {
 			return observerExitError(observerNameLocal, scanErr)
 		}
 
@@ -407,7 +406,7 @@ func (rt *engineFlow) startSocketIOWakeSource(ctx context.Context) <-chan struct
 	wakeSource := rt.remote.newWakeSource(syncobserve.SocketIOWakeSourceOptions{
 		Logger:        rt.deps.logger,
 		Clock:         rt.deps.clock,
-		LifecycleHook: rt.emitSocketIOLifecycleEvent,
+		LifecycleHook: rt.deps.emit,
 	})
 
 	obs := &rt.observation
@@ -448,130 +447,6 @@ func (rt *observation) reportSocketIOWakeSourceStop(err error) {
 		slog.String("drive_id", rt.cfg.driveID.String()),
 		slog.Any("error", err),
 	)
-}
-
-func (rt *observation) emitSocketIOLifecycleEvent(event syncobserve.SocketIOLifecycleEvent) {
-	debugEvent := syncdomain.EngineDebugEvent{
-		DriveID: event.DriveID,
-		Note:    event.Note,
-		Delay:   event.Delay,
-		Error:   event.Error,
-	}
-
-	switch event.Type {
-	case syncobserve.SocketIOLifecycleEventStarted:
-		debugEvent.Type = engineDebugEventWebsocketWakeSourceStarted
-	case syncobserve.SocketIOLifecycleEventEndpointFetchFail:
-		debugEvent.Type = engineDebugEventWebsocketEndpointFetchFail
-	case syncobserve.SocketIOLifecycleEventConnectFail:
-		debugEvent.Type = engineDebugEventWebsocketConnectFail
-	case syncobserve.SocketIOLifecycleEventConnected:
-		debugEvent.Type = engineDebugEventWebsocketConnected
-		if event.SID != "" {
-			debugEvent.Note = "sid=" + event.SID
-		}
-	case syncobserve.SocketIOLifecycleEventRefreshRequested:
-		debugEvent.Type = engineDebugEventWebsocketRefreshRequested
-	case syncobserve.SocketIOLifecycleEventConnectionDropped:
-		debugEvent.Type = engineDebugEventWebsocketConnectionDropped
-	case syncobserve.SocketIOLifecycleEventNotificationWake:
-		debugEvent.Type = engineDebugEventWebsocketNotificationWake
-	case syncobserve.SocketIOLifecycleEventWakeCoalesced:
-		debugEvent.Type = engineDebugEventWebsocketWakeCoalesced
-	case syncobserve.SocketIOLifecycleEventStopped:
-		debugEvent.Type = engineDebugEventWebsocketWakeSourceStopped
-	default:
-		return
-	}
-
-	rt.deps.emit(debugEvent)
-}
-
-// runPeriodicFullScan runs full filesystem scans while watching is
-// unavailable: one at once (it also covers whatever the stopped watcher had
-// pending), then every interval. It returns nil when retryAfter has passed and
-// the caller should try to watch again, and else why the scans ended: the sync
-// folder is gone, or the context ended.
-func (rt *observation) runPeriodicFullScan(
-	ctx context.Context, obs *syncobserve.LocalObserver, tree *synctree.Root,
-	interval time.Duration, retryAfter time.Duration,
-) error {
-	ticker := rt.deps.clock.NewTicker(interval)
-	defer syncdomain.StopTicker(ticker)
-
-	retryCh := make(chan struct{}, 1)
-	retryTimer := rt.deps.clock.AfterFunc(retryAfter, func() {
-		select {
-		case retryCh <- struct{}{}:
-		default:
-		}
-	})
-	defer retryTimer.Stop()
-
-	rt.deps.logger.Info("periodic full scan fallback started",
-		slog.Duration("interval", interval),
-		slog.Duration("retry_after", retryAfter),
-	)
-
-	// scanFailing keeps a persistent scan failure to one Warn per streak.
-	scanFailing := false
-	if err := rt.runFallbackScan(ctx, obs, tree, &scanFailing); err != nil {
-		return err
-	}
-	for {
-		select {
-		case <-syncdomain.TickerChan(ticker):
-			// Jitter: sleep 0-10% of interval to prevent thundering-herd
-			// when multiple drives fire periodic scans simultaneously.
-			if jitter := interval / periodicScanJitterDivisor; jitter > 0 {
-				if err := rt.deps.clock.Sleep(ctx, rt.deps.clock.Jitter(jitter)); err != nil {
-					return fmt.Errorf("waiting to scan: %w", err)
-				}
-			}
-			if err := rt.runFallbackScan(ctx, obs, tree, &scanFailing); err != nil {
-				return err
-			}
-		case <-retryCh:
-			return nil
-		case <-ctx.Done():
-			return fmt.Errorf("waiting to scan: %w", ctx.Err())
-		}
-	}
-}
-
-// runFallbackScan runs one full scan and hands it to the runtime. It stands in
-// for both the watcher and the safety scan, so it goes exactly as a safety scan
-// does. It returns the error of a scan that ends the scans: the sync folder is
-// gone, or the context ended.
-func (rt *observation) runFallbackScan(
-	ctx context.Context, obs *syncobserve.LocalObserver, tree *synctree.Root, scanFailing *bool,
-) error {
-	result, err := obs.FullScan(ctx, tree)
-	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, syncdomain.ErrSyncRootGone) {
-			return fmt.Errorf("scanning instead of watching: %w", err)
-		}
-
-		level := slog.LevelDebug
-		if !*scanFailing {
-			level = slog.LevelWarn
-		}
-		*scanFailing = true
-		rt.deps.logger.Log(ctx, level, "Could not rescan the sync folder; will retry",
-			slog.Any("error", err),
-		)
-		obs.MarkChanged()
-
-		return nil
-	}
-	*scanFailing = false
-
-	obs.SendScan(ctx, &result)
-	rt.deps.emit(syncdomain.EngineDebugEvent{
-		Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
-	})
-
-	return nil
 }
 
 // resolveDebounce returns the configured debounce or the default.

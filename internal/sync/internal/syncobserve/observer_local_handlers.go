@@ -30,8 +30,15 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// watchLoop is the main select loop for Watch(). It processes fsnotify events,
-// watcher errors, safety scan ticks, and context cancellation.
+// scanJitterDivisor bounds the wait before a periodic scan without a watcher: up
+// to a tenth of the interval, so that the drives of one process, which may have
+// lost their watchers to one limit together, do not all scan at once.
+const scanJitterDivisor = 10
+
+// watchLoop is the main select loop for Watch() and ScanInstead(). It processes
+// fsnotify events, watcher errors, safety scan ticks, and context cancellation.
+// Without a watcher, events and watchErrs are nil and it ends when retryDue is
+// closed; with one, retryDue is nil.
 //
 // Go's select statement picks a random ready case when multiple are ready
 // simultaneously. This means watcher events and safety scan ticks have no
@@ -39,22 +46,26 @@ import (
 // (every 5 minutes) provides eventual consistency for any events missed
 // or dropped by fsnotify, regardless of select scheduling order.
 func (o *LocalObserver) watchLoop(
-	ctx context.Context, watcher FsWatcher, tree *synctree.Root,
+	ctx context.Context, clock syncdomain.SyncClock, tree *synctree.Root,
+	events <-chan fsnotify.Event, watchErrs <-chan error, retryDue <-chan struct{},
 ) error {
 	interval := o.EffectiveSafetyScanInterval()
 
-	ticker := o.clock.NewTicker(interval)
+	ticker := clock.NewTicker(interval)
 	defer syncdomain.StopTicker(ticker)
 	tickCh := syncdomain.TickerChan(ticker)
 
-	errBackoff := retry.NewBackoff(retry.WatchLocalPolicy(), o.clock)
+	errBackoff := retry.NewBackoff(retry.WatchLocalPolicy(), clock)
 
 	for o.watchUnavailable == nil {
 		select {
 		case <-ctx.Done():
 			return nil
 
-		case fsEvent, ok := <-watcher.Events():
+		case <-retryDue:
+			return nil
+
+		case fsEvent, ok := <-events:
 			if !ok {
 				o.logger.Debug("watch: the event channel closed")
 				return nil
@@ -71,7 +82,7 @@ func (o *LocalObserver) watchLoop(
 		case gen := <-o.recoveryScanDue:
 			o.runDueRecoveryScan(ctx, tree, gen)
 
-		case watchErr, ok := <-watcher.Errors():
+		case watchErr, ok := <-watchErrs:
 			if !ok {
 				o.logger.Debug("watch: the error channel closed")
 				return nil
@@ -82,6 +93,9 @@ func (o *LocalObserver) watchLoop(
 			}
 
 		case <-tickCh:
+			if o.activeWatcher == nil && clock.Sleep(ctx, clock.Jitter(interval/scanJitterDivisor)) != nil {
+				return nil // the run ended
+			}
 			o.runSafetyScan(ctx, tree)
 			errBackoff.Reset()
 		}
@@ -454,7 +468,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 		}
 		o.changed()
 		if !o.watchesTree {
-			// The folders it did not come to have no watch.
+			// The folders it did not come to have no watch, or were not looked at.
 			o.requestRecoveryScan()
 		}
 		return true
@@ -467,6 +481,9 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 	o.forgetSettledWrites()
 	if o.hooks.AfterSafetyScan != nil {
 		o.hooks.AfterSafetyScan()
+	}
+	if o.activeWatcher == nil && o.scannedInstead != nil {
+		o.scannedInstead()
 	}
 
 	// Log timing and resource counts for operational visibility.
