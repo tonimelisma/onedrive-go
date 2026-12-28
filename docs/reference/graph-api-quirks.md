@@ -28,22 +28,22 @@ The drive ID at the front of an item ID is uppercased where an answer is read (`
 
 Delta responses include QuickXorHash, SHA1, or SHA256 hashes on items marked as deleted. These hashes are stale (from the item's last live state) or entirely bogus. Nobody reads the hash of a deleted item: the sync store takes only its ID from such a report (`treeWindow.remove`, R-6.7.7).
 
-### A Deletion May Not Say What Was Deleted
+### A Deletion Need Not Say What Was Deleted
 
-Whether the change list gives a deleted item its `folder` or `file` field is unknown. A
-Personal drive has reported a deletion without even a name or a parent (R-2.4.17); which
-other fields such a report had was not recorded. It matters for a folder that nobody here
-saw: a friend makes a folder, moves a synced file into it and deletes it between two polls.
-The change list names the folder alone, and only a full listing shows that the file went
-too. So a deletion of what is not known to be a file, by its report or because it was seen
-here, brings the next full listing forward (R-2.17.2,
-[sync-observation.md](../design/sync-observation.md)). An answer without either field is
-decoded as one that does not say (`Item.TypeFacetMissing`).
+On a Personal drive the change list gives a deleted item its `folder` or `file` field, and
+no name: the nightly of 2026-12-28 saw it for a folder and a file that were there before
+the change list's position and for a pair made after it. Every nightly logs it again
+(`TestE2E_Delta_FieldsOfDeletedItems`, `e2e/deleted_item_fields_full_e2e_test.go`). A
+Personal drive has also reported a deletion without a name or a parent (R-2.4.17), with its
+other fields not recorded, and work drives were not looked at, so sync does not count on the
+kind being there.
 
-`TestE2E_Delta_FieldsOfDeletedItems` (`e2e/deleted_item_fields_full_e2e_test.go`, in the
-nightly) deletes a folder and a file that were there before the change list's position, and
-a pair made after it, and logs the names of the fields each deletion has. It has not run
-yet; its log settles this section.
+The kind matters for a folder that nobody here saw: a friend makes a folder, moves a synced
+file into it and deletes it between two polls. The change list names the folder alone, and
+only a full listing shows that the file went too. So a deletion of what is not known to be a
+file, by its report or because it was seen here, brings the next full listing forward
+(R-2.17.2, [sync-observation.md](../design/sync-observation.md)). An answer without either
+field is decoded as one that does not say (`Item.TypeFacetMissing`).
 
 ### Deletion Ordering Within A Delta Batch
 

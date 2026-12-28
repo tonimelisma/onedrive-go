@@ -162,8 +162,8 @@ Important properties:
   folder in the same window: its row stayed at the old path as a ghost and its
   synced local copy was never deleted. The folder can have been made in that window
   too, so that nothing was ever seen of it, and its report need not say that it is a
-  folder (`TypeUnknown`): whether OneDrive's does is unknown (graph-api-quirks.md, "A
-  Deletion May Not Say What Was Deleted"). So the question is what is known to be a file:
+  folder (`TypeUnknown`): a Personal drive's says so, a work drive's was not looked at
+  (graph-api-quirks.md, "A Deletion Need Not Say What Was Deleted"). So the question is what is known to be a file:
   an item is what it was seen as here, else what its report calls it, and any answer but
   "a file" brings the refresh forward (`sqlHidesDeletes`,
   `TestStoreItems_AFolderDeletedOnOneDriveHidesDeletes`,

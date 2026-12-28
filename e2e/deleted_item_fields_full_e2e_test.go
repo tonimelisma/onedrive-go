@@ -20,7 +20,7 @@ import (
 //
 // The log names the fields OneDrive gives a deleted folder and a deleted file in
 // the change list, and so whether it says which of the two was deleted
-// (graph-api-quirks.md, "A Deletion May Not Say What Was Deleted"). One pair is
+// (graph-api-quirks.md, "A Deletion Need Not Say What Was Deleted"). One pair is
 // there before the position the changes are read from, the other is made and
 // deleted after it. Sync takes either answer, so the test asks only for the
 // deletions of the first pair. The log holds names of fields and nothing else
