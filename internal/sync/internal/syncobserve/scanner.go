@@ -176,7 +176,11 @@ func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*
 	if err != nil {
 		return nil, err
 	}
-	if kept := second.keepWhatMayHaveMoved(first); kept > 0 {
+	kept, err := o.keepWhatMayHaveMoved(ctx, second, first)
+	if err != nil {
+		return nil, err
+	}
+	if kept > 0 {
 		o.logger.Debug("synced items went missing while the sync folder was read again: the next scan says where they are",
 			slog.Int("kept", kept))
 	}

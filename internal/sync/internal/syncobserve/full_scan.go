@@ -346,17 +346,18 @@ func (o *LocalObserver) findMissing(ctx context.Context, scan *fullScan) error {
 
 // keepWhatMayHaveMoved gives the synced items that the scan before found and
 // this one lacks the row of the last sync, and returns how many. They may have
-// moved into a folder that had been read by then. An item found elsewhere has moved, and what is in a folder that is not there
-// is not either.
-func (s *fullScan) keepWhatMayHaveMoved(before *fullScan) (kept int) {
+// moved into a folder that had been read by then. An item found elsewhere has moved, and
+// what is in a folder that is not there is not either.
+func (o *LocalObserver) keepWhatMayHaveMoved(ctx context.Context, s, before *fullScan) (kept int, err error) {
 	mayHaveMoved := func(entry *syncdomain.SyncedEntry) bool { return before.isPresent(entry.Path) }
 	if !slices.ContainsFunc(s.missing, func(entry syncdomain.SyncedEntry) bool { return mayHaveMoved(&entry) }) {
-		return 0
+		return 0, nil
 	}
-	found := map[deviceInode]synctree.FileIdentity{}
+	found := map[deviceInode][]*syncdomain.LocalStateRow{}
 	for i := range s.rows {
 		if is, known := s.rows[i].FileIdentity(); known {
-			found[deviceInode{device: is.Device, inode: is.Inode}] = is
+			at := deviceInode{device: is.Device, inode: is.Inode}
+			found[at] = append(found[at], &s.rows[i])
 		}
 	}
 	for i := range s.missing {
@@ -364,9 +365,15 @@ func (s *fullScan) keepWhatMayHaveMoved(before *fullScan) (kept int) {
 		if !mayHaveMoved(entry) {
 			continue
 		}
-		was, known := entry.FileIdentity()
-		is, taken := found[deviceInode{device: was.Device, inode: was.Inode}]
-		if up := path.Dir(entry.Path); known && taken && synctree.SameIdentity(is, was) || up != "." && !s.isPresent(up) {
+		if up := path.Dir(entry.Path); up != "." && !s.isPresent(up) {
+			continue
+		}
+		was, _ := entry.FileIdentity()
+		moved, err := o.isElsewhere(ctx, entry, found[deviceInode{device: was.Device, inode: was.Inode}])
+		if err != nil {
+			return kept, err
+		}
+		if moved {
 			continue
 		}
 		row := syncedLocalStateRow(entry)
@@ -376,7 +383,31 @@ func (s *fullScan) keepWhatMayHaveMoved(before *fullScan) (kept int) {
 	}
 	s.missing = slices.DeleteFunc(s.missing, func(entry syncdomain.SyncedEntry) bool { return s.isPresent(entry.Path) })
 
-	return kept
+	return kept, nil
+}
+
+// isElsewhere reports whether one of the rows found with the number of a synced item is
+// that item. The other name of a hard link, or a followed link to a folder, that is where
+// it was synced is not: it says nothing of where the item went.
+func (o *LocalObserver) isElsewhere(ctx context.Context, entry *syncdomain.SyncedEntry, found []*syncdomain.LocalStateRow) (bool, error) {
+	was, known := entry.FileIdentity()
+	if !known || len(found) == 0 {
+		return false, nil
+	}
+	named, err := o.synced.SyncedWithInode(ctx, was.Inode)
+	if err != nil {
+		return false, fmt.Errorf("find the other names of an item: %w", err)
+	}
+
+	return slices.ContainsFunc(found, func(row *syncdomain.LocalStateRow) bool {
+		is, _ := row.FileIdentity()
+
+		return synctree.SameIdentity(is, was) && !slices.ContainsFunc(named, func(other syncdomain.SyncedEntry) bool {
+			had, _ := other.FileIdentity()
+
+			return other.Path == row.Path && synctree.SameIdentity(had, is)
+		})
+	}), nil
 }
 
 // observedRow is the local row of an entry as info describes it, without a
