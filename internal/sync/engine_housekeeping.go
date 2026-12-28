@@ -39,17 +39,18 @@ type housekeeper struct {
 // RunOnce returns.
 //
 // With releasing, before a removed shared folder's tree is released, it removes
-// every partial of the client but those in the folder of another shared folder, and
-// only when the protected roots were refreshed for this pass: stale ones could let it
-// delete the partials of downloads that run there.
+// every partial of the client but those in a folder that the filter hides or that is
+// another shared folder's, and only when the protected roots were refreshed for this
+// pass: stale ones could let it delete the partials of downloads that run there.
 func (h *housekeeper) afterSync(ctx context.Context, releasing bool) {
 	start := h.now()
 	h.logger.Debug("housekeeping starting")
 	if releasing && h.refreshRoots(ctx) {
 		h.reportPartials(driveops.CleanStalePartials(h.syncTree, h.logger, driveops.PartialCleanupOptions{
-			SkipDirs:     h.contentFilter.IgnoredDirs,
-			IsAnothers:   h.roots.holdsDirectory,
-			IncludedDirs: h.contentFilter.IncludedDirs,
+			IsSynced: func(folder string) bool {
+				return syncdomain.NewContentFilter(h.contentFilter).Visible(folder, syncdomain.ItemTypeFolder)
+			},
+			IsAnothers: h.roots.holdsDirectory,
 		}))
 	}
 	h.cleanSessions()
