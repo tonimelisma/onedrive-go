@@ -109,6 +109,33 @@ func TestRunWatch_ASyncFolderGoneWhileScansRunEndsTheRun(t *testing.T) {
 	}
 }
 
+// Without a watcher, too, no scan runs while the run has not taken the last one: it is
+// put off until the run has.
+//
+// Validates: R-2.8.21, R-2.8.22
+//
+//stress:repeat
+func TestLoop_WithoutAWatcherAScanWaitsUntilTheLastOneIsTaken(t *testing.T) {
+	t.Parallel()
+
+	capture, logger := synctest.NewLogCapture()
+	eng, _, _ := newFallbackTestEngine(t, logger)
+	rt := testEngineFlow(t, eng)
+	rt.local.hooks.WatcherFactory = func() (syncobserve.FsWatcher, error) { return nil, syscall.ENOSYS }
+	scans := make(chan *syncobserve.ScanResult, 1)
+	scans <- &syncobserve.ScanResult{}
+	obs, err := rt.buildWatchLocalObserver(t.Context(), scans, make(chan time.Time, 1))
+	require.NoError(t, err)
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+		return rt.watchLocalWithFallback(ctx, obs)
+	})
+
+	require.Eventually(t, func() bool { return capture.Contains("deferring full scan") }, synctest.EventWait, time.Millisecond)
+
+	synctest.StopWatch(t, cancel, done)
+	assert.Len(t, scans, 1)
+}
+
 func newFallbackTestEngine(t *testing.T, logger *slog.Logger) (*testEngine, *syncfixture.DebugEventRecorder, *syncfixture.ManualClock) {
 	t.Helper()
 

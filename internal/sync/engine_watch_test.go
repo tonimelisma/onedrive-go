@@ -113,22 +113,22 @@ func TestRunWatch_WebsocketEnabledStartsWakeSource(t *testing.T) {
 			started: started,
 			runFn: func(ctx context.Context, _ chan<- struct{}) error {
 				require.NotNil(t, opts.LifecycleHook)
-				opts.LifecycleHook(syncobserve.SocketIOLifecycleEvent{
-					Type:    syncobserve.SocketIOLifecycleEventStarted,
+				opts.LifecycleHook(syncdomain.EngineDebugEvent{
+					Type:    syncobserve.SocketIOEventStarted,
 					DriveID: driveID.String(),
 				})
-				opts.LifecycleHook(syncobserve.SocketIOLifecycleEvent{
-					Type:    syncobserve.SocketIOLifecycleEventConnected,
+				opts.LifecycleHook(syncdomain.EngineDebugEvent{
+					Type:    syncobserve.SocketIOEventConnected,
 					DriveID: driveID.String(),
-					SID:     "sid-1",
+					Note:    "a note",
 				})
 				select {
 				case started <- struct{}{}:
 				default:
 				}
 				<-ctx.Done()
-				opts.LifecycleHook(syncobserve.SocketIOLifecycleEvent{
-					Type:    syncobserve.SocketIOLifecycleEventStopped,
+				opts.LifecycleHook(syncdomain.EngineDebugEvent{
+					Type:    syncobserve.SocketIOEventStopped,
 					DriveID: driveID.String(),
 				})
 				return nil
@@ -139,17 +139,17 @@ func TestRunWatch_WebsocketEnabledStartsWakeSource(t *testing.T) {
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncDownloadOnly, quietWatchOptions())
 
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventWebsocketWakeSourceStarted && event.DriveID == driveID.String()
+		return event.Type == syncobserve.SocketIOEventStarted && event.DriveID == driveID.String()
 	}, "websocket wake source started")
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventWebsocketConnected &&
+		return event.Type == syncobserve.SocketIOEventConnected &&
 			event.DriveID == driveID.String() &&
-			event.Note == "sid=sid-1"
+			event.Note == "a note"
 	}, "websocket connected")
 
 	synctest.StopWatch(t, cancel, done)
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventWebsocketWakeSourceStopped && event.DriveID == driveID.String()
+		return event.Type == syncobserve.SocketIOEventStopped && event.DriveID == driveID.String()
 	}, "websocket wake source stopped")
 }
 
@@ -180,8 +180,8 @@ func TestRunWatch_WebsocketDisabledKeepsPollingOnly(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 	assert.Zero(t, wakeSourcesMade.Load(), noWakeSourceAfterTheDecision)
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventWebsocketWakeSourceStarted ||
-			event.Type == engineDebugEventWebsocketConnected
+		return event.Type == syncobserve.SocketIOEventStarted ||
+			event.Type == syncobserve.SocketIOEventConnected
 	}), "disabled websocket mode must not emit websocket lifecycle events")
 }
 
