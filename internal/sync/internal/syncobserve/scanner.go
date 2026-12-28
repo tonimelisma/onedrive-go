@@ -55,6 +55,9 @@ type ScanResult struct {
 	// Partials are the partial files of the client's downloads the scan met, by
 	// their stored paths.
 	Partials []string
+	// Unsure are the IDs of the synced items that went missing while the scan ran: they may
+	// have moved behind its back.
+	Unsure map[string]bool
 	// Folders are the folders the scan read, by their paths on disk (WatchRead).
 	Folders []string
 }
@@ -84,7 +87,7 @@ const (
 //  1. Walk (sequential): collect the paths found and their rows, list new folders,
 //     classify files that need hashing into a hashJob slice. Collects
 //     SkippedItems for invalid names, too-long paths, and too-large files.
-//     Twice when folders change meanwhile (findEntries).
+//     Twice when synced items are missing (findEntries).
 //  2. Hash (parallel): at most checkWorkers clock-started workers hash files concurrently.
 //  3. Case collision detection (sequential) over the new and changed entries.
 func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (ScanResult, error) {
@@ -97,9 +100,6 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	o.logScanStart(ctx, syncRoot, synced)
 	defer func() { o.scanLog.active = false }()
 
-	if rootErr := o.validateFullScanRoot(tree, syncRoot); rootErr != nil {
-		return ScanResult{}, rootErr
-	}
 	scan, err := o.findEntries(ctx, tree)
 	if err != nil {
 		return ScanResult{}, err
@@ -143,19 +143,19 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		SharedFolders:   sharedFolders,
 		SharedFoldersAt: scan.sharedFoldersAt,
 		Partials:        scan.partials,
-		Folders:         scan.folderPaths(),
+		Unsure:          scan.unsure,
+		Folders:         scan.folders,
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 
 	return result, nil
 }
 
-// findEntries walks the tree. What moved from a folder not yet read into one
-// already read is in no row, and is not gone. So a walk during which a folder
-// changed proves no item gone by itself: when it lacks one, the tree is walked
-// once more. What both walks lack is gone, however busy a folder is. What only
-// the second one lacks may have moved in the same way, and keeps its place until
-// the next scan.
+// findEntries walks the tree. What moves meanwhile from a folder not yet read into one
+// already read is in no row, and is not gone. So when synced items are missing the tree is
+// walked once more, and only that walk counts. What it lacks too is gone, however busy the
+// folders are; what the first one met may have moved behind its back, so that and what was in
+// it is not known until the next scan. An item that slips past both walks looks deleted until then.
 //
 // What is synced is asked folder by folder as the walk goes. So when a step of sync
 // renames a folder after the walk listed it, which only happens to a safety scan of a
@@ -166,23 +166,19 @@ func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*
 	if err != nil {
 		return nil, err
 	}
-	if len(first.missing) == 0 || !first.raced(tree) {
+	if len(first.missing) == 0 {
 		return first, nil
 	}
-	o.logger.Debug("a folder changed while the sync folder was read, and synced items are missing: reading it again",
-		slog.Int("missing", len(first.missing)))
+	o.logger.Debug("synced items are missing: reading the sync folder again", slog.Int("missing", len(first.missing)))
 	o.scanLog.unchanged, o.scanLog.cachedHashes = 0, 0
 	second, err := o.walk(ctx, tree)
 	if err != nil {
 		return nil, err
 	}
-	kept, err := o.keepWhatMayHaveMoved(ctx, second, first)
-	if err != nil {
-		return nil, err
-	}
-	if kept > 0 {
+	second.noteUnsure(first)
+	if len(second.unsure) > 0 {
 		o.logger.Debug("synced items went missing while the sync folder was read again: the next scan says where they are",
-			slog.Int("kept", kept))
+			slog.Int("unsure", len(second.unsure)))
 	}
 
 	return second, nil
@@ -192,6 +188,9 @@ func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*
 // hash jobs, and skipped items.
 func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullScan, error) {
 	syncRoot := tree.Path()
+	if err := o.validateFullScanRoot(tree, syncRoot); err != nil {
+		return nil, err
+	}
 	rootDevice, err := rootDeviceForScan(tree)
 	if err != nil {
 		return nil, err
@@ -201,9 +200,7 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 	if scan.chain, err = chainOf(syncRoot, syncRoot); err != nil {
 		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
-	if err := scan.noteRoot(tree); err != nil {
-		return nil, err
-	}
+	scan.folders = append(scan.folders, syncRoot)
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}
@@ -216,6 +213,7 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 
 		return nil, fmt.Errorf("syncobserve: walking %s: %w", syncRoot, err)
 	}
+	scan.dropLeft()
 	if err := o.findMissing(ctx, scan); err != nil {
 		return nil, fmt.Errorf("syncobserve: %w", err)
 	}
@@ -431,8 +429,17 @@ func (o *LocalObserver) processObservedInfo(
 	}
 	row := observedRow(dbRelPath, itemType, info)
 	scan.setRow(&row)
+	found := &scan.paths[scan.at(dbRelPath)]
+	found.tree, found.moved = at.tree, at.was == nil || !sameSyncedIdentity(info, at.was)
+	if found.moved && at.was != nil {
+		scan.displaced = append(scan.displaced, *at.was)
+	}
+	delete(scan.spelled, dbRelPath) // that of a twin
+	if !scan.isStoredSpelling(fsPath, dbRelPath) {
+		scan.spelled[dbRelPath] = fsPath
+	}
 	if itemType == syncdomain.ItemTypeFolder {
-		scan.folders = append(scan.folders, readFolder{path: fsPath, modified: info.ModTime()})
+		scan.folders = append(scan.folders, fsPath)
 	}
 
 	o.classifyObservedInfo(at, info, kind, scan)

@@ -30,6 +30,8 @@ type LookOptions struct {
 	// Shortcuts are those on OneDrive of the shared folders. The listing in the
 	// store has none of them.
 	Shortcuts []LookShortcut
+	// Unsure are the synced items that the scan can say nothing of, by their IDs.
+	Unsure map[string]bool
 }
 
 // ProtectedPath is what a name here is kept for.
@@ -604,14 +606,15 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 	return l.paths[side][key], true
 }
 
-// dateHere numbers the look here, and says since which one a part is unread.
+// dateHere numbers the look here, and says since which one a part is unread and what it
+// cannot say anything of.
 func (l *lookReader) dateHere(ctx context.Context) error {
 	here := &l.look[syncdecide.Here]
 	hidden, look, _, err := outOfSightTx(ctx, l.tx)
 	if err != nil {
 		return err
 	}
-	here.Began = look
+	here.Began, here.Unsure = look, l.options.Unsure
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)
 	}

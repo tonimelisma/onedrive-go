@@ -84,16 +84,17 @@ type currentObservation struct {
 
 // localLook is what a look at the sync folder found that is not in the store:
 // the shared folders whose folder it found nowhere, by record ID, the paths where it
-// met a shared folder's folder that no record has there, and the partial files of downloads
-// it met.
+// met a shared folder's folder that no record has there, the partial files of downloads
+// it met, and the IDs of the synced items it cannot say anything of.
 type localLook struct {
 	goneFolders     map[string]bool
 	sharedFoldersAt []string
 	partials        []string
+	unsure          map[string]bool
 }
 
 func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
-	return localLook{goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials}
+	return localLook{goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials, unsure: scan.Unsure}
 }
 
 // heldShortcut is the held delete of one of the deleted shortcuts.
@@ -530,7 +531,9 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
 	}
 
-	return flow.readCurrentObservation(ctx, scratchStore, localLook{sharedFoldersAt: localResult.SharedFoldersAt})
+	return flow.readCurrentObservation(ctx, scratchStore, localLook{
+		sharedFoldersAt: localResult.SharedFoldersAt, unsure: localResult.Unsure,
+	})
 }
 
 // readCurrentObservation reads from store what a plan is made from, after
