@@ -100,3 +100,8 @@ measurements and analyses behind these rules are dated records in [research/](in
   ([sync-decision.md](design/sync-decision.md), A Part of the Drive).
 - Adaptive throttling and a per-drive rate cap, not adopted.
 - Two data-safety invariants pinned thinly.
+- Whether a folder just made can be read by its ID while OneDrive refuses creates in it with 404
+  is unknown ([#1492](https://github.com/tonimelisma/onedrive-go/issues/1492)). If it can, a read by ID after such a refusal tells a new folder from
+  one that is gone, and the two-minute mark on folders sync made (`StepWork.IntoIsNew`,
+  `graph.WithParentNotNew`) can go. The nightly log of `TestE2E_Create_AnswersAboutANewFolder`
+  settles it ([graph-api-quirks.md](reference/graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes)).
