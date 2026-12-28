@@ -17,6 +17,8 @@ import (
 type folderChain struct {
 	resolved string
 	above    *folderChain
+	// behindLink reports that a link is on the way, so that this is not the folder's own path.
+	behindLink bool
 }
 
 // enterFolder returns the chain of a traversal that goes from the folder of above
@@ -24,7 +26,9 @@ type folderChain struct {
 // that folder already, and going on would find the same files again at a longer
 // path. Every traversal asks it.
 func (o *LocalObserver) enterFolder(above *folderChain, fsPath, dbRelPath string, isSymlink bool) (*folderChain, bool, error) {
-	chain := &folderChain{resolved: filepath.Join(above.resolved, filepath.Base(fsPath)), above: above}
+	chain := &folderChain{
+		resolved: filepath.Join(above.resolved, filepath.Base(fsPath)), above: above, behindLink: isSymlink || above.behindLink,
+	}
 	if isSymlink {
 		var err error
 		if chain.resolved, err = resolvedFolder(fsPath); err != nil {
@@ -50,11 +54,15 @@ func chainOf(root, fsPath string) (*folderChain, error) {
 		return nil, err
 	}
 	chain := &folderChain{resolved: resolved}
-	if fsPath != root {
-		chain.above, err = chainOf(root, filepath.Dir(fsPath))
+	if fsPath == root {
+		return chain, nil
 	}
+	if chain.above, err = chainOf(root, filepath.Dir(fsPath)); err != nil {
+		return nil, err
+	}
+	chain.behindLink = chain.above.behindLink || resolved != filepath.Join(chain.above.resolved, filepath.Base(fsPath))
 
-	return chain, err
+	return chain, nil
 }
 
 // statObservedPath returns the followed target info for fsPath while also

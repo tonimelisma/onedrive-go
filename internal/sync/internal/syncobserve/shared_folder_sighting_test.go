@@ -107,10 +107,6 @@ func sharedFolderSightingCases() []sharedFolderSightingCase {
 			says: unsure(syncshortcut.FolderMaybeAt, "Shared/Renamed"),
 		},
 		{name: "at its shortcut's place, without birth times", act: move("Place"), noBirthTime: true, says: there("Place")},
-		{name: "a followed link leads to it too", act: func(t *testing.T, root string) {
-			t.Helper()
-			require.NoError(t, os.Symlink(filepath.Join(root, was), filepath.Join(root, "A link")))
-		}, says: there(was), followsLinks: true},
 		{name: "a followed link leads nowhere now", act: func(t *testing.T, root string) {
 			t.Helper()
 			remove(was)(t, root)
@@ -133,6 +129,49 @@ func sharedFolderSightingCases() []sharedFolderSightingCase {
 	}
 }
 
+// Links that sync follows lead to the folder, or to a folder it is in: it is at its own
+// path, and behind a link only when it has no other in the sync folder.
+func sharedFolderSightingsBesideALink() []sharedFolderSightingCase {
+	at := func(name, where string, act func(t *testing.T, root string)) sharedFolderSightingCase {
+		return sharedFolderSightingCase{
+			name: name, act: act, followsLinks: true,
+			says: syncshortcut.FolderSighting{Folder: syncshortcut.FolderThere, Path: where},
+		}
+	}
+	move := func(t *testing.T, root, to string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, to)), 0o700))
+		require.NoError(t, os.Rename(filepath.Join(root, sharedFolderWas), filepath.Join(root, to)))
+	}
+
+	return []sharedFolderSightingCase{
+		at("a followed link leads to it too", sharedFolderWas, func(t *testing.T, root string) {
+			t.Helper()
+			require.NoError(t, os.Symlink(filepath.Join(root, sharedFolderWas), filepath.Join(root, "A link")))
+		}),
+		at("moved into a folder that a followed link leads to too", "Box/Docs", func(t *testing.T, root string) {
+			t.Helper()
+			move(t, root, "Box/Docs")
+			require.NoError(t, os.Symlink(filepath.Join(root, "Box"), filepath.Join(root, "A link")))
+		}),
+		at("moved into another shared folder that a followed link leads to too", "Theirs/Docs", func(t *testing.T, root string) {
+			t.Helper()
+			move(t, root, "Theirs/Docs")
+			require.NoError(t, os.Symlink(filepath.Join(root, "Theirs"), filepath.Join(root, "Z link")))
+		}),
+		at("a followed link leads to the folder it is in", sharedFolderWas, func(t *testing.T, root string) {
+			t.Helper()
+			require.NoError(t, os.Symlink(filepath.Join(root, "Shared"), filepath.Join(root, "A link")))
+		}),
+		at("behind a followed link that leads out of the sync folder", "A link/Docs", func(t *testing.T, root string) {
+			t.Helper()
+			outside := t.TempDir()
+			require.NoError(t, os.Rename(filepath.Join(root, sharedFolderWas), filepath.Join(outside, "Docs")))
+			require.NoError(t, os.Symlink(outside, filepath.Join(root, "A link")))
+		}),
+	}
+}
+
 // A scan finds a shared folder's folder by its identity wherever it went, and
 // never takes it or its content for the drive's own. It calls one gone only
 // when nothing it left out could hold it and nothing stands where it was.
@@ -142,7 +181,7 @@ func TestFullScan_SeesWhereASharedFoldersFolderIs(t *testing.T) {
 	t.Parallel()
 
 	const was = sharedFolderWas
-	for _, tc := range sharedFolderSightingCases() {
+	for _, tc := range append(sharedFolderSightingCases(), sharedFolderSightingsBesideALink()...) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -357,7 +396,7 @@ func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	look := folderLook{
 		o: obs, scan: newFullScan(root, 0, 0),
-		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*syncshortcut.FolderSighting{},
+		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*seenFolder{},
 	}
 	look.scan.chain, err = chainOf(root, root)
 	require.NoError(t, err)
