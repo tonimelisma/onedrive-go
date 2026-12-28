@@ -36,10 +36,10 @@ func recordForTest(binding, name string, state ShortcutRootState) ShortcutRootRe
 	}
 }
 
-func factForTest(binding, name string) ShortcutBindingUpsert {
-	return ShortcutBindingUpsert{
-		BindingItemID: binding, Online: Place{Name: name},
-		RemoteDriveID: "drive-" + binding, RemoteItemID: "target-" + binding, RemoteIsFolder: true,
+func factForTest(name string) *ShortcutBinding {
+	return &ShortcutBinding{
+		BindingItemID: "a", Online: Place{Name: name},
+		RemoteDriveID: "drive-a", RemoteItemID: "target-a", RemoteIsFolder: true,
 	}
 }
 
@@ -178,7 +178,7 @@ func TestPlanShortcutRootTopology_ARestoredFolderIsMadeAgain(t *testing.T) {
 		}
 		records, changed := PlanShortcutRootTopology([]ShortcutRootRecord{NormalizeShortcutRootRecord(&record)}, &ShortcutTopologyBatch{
 			NamespaceID: "parent", Kind: ShortcutTopologyObservationIncremental,
-			Upserts: []ShortcutBindingUpsert{factForTest("a", "Docs")},
+			Facts: map[string]ShortcutFact{"a": {There: factForTest("Docs")}},
 		})
 
 		assert.True(t, changed, state)
@@ -206,7 +206,7 @@ func TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder(t
 		record = NormalizeShortcutRootRecord(&record)
 		records, changed := PlanShortcutRootTopology([]ShortcutRootRecord{record}, &ShortcutTopologyBatch{
 			NamespaceID: "parent", Kind: ShortcutTopologyObservationIncremental,
-			Deletes: []ShortcutBindingDelete{{BindingItemID: "a"}},
+			Facts: map[string]ShortcutFact{"a": {Deleted: true}},
 		})
 		assert.False(t, changed, state)
 		assert.Equal(t, []ShortcutRootRecord{record}, records, state)
@@ -221,10 +221,10 @@ func TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder(t
 func TestPlanShortcutRootTopology_AShortcutHasOneRecordPerSharedFolderItLedTo(t *testing.T) {
 	t.Parallel()
 	leadsTo := func(drive, item string) *ShortcutTopologyBatch {
-		fact := factForTest("a", "Docs")
+		fact := factForTest("Docs")
 		fact.RemoteDriveID, fact.RemoteItemID = drive, item
 
-		return &ShortcutTopologyBatch{NamespaceID: "parent", Kind: ShortcutTopologyObservationComplete, Upserts: []ShortcutBindingUpsert{fact}}
+		return &ShortcutTopologyBatch{NamespaceID: "parent", Kind: ShortcutTopologyObservationComplete, Facts: map[string]ShortcutFact{"a": {There: fact}}}
 	}
 	states := func(records []ShortcutRootRecord) map[string]ShortcutRootState {
 		byTarget := make(map[string]ShortcutRootState)

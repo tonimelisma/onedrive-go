@@ -22,13 +22,13 @@ func TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots(t *testing.T
 	changed, err := store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{
+		Facts: map[string]syncshortcut.ShortcutFact{"binding-1": {There: &syncshortcut.ShortcutBinding{
 			BindingItemID:  "binding-1",
 			Online:         syncshortcut.Place{ParentItemID: "shared", Name: "Docs"},
 			RemoteDriveID:  "drive-1",
 			RemoteItemID:   "target-1",
 			RemoteIsFolder: true,
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	assert.True(t, changed)
@@ -68,9 +68,9 @@ func TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord(t *testing.T) {
 	changed, err := store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{
+		Facts: map[string]syncshortcut.ShortcutFact{"binding-2": {There: &syncshortcut.ShortcutBinding{
 			BindingItemID: "binding-2", Online: syncshortcut.Place{Name: "Z"}, RemoteDriveID: "drive-2", RemoteItemID: "target-2",
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	assert.True(t, changed)
@@ -82,7 +82,7 @@ func TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord(t *testing.T) {
 	changed, err = store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
-		Deletes:     []syncshortcut.ShortcutBindingDelete{{BindingItemID: "binding-1"}},
+		Facts:       map[string]syncshortcut.ShortcutFact{"binding-1": {Deleted: true}},
 	})
 	require.NoError(t, err)
 	assert.True(t, changed)
@@ -115,13 +115,13 @@ func TestSyncStore_AShortcutAtARemovedOnesPlaceTakesNothingFromIt(t *testing.T) 
 	changed, err := store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{
+		Facts: map[string]syncshortcut.ShortcutFact{"new-binding": {There: &syncshortcut.ShortcutBinding{
 			BindingItemID:  "new-binding",
 			Online:         syncshortcut.Place{ParentItemID: "shared", Name: "Docs"},
 			RemoteDriveID:  "new-drive",
 			RemoteItemID:   "new-target",
 			RemoteIsFolder: true,
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	assert.True(t, changed)
@@ -162,13 +162,13 @@ func TestSyncStore_ARenameOnOneDriveSaysNothingOfTheFolderHere(t *testing.T) {
 	changed, err := store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{
+		Facts: map[string]syncshortcut.ShortcutFact{"binding-1": {There: &syncshortcut.ShortcutBinding{
 			BindingItemID:  "binding-1",
 			Online:         syncshortcut.Place{ParentItemID: "shared", Name: "New"},
 			RemoteDriveID:  "drive-1",
 			RemoteItemID:   "target-1",
 			RemoteIsFolder: true,
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	assert.True(t, changed)
@@ -262,13 +262,13 @@ func TestSyncStore_RemoteUpsertRestoresCleanupPendingRoot(t *testing.T) {
 	changed, err := store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{
+		Facts: map[string]syncshortcut.ShortcutFact{"binding-1": {There: &syncshortcut.ShortcutBinding{
 			BindingItemID:  "binding-1",
 			Online:         syncshortcut.Place{ParentItemID: "shared", Name: "Docs"},
 			RemoteDriveID:  "old-drive",
 			RemoteItemID:   "old-target",
 			RemoteIsFolder: true,
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	assert.True(t, changed)

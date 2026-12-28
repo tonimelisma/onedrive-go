@@ -301,7 +301,12 @@ one-shot sync that ends with it left work. Its shared folder goes on syncing, an
 saved, so the next pass reads the same list, while the drive's own changes in it are applied
 (`RemoteObservationBatch.AskAgain`). A full listing does not repeat what is missing in it, so there the next full
 listing comes soon instead, as after an item it could not confirm. A listing that does not
-name a shortcut never removes it by itself (`PlanShortcutRootTopology`).
+name a shortcut never removes it by itself (`PlanShortcutRootTopology`). A batch has one
+fact for each shortcut, `ShortcutFact`: what was said of it last, except that a
+report of its delete keeps where it was said to be until OneDrive was asked
+(`TestShortcutTopologyBatch_HasOneFactForAShortcut`). A record that says no
+drive, item or folder behind the shortcut is `target_unavailable`
+(`TestPlanShortcutRootTopology_AShortcutThatLeadsNowhereIsNotSynced`).
 
 A shortcut that now leads to another folder is, for the old one, a removed
 shortcut: its folder here syncs its last changes and goes. For the new one it is a new

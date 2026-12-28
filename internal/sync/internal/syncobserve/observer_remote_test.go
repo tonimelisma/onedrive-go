@@ -554,14 +554,13 @@ func TestChangeList_EmitsShortcutFactsAndSuppressesContent(t *testing.T) {
 	assert.Equal(t, "Shortcuts", events[0].Name)
 	assert.Equal(t, "personal:owner-example-com", topology.NamespaceID)
 	assert.Equal(t, syncshortcut.ShortcutTopologyObservationComplete, topology.Kind)
-	require.Len(t, topology.Upserts, 1)
-	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
+	assert.Equal(t, map[string]syncshortcut.ShortcutFact{"binding-1": {There: &syncshortcut.ShortcutBinding{
 		BindingItemID:  "binding-1",
 		Online:         syncshortcut.Place{ParentItemID: "shortcuts", Name: "Docs"},
 		RemoteDriveID:  "remote-drive",
 		RemoteItemID:   "remote-root",
 		RemoteIsFolder: true,
-	}, topology.Upserts[0])
+	}}}, topology.Facts)
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -607,15 +606,13 @@ func TestChangeList_EnrichesSparseKnownShortcutMove(t *testing.T) {
 	assert.Equal(t, "delta-link", token)
 	require.Len(t, events, 1)
 	assert.Equal(t, "Moved", events[0].Name)
-	require.Len(t, topology.Upserts, 1)
-	assert.Equal(t, syncshortcut.ShortcutBindingUpsert{
+	assert.Equal(t, map[string]syncshortcut.ShortcutFact{"binding-1": {There: &syncshortcut.ShortcutBinding{
 		BindingItemID:  "binding-1",
 		Online:         syncshortcut.Place{ParentItemID: "container", Name: "Docs"},
 		RemoteDriveID:  driveid.New("remote-drive").String(),
 		RemoteItemID:   "remote-root",
 		RemoteIsFolder: true,
-	}, topology.Upserts[0])
-	assert.Empty(t, topology.Unavailable)
+	}}}, topology.Facts)
 }
 
 // A folder is shared with the user while a watch runs, and its shortcut is
@@ -647,7 +644,7 @@ func TestChangeList_ReportsTheDeletionOfAShortcutAddedSinceTheStart(t *testing.T
 	topology := window.Topology
 
 	require.NoError(t, err)
-	assert.Equal(t, []syncshortcut.ShortcutBindingDelete{{BindingItemID: "binding-1"}}, topology.Deletes)
+	assert.Equal(t, map[string]syncshortcut.ShortcutFact{"binding-1": {Deleted: true}}, topology.Facts)
 }
 
 // Validates: R-2.4.3, R-2.4.8

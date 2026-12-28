@@ -104,10 +104,10 @@ func applySharedFolderChange(t *testing.T, eng *testEngine, removed string, name
 	batch := syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Deletes:     []syncshortcut.ShortcutBindingDelete{{BindingItemID: removed}},
 	}
+	batch.ConfirmDeleted(removed)
 	for _, named := range names {
-		batch.Upserts = append(batch.Upserts, sharedFolderNamed(named[0], named[1]))
+		batch.SayThere(sharedFolderNamed(named[0], named[1]))
 	}
 	_, err := eng.store.ApplyShortcutTopology(t.Context(), &batch)
 	require.NoError(t, err)
@@ -246,7 +246,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 			batch := buildPrimaryWatchBatch(nil, "cursor")
 			batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 				NamespaceID: eng.shortcutNamespaceID, Kind: syncshortcut.ShortcutTopologyObservationIncremental,
-				Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "docs")},
+				Facts: saidThere(sharedFolderNamed("a", "docs")),
 			}
 			require.NoError(t, rt.applyPoll(t.Context(), &batch))
 			assert.True(t, planAskedForTest(rt), "a plan is asked for")
@@ -305,7 +305,7 @@ func TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan(t *testing.T) {
 	batch := buildPrimaryWatchBatch(nil, "cursor")
 	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: eng.shortcutNamespaceID, Kind: syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
+		Facts: saidThere(sharedFolderNamed("a", "Alpha")),
 	}
 
 	require.NoError(t, rt.applyPoll(t.Context(), &batch))

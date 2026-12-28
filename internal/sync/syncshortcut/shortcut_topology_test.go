@@ -21,10 +21,8 @@ func TestShortcutObservationBatch_ShouldApplyCompleteEvenWithoutFacts(t *testing
 		Kind: ShortcutTopologyObservationComplete,
 	}).ShouldApply())
 	assert.True(t, (&ShortcutTopologyBatch{
-		Kind: ShortcutTopologyObservationIncremental,
-		Deletes: []ShortcutBindingDelete{{
-			BindingItemID: "binding-1",
-		}},
+		Kind:  ShortcutTopologyObservationIncremental,
+		Facts: map[string]ShortcutFact{"binding-1": {Deleted: true}},
 	}).ShouldApply())
 	assert.False(t, (&ShortcutTopologyBatch{
 		Kind: ShortcutTopologyObservationIncremental,
@@ -203,4 +201,54 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 
 	assert.True(t, ShortcutChildWorkSnapshotsEqual(first, second))
 	assert.Equal(t, uint64(1), first.RunCommands[1].Engine.LocalRootIdentity.Device)
+}
+
+// Validates: R-2.4.8
+//
+// A batch says one thing of a shortcut: what was said last, but that a report of its
+// delete, which can be an old one, leaves what was said of it before until OneDrive was
+// asked.
+func TestShortcutTopologyBatch_HasOneFactForAShortcut(t *testing.T) {
+	t.Parallel()
+	const id = "a"
+	old, now := factForTest("Old"), factForTest("Now")
+	for name, tc := range map[string]struct {
+		say  func(batch *ShortcutTopologyBatch)
+		want ShortcutFact
+	}{
+		"there twice":            {say: func(b *ShortcutTopologyBatch) { b.SayThere(*now) }, want: ShortcutFact{There: now}},
+		"there, then deleted":    {say: func(b *ShortcutTopologyBatch) { b.SayDeleted(id) }, want: ShortcutFact{There: old, Deleted: true}},
+		"deleted, then there":    {say: func(b *ShortcutTopologyBatch) { b.SayDeleted(id); b.SayThere(*now) }, want: ShortcutFact{There: now}},
+		"deleted, and it is":     {say: func(b *ShortcutTopologyBatch) { b.SayDeleted(id); b.ConfirmDeleted(id) }, want: ShortcutFact{Deleted: true}},
+		"deleted, and no answer": {say: func(b *ShortcutTopologyBatch) { b.SayDeleted(id); b.LeaveUnanswered(id) }, want: ShortcutFact{Unanswered: true}},
+	} {
+		var batch ShortcutTopologyBatch
+		batch.SayThere(*old)
+		tc.say(&batch)
+		assert.Equal(t, map[string]ShortcutFact{id: tc.want}, batch.Facts, name)
+	}
+}
+
+// Validates: R-2.4.3, R-2.4.8
+//
+// A shortcut of which OneDrive does not say what is behind it is known, and not synced
+// until it does.
+func TestPlanShortcutRootTopology_AShortcutThatLeadsNowhereIsNotSynced(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(fact *ShortcutBinding){
+		"no drive":     func(fact *ShortcutBinding) { fact.RemoteDriveID = "" },
+		"no item":      func(fact *ShortcutBinding) { fact.RemoteItemID = "" },
+		"not a folder": func(fact *ShortcutBinding) { fact.RemoteIsFolder = false },
+	} {
+		fact := factForTest("Docs")
+		change(fact)
+		records, _ := PlanShortcutRootTopology(nil, &ShortcutTopologyBatch{NamespaceID: "parent", Facts: map[string]ShortcutFact{"a": {There: fact}}})
+		require.Len(t, records, 1, name)
+		assert.Equal(t, ShortcutRootStateTargetUnavailable, records[0].State, name)
+
+		records, _ = PlanShortcutRootTopology(records, &ShortcutTopologyBatch{
+			NamespaceID: "parent", Facts: map[string]ShortcutFact{"a": {There: factForTest("Docs")}},
+		})
+		assert.Equal(t, ShortcutRootStateActive, records[0].State, name)
+	}
 }
