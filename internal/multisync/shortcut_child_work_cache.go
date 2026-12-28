@@ -26,29 +26,32 @@ func newParentChildWorkSnapshots() *parentChildWorkSnapshots {
 	}
 }
 
-func (c *parentChildWorkSnapshots) receive(
-	parentID mountID,
-	snapshot syncshortcut.ShortcutChildWorkSnapshot,
-) (syncshortcut.ShortcutChildWorkSnapshot, bool) {
+// receive keeps a copy of what parentID published, in its one order, and reports
+// whether that changed anything.
+func (c *parentChildWorkSnapshots) receive(parentID mountID, snapshot syncshortcut.ShortcutChildWorkSnapshot) bool {
 	snapshot = syncshortcut.NormalizeShortcutChildWorkSnapshot(snapshot)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	current, found := c.snapshots[parentID]
 	if found && syncshortcut.ShortcutChildWorkSnapshotsEqual(current, snapshot) {
-		return snapshot, false
+		return false
 	}
 	c.snapshots[parentID] = snapshot
 	select {
 	case c.changed <- struct{}{}:
 	default:
 	}
-	return snapshot, true
+
+	return true
 }
 
+// latestFor is what parentID published last, empty before it published. Whoever asks
+// shares it with the others and only reads it.
 func (c *parentChildWorkSnapshots) latestFor(parentID mountID) syncshortcut.ShortcutChildWorkSnapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return syncshortcut.NormalizeShortcutChildWorkSnapshot(c.snapshots[parentID])
+
+	return c.snapshots[parentID]
 }
 
 func shortcutChildWorkSnapshotHasWork(snapshot syncshortcut.ShortcutChildWorkSnapshot) bool {
@@ -67,7 +70,7 @@ func (c *parentChildWorkSnapshots) forParents(parents []*mountSpec) map[mountID]
 		if parent.kind() != MountKindStandalone {
 			continue
 		}
-		snapshots[parent.id()] = c.latestFor(parent.id())
+		snapshots[parent.id] = c.latestFor(parent.id)
 	}
 	return snapshots
 }

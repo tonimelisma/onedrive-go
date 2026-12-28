@@ -34,10 +34,10 @@ func classifyShortcutChildDrainResults(
 		if !mount.isFinalDrainChild() {
 			continue
 		}
-		mountID := mount.id().String()
+		mountID := mount.id.String()
 		result := shortcutChildDrainResult{
 			MountID: mountID,
-			AckRef:  mount.shortcutChildAckRef(),
+			AckRef:  mount.command.AckRef,
 		}
 		report := mountReportForID(reports, mountID)
 		result.Status, result.Detail = classifyShortcutChildDrainReport(report)

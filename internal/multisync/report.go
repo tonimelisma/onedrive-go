@@ -251,7 +251,7 @@ func mountListeners(mount *mountSpec, cfg *OrchestratorConfig) syncengine.Listen
 
 func mountActivityHook(mount *mountSpec, hook func(MountActivity)) func(syncengine.Activity) {
 	identity := mount.identity()
-	displayName := mount.displayName()
+	displayName := mount.displayName
 
 	return func(activity syncengine.Activity) {
 		hook(MountActivity{
@@ -272,7 +272,7 @@ type MountProgress struct {
 
 func mountProgressHook(mount *mountSpec, hook func(*MountProgress)) func(syncengine.Progress) {
 	identity := mount.identity()
-	displayName := mount.displayName()
+	displayName := mount.displayName
 
 	return func(progress syncengine.Progress) {
 		hook(&MountProgress{Identity: identity, DisplayName: displayName, Progress: progress})

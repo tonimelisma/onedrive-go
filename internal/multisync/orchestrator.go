@@ -18,62 +18,19 @@ import (
 )
 
 // engineRunner is the interface the Orchestrator uses to run sync passes.
-// Implemented by *sync.Engine; mock implementations are used in tests.
+// Implemented by *sync.Engine; mock implementations are used in tests. Its errors go on
+// as they are: the engine names what it was doing, and a wrapper here would only put
+// "run sync engine once:" in front of every per-drive error a user sees.
 type engineRunner interface {
 	RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts syncengine.RunOptions) (*syncengine.Report, error)
 	RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts syncengine.WatchOptions) error
 	Close(ctx context.Context) error
-	ShortcutChildAckHandle() shortcutChildAckHandle
+	// A drive's engine takes what became of its shared folders.
+	shortcutChildAckHandle
 	// ConfirmHeldDeletes hands a user's confirmation of held deletes to the
 	// engine's running watch (syncengine.Engine.ConfirmHeldDeletes). It is
 	// safe to call from any goroutine.
 	ConfirmHeldDeletes(ctx context.Context, confirmation syncdomain.HeldDeleteConfirmation) error
-}
-
-type engineRunnerAdapter struct {
-	engine *syncengine.Engine
-}
-
-// The adapter returns engine errors as they are. The engine already names
-// what it was doing, and this layer adds no information: a wrapper here would
-// only put "run sync engine once:" in front of every per-drive error a user sees.
-func (a engineRunnerAdapter) RunOnce(
-	ctx context.Context,
-	mode syncdomain.SyncMode,
-	opts syncengine.RunOptions,
-) (*syncengine.Report, error) {
-	//nolint:wrapcheck // The engine error already carries its own context; see the adapter comment.
-	return a.engine.RunOnce(ctx, mode, opts)
-}
-
-func (a engineRunnerAdapter) RunWatch(
-	ctx context.Context,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-) error {
-	//nolint:wrapcheck // The engine error already carries its own context; see the adapter comment.
-	return a.engine.RunWatch(ctx, mode, opts)
-}
-
-func (a engineRunnerAdapter) Close(ctx context.Context) error {
-	//nolint:wrapcheck // The engine error already carries its own context; see the adapter comment.
-	return a.engine.Close(ctx)
-}
-
-func (a engineRunnerAdapter) ShortcutChildAckHandle() shortcutChildAckHandle {
-	return a.engine
-}
-
-func (a engineRunnerAdapter) ConfirmHeldDeletes(ctx context.Context, confirmation syncdomain.HeldDeleteConfirmation) error {
-	//nolint:wrapcheck // The engine error already carries its own context; see the adapter comment.
-	return a.engine.ConfirmHeldDeletes(ctx, confirmation)
-}
-
-func shortcutParentAckHandleForMount(mount *mountSpec, engine engineRunner) shortcutChildAckHandle {
-	if mount.kind() != MountKindStandalone || engine == nil {
-		return nil
-	}
-	return engine.ShortcutChildAckHandle()
 }
 
 type engineFactoryRequest struct {
@@ -208,7 +165,7 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 				//nolint:wrapcheck // The engine names its own startup failure; the caller names the drive.
 				return nil, err
 			}
-			return engineRunnerAdapter{engine: engine}, nil
+			return engine, nil
 		},
 		logger:          cfg.Logger,
 		perfRuntime:     perf.NewRuntime(cfg.PerfParent),

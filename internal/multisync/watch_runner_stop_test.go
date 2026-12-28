@@ -54,8 +54,7 @@ func handleEventWithin(
 
 	require.NoError(t, synctest.RunWithin(t, t.Context(), "the replaced runner's event to be handled without its replacement",
 		func(ctx context.Context) error {
-			return orch.handleWatchRunnerEvent(ctx, event, syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-				runners, make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots())
+			return orch.handleWatchRunnerEvent(ctx, testWatchRun(runners, make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots()), event)
 		}))
 }
 
@@ -98,7 +97,7 @@ func TestHandleWatchRunnerEvent_EventFromReplacedRunnerIsIgnored(t *testing.T) {
 
 	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	id := mounts[0].id()
+	id := mounts[0].id
 	replacement := handMadeRunner(mounts[0], false)
 	replacement.generation = 2
 	runners := map[mountID]*watchRunner{id: replacement}
@@ -137,15 +136,15 @@ func TestHandleWatchRunnerEvent_EventFromReplacedFinalDrainChildIsIgnored(t *tes
 
 	drain := handMadeRunner(drainMount, false)
 	drain.generation = 2
-	runners := map[mountID]*watchRunner{drainMount.id(): drain}
+	runners := map[mountID]*watchRunner{drainMount.id: drain}
 
 	handleEventWithin(t, orch, watchRunnerEvent{
-		mountID:    drainMount.id(),
+		mountID:    drainMount.id,
 		generation: 1,
 		err:        errors.New("sync folder is missing"),
 	}, runners)
 
-	assert.Same(t, drain, runners[drainMount.id()], "the final drain keeps running")
+	assert.Same(t, drain, runners[drainMount.id], "the final drain keeps running")
 	assert.Empty(t, warningsContaining(capture, "Couldn't finish removing shortcut"))
 }
 
@@ -192,7 +191,7 @@ func TestApplyWatchMountSet_NormalToFinalDrainRestartsChild(t *testing.T) {
 	stops := 0
 	runners := map[mountID]*watchRunner{
 		parentID: handMadeRunner(parentMounts[0], true),
-		normalMount.id(): {
+		normalMount.id: {
 			mount:  normalMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -215,15 +214,7 @@ func TestApplyWatchMountSet_NormalToFinalDrainRestartsChild(t *testing.T) {
 		}, nil
 	}
 
-	stopped, started, _, err := orch.applyWatchMountSet(
-		t.Context(),
-		runners,
-		nextDecisions,
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		make(chan watchRunnerEvent, 4),
-		newParentChildWorkSnapshots(),
-	)
+	stopped, started, _, err := orch.applyWatchMountSet(t.Context(), testWatchRun(runners, make(chan watchRunnerEvent, 4), newParentChildWorkSnapshots()), nextDecisions)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, stopped, "the normal runner is stopped")
@@ -386,8 +377,7 @@ func newStuckStopFixture(t *testing.T, paused bool) *stuckStopFixture {
 // applySet applies decisions to runners as a reload or reconcile pass does,
 // and adds the runners the pass reports stopped to f.stopped.
 func (f *stuckStopFixture) applySet(ctx context.Context, runners map[mountID]*watchRunner, decisions *runtimeWorkSet) error {
-	stopped, _, _, err := f.orch.applyWatchMountSet(ctx, runners, decisions, syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{}, make(chan watchRunnerEvent, 4), f.childWork)
+	stopped, _, _, err := f.orch.applyWatchMountSet(ctx, testWatchRun(runners, make(chan watchRunnerEvent, 4), f.childWork), decisions)
 	f.stopped += stopped
 	return err
 }
@@ -404,14 +394,13 @@ func (f *stuckStopFixture) applyConfiguredSet(ctx context.Context, runners map[m
 // applyEmptyParentSnapshot applies a snapshot of the fixture drive that
 // lists no shortcut, as its runner publishes once the shortcut is gone.
 func (f *stuckStopFixture) applyEmptyParentSnapshot(ctx context.Context, runners map[mountID]*watchRunner) error {
-	f.childWork.receive(f.parent.id(), processSnapshot())
+	f.childWork.receive(f.parent.id, processSnapshot())
 
 	return f.applyConfiguredSet(ctx, runners)
 }
 
 func (f *stuckStopFixture) handle(ctx context.Context, runners map[mountID]*watchRunner, event watchRunnerEvent) error {
-	return f.orch.handleWatchRunnerEvent(ctx, event, syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-		runners, make(chan watchRunnerEvent, 4), f.childWork)
+	return f.orch.handleWatchRunnerEvent(ctx, testWatchRun(runners, make(chan watchRunnerEvent, 4), f.childWork), event)
 }
 
 // Every path that stops a watch runner goes through the bounded stop, and a
@@ -436,7 +425,7 @@ func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 			name: "drive removed by a reload",
 			runners: func(f *stuckStopFixture) (map[mountID]*watchRunner, *watchRunner) {
 				stuck := handMadeRunner(f.parent, false)
-				return map[mountID]*watchRunner{f.parent.id(): stuck}, stuck
+				return map[mountID]*watchRunner{f.parent.id: stuck}, stuck
 			},
 			stop: func(ctx context.Context, f *stuckStopFixture, runners map[mountID]*watchRunner) error {
 				return f.applySet(ctx, runners, &runtimeWorkSet{})
@@ -447,7 +436,7 @@ func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 			paused: true,
 			runners: func(f *stuckStopFixture) (map[mountID]*watchRunner, *watchRunner) {
 				stuck := handMadeRunner(f.parent, false)
-				return map[mountID]*watchRunner{f.parent.id(): stuck}, stuck
+				return map[mountID]*watchRunner{f.parent.id: stuck}, stuck
 			},
 			stop: func(ctx context.Context, f *stuckStopFixture, runners map[mountID]*watchRunner) error {
 				return f.applyConfiguredSet(ctx, runners)
@@ -457,7 +446,7 @@ func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 			name: "shortcut retired by its drive's new snapshot",
 			runners: func(f *stuckStopFixture) (map[mountID]*watchRunner, *watchRunner) {
 				stuck := handMadeRunner(f.child, false)
-				return map[mountID]*watchRunner{f.parent.id(): handMadeRunner(f.parent, false), f.child.id(): stuck}, stuck
+				return map[mountID]*watchRunner{f.parent.id: handMadeRunner(f.parent, false), f.child.id: stuck}, stuck
 			},
 			stop: func(ctx context.Context, f *stuckStopFixture, runners map[mountID]*watchRunner) error {
 				return f.applyEmptyParentSnapshot(ctx, runners)
@@ -467,27 +456,27 @@ func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 			name: "shortcut stopped because its drive exited",
 			runners: func(f *stuckStopFixture) (map[mountID]*watchRunner, *watchRunner) {
 				stuck := handMadeRunner(f.child, false)
-				return map[mountID]*watchRunner{f.parent.id(): handMadeRunner(f.parent, true), f.child.id(): stuck}, stuck
+				return map[mountID]*watchRunner{f.parent.id: handMadeRunner(f.parent, true), f.child.id: stuck}, stuck
 			},
 			stop: func(ctx context.Context, f *stuckStopFixture, runners map[mountID]*watchRunner) error {
-				return f.handle(ctx, runners, watchRunnerEvent{mountID: f.parent.id(), generation: 1, err: errors.New("drive failed")})
+				return f.handle(ctx, runners, watchRunnerEvent{mountID: f.parent.id, generation: 1, err: errors.New("drive failed")})
 			},
 		},
 		{
 			name: "runner whose exit hangs in its cleanup",
 			runners: func(f *stuckStopFixture) (map[mountID]*watchRunner, *watchRunner) {
 				stuck := handMadeRunner(f.parent, false)
-				return map[mountID]*watchRunner{f.parent.id(): stuck}, stuck
+				return map[mountID]*watchRunner{f.parent.id: stuck}, stuck
 			},
 			stop: func(ctx context.Context, f *stuckStopFixture, runners map[mountID]*watchRunner) error {
-				return f.handle(ctx, runners, watchRunnerEvent{mountID: f.parent.id(), generation: 1, err: errors.New("drive failed")})
+				return f.handle(ctx, runners, watchRunnerEvent{mountID: f.parent.id, generation: 1, err: errors.New("drive failed")})
 			},
 		},
 		{
 			name: "the watch ending",
 			runners: func(f *stuckStopFixture) (map[mountID]*watchRunner, *watchRunner) {
 				stuck := handMadeRunner(f.parent, false)
-				return map[mountID]*watchRunner{f.parent.id(): stuck}, stuck
+				return map[mountID]*watchRunner{f.parent.id: stuck}, stuck
 			},
 			stop: func(ctx context.Context, f *stuckStopFixture, runners map[mountID]*watchRunner) error {
 				return f.orch.retireAllWatchRunners(ctx, runners)
@@ -502,7 +491,7 @@ func TestWatchRunnerStopPaths_ARunnerThatDoesNotStopFailsClosed(t *testing.T) {
 			err := tt.stop(t.Context(), f, runners)
 
 			require.ErrorIs(t, err, ErrSyncStuck)
-			assert.Same(t, stuck, runners[stuck.mount.id()], "the stuck runner stays in the runner set")
+			assert.Same(t, stuck, runners[stuck.mount.id], "the stuck runner stays in the runner set")
 			require.ErrorIs(t, stuck.stuckErr, ErrSyncStuck)
 			engine, ok := stuck.engine.(*mockEngine)
 			require.True(t, ok)
@@ -535,7 +524,7 @@ func TestRetireAllWatchRunners_StuckDrivesShareOneStopBound(t *testing.T) {
 	parent.cancel = func() { events = append(events, "cancel drive") }
 	child := handMadeRunner(f.child, false)
 	child.cancel = func() { events = append(events, "cancel shortcut") }
-	runners := map[mountID]*watchRunner{f.parent.id(): parent, f.child.id(): child}
+	runners := map[mountID]*watchRunner{f.parent.id: parent, f.child.id: child}
 
 	err := f.orch.retireAllWatchRunners(t.Context(), runners)
 
@@ -667,7 +656,7 @@ func TestStartWatchRunner_CancelledRunnerDoesNotBlockOnAFullEventChannel(t *test
 	}
 
 	unread := make(chan watchRunnerEvent)
-	wr, err := orch.startWatchRunner(t.Context(), drainMount, 1, syncdomain.SyncBidirectional, syncengine.WatchOptions{}, unread)
+	wr, err := orch.startWatchRunner(t.Context(), drainMount, testWatchRun(nil, unread, nil))
 	require.NoError(t, err)
 	synctest.ReceiveWithin(t, draining, "the final drain to start")
 	wr.cancel()
@@ -718,7 +707,7 @@ func newDrainingDrives(lockPath string, ids ...mountID) (map[mountID]*drainingDr
 	}
 	closing := make(chan error)
 	factory := func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		drive := drives[req.Mount.id()]
+		drive := drives[req.Mount.id]
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 				close(drive.started)

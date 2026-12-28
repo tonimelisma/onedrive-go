@@ -82,9 +82,9 @@ func (dr *MountRunner) report(err error) *MountReport {
 // mountReport is mount's report of one outcome.
 func mountReport(mount *mountSpec, report *syncengine.Report, err error) *MountReport {
 	return &MountReport{
-		SelectionIndex: mount.selectionIndex(),
+		SelectionIndex: mount.selectionIndex,
 		Identity:       mount.identity(),
-		DisplayName:    mount.displayName(),
+		DisplayName:    mount.displayName,
 		Report:         report,
 		Err:            err,
 	}

@@ -156,7 +156,7 @@ func TestRunOnce_FinalDrainChildThatLeftWorkKeepsItsLocalCopy(t *testing.T) {
 					},
 					runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 						if req.Mount.kind() == MountKindStandalone {
-							req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+							req.Mount.childWorkSink(processSnapshot(child))
 							return &syncengine.Report{Mode: mode}, nil
 						}
 						report := tc.report
@@ -209,7 +209,7 @@ func TestFinalDrain_RunsBidirectionalFullReconcileInOneShotAndWatch(t *testing.T
 	require.NoError(t, err)
 	_, err = work.fn(t.Context())
 	require.NoError(t, err)
-	_, err = orch.runWatchRunnerEngine(t.Context(), mount, engine, syncdomain.SyncDownloadOnly, syncengine.WatchOptions{})
+	_, err = orch.runWatchRunnerEngine(t.Context(), mount, engine, &watchRun{mode: syncdomain.SyncDownloadOnly})
 	require.NoError(t, err)
 
 	require.Len(t, calls, 2, "one-shot and watch each run the drain once")

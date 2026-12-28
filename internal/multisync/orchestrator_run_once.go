@@ -19,11 +19,10 @@ import (
 
 // mountWork pairs a MountRunner with the sync function it will execute.
 type mountWork struct {
-	runner    *MountRunner
-	mount     *mountSpec
-	engine    engineRunner
-	parentAck shortcutChildAckHandle
-	fn        func(context.Context) (*syncengine.Report, error)
+	runner *MountRunner
+	mount  *mountSpec
+	engine engineRunner
+	fn     func(context.Context) (*syncengine.Report, error)
 }
 
 type indexedMountWork struct {
@@ -153,7 +152,7 @@ func runIndexedMountWork(
 			}()
 			reports[indexed.index] = indexed.work.runner.run(ctx, indexed.work.fn)
 			if coordinator != nil && indexed.work.mount != nil {
-				coordinator.markParentDone(ctx, indexed.work.mount.id())
+				coordinator.markParentDone(ctx, indexed.work.mount.id)
 			}
 		}(w)
 	}
@@ -217,10 +216,10 @@ func (o *Orchestrator) prepareRunOnceWork(
 
 	for i := range mounts {
 		mount := mounts[i]
-		if mount.paused() {
+		if mount.paused {
 			o.logger.Info("Skipping paused drive",
 				slog.String("drive", mount.label()),
-				slog.String("mount_id", mount.id().String()),
+				slog.String("mount_id", mount.id.String()),
 			)
 			startResults = append(startResults, pausedMountStartupResult(mount))
 			continue
@@ -254,7 +253,7 @@ func (o *Orchestrator) prepareRunOnceWork(
 // Its startup result is what the user is told.
 func (o *Orchestrator) logRunOnceStartFailure(mount *mountSpec, err error) {
 	o.logger.Debug("drive did not start",
-		slog.String("mount_id", mount.id().String()),
+		slog.String("mount_id", mount.id.String()),
 		slog.Any("error", err),
 	)
 }
@@ -271,9 +270,9 @@ func pausedMountStartupResult(mount *mountSpec) MountStartupResult {
 // with err, did not.
 func mountStartupResultForMount(mount *mountSpec, err error) MountStartupResult {
 	return MountStartupResult{
-		SelectionIndex: mount.selectionIndex(),
+		SelectionIndex: mount.selectionIndex,
 		Identity:       mount.identity(),
-		DisplayName:    mount.displayName(),
+		DisplayName:    mount.displayName,
 		Status:         classifyMountStartupError(err),
 		Err:            err,
 	}
@@ -288,7 +287,7 @@ func (o *Orchestrator) buildEngineWork(
 	mode syncdomain.SyncMode,
 	opts syncengine.RunOptions,
 ) (mountWork, error) {
-	mountCollector := o.registerMountPerfCollector(mount.id().String())
+	mountCollector := o.registerMountPerfCollector(mount.id.String())
 	engine, engineErr := o.engineFactory(ctx, engineFactoryRequest{
 		Session:       session,
 		Mount:         mount,
@@ -296,20 +295,19 @@ func (o *Orchestrator) buildEngineWork(
 		PerfCollector: mountCollector,
 	})
 	if engineErr != nil {
-		o.removeMountPerfCollector(mount.id().String())
+		o.removeMountPerfCollector(mount.id.String())
 		return mountWork{}, engineErr
 	}
 
 	return mountWork{
 		runner: &MountRunner{
-			selectionIndex: mount.selectionIndex(),
+			selectionIndex: mount.selectionIndex,
 			identity:       mount.identity(),
-			displayName:    mount.displayName(),
+			displayName:    mount.displayName,
 			logger:         o.logger,
 		},
-		mount:     mount,
-		engine:    engine,
-		parentAck: shortcutParentAckHandleForMount(mount, engine),
+		mount:  mount,
+		engine: engine,
 		// The engine puts mountCollector, which rolls up to the owner
 		// aggregate and the command collector, on its own run context.
 		fn: func(c context.Context) (*syncengine.Report, error) {
@@ -353,7 +351,7 @@ func (o *Orchestrator) closeRunOnceEngines(
 		if err := o.closeEngineWithin(ctx, mount, engine); err != nil {
 			stuck = append(stuck, err)
 		}
-		o.removeMountPerfCollector(mount.id().String())
+		o.removeMountPerfCollector(mount.id.String())
 	}
 
 	return errors.Join(stuck...)
@@ -398,7 +396,7 @@ func (o *Orchestrator) reportKeptFinalDrains(results []shortcutChildDrainResult,
 	labels := make(map[string]string, len(mounts))
 	for _, mount := range mounts {
 		if mount != nil {
-			labels[mount.id().String()] = mount.label()
+			labels[mount.id.String()] = mount.label()
 		}
 	}
 	for _, result := range results {
@@ -468,14 +466,14 @@ func acknowledgeSuccessfulFinalDrains(
 ) error {
 	mountByID := make(map[string]*mountSpec, len(mounts))
 	for _, mount := range mounts {
-		mountByID[mount.id().String()] = mount
+		mountByID[mount.id.String()] = mount
 	}
 	for _, result := range successful {
 		mount := mountByID[result.MountID]
 		if mount == nil || result.AckRef.IsZero() {
 			return fmt.Errorf("removed shortcut %s has no reference to its drive's removal record", result.MountID)
 		}
-		parentID := mount.childParentMountID()
+		parentID := mount.parentMountID
 		acker := parentAckers[parentID]
 		if acker == nil {
 			return fmt.Errorf("drive %s is not running, so removed shortcut %s can't be released yet", parentID, mount.label())

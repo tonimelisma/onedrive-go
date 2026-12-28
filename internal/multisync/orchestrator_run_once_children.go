@@ -56,7 +56,7 @@ func newOneShotChildRuns(
 ) *oneShotChildRuns {
 	parentByID := make(map[mountID]*mountSpec, len(parents))
 	for _, parent := range parents {
-		parentByID[parent.id()] = parent
+		parentByID[parent.id] = parent
 	}
 	return &oneShotChildRuns{
 		orchestrator: orchestrator,
@@ -74,12 +74,8 @@ func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, item := range work {
-		if item.work.mount.kind() != MountKindStandalone {
-			continue
-		}
-		parentID := item.work.mount.id()
-		if item.work.parentAck != nil {
-			c.parentAckers[parentID] = item.work.parentAck
+		if item.work.engine != nil {
+			c.parentAckers[item.work.mount.id] = item.work.engine
 		}
 	}
 }

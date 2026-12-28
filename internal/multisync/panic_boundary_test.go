@@ -421,7 +421,7 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 		}
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+				req.Mount.childWorkSink(processSnapshot(child))
 				return &syncengine.Report{}, nil
 			},
 		}, nil
@@ -494,7 +494,7 @@ func oneDriveWork(t *testing.T, cfg *OrchestratorConfig, logger *slog.Logger) ([
 	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
 	work := []indexedMountWork{{index: 0, work: mountWork{
-		runner: &MountRunner{identity: mounts[0].identity(), displayName: mounts[0].displayName(), logger: logger},
+		runner: &MountRunner{identity: mounts[0].identity(), displayName: mounts[0].displayName, logger: logger},
 		mount:  mounts[0],
 		fn: func(context.Context) (*syncengine.Report, error) {
 			return &syncengine.Report{}, nil
@@ -523,7 +523,7 @@ func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *t
 	orch := NewOrchestrator(cfg)
 	mounts, work := oneDriveWork(t, cfg, logger)
 	coordinator := newOneShotChildRuns(orch, syncdomain.SyncBidirectional, syncengine.RunOptions{}, mounts)
-	coordinator.cache.receive(mounts[0].id(), processSnapshot(child))
+	coordinator.cache.receive(mounts[0].id, processSnapshot(child))
 	// Marking the shortcuts started is the locked step; with no map to mark
 	// them in it panics while it holds the lock.
 	coordinator.started = nil
@@ -604,7 +604,7 @@ func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 		switch {
 		case req.Mount.kind() == MountKindChild:
 			panic("shortcut engine exploded")
-		case req.Mount.id() == mountID(plain.CanonicalID.String()):
+		case req.Mount.id == mountID(plain.CanonicalID.String()):
 			return &mockEngine{runOnceFn: func(context.Context, syncdomain.SyncMode, syncengine.RunOptions) (*syncengine.Report, error) {
 				close(plainSynced)
 				return &syncengine.Report{}, nil
@@ -612,7 +612,7 @@ func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 		default:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(processSnapshot(child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil

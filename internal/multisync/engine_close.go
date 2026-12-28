@@ -78,7 +78,7 @@ func (o *Orchestrator) closeEngineWithin(ctx context.Context, mount *mountSpec, 
 		defer func() {
 			if r := recover(); r != nil {
 				panicErr = panicguard.Recovered(o.logger, "while closing the sync state for "+mount.label(), r,
-					slog.String("mount_id", mount.id().String()))
+					slog.String("mount_id", mount.id.String()))
 			}
 		}()
 		o.closeEngine(closeCtx, mount, engine)
@@ -132,7 +132,7 @@ func (o *Orchestrator) reportStuckSync(mount *mountSpec, detail string) error {
 	o.logger.Error(
 		fmt.Sprintf("Syncing %s did not stop when told to (%s); onedrive-go is stopping so it can start again cleanly",
 			name, detail),
-		slog.String("mount_id", mount.id().String()),
+		slog.String("mount_id", mount.id.String()),
 		slog.String("stack", allGoroutineStacks()),
 	)
 

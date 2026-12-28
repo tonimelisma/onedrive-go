@@ -749,18 +749,14 @@ func (o *Orchestrator) controlStatus(mode synccontrol.OwnerMode) synccontrol.Sta
 func (o *Orchestrator) handleControlCommand(
 	ctx context.Context,
 	cmd *controlCommand,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runners map[mountID]*watchRunner,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
+	run *watchRun,
 ) (stopRequested bool, err error) {
 	switch cmd.kind {
 	case controlCommandStatus:
 		cmd.response <- controlResponse{Body: o.controlStatus(synccontrol.OwnerModeWatch)}
 	case controlCommandReload:
 		o.heartbeat.beatFor(reloadStep, watchLoopStepLimit)
-		reloadErr := o.reload(ctx, mode, opts, runners, runnerEvents, childWork)
+		reloadErr := o.reload(ctx, run)
 		switch {
 		case errors.Is(reloadErr, ErrSyncStuck):
 			// The config may be partly applied and the sync is ending; the
@@ -787,7 +783,7 @@ func (o *Orchestrator) handleControlCommand(
 		cmd.response <- controlResponse{Body: synccontrol.MutationResponse{Status: synccontrol.StatusStopping}}
 		return true, nil
 	case controlCommandConfirmDeletes:
-		cmd.response <- confirmTargetResponse(runners, mountID(cmd.confirmDeletes.Drive))
+		cmd.response <- confirmTargetResponse(run.runners, mountID(cmd.confirmDeletes.Drive))
 	}
 
 	return false, nil

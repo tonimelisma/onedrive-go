@@ -42,7 +42,7 @@ func TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges(t *testing.T) {
 	orch := NewOrchestrator(cfg)
 
 	blocked := []shortcutChildDrainResult{{
-		MountID: childMount.id().String(),
+		MountID: childMount.id.String(),
 		Status:  shortcutChildDrainBlocked,
 		Detail:  "child sync: 2 failed",
 	}}
@@ -54,11 +54,11 @@ func TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges(t *testing.T) {
 	require.Len(t, notices, 1, "an unchanged kept copy is announced once")
 	assert.Contains(t, notices[0].Message, "Keeping the local copy of removed shared folder "+childMount.label())
 	assert.Contains(t, notices[0].Message, ": 2 failed;", "the notice says what keeps the copy")
-	assert.NotContains(t, notices[0].Message, childMount.id().String(), "user text names the folder, not the mount ID")
+	assert.NotContains(t, notices[0].Message, childMount.id.String(), "user text names the folder, not the mount ID")
 	assert.Equal(t, slog.LevelInfo, notices[0].Level)
 
 	unavailable := []shortcutChildDrainResult{{
-		MountID: childMount.id().String(),
+		MountID: childMount.id.String(),
 		Status:  shortcutChildDrainRootUnavailable,
 		Detail:  "sync folder unavailable",
 	}}
@@ -67,7 +67,7 @@ func TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges(t *testing.T) {
 	require.Len(t, notices, 2, "a changed reason is announced again")
 	assert.Contains(t, notices[1].Message, "its local folder is unavailable")
 
-	clean := []shortcutChildDrainResult{{MountID: childMount.id().String(), Status: shortcutChildDrainClean}}
+	clean := []shortcutChildDrainResult{{MountID: childMount.id.String(), Status: shortcutChildDrainClean}}
 	orch.reportKeptFinalDrains(clean, decisions.Mounts)
 	assert.Len(t, keptDrainNotices(capture), 2, "a clean drain is not a kept copy")
 	assert.Empty(t, capture.AtLeast(slog.LevelWarn))
