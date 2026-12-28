@@ -728,6 +728,14 @@ the stored spelling, a folder with an NFD name would read as missing, and its
 shortcut would be renamed or deleted
 (`TestEngine_ASharedFolderWithAnNFDNameOnDiskIsNotARename`,
 `TestEngine_ARemovedSharedFolderWithAnNFDNameOnDiskIsRemoved`).
+The engine of a shared folder is told the stored path, and every start of it opens
+the folder by its spelling on disk (`localRootOnDisk`). A folder that is written
+another way while it is watched ends its engine as one that is gone, and the next
+start finds it (`TestRunOnce_ASharedFolderSyncsUnderTheNameTheDiskHas`,
+`TestEngineMountConfigForMount_FindsASharedFolderAsTheDiskWritesIt`). Where another
+folder beside it has the stored spelling, the engine finds that one, sees that it is
+not the folder it was given and touches nothing
+(`TestRunOnce_ASharedFolderBesideItsNamesOtherFormLosesNothing`).
 
 Absolute paths for transfers and hashing (`driveops` opens upload sources and
 hashes through `localpath` by absolute path) come from `Abs` of the resolved

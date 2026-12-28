@@ -2025,6 +2025,7 @@ func shortcutSnapshot(
 			ChildMountID: config.ChildMountID(namespaceID, bindingItemID),
 			DisplayName:  name,
 			Engine: syncshortcut.ShortcutChildEngineSpec{
+				DriveRoot:     filepath.Join(os.TempDir(), "parent"),
 				LocalRoot:     filepath.Join(os.TempDir(), "parent", "Shortcuts", name),
 				RemoteDriveID: testChildRemoteDriveID,
 				RemoteItemID:  "remote-child-" + strings.ToLower(name),

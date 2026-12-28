@@ -3,6 +3,7 @@ package multisync
 import (
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -32,6 +33,7 @@ func testPublishedShortcutChild(t *testing.T) syncshortcut.ShortcutChildRunComma
 		ChildMountID: config.ChildMountID("personal:owner-example-com", "binding-child-docs"),
 		DisplayName:  filepath.Base(relativePath),
 		Engine: syncshortcut.ShortcutChildEngineSpec{
+			DriveRoot:     testParentProcessRoot(),
 			LocalRoot:     filepath.Join(testParentProcessRoot(), filepath.FromSlash(relativePath)),
 			RemoteDriveID: remoteDriveID,
 			RemoteItemID:  remoteItemID,
@@ -249,6 +251,39 @@ func TestEngineMountConfigForMount_ASharedFolderHasItsAccountsNameRules(t *testi
 			assert.Equal(t, tc.personal, cfg.LocalRules.PersonalNameRules, "%s in %s", mount.kind(), tc.drive)
 		}
 	}
+}
+
+// Every start of a shared folder's engine opens its folder by the name the disk has
+// then, so one that is written another way while a watch runs is found again.
+//
+// Validates: R-2.13.2
+func TestEngineMountConfigForMount_FindsASharedFolderAsTheDiskWritesIt(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	driveRoot := t.TempDir()
+	stored := filepath.Join(driveRoot, composedName, "Docs")
+	child := testPublishedShortcutChild(t)
+	child.Engine.DriveRoot, child.Engine.LocalRoot = driveRoot, stored
+	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
+	work, err := buildRuntimeWork([]StandaloneMountConfig{parent}, testParentSnapshots(&parent, child), t.TempDir())
+	require.NoError(t, err)
+	opened := func() string {
+		cfg, cfgErr := engineMountConfigForMount(childMounts(work.Mounts)[0], t.TempDir())
+		require.NoError(t, cfgErr)
+
+		return cfg.SyncRoot
+	}
+	assert.Equal(t, stored, opened(), "one that is not there")
+
+	onDisk := filepath.Join(driveRoot, decomposedName, "Docs")
+	require.NoError(t, os.MkdirAll(onDisk, 0o700))
+	folder, err := os.Stat(onDisk)
+	require.NoError(t, err)
+	found, err := os.Stat(opened())
+	require.NoError(t, err, "macOS opens the folder by either form, Linux only by the disk's")
+	assert.True(t, os.SameFile(folder, found))
+
+	require.NoError(t, os.Rename(filepath.Join(driveRoot, decomposedName), filepath.Join(driveRoot, composedName)))
+	assert.Equal(t, stored, opened())
 }
 
 // Validates: R-2.8.1
