@@ -82,9 +82,12 @@ out.
    own filesystem. Where a folder stands is known only once the one it is in is
    recognized, so folders are taken from the top down: first each that
    stands where its item did, then what left its place, after the folder it was in and the
-   one it is in now, and last what sync had seen deleted here (`matchFolderIdentity`,
+   one it is in now, and last what may not have gone, as something
+   sync cannot tell stands in its place, such as a link that leads nowhere, and what sync
+   had seen deleted here (`matchFolderIdentity`,
    `TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre`,
-   `TestDecide_AFolderMadeWithTheNumberOfADeletedOneIsNotThatOne`). That one item alone has
+   `TestDecide_AFolderMadeWithTheNumberOfADeletedOneIsNotThatOne`,
+   `TestDecide_ABrokenLinkKeepsItsItem`). That one item alone has
    an identity decides nothing, as in a part of the drive that says less than in the whole. Another file or folder put at the name of an item after a look
    had seen that item deleted on OneDrive is new: it is newer than the delete.
 3. **Not seen is not gone.** Where a side could not be read, or has something
@@ -565,7 +568,7 @@ behind.
   (`TestSyncHistories_EndAsTheyState`).
 - `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
   by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
-  refusals, hard links, links to folders that sync follows, reused file numbers, missing birth times and identities,
+  refusals, hard links, links to folders that sync follows and that break, reused file numbers, missing birth times and identities,
   Unicode names, steps in parallel and creates in two parts.
   `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
   `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`

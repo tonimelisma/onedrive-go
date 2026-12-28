@@ -271,8 +271,63 @@ func (r *randomRun) settle(noisy bool) error {
 	return errors.New("never settles")
 }
 
+// onOneDriveOf is the item and the content that OneDrive has of each folder here and
+// of all in it, by their paths in the folder.
+func (r *randomRun) onOneDriveOf() map[string]map[string]string {
+	here, there := r.w.sides[Here], r.w.sides[OneDrive]
+	if !r.follows {
+		return nil
+	}
+	had := map[string]map[string]string{}
+	for id, t := range here.things {
+		if !t.folder {
+			continue
+		}
+		had[id] = map[string]string{}
+		at := namekey.StoredPath(here.pathOf(id))
+		for item, twin := range there.things {
+			if in, isIn := strings.CutPrefix(namekey.StoredPath(there.pathOf(item))+"/", at+"/"); isIn {
+				had[id][in] = item + " " + twin.content
+			}
+		}
+	}
+
+	return had
+}
+
+// brokenLinksKeepTheirItems fails when OneDrive has another item or content of a link
+// that leads nowhere here than it had before. The one exception is a link whose item went
+// to a new place that shows the folder too, which is never the folder's own.
+func (r *randomRun) brokenLinksKeepTheirItems(had map[string]map[string]string) error {
+	here, has := r.w.sides[Here], r.onOneDriveOf()
+	shows := map[string]bool{}
+	for id, t := range here.things {
+		if t.folder && !t.broken && (t.leadsTo != "" || t.seenBy) {
+			shows[has[id][""]] = true
+		}
+	}
+	for id, t := range here.things {
+		if t.broken && !maps.Equal(had[id], has[id]) && !shows[had[id][""]] {
+			return fmt.Errorf("the broken link %s is %v on OneDrive, and was %v", here.pathOf(id), has[id], had[id])
+		}
+	}
+
+	return nil
+}
+
+// sameTrees fails when the sides differ in anything but what OneDrive has of a link
+// that leads nowhere here.
 func (r *randomRun) sameTrees() error {
 	here, there := r.w.sides[Here].tree(), r.w.sides[OneDrive].tree()
+	for id, t := range r.w.sides[Here].things {
+		if !t.broken {
+			continue
+		}
+		link := namekey.StoredPath(r.w.sides[Here].pathOf(id))
+		for _, tree := range []map[string]string{here, there} {
+			maps.DeleteFunc(tree, func(p, _ string) bool { return strings.HasPrefix(p+"/", link+"/") })
+		}
+	}
 	if !maps.Equal(here, there) {
 		return fmt.Errorf("the sides differ: %v and %v", here, there)
 	}
@@ -296,17 +351,24 @@ func (r *randomRun) oneSideRound() error {
 	stood := r.itemsHere()
 	clear(r.user.anew)
 	r.user.seen(true)
+	had := r.onOneDriveOf()
+	if r.follows {
+		r.user.mendLinks(s)
+	}
 	r.edits(s.side)
 	want := s.tree()
 	r.sync.confirm = true
 	if err := r.settle(false); err != nil {
 		return err
 	}
-	if err := r.sameTrees(); err != nil {
-		return err
-	}
 	if got := s.tree(); !maps.Equal(want, got) {
 		return fmt.Errorf("wrong tree: %v instead of %v", got, want)
+	}
+	if err := r.brokenLinksKeepTheirItems(had); err != nil {
+		return err
+	}
+	if err := r.sameTrees(); err != nil {
+		return err
 	}
 	if s.side == OneDrive {
 		return nil

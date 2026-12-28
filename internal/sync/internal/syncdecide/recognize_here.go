@@ -57,23 +57,26 @@ type folderMatch struct {
 	at    map[slot][]*row   // reading.places
 	tried map[*row]bool
 	above map[*node]bool // the folders that matchAbove was at
-	// late says that it is the turn of the items too that this side had lost when it was
-	// last seen.
+	// late says that it is the turn of the items too that wait.
 	late bool
+	// unsure are the items that something sync cannot tell stands in the place of, such
+	// as a link that leads nowhere, and all in them: they may not have gone.
+	unsure map[*row]bool
 }
 
 // matchFolderIdentity matches the folders here with the items that have their file
 // identity. Where a folder stands is known only once the one it is in is matched, and
 // folders with one identity are told apart by where they stand. So first come, from the
 // top down, those that stand where the item did, or where sync was moving it, and then
-// what has gone from its place, each after the folder it was in and the one it is in now,
-// and last what sync had seen deleted here.
+// what has gone from its place, each after the folder it was in and the one it is in now.
+// Of those come last the ones that may not have gone, as something sync cannot tell stands
+// in their place, and the ones that sync had seen deleted here.
 // How many items or folders have an identity counts for nothing: a part of the drive can
 // have fewer of them than the whole.
 func (r *reading) matchFolderIdentity(nodes []*node, at map[slot][]*row) {
 	m := &folderMatch{
 		reading: r, at: at, items: map[*node][]*row{}, nodes: map[*row][]*node{}, in: map[*node][]*node{},
-		tried: map[*row]bool{}, above: map[*node]bool{},
+		tried: map[*row]bool{}, above: map[*node]bool{}, unsure: map[*row]bool{},
 	}
 	known := r.byIdentity()
 	for _, n := range nodes {
@@ -107,8 +110,13 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 	}
 	if len(m.items[n]) == 0 {
 		for _, x := range m.at[slotOf(place)] {
-			if len(m.nodes[x]) == 0 && m.isItemAt(x, n) {
+			if !m.isItemAt(x, n) {
+				continue
+			}
+			if len(m.nodes[x]) == 0 {
 				m.pair(x, n)
+			} else if n.LeftAlone && !n.Elsewhere {
+				m.unsure[x] = true
 			}
 		}
 
@@ -125,17 +133,29 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 	}
 }
 
+// waits says that x has its turn after those that have surely gone from their place: the
+// side had lost it, or it may not have gone.
+func (m *folderMatch) waits(x *row) bool {
+	return !m.late && (x.Sides[Here].Presence != Has || m.unsure[x])
+}
+
 // matchElsewhere gives x, once the folder it was in has its entry, the first entry with
 // its identity that no other item has. The folder that entry is in is matched before, as
 // another item may stand there. What is in the entry then has a known place.
 func (m *folderMatch) matchElsewhere(x *row) {
-	if m.tried[x] || x.isFile() || x.Sides[Here].Presence != Has && !m.late {
+	if m.tried[x] || x.isFile() || m.waits(x) {
 		return
 	}
 	m.tried[x] = true
 	stood, _ := x.Sides[Here].Stood()
 	if up := m.by[stood.Parent]; up != nil {
 		m.matchElsewhere(up)
+		m.unsure[x] = m.unsure[x] || m.unsure[up]
+	}
+	if m.waits(x) { // seen only now that its folder has its entry
+		delete(m.tried, x)
+
+		return
 	}
 	for _, n := range m.nodes[x] {
 		if n.row == nil {

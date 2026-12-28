@@ -279,6 +279,9 @@ const (
 	// pNest is how often a change is one of nestLinks, where links are to be nested,
 	// and of these pNestNew make a folder and those up to pNestLink a link.
 	pNest, pNestNew, pNestLink = 0.8, 0.25, 0.6
+	// pBreak is how often the links to a folder are left leading nowhere when it goes
+	// from its place, and pMend how often such a link leads to it again a round later.
+	pBreak, pMend = 0.5, 0.7
 )
 
 func (u *modelUser) act(side Side) {
@@ -287,8 +290,8 @@ func (u *modelUser) act(side Side) {
 	var things []*thing
 	for _, id := range slices.Sorted(maps.Keys(s.things)) {
 		t := s.things[id]
-		if strings.Contains(t.name, asidePrefix) || t.seenBy {
-			continue // sync's own, for a moment, or changed where it is
+		if strings.Contains(t.name, asidePrefix) || t.seenBy || t.broken {
+			continue // sync's own, for a moment, or changed where it is, or by mendLinks
 		}
 		things = append(things, t)
 		if t.folder && t.leadsTo == "" {
@@ -327,13 +330,50 @@ func (u *modelUser) actOnLinks(s *fakeSide, things []*thing, folder, name string
 	return true
 }
 
-// linkFolder makes a link to the folder t, or to the one that t leads to.
+// linkFolder makes a link to the folder t, or to the one that t leads to. Of a link it
+// moves that folder as often.
 func (u *modelUser) linkFolder(s *fakeSide, t *thing, folder, name string) {
 	if !t.folder || s.at(folder, name) != nil || s.isIn(folder, t.id) {
 		return
 	}
+	if led := s.things[t.leadsTo]; led != nil && !s.isIn(folder, led.id) && u.w.rnd.Intn(2) == 0 {
+		u.moveTo(s, led, folder, name)
+
+		return
+	}
 	u.log("user %v: ln -s %q %q", s.side, s.pathOf(t.id), s.pathOf(folder)+"/"+name)
-	s.add(folder, name, t.body).leadsTo = cmp.Or(t.leadsTo, t.id)
+	link := s.add(folder, name, t.body)
+	link.leadsTo, link.strayed = cmp.Or(t.leadsTo, t.id), true
+}
+
+// breakLinks leaves the links to the folder t, which goes from its place, leading
+// nowhere, or not. Only one that sync has seen where it is can break: what became of
+// one that moved as well nothing could tell. Nested ones do not: sync takes a second new
+// place of the folder for what the link was, and waits with it until the link is mended.
+func (u *modelUser) breakLinks(s *fakeSide, t *thing) {
+	if u.follows && !u.nests && s.side == Here && t.folder && u.w.rnd.Float64() < pBreak {
+		u.log("user %v: the links to %q break", s.side, s.pathOf(t.id))
+		s.breakLinks(t.id)
+	}
+}
+
+// mendLinks has every link that leads nowhere lead to its folder again, or removes it.
+func (u *modelUser) mendLinks(s *fakeSide) {
+	for _, id := range slices.Sorted(maps.Keys(s.things)) {
+		t := s.things[id]
+		if t == nil || !t.broken || t.seenBy {
+			continue
+		}
+		if folder := s.things[t.leadsTo]; folder != nil && u.w.rnd.Float64() < pMend {
+			u.log("user %v: %q leads to %q again", s.side, s.pathOf(id), s.pathOf(folder.id))
+			t.mend(folder)
+			t.strayed = true
+		} else {
+			u.log("user %v: rm the broken link %q", s.side, s.pathOf(id))
+			u.remove(s, t)
+		}
+	}
+	s.remember()
 }
 
 // nestLinks makes a folder or a link, or moves one: with little else done, many links
@@ -388,6 +428,8 @@ func (u *modelUser) swapThese(s *fakeSide, a, b *thing) {
 	s.move(a, b.parent, b.name)
 	s.move(b, parent, name)
 	a.strayed, b.strayed = true, true
+	u.breakLinks(s, a)
+	u.breakLinks(s, b)
 }
 
 // loseStore notes what a new store cannot know: which items the sides differed
@@ -444,7 +486,9 @@ func (u *modelUser) seen(alike bool) {
 		here[namekey.StoredPath(u.w.sides[Here].pathOf(id))] = t
 	}
 	for id, t := range u.w.sides[OneDrive].things {
-		u.reassign(here[namekey.StoredPath(u.w.sides[OneDrive].pathOf(id))], t.origin)
+		if twin := here[namekey.StoredPath(u.w.sides[OneDrive].pathOf(id))]; twin != nil { // not in a broken link
+			u.reassign(twin, t.origin)
+		}
 	}
 }
 
@@ -483,6 +527,7 @@ func (u *modelUser) moveTo(s *fakeSide, t *thing, folder, name string) {
 		u.partSavedAnew(t)
 	}
 	u.noteMove(s, t)
+	u.breakLinks(s, t)
 	s.move(t, folder, name)
 	t.strayed = true
 	origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
@@ -509,6 +554,7 @@ func (u *modelUser) change(s *fakeSide, t *thing, folder, name string, k float64
 		s.add(folder, name, t.body)
 	case k >= pLink:
 		u.log("user %v: rm %q", s.side, s.pathOf(t.id))
+		u.breakLinks(s, t)
 		u.remove(s, t)
 	}
 }

@@ -174,3 +174,96 @@ func TestDecide_AFolderWithTheNumberOfADeletedOneIsNotThatOneForWhatIsInIt(t *te
 	}
 	require.Positive(t, reused)
 }
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// A link that leads nowhere since the folder it led to was renamed shows nothing of
+// what it is. It has not gone from its place, so the renamed folder is the one the
+// link led to, and OneDrive keeps what it has of the link until that leads somewhere
+// again.
+func TestDecide_ABrokenLinkKeepsItsItem(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, start          string
+		steps                []string
+		broken, brokenHere   string
+		mend, want, sameThen string
+	}{
+		{
+			"the folder is renamed", "c/x/in/f c/y a/f",
+			[]string{"here: ln-s c/x a/l", "sync", "here: break c/x c/w"},
+			"c/w/in/f=c/x/in/f c/y a/f a/l/in/f=c/x/in/f", "c/w/in/f=c/x/in/f c/y a/f a/l/",
+			"here: ln-s c/w a/l", "c/w/in/f=c/x/in/f c/y a/f a/l/in/f=c/x/in/f", "c/x>c/w c/x/in>c/w/in a/l>a/l a/l/in>a/l/in",
+		},
+		{
+			"the folder is renamed, first synced with the link", "c/y a/",
+			[]string{"here: mkdir c/x; put c/x/f =f; ln-s c/x a/l", "sync", "here: break c/x c/w"},
+			"c/w/f=f c/y a/l/f=f", "c/w/f=f c/y a/l/",
+			"here: ln-s c/w a/l", "c/w/f=f c/y a/l/f=f", "c/x>c/w c/x/f>c/w/f a/l>a/l a/l/f>a/l/f",
+		},
+		{
+			"the folder is renamed to be in another, first synced with two links", "c/y a/",
+			[]string{"here: mkdir c/x; put c/x/f =f; ln-s c/x a/l; ln-s c/x a/k", "sync", "here: break c/x a/x"},
+			"a/x/f=f c/y a/l/f=f a/k/f=f", "a/x/f=f c/y a/l/ a/k/",
+			"here: ln-s a/x a/l; rm a/k", "a/x/f=f c/y a/l/f=f", "c/x>a/x c/x/f>a/x/f a/l>a/l a/l/f>a/l/f",
+		},
+		{
+			"the folder is renamed, the link sorts after it", "a/x/in/f a/y c/f",
+			[]string{"here: ln-s a/x c/l", "sync", "here: break a/x a/w"},
+			"a/w/in/f=a/x/in/f a/y c/f c/l/in/f=a/x/in/f", "a/w/in/f=a/x/in/f a/y c/f c/l/",
+			"here: ln-s a/w c/l", "a/w/in/f=a/x/in/f a/y c/f c/l/in/f=a/x/in/f", "a/x>a/w a/x/in>a/w/in c/l>c/l c/l/in>c/l/in",
+		},
+		{
+			"the folder above the one is renamed", "c/x/in/f c/y a/f",
+			[]string{"here: ln-s c/x a/l", "sync", "here: break c b"},
+			"b/x/in/f=c/x/in/f b/y=c/y a/f a/l/in/f=c/x/in/f", "b/x/in/f=c/x/in/f b/y=c/y a/f a/l/",
+			"here: ln-s b/x a/l", "b/x/in/f=c/x/in/f b/y=c/y a/f a/l/in/f=c/x/in/f", "c/x>b/x c/x/in>b/x/in a/l>a/l a/l/in>a/l/in",
+		},
+		{
+			"the folder, one in it and the one the link is in are renamed, all first synced together", "c/y",
+			[]string{"here: mkdir a; mkdir c/x; mkdir c/x/in; put c/x/in/f =f; ln-s c/x a/l", "sync", "here: mv c/x/in c/x/on; break c/x c/w; mv a b"},
+			"c/w/on/f=f c/y b/l/in/f=f", "c/w/on/f=f c/y b/l/",
+			"here: ln-s c/w b/l", "c/w/on/f=f c/y b/l/on/f=f", "a>b c/x>c/w c/x/in>c/w/on a/l>b/l a/l/in>b/l/on",
+		},
+		{
+			"the folder is deleted", "c/x/in/f c/y a/f",
+			[]string{"here: ln-s c/x a/l", "sync", "here: break c/x"},
+			"c/y a/f a/l/in/f=c/x/in/f", "c/y a/f a/l/",
+			"here: rm a/l", "c/y a/f", "",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, c.start)
+				for _, step := range c.steps {
+					p.step(step)
+				}
+				p.settle()
+				p.requireEnds(c.broken, c.brokenHere, "")
+				p.step(c.mend)
+				p.settle()
+				p.requireEnd(c.want, c.sameThen)
+			}
+		})
+	}
+}
+
+// Validates: R-2.17.1
+//
+// A folder is renamed, and something that sync leaves alone has its old name since, such
+// as a link to it that sync does not follow. No other item is that folder, so it moves.
+func TestDecide_ARenamedFolderIsFoundThoughSomethingUnknownHasItsName(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "d/in/f k/")
+		p.step("here: mv d e; mkdir d")
+		disk := p.w.sides[Here]
+		disk.alone[disk.find("d").id] = true
+		p.settle()
+		p.requireEnds("e/in/f=d/in/f k/", "d/ e/in/f=d/in/f k/", "d>e d/in>e/in d/in/f>e/in/f")
+	}
+}
