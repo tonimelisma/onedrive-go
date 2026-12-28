@@ -27,6 +27,27 @@ func TestItemType_Folder(t *testing.T) {
 	assert.Equal(t, "folder", itemType(item))
 }
 
+// Validates: R-1.6.3, R-1.9.6
+//
+// OneDrive says what an item is by the field it gives it. An item without one is
+// not a file for that.
+func TestItemType_SaysWhatOneDriveSays(t *testing.T) {
+	t.Parallel()
+
+	for want, item := range map[string]*graph.Item{
+		"package":  {IsPackage: true, IsFolder: true},
+		"bundle":   {IsBundle: true, IsFolder: true},
+		"folder":   {IsRoot: true},
+		"shortcut": {RemoteItemID: "theirs", RemoteIsFolder: true},
+		"vault":    {SpecialFolderName: "vault", IsFolder: true},
+		"unknown":  {TypeFacetMissing: true},
+	} {
+		assert.Equal(t, want, itemType(item))
+	}
+	assert.Equal(t, "shortcut", itemType(&graph.Item{RemoteItemID: "theirs", IsFolder: true}),
+		"a shortcut that OneDrive gives a folder field too")
+}
+
 func TestFormatTime(t *testing.T) {
 	now := time.Now()
 	sameYear := time.Date(now.Year(), time.March, 15, 10, 30, 0, 0, time.Local)

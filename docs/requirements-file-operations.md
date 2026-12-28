@@ -59,6 +59,7 @@ When the user runs `stat <path>`, the system shall display item metadata (ID, si
 
 - R-1.6.1: When `--json` is passed, the system shall output structured JSON with item metadata. [verified]
 - R-1.6.2: When the user runs `stat <shared-target>`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<accountID>:<remoteDriveID>:<remoteItemID>` selector, the system shall resolve the underlying shared item and display metadata for that item without requiring `drive add`. [verified]
+- R-1.6.3: `stat` shall print what the item is as OneDrive says it: `file`, `folder`, `package` (such as a OneNote notebook), `bundle` (such as an album), `shortcut` (to an item of another drive, also when OneDrive calls it a folder too) or `vault` (the Personal Vault); and `unknown` when OneDrive does not say. [verified]
 
 ## R-1.7 Move (`mv`) [verified]
 
@@ -86,3 +87,4 @@ When the user runs `cp <src> <dst>`, the system shall perform a server-side asyn
 - R-1.9.3: When the user runs `recycle-bin empty`, the system shall permanently delete all recycled items, and name each one it could not delete, under `--quiet` too. [verified]
 - R-1.9.4: When `--json` is passed, `recycle-bin list` and `recycle-bin restore` shall output structured JSON. [verified]
 - R-1.9.5: The recycle-bin help shall say the commands need a work, school or SharePoint drive, because Microsoft Graph offers no recycle bin API for personal accounts. [verified]
+- R-1.9.6: `recycle-bin list` and `recycle-bin restore --json` shall name an item's type with the words of R-1.6.3, `unknown` included: an item that OneDrive gives without its kind is not called a file. [verified]
