@@ -3,8 +3,10 @@ package syncobserve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/fsnotify/fsnotify"
@@ -81,10 +83,12 @@ func TestFullScan_AQuestionWithoutAnAnswerEndsIt(t *testing.T) {
 	t.Parallel()
 
 	// Here a synced folder is gone with what was in it, and a synced file has a name that
-	// sync leaves out, so that a scan has every question.
-	questions := []string{"count", "in ", "in k", "with inode", "unsynced folders", "in gone"}
+	// sync leaves out, so that a scan has every question, and all but the first twice: once
+	// for each time it reads the tree.
+	walk := []string{"in ", "in k", "with inode", "unsynced folders", "in gone"}
+	questions := slices.Concat([]string{"count"}, walk, walk)
 	for i := range len(questions) + 1 {
-		t.Run(append(questions, "none")[i], func(t *testing.T) {
+		t.Run(fmt.Sprint(i, append(questions, "none")[i]), func(t *testing.T) {
 			t.Parallel()
 
 			r := newRacedTree(t, "a", "gone/f", "k/b")
