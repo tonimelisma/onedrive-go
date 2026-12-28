@@ -56,7 +56,7 @@ func TestEngine_AShortcutMovedToAnotherFolderOnlineTakesItsLocalFolderAlong(t *t
 	_, err := eng.store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts:     []syncshortcut.ShortcutBindingUpsert{moved},
+		Facts:       saidThere(moved),
 	})
 	require.NoError(t, err)
 	placeSharedFolders(t, eng)

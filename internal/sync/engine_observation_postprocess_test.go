@@ -74,7 +74,7 @@ func TestHandleRemoteObservationBatch_AShortcutIsStoredBeforeItsWorkIsHandedOver
 	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: eng.shortcutNamespaceID,
 		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
-		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
+		Facts:       saidThere(sharedFolderNamed("a", "Alpha")),
 	}
 
 	require.NoError(t, rt.applyPoll(t.Context(), &batch))
@@ -100,7 +100,7 @@ func TestHandleRemoteObservationBatch_AShortcutThatCannotBeStoredLeavesTheCursor
 	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: eng.shortcutNamespaceID,
 		Kind:        syncshortcut.ShortcutTopologyObservationComplete,
-		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("a", "Alpha")},
+		Facts:       saidThere(sharedFolderNamed("a", "Alpha")),
 	}
 
 	require.ErrorContains(t, rt.applyPoll(t.Context(), &batch), "the record of the shared folders")

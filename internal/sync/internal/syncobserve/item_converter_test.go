@@ -296,29 +296,28 @@ func TestFullDelta_AShortcutIsToldToItsRecordAndNotToTheTree(t *testing.T) {
 		BindingID: "known", Online: syncshortcut.Place{ParentItemID: "docs", Name: "Team"},
 		RemoteDriveID: driveid.New("theirs"), RemoteItemID: "team", RemoteIsFolder: true,
 	}
-	upsert := func(id, driveID, in, name string) syncshortcut.ShortcutBindingUpsert {
-		return syncshortcut.ShortcutBindingUpsert{
+	there := func(id, driveID, in, name string) map[string]syncshortcut.ShortcutFact {
+		return map[string]syncshortcut.ShortcutFact{id: {There: &syncshortcut.ShortcutBinding{
 			BindingItemID: id, Online: syncshortcut.Place{ParentItemID: in, Name: name},
 			RemoteDriveID: driveID, RemoteItemID: "team", RemoteIsFolder: true,
-		}
+		}}}
 	}
 	deleted := deletedItem("known", "", "")
 	for name, c := range map[string]struct {
-		item    graph.Item
-		upserts []syncshortcut.ShortcutBindingUpsert
-		deletes []syncshortcut.ShortcutBindingDelete
+		item  graph.Item
+		facts map[string]syncshortcut.ShortcutFact
 	}{
-		"at the top":              {item: shortcutItem("new", "root", "Team"), upserts: []syncshortcut.ShortcutBindingUpsert{upsert("new", "theirs", "", "Team")}},
-		"in a folder":             {item: shortcutItem("new", "docs", "Team"), upserts: []syncshortcut.ShortcutBindingUpsert{upsert("new", "theirs", "docs", "Team")}},
+		"at the top":              {item: shortcutItem("new", "root", "Team"), facts: there("new", "theirs", "", "Team")},
+		"in a folder":             {item: shortcutItem("new", "docs", "Team"), facts: there("new", "theirs", "docs", "Team")},
 		"without a name":          {item: shortcutItem("new", "root", "")},
 		"without a folder":        {item: shortcutItem("new", "", "Team")},
 		"with an unusable name":   {item: shortcutItem("new", "root", "..")},
-		"known, moved to the top": {item: shortcutItem("known", "root", ""), upserts: []syncshortcut.ShortcutBindingUpsert{upsert("known", "theirs", "", "Team")}},
+		"known, moved to the top": {item: shortcutItem("known", "root", ""), facts: there("known", "theirs", "", "Team")},
 		"known, renamed by a report of the name alone": {
-			item:    graph.Item{ID: "known", Name: "New"},
-			upserts: []syncshortcut.ShortcutBindingUpsert{upsert("known", driveid.New("theirs").String(), "docs", "New")},
+			item:  graph.Item{ID: "known", Name: "New"},
+			facts: there("known", driveid.New("theirs").String(), "docs", "New"),
 		},
-		"known, deleted": {item: deleted, deletes: []syncshortcut.ShortcutBindingDelete{{BindingItemID: "known"}}},
+		"known, deleted": {item: deleted, facts: map[string]syncshortcut.ShortcutFact{"known": {Deleted: true}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -333,10 +332,7 @@ func TestFullDelta_AShortcutIsToldToItsRecordAndNotToTheTree(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, window.Items, 1)
 			assert.Equal(t, "docs", window.Items[0].ItemID)
-			topology := window.Topology
-			assert.Equal(t, c.upserts, topology.Upserts)
-			assert.Equal(t, c.deletes, topology.Deletes)
-			assert.Empty(t, topology.Unavailable)
+			assert.Equal(t, c.facts, window.Topology.Facts)
 		})
 	}
 }

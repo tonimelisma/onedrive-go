@@ -53,8 +53,8 @@ func TestShortcutTopology_PersistsParentStateBeforeHandler(t *testing.T) {
 	refreshTestFlowInputs(eng)
 
 	takeShortcutTopology(t, eng, &syncshortcut.ShortcutTopologyBatch{
-		Kind:    syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed("binding-1", "Docs")},
+		Kind:  syncshortcut.ShortcutTopologyObservationIncremental,
+		Facts: saidThere(sharedFolderNamed("binding-1", "Docs")),
 	})
 }
 

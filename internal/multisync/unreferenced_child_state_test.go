@@ -74,7 +74,7 @@ func (f *unreferencedStateFixture) writeDriveStore(t *testing.T, drive, cursor s
 	require.NoError(t, err)
 	topology := syncshortcut.ShortcutTopologyBatch{NamespaceID: drive}
 	for _, binding := range bindings {
-		topology.Upserts = append(topology.Upserts, syncshortcut.ShortcutBindingUpsert{
+		topology.SayThere(syncshortcut.ShortcutBinding{
 			BindingItemID: binding, Online: syncshortcut.Place{Name: binding},
 			RemoteDriveID: unreferencedTestFriend, RemoteItemID: "remote-" + binding, RemoteIsFolder: true,
 		})
