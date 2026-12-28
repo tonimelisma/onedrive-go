@@ -3,6 +3,7 @@ package syncobserve
 import (
 	"cmp"
 	"log/slog"
+	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -60,7 +61,7 @@ func (c *itemConverter) add(items []graph.Item) {
 
 			continue
 		}
-		if _, bound := c.bindings[item.ID]; bound || c.wholeDrive && item.IsShortcut() {
+		if c.isShortcut(item) {
 			c.shortcuts = append(c.shortcuts, *item)
 
 			continue
@@ -69,6 +70,16 @@ func (c *itemConverter) add(items []graph.Item) {
 		c.window.count(c.logger, &observed)
 		c.observed = append(c.observed, observed)
 	}
+}
+
+// isShortcut reports whether item is a shortcut another engine syncs. A deletion
+// names nothing but the ID, so for one that no engine syncs yet an earlier
+// report of the window tells.
+func (c *itemConverter) isShortcut(item *graph.Item) bool {
+	_, bound := c.bindings[item.ID]
+
+	return bound || c.wholeDrive && (item.IsShortcut() || item.IsDeleted &&
+		slices.ContainsFunc(c.shortcuts, func(earlier graph.Item) bool { return earlier.ID == item.ID }))
 }
 
 // finish is the whole window. A page may name the drive's root before the
