@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -229,6 +230,31 @@ func TestPostSyncHousekeeping_RespectsIncludedDirs(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(includedRoot, testOwnedPartialName("owned.txt")))
 	assert.FileExists(t, filepath.Join(excludedRoot, "user.partial"))
 	assert.FileExists(t, filepath.Join(syncRoot, "root.partial"))
+}
+
+// Validates: R-2.4.1, R-6.2.7
+//
+// What the filter hides is left alone, by whichever of its rules: the cleanup goes into
+// the folders that sync goes into, and no others.
+func TestPostSyncHousekeeping_LeavesEveryFolderTheFilterHides(t *testing.T) {
+	t.Parallel()
+
+	syncRoot := t.TempDir()
+	partial := testOwnedPartialName("a.txt")
+	for _, folder := range []string{"Work", "Work/build", "Work/x.tmp", "Work/.cache", "Work/private", "Other"} {
+		syncfixture.WriteLocalFile(t, syncRoot, filepath.Join(folder, partial), "half")
+	}
+
+	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{
+		IncludedDirs: []string{"Work"}, IgnoredDirs: []string{"Work/private"}, IgnoredPaths: []string{"build"},
+		IgnoreDotfiles: true, IgnoreJunkFiles: true,
+	}, nil, syncfixture.TestLogger(t)).afterSync(t.Context(), true)
+
+	left := partialsUnder(t, syncRoot)
+	slices.Sort(left)
+	assert.Equal(t, []string{
+		"Other/" + partial, "Work/.cache/" + partial, "Work/build/" + partial, "Work/private/" + partial, "Work/x.tmp/" + partial,
+	}, left)
 }
 
 // Validates: R-6.2.7
