@@ -396,7 +396,7 @@ func (d *itemDrive) changeHere() {
 	}
 }
 
-func (d *itemDrive) rowsThere() []syncdomain.RemoteStateRow {
+func (d *itemDrive) rowsThere() []RemoteItemForTest {
 	d.t.Helper()
 	rows, err := d.ListRemoteStateForTest(d.t.Context())
 	require.NoError(d.t, err)
@@ -407,7 +407,7 @@ func (d *itemDrive) rowsThere() []syncdomain.RemoteStateRow {
 func (d *itemDrive) changeThere() {
 	d.t.Helper()
 	rows := d.rowsThere()
-	taken, folders := map[string]bool{}, []syncdomain.RemoteStateRow{{}}
+	taken, folders := map[string]bool{}, []RemoteItemForTest{{}}
 	for i := range rows {
 		taken[rows[i].Path] = true
 		if rows[i].ItemType == syncdomain.ItemTypeFolder {

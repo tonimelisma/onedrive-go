@@ -21,7 +21,6 @@ type loopState struct {
 	pendingReplanAt               time.Time
 	pendingReplanDrainIdleAt      time.Time
 	pendingReplanDrainIdleWorkers int
-	postReplanOutbox              bool
 
 	// Deduplication for the watch summaries: the set of condition kinds last
 	// reported, the breakdown last written, per-scope shared-folder

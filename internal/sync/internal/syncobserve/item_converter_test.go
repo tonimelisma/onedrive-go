@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -43,7 +44,7 @@ func without(item graph.Item, change func(*graph.Item)) graph.Item { //nolint:go
 // observeWindows reads each window of changes in turn and saves it, as a sync
 // does. It returns what OneDrive then has for sync, which is the same whether
 // a window comes on one page or on pages of two items.
-func observeWindows(t *testing.T, windows ...[]graph.Item) []syncdomain.RemoteStateRow {
+func observeWindows(t *testing.T, windows ...[]graph.Item) []syncstore.RemoteItemForTest {
 	t.Helper()
 	rows := observeWindowsInPagesOf(t, 2, windows...)
 	require.Equal(t, rows, observeWindowsInPagesOf(t, math.MaxInt, windows...))
@@ -51,7 +52,7 @@ func observeWindows(t *testing.T, windows ...[]graph.Item) []syncdomain.RemoteSt
 	return rows
 }
 
-func observeWindowsInPagesOf(t *testing.T, pageSize int, windows ...[]graph.Item) []syncdomain.RemoteStateRow {
+func observeWindowsInPagesOf(t *testing.T, pageSize int, windows ...[]graph.Item) []syncstore.RemoteItemForTest {
 	t.Helper()
 	driveID := driveid.New(synctest.TestDriveID)
 	store := syncstoretest.NewTestStore(t)
@@ -247,7 +248,7 @@ func TestFullDelta_WhatAReportLeavesOut(t *testing.T) {
 	t.Parallel()
 
 	noFacet := func(i *graph.Item) { i.TypeFacetMissing, i.IsFolder, i.QuickXorHash, i.Size = true, false, "", -1 }
-	byID := map[string]syncdomain.RemoteStateRow{}
+	byID := map[string]syncstore.RemoteItemForTest{}
 	for _, row := range observeWindows(t,
 		[]graph.Item{rootItem(), folderItem("docs", "root", "Docs"), fileItem("f", "docs", "a.txt")},
 		[]graph.Item{

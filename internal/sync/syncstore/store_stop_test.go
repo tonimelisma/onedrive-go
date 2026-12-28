@@ -173,14 +173,14 @@ func TestPerfTx_AStopInterruptsAWrite(t *testing.T) {
 }
 
 // A rollback that fails is reported beside what the write failed for. After a stop it
-// is a line in the log, since the stop is all the caller has to know, and none when
-// SQLite only says that it had rolled back by itself, or after a commit.
+// is a line in the log, since the stop is all the caller has to know, also when SQLite
+// says that it had rolled back by itself, and none after a commit.
 //
 // Validates: R-2.8.3
 func TestPerfTx_AFailedRollbackIsReported(t *testing.T) {
 	t.Parallel()
 
-	const line = "could not roll back a stopped transaction"
+	const line = "the rollback of a stopped transaction failed"
 	store, fault := newFaultStore(t)
 	begin := func(ctx context.Context) (*perfTx, *bytes.Buffer) {
 		var log bytes.Buffer
@@ -212,7 +212,7 @@ func TestPerfTx_AFailedRollbackIsReported(t *testing.T) {
 	require.NoError(t, err)
 	stop()
 	require.NoError(t, tx.Rollback())
-	assert.Empty(t, log.String(), "SQLite had rolled back")
+	assert.Contains(t, log.String(), line, "SQLite had rolled back")
 
 	ctx, stop = context.WithCancel(t.Context())
 	tx, log = begin(ctx)

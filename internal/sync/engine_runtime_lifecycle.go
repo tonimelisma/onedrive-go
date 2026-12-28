@@ -21,16 +21,8 @@ import (
 func (flow *engineFlow) normalizePersistedScopes(
 	ctx context.Context,
 ) error {
-	pruned, err := flow.deps.store.PruneBlockScopesWithoutWork(ctx, flow.deps.now())
-	if err != nil {
+	if _, err := flow.deps.store.PruneBlockScopesWithoutWork(ctx, flow.deps.now()); err != nil {
 		return fmt.Errorf("sync: dropping block scopes nothing waits for: %w", err)
-	}
-	for _, key := range pruned {
-		flow.deps.emit(syncdomain.EngineDebugEvent{
-			Type:     engineDebugEventStartupScopeNormalized,
-			ScopeKey: key,
-			Note:     "discarded scope nothing waits for",
-		})
 	}
 
 	flow.mustAssertInvariants(ctx, "normalize persisted scopes")
@@ -50,7 +42,7 @@ func (flow *engineFlow) saveScopes(ctx context.Context) error {
 	for _, scope := range flow.sched.Scopes() {
 		if flow.sched.WaitingUnder(scope.Key) == 0 && syncsched.TimeToCome(&scope, flow.deps.now()).IsZero() {
 			flow.sched.DropScope(scope.Key)
-			flow.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventScopeDiscarded, ScopeKey: scope.Key})
+			flow.deps.logger.Debug("block scope ended: nothing waits for it", slog.String("scope_key", scope.Key.String()))
 			continue
 		}
 		blocks = append(blocks, blockScopeRowFromActiveScope(&scope))

@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-const checkConclusionFailure = "failure"
-
 type NightlyAction string
 
 const (

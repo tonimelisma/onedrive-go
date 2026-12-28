@@ -17,13 +17,7 @@ func (rt *engineFlow) releaseDueHeldWork(ctx context.Context) ([]*syncexec.StepW
 	rt.mustAssertHeldReleaseAllowed("releaseDueHeldWork", "release due held work")
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldReleaseStarted})
 
-	dispatch, err := rt.reduceReadyFrontierStage(ctx, nil)
-	if err != nil {
-		return dispatch, err
-	}
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldReleaseCompleted, Count: len(dispatch)})
-
-	return dispatch, nil
+	return rt.reduceReadyFrontierStage(ctx, nil)
 }
 
 // clearRetryWorkOnSuccess removes the retry_work row of successfully
