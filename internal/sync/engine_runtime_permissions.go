@@ -76,14 +76,14 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 
 // permissionEvidenceForCompletion asks the permission probes about a failure
 // whose error is a permission answer. A stopping run probes nothing
-// (isStoppingRun): it asks OneDrive and the disk nothing new, records the
+// (syncexec.RunHasEnded): it asks OneDrive and the disk nothing new, records the
 // failure as the retry work it is, and leaves the probe to the next sync.
 func (flow *engineFlow) permissionEvidenceForCompletion(
 	ctx context.Context,
 	r *syncexec.Completion,
 ) (permissionEvidence, error) {
 	switch {
-	case isStoppingRun(ctx):
+	case syncexec.RunHasEnded(ctx):
 		return permissionEvidence{}, nil
 	case shouldHandleRemote403Permission(r):
 		return flow.perms.handle403(ctx, r.Path)

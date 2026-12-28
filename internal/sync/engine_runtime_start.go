@@ -49,7 +49,7 @@ func (flow *engineFlow) reduceReadyFrontierStage(
 	// On an error, or in a stopping run, the caller completes the frontier
 	// as shutdown instead of dispatching it, so nothing is recorded as
 	// dispatched.
-	if err == nil && !isStoppingRun(ctx) {
+	if err == nil && !syncexec.RunHasEnded(ctx) {
 		for _, work := range frontier {
 			flow.hooks.recordDispatched(work)
 		}
@@ -59,11 +59,11 @@ func (flow *engineFlow) reduceReadyFrontierStage(
 }
 
 // reduceReadyFrontier adds to the frontier the steps that can run now and the
-// held work that is due. A stopping run does neither (isStoppingRun): the
+// held work that is due. A stopping run does neither (syncexec.RunHasEnded): the
 // ready set comes back as it is, for the caller to complete as shutdown, and
 // held work stays held for the next sync.
 func (flow *engineFlow) reduceReadyFrontier(ctx context.Context, ready []*syncexec.StepWork) []*syncexec.StepWork {
-	if isStoppingRun(ctx) {
+	if syncexec.RunHasEnded(ctx) {
 		return ready
 	}
 	ready = append(ready, flow.admitReady(ctx, flow.steps.take())...)

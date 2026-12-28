@@ -400,7 +400,7 @@ func (rt *engineFlow) handleCompletion(
 ) error {
 	rt.loop.createAttempts.completed(completion, rt.deps.now())
 	hadPendingReplan := rt.hasPendingReplan()
-	ready, err := rt.applyLiveCompletion(ctx, completion)
+	ready, err := rt.recordCompletion(ctx, completion)
 	if hadPendingReplan {
 		rt.advancePendingReplanDrainIdleTracking()
 	}

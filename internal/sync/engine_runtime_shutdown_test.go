@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,11 +204,8 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to drain its completions", func(ctx context.Context) error {
 		run, end := runner.begin(ctx)
 		defer end()
-		err := runner.runUntilSettled(run, &runPipeline{completions: completions}, nil)
-		assert.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
-			"the run records its cancel, which its stop's bound starts at")
 
-		return err
+		return runner.runUntilSettled(run, &runPipeline{completions: completions}, nil)
 	})
 	require.NoError(t, err)
 
@@ -226,7 +224,7 @@ func TestLoop_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
 	p := &runPipeline{completions: closedCompletions(stoppingRunCompletions(t, eng, rt.sched))}
-	stopped := stoppedContext(t)
+	stopped := runStoppedAt(t, rt)
 	rt.beginDrain(stopped)
 
 	require.NoError(t, runDrain(stopped, rt, p))
@@ -248,7 +246,7 @@ func TestLoop_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T) {
 
 	eng, rt, logs := stoppingRun(t)
 	p := &runPipeline{completions: closedCompletions(failedUploads(rt.sched, "a.txt", "b.txt"))}
-	stopped := stoppedContext(t)
+	stopped := runStoppedAt(t, rt)
 	rt.beginDrain(stopped)
 
 	release := holdStoreConnection(t, eng.store)
@@ -292,7 +290,7 @@ func TestLoop_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 		})
 	}
 	p := &runPipeline{}
-	stopped := stoppedContext(t)
+	stopped := runStoppedAt(t, rt)
 	rt.beginDrain(stopped)
 
 	release := holdStoreConnection(t, eng.store)
@@ -308,7 +306,8 @@ func TestLoop_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 // The stop's one bound starts at the cancel, not when the run first sees its
 // stop: a cancel that lands while the run's goroutine waits on a store that
 // does not answer leaves the drain only what remains of the bound, so the
-// stop still ends within one bound of its cancel.
+// stop still ends within one bound of its cancel. Here nothing remains: the
+// drain's record is cut although the store answers again.
 //
 // Validates: R-6.3.9, R-2.8.3
 //
@@ -317,58 +316,71 @@ func TestLoop_AStopsBoundStartsAtItsCancel(t *testing.T) {
 	t.Parallel()
 
 	eng, rt, _ := stoppingRun(t)
-	rt.hooks.stopBound = time.Hour
-	run, cancelRun := context.WithCancel(t.Context())
-	stopNoting := rt.noteRunCancel(run)
-	defer stopNoting()
+	completions := failedUploads(rt.sched, "late.txt")
+	run, end := rt.begin(t.Context())
+	defer end()
 
 	release := holdStoreConnection(t, eng.store)
-	err := syncexec.RunDetachedStoreAccess(run, workerTestCommitBound, func(ctx context.Context) error {
-		cancelRun()
+	err := syncexec.RunDetachedStoreAccess(run, time.Hour, func(ctx context.Context) error {
+		rt.cancelRun(nil)
 		_, listErr := eng.store.ListBlockScopes(ctx)
 
 		return listErr
 	})
 	release()
-	require.ErrorIs(t, err, syncdomain.ErrStoreAccessTimedOut, "the run's goroutine waited out the store")
-	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
-		"the cancel is recorded")
+	require.ErrorIs(t, err, syncdomain.ErrStoreAccessTimedOut, "the run's goroutine waited out the stop's time")
 
-	seen := time.Now()
 	rt.beginDrain(run)
+	drainCompletionForTest(t, rt, run, &runPipeline{}, &completions[0])
 
-	require.NotNil(t, rt.stop)
-	assert.True(t, rt.stop.deadline.Equal(rt.canceledAt.Load().Add(rt.stopDrainBound())),
-		"the bound ends one bound after the cancel: %v", rt.stop.deadline)
-	assert.True(t, rt.stop.deadline.Before(seen.Add(rt.stopDrainBound())),
+	require.ErrorIs(t, rt.endStopDrain(), syncdomain.ErrStoreAccessTimedOut,
 		"the bound does not start when the run first saw its stop")
+	assert.Empty(t, retryWorkPaths(t, eng.store))
 }
 
-// A store access detached inside a context the helper already detached keeps
-// that context's bound instead of starting one of its own, so the accesses of
-// one stop add up to one bound; the values of the run's context are kept and
-// its cancel is not.
+// A store access inside another one of a run that ended ends with the stop's
+// one bound instead of starting one of its own, so the accesses of one stop
+// add up to one bound; the values of the run's context are kept and its cancel
+// is not.
 //
 // Validates: R-6.3.9
-func TestRunDetachedStoreAccess_ANestedAccessKeepsTheOuterBound(t *testing.T) {
+func TestRunDetachedStoreAccess_ANestedAccessKeepsTheStopsBound(t *testing.T) {
 	t.Parallel()
 
 	type runValueKey struct{}
-	run, stop := context.WithCancel(context.WithValue(t.Context(), runValueKey{}, "kept"))
+	ended, stop := context.WithCancel(context.WithValue(t.Context(), runValueKey{}, "kept"))
+	run, end := syncexec.WithStoreContext(ended, workerTestCommitBound, syncfixture.TestLogger(t))
+	defer end()
 	stop()
-	outer, cancel := syncexec.DetachedStoreContext(run, time.Now().Add(time.Hour))
-	defer cancel()
-	outerDeadline, bounded := outer.Deadline()
-	require.True(t, bounded, "a detached context has a deadline")
 
-	var innerDeadline time.Time
-	require.NoError(t, syncexec.RunDetachedStoreAccess(outer, syncdomain.OutcomeCommitTimeout, func(ctx context.Context) error {
-		innerDeadline, _ = ctx.Deadline()
-		assert.Equal(t, "kept", ctx.Value(runValueKey{}), "the run's values are kept")
+	err := syncexec.RunDetachedStoreAccess(run, time.Hour, func(outer context.Context) error {
+		return syncexec.RunDetachedStoreAccess(outer, time.Hour, func(ctx context.Context) error {
+			assert.Equal(t, "kept", ctx.Value(runValueKey{}), "the run's values are kept")
+			<-ctx.Done()
 
-		return ctx.Err()
-	}))
-	assert.Equal(t, outerDeadline, innerDeadline, "the nested access ends with the outer bound, not a new one")
+			return ctx.Err()
+		})
+	})
+	require.ErrorIs(t, err, syncdomain.ErrStoreAccessTimedOut, "the nested access ends with the stop's bound, not a new one")
+}
+
+// While a run goes on, and outside a run, an access ends at its own bound.
+//
+// Validates: R-6.3.9
+func TestRunDetachedStoreAccess_HasItsOwnBoundWhileNothingStops(t *testing.T) {
+	t.Parallel()
+
+	run, end := syncexec.WithStoreContext(t.Context(), time.Hour, syncfixture.TestLogger(t))
+	defer end()
+	for name, ctx := range map[string]context.Context{"a live run": run, "no run": stoppedContext(t)} {
+		err := syncexec.RunDetachedStoreAccess(ctx, workerTestCommitBound, func(ctx context.Context) error {
+			require.NoError(t, ctx.Err(), name)
+			<-ctx.Done()
+
+			return ctx.Err()
+		})
+		require.ErrorIs(t, err, syncdomain.ErrStoreAccessTimedOut, name)
+	}
 }
 
 // A one-shot pass that is canceled seals its outbox, as a watch's drain does:
@@ -424,7 +436,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothing(t *testing.T) {
 		ErrMsg:     "folder is read-only",
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
+	require.NoError(t, recordAtStop(t, flow, &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing")
@@ -465,7 +477,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 		ErrMsg:     "folder is read-only",
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
+	require.NoError(t, recordAtStop(t, flow, &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing for a trial")
@@ -514,7 +526,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
+	require.NoError(t, recordAtStop(t, flow, &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -549,7 +561,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
+	require.NoError(t, recordAtStop(t, flow, &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -559,21 +571,55 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	assert.False(t, isTestBlockScopeed(eng, syncdomain.SKPermLocalWrite(unwritableStopFolder)), "the folder was not probed")
 }
 
-// The watch records the cancel of the context it runs on, so the bound of its
-// stop starts at that cancel (TestLoop_AStopsBoundStartsAtItsCancel).
+// A watch and a one-shot sync both run on a context that has a store context: the
+// cancel does not end that, and the stop's bound does, measured from the cancel
+// (TestLoop_AStopsBoundStartsAtItsCancel).
 //
 // Validates: R-6.3.9
 //
 //stress:repeat
-func TestRunWatch_RecordsTheCancelOfItsRun(t *testing.T) {
+func TestRun_HasAStoreContextThatOutlivesItsCancelByTheStopsBound(t *testing.T) {
 	t.Parallel()
 
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := newEngineFlow(eng.flowInputs())
+	runs := map[string]func(context.Context, *testEngine) error{
+		"watch": func(ctx context.Context, eng *testEngine) error {
+			return eng.runWatch(ctx, newEngineFlow(eng.flowInputs()), syncdomain.SyncBidirectional, WatchOptions{})
+		},
+		"one-shot": func(ctx context.Context, eng *testEngine) error {
+			_, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
+			return err
+		},
+	}
+	for name, start := range runs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.NoError(t, eng.runWatch(stoppedContext(t), rt, syncdomain.SyncBidirectional, WatchOptions{}))
-	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
-		"the watch records its cancel")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var asked atomic.Bool
+			storeEnded := make(chan error, 1)
+			eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
+				DeltaFn: func(run context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
+					if !asked.CompareAndSwap(false, true) {
+						return nil, run.Err()
+					}
+					store := syncexec.StoreContext(run)
+					cancel()
+					assert.True(t, syncexec.RunHasEnded(run))
+					<-store.Done()
+					storeEnded <- context.Cause(store)
+
+					return nil, run.Err()
+				},
+			})
+			eng.hooks.stopBound = workerTestCommitBound
+
+			err := start(ctx, eng)
+
+			require.True(t, asked.Load(), "the run asked OneDrive: %v", err)
+			require.ErrorIs(t, <-storeEnded, syncdomain.ErrStoreAccessTimedOut, "the stop's bound ended it, not the cancel")
+		})
+	}
 }
 
 // A stopping run releases no due held work: an action held for a retry that is
@@ -591,25 +637,31 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	held := flow.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("held.txt")), Path: "held.txt"})
 	flow.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, flow.deps.now().Add(-time.Minute))
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0]))
+	require.NoError(t, recordAtStop(t, flow, &completions[0]))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.True(t, flow.sched.IsHeldForTest(held.Step.Task()), "the due action stays held")
 }
 
-// runStoppedAt returns the context of a run that stopped, as the run marks it
-// (withRunStop), so what runs under it after the cancel shares the stop's one
-// deadline.
+// runStoppedAt returns the context of a run of flow that was just canceled.
 func runStoppedAt(t *testing.T, flow *engineFlow) context.Context {
 	t.Helper()
 
-	run, cancelRun := context.WithCancel(t.Context())
-	stopNoting := flow.noteRunCancel(run)
-	t.Cleanup(func() { stopNoting() })
-	marked := flow.withRunStop(run)
-	cancelRun()
+	run, end := flow.begin(t.Context())
+	t.Cleanup(end)
+	flow.cancelRun(nil)
 
-	return marked
+	return run
+}
+
+// recordAtStop applies completion in a run that was just canceled, as its drain does.
+func recordAtStop(t *testing.T, flow *engineFlow, completion *syncexec.Completion) error {
+	t.Helper()
+
+	ready, err := flow.recordCompletion(runStoppedAt(t, flow), completion)
+	flow.completeOutboxAsShutdown(ready)
+
+	return err
 }
 
 // A completion the watch was applying when its cancel landed is not cut by
@@ -670,59 +722,62 @@ func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	runner := newEngineFlow(eng.flowInputs())
 	completions := failedUploads(runner.sched, "report.txt")
 
-	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0])
+	_, err := runner.recordCompletion(runStoppedAt(t, runner), &completions[0])
 	require.NoError(t, err)
 	require.NoError(t, runner.endStopDrain())
 
 	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.store), "the failure is recorded as retry work")
 }
 
-// A worker's or an executor's detached store write that starts after the
-// run's context ended ends at the stop's one deadline when that comes before
-// its own bound; while the run goes on it keeps its own bound.
+// A worker's or an executor's detached store write that starts after the run's
+// context ended ends at the stop's one deadline when that comes before its own
+// bound, and one that starts after that deadline does not wait at all.
 //
 // Validates: R-6.3.9
 func TestRunDetachedStoreAccess_AfterTheRunEndedSharesTheStopsDeadline(t *testing.T) {
 	t.Parallel()
 
-	stopDeadline := time.Now().Add(time.Minute)
-	run, cancelRun := context.WithCancel(t.Context())
-	defer cancelRun()
-	marked := syncexec.WithRunStop(run, func() time.Time { return stopDeadline }, syncfixture.TestLogger(t))
-	worker, stopWorker := context.WithCancel(marked)
+	ctx, cancelRun := context.WithCancel(t.Context())
+	run, end := syncexec.WithStoreContext(ctx, workerTestCommitBound, syncfixture.TestLogger(t))
+	defer end()
+	worker, stopWorker := context.WithCancel(run)
 	defer stopWorker()
-
-	deadlineOf := func() time.Time {
-		var deadline time.Time
-		require.NoError(t, syncexec.RunDetachedStoreAccess(worker, time.Hour, func(ctx context.Context) error {
-			deadline, _ = ctx.Deadline()
-			return nil
-		}))
-
-		return deadline
-	}
-
-	assert.True(t, deadlineOf().After(stopDeadline), "a live run's write keeps its own bound")
 	cancelRun()
-	assert.True(t, deadlineOf().Equal(stopDeadline), "after the cancel the write ends at the stop's deadline")
+
+	require.ErrorIs(t, syncexec.RunDetachedStoreAccess(worker, time.Hour, func(ctx context.Context) error {
+		require.NoError(t, ctx.Err(), "the cancel does not cut the write")
+		<-ctx.Done()
+
+		return ctx.Err()
+	}), syncdomain.ErrStoreAccessTimedOut)
+	require.ErrorIs(t, syncexec.RunDetachedStoreAccess(worker, time.Hour, func(ctx context.Context) error {
+		return ctx.Err()
+	}), syncdomain.ErrStoreAccessTimedOut, "a later write has no bound of its own")
 }
 
-// The context a live completion is applied on outlives the run's cancel and
-// ends at the stop's deadline from it, with the store-timeout cause.
+// The context a completion is applied on has no deadline while the run goes on,
+// outlives the run's cancel, and ends at the stop's deadline from it, with the
+// store-timeout cause; the run's end ends it too.
 //
 // Validates: R-6.3.9
-func TestDetachedAtStopContext_EndsAtTheStopsDeadlineOnceTheRunEnded(t *testing.T) {
+func TestStoreContext_EndsAtTheStopsDeadlineOnceTheRunEnded(t *testing.T) {
 	t.Parallel()
 
-	run, cancelRun := context.WithCancel(t.Context())
-	defer cancelRun()
-	marked := syncexec.WithRunStop(run, func() time.Time { return time.Now().Add(workerTestCommitBound) }, syncfixture.TestLogger(t))
-	completionCtx, release := syncexec.DetachedAtStopContext(marked)
-	defer release()
+	ctx, cancelRun := context.WithCancel(t.Context())
+	run, end := syncexec.WithStoreContext(ctx, workerTestCommitBound, syncfixture.TestLogger(t))
+	defer end()
+	store := syncexec.StoreContext(run)
+	_, bounded := store.Deadline()
+	assert.False(t, bounded, "a live run's completion takes the time it needs")
+	assert.False(t, syncexec.RunHasEnded(store))
 
 	cancelRun()
-	require.NoError(t, completionCtx.Err(), "the cancel does not cut the completion")
-	assert.True(t, syncexec.RunHasEnded(completionCtx), "the completion knows its run stopped")
-	<-completionCtx.Done()
-	require.ErrorIs(t, context.Cause(completionCtx), syncdomain.ErrStoreAccessTimedOut)
+	require.NoError(t, store.Err(), "the cancel does not cut the completion")
+	assert.True(t, syncexec.RunHasEnded(store), "the completion knows its run stopped")
+	<-store.Done()
+	require.ErrorIs(t, context.Cause(store), syncdomain.ErrStoreAccessTimedOut)
+
+	over, endOver := syncexec.WithStoreContext(t.Context(), time.Hour, syncfixture.TestLogger(t))
+	endOver()
+	require.Error(t, syncexec.StoreContext(over).Err(), "nothing of a run is left once it is over")
 }
