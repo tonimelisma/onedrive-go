@@ -37,3 +37,26 @@ func TestContentFilterConfigFor_CarriesEveryFilterSetting(t *testing.T) {
 		CrossFilesystems: true,
 	}, got)
 }
+
+// Names are compared composed, so a list is read composed, however its letters were typed
+// or copied.
+//
+// Validates: R-2.4.1, R-2.13.1
+func TestContentFilterConfigFor_ReadsNamesInTheFormTheyAreComparedIn(t *testing.T) {
+	t.Parallel()
+
+	const composed, decomposed = "caf\u00e9", "cafe\u0301"
+	for name, filter := range map[string]config.DriveFilterConfig{
+		"ignored_dirs":          {IgnoredDirs: []string{"Work/" + decomposed}},
+		"ignored_paths, a name": {IgnoredPaths: []string{decomposed}},
+		"ignored_paths, a path": {IgnoredPaths: []string{"*/" + decomposed}},
+		"ignored_paths, a set":  {IgnoredPaths: []string{"caf[e\u0301]"}},
+	} {
+		got := syncdomain.NewContentFilter(contentFilterConfigFor(&filter))
+		assert.False(t, got.Visible("Work/"+composed, syncdomain.ItemTypeFolder), name)
+		assert.True(t, got.Visible("Work/cafe", syncdomain.ItemTypeFolder), name)
+	}
+
+	included := syncdomain.NewContentFilter(contentFilterConfigFor(&config.DriveFilterConfig{IncludedDirs: []string{decomposed}}))
+	assert.True(t, included.Visible(composed+"/a.txt", syncdomain.ItemTypeFile))
+}
