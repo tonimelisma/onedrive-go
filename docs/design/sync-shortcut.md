@@ -131,7 +131,8 @@ changed and nothing is undecided asks for none
 `TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan`).
 
 The decision says too which folder on OneDrive a containing folder here is
-(`syncedFolderAt`), when it is not where the store has it: a followed link has the
+(`syncedFolderAt`), when it is not where the store has it (`StandsAt`;
+`TestPlacement_TheFolderThatTookAPathIsTheOneAtIt`): a followed link has the
 identity of the folder it leads to, and by that alone the shortcut could go to the
 link's folder. The placement asks and does not match by itself.
 

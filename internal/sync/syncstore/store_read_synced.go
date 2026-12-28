@@ -39,6 +39,20 @@ const (
 	sqlSyncedAt = sqlFolder + `SELECT agreed_name, ` + sqlSyncedColumns + ` FROM synced_items
 		WHERE ` + sqlInFolder + ` AND agreed_name = ?`
 
+	// sqlStandsAt goes down in the same way through what stands here where it was synced, to
+	// the path or to a file.
+	sqlStandsAt = `WITH RECURSIVE way(name, depth) AS (SELECT value, key FROM json_each(?)),
+		stands(key, depth, path) AS (
+			SELECT 0, 0, ''
+			UNION ALL
+			SELECT i.key, w.depth + 1, CASE w.depth WHEN 0 THEN '' ELSE s.path || '/' END || w.name
+			FROM stands s CROSS JOIN way w ON w.depth = s.depth
+			CROSS JOIN items i ON i.agreed_parent = s.key AND i.agreed_name = w.name AND i.agreed = 1
+			WHERE i.l_presence = 1 AND i.l_aside = '' AND i.l_parent = i.agreed_parent AND i.l_name = i.agreed_name
+		)
+		SELECT path, ` + sqlSyncedColumns + ` FROM stands CROSS JOIN synced_items ON synced_items.key = stands.key
+		WHERE depth = (SELECT COUNT(*) FROM way) OR item_type = 'file'`
+
 	// sqlPathUp is the path of the item s, made from the item up: for a question that the
 	// items answer without a folder. It is NULL in a folder that nothing places.
 	sqlPathUp = `(
@@ -75,6 +89,19 @@ func (s *SyncStore) SyncedAt(ctx context.Context, path string) (*syncdomain.Sync
 	folder, name := splitPath(path)
 
 	return firstSynced(s.readInFolder(ctx, folder, sqlSyncedAt, name))
+}
+
+// StandsAt returns the synced item that stands here at path, or else the file at a folder above
+// it, below which nothing can be, nil when there is none: not one that was synced there and is
+// gone, or has another name, or is in such a folder. The items are written with a plan
+// and by its steps, so this is what the plan goes by, whatever a scan found since.
+func (s *SyncStore) StandsAt(ctx context.Context, path string) (*syncdomain.SyncedEntry, error) {
+	way, err := folderNames(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return firstSynced(s.readSynced(ctx, sqlStandsAt, way))
 }
 
 // SyncedByID returns the synced item that OneDrive calls itemID, nil when there is none.

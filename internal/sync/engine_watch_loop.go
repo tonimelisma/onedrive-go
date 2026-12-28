@@ -229,7 +229,7 @@ func (rt *engineFlow) runLiveStep(
 	default:
 	}
 
-	dispatchCh, next := rt.dispatchChannelForOutbox()
+	dispatchCh, next := rt.dispatchChannelForOutbox(ctx)
 	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() {
 		// Every queued action is held back by its drive's pace, yet nothing
 		// is in flight to finish and make room: the in-flight accounting is
@@ -372,7 +372,7 @@ func observerExitError(observerName string, err error) error {
 // may be dispatched now: an empty outbox, a draining or replanning runtime,
 // or no entry whose drive's pace has room (R-6.8.25; a completion wakes the
 // loop).
-func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int) {
+func (rt *engineFlow) dispatchChannelForOutbox(ctx context.Context) (chan<- *syncexec.StepWork, int) {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
 		return nil, -1
@@ -386,7 +386,7 @@ func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int
 		return nil, -1
 	}
 
-	next := rt.nextDispatchable(outbox)
+	next := rt.nextDispatchable(ctx, outbox)
 	if next < 0 {
 		return nil, -1
 	}
