@@ -189,29 +189,28 @@ func (s *shortcutRoots) confirmUnreportedShortcuts(
 // looks up, by binding.
 func unsureShortcuts(
 	topology *syncshortcut.ShortcutTopologyBatch, roots []syncshortcut.ShortcutRootRecord, mayBeDeletedToo bool,
-) map[string]syncshortcut.ShortcutBindingUpsert {
-	unsure := make(map[string]syncshortcut.ShortcutBindingUpsert)
-	for i := range topology.Deletes {
-		if fact, told := topology.UpsertOf(topology.Deletes[i].BindingItemID); told {
-			unsure[fact.BindingItemID] = fact
+) map[string]syncshortcut.ShortcutBinding {
+	unsure := make(map[string]syncshortcut.ShortcutBinding)
+	for binding, fact := range topology.Facts {
+		if fact.Deleted && fact.There != nil {
+			unsure[binding] = *fact.There
 		}
 	}
-	reported := syncshortcut.ShortcutTopologyReportedBindings(topology)
 	for i := range roots {
 		root := &roots[i]
 		if root.Removed() || isOfAnotherNamespace(root, topology) {
 			continue
 		}
-		fact, told := topology.UpsertOf(root.BindingItemID)
-		if !told {
-			fact = shortcutAsKnown(root)
-		}
-		_, isReported := reported[root.BindingItemID]
+		fact, isReported := topology.Facts[root.BindingItemID]
 		isOmitted := topology.Kind == syncshortcut.ShortcutTopologyObservationComplete && !isReported
-		isDeleted := slices.Contains(topology.Deletes, syncshortcut.ShortcutBindingDelete{BindingItemID: root.BindingItemID})
-		if isDeleted || mayBeDeletedToo || isOmitted {
-			unsure[root.BindingItemID] = fact
+		if !fact.Deleted && !mayBeDeletedToo && !isOmitted {
+			continue
 		}
+		if fact.There == nil {
+			known := shortcutAsKnown(root)
+			fact.There = &known
+		}
+		unsure[root.BindingItemID] = *fact.There
 	}
 
 	return unsure
@@ -242,7 +241,7 @@ func (s *shortcutRoots) deletesFolder(ctx context.Context, observed []syncdomain
 // confirmShortcut asks OneDrive for the shortcut that fact is the last word of, puts the
 // answer into topology and returns why there was none.
 func (s *shortcutRoots) confirmShortcut(
-	ctx context.Context, topology *syncshortcut.ShortcutTopologyBatch, fact syncshortcut.ShortcutBindingUpsert,
+	ctx context.Context, topology *syncshortcut.ShortcutTopologyBatch, fact syncshortcut.ShortcutBinding,
 	listed map[string]folderListing,
 ) error {
 	live, err := s.lookUpShortcut(ctx, &fact, listed)
@@ -254,13 +253,14 @@ func (s *shortcutRoots) confirmShortcut(
 		return err
 	case live == nil:
 		log.Debug("a shared-folder shortcut is gone from OneDrive")
-		topology.ConfirmDelete(fact.BindingItemID)
+		topology.ConfirmDeleted(fact.BindingItemID)
 	default:
 		log.Debug("a shared-folder shortcut that OneDrive did not report, or as deleted, is there")
 		fact.Online = live.at
 		fact.RemoteDriveID = cmp.Or(live.item.RemoteDriveID, fact.RemoteDriveID)
 		fact.RemoteItemID = cmp.Or(live.item.RemoteItemID, fact.RemoteItemID)
-		topology.AppendUpsert(fact)
+		fact.RemoteIsFolder = fact.RemoteIsFolder || live.item.RemoteIsFolder || live.item.IsFolder
+		topology.SayThere(fact)
 	}
 
 	return nil
@@ -281,7 +281,7 @@ type folderListing struct {
 // lookUpShortcut is the shortcut of fact on OneDrive, or nil when it is gone. listed
 // holds the folders that were listed before.
 func (s *shortcutRoots) lookUpShortcut(
-	ctx context.Context, fact *syncshortcut.ShortcutBindingUpsert, listed map[string]folderListing,
+	ctx context.Context, fact *syncshortcut.ShortcutBinding, listed map[string]folderListing,
 ) (*liveShortcut, error) {
 	folderID := cmp.Or(fact.Online.ParentItemID, syncexec.GraphRootID)
 	listing, known := listed[folderID]
@@ -335,8 +335,8 @@ func (s *shortcutRoots) placeOf(ctx context.Context, item *graph.Item, known syn
 }
 
 // shortcutAsKnown is the shortcut as its record has it.
-func shortcutAsKnown(root *syncshortcut.ShortcutRootRecord) syncshortcut.ShortcutBindingUpsert {
-	return syncshortcut.ShortcutBindingUpsert{
+func shortcutAsKnown(root *syncshortcut.ShortcutRootRecord) syncshortcut.ShortcutBinding {
+	return syncshortcut.ShortcutBinding{
 		BindingItemID:  root.BindingItemID,
 		Online:         root.Online,
 		RemoteDriveID:  root.RemoteDriveID.String(),

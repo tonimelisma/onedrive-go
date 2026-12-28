@@ -135,7 +135,7 @@ func (c *itemConverter) addShortcuts(topology *syncshortcut.ShortcutTopologyBatc
 // is as the known shortcut has it.
 func (c *itemConverter) addShortcut(topology *syncshortcut.ShortcutTopologyBatch, item *graph.Item) {
 	if item.IsDeleted {
-		topology.AppendDelete(syncshortcut.ShortcutBindingDelete{BindingItemID: item.ID})
+		topology.SayDeleted(item.ID)
 		c.logShortcut("deleted", item.ID, "")
 
 		return
@@ -159,22 +159,13 @@ func (c *itemConverter) addShortcut(topology *syncshortcut.ShortcutTopologyBatch
 
 		return
 	}
-	fact := syncshortcut.ShortcutBindingUpsert{
+	topology.SayThere(syncshortcut.ShortcutBinding{
 		BindingItemID: item.ID, Online: online,
 		RemoteDriveID:  cmp.Or(item.RemoteDriveID, binding.RemoteDriveID.String()),
 		RemoteItemID:   cmp.Or(item.RemoteItemID, binding.RemoteItemID),
 		RemoteIsFolder: item.RemoteIsFolder || item.IsFolder || binding.RemoteIsFolder,
-	}
-	if fact.RemoteDriveID != "" && fact.RemoteItemID != "" && fact.RemoteIsFolder {
-		topology.AppendUpsert(fact)
-		c.logShortcut("present", item.ID, online.Name)
-
-		return
-	}
-	topology.AppendUnavailable(syncshortcut.ShortcutBindingUnavailable{
-		ShortcutBindingUpsert: fact, Reason: "shortcut_binding_unavailable",
 	})
-	c.logShortcut("incomplete", item.ID, online.Name)
+	c.logShortcut("present", item.ID, online.Name)
 }
 
 func (c *itemConverter) logShortcut(state, itemID, name string) {

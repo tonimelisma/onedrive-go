@@ -18,34 +18,32 @@ const (
 	ShortcutTopologyObservationComplete    shortcutTopologyObservationKind = "complete"
 )
 
+// ShortcutTopologyBatch is what a look at OneDrive said of the shortcuts of a drive.
 type ShortcutTopologyBatch struct {
 	NamespaceID string
 	Kind        shortcutTopologyObservationKind
-	Upserts     []ShortcutBindingUpsert
-	Deletes     []ShortcutBindingDelete
-	Unavailable []ShortcutBindingUnavailable
-	// Unanswered is the shortcuts, by item ID, that OneDrive was asked for and gave no
-	// answer.
-	Unanswered []string
+	// Facts is what it said of each, by the shortcut's item ID.
+	Facts map[string]ShortcutFact
 }
 
-// ShortcutBindingUpsert is a shortcut as OneDrive has it.
-type ShortcutBindingUpsert struct {
+// ShortcutFact is what OneDrive said of one shortcut.
+type ShortcutFact struct {
+	// There is the shortcut as it was last said to be there, nil when nothing said so.
+	There *ShortcutBinding
+	// Deleted is that it was also said to be deleted. A change list can tell of an earlier
+	// delete last, so There stays until OneDrive was asked.
+	Deleted bool
+	// Unanswered is that OneDrive was asked for it and gave no answer.
+	Unanswered bool
+}
+
+// ShortcutBinding is a shortcut as OneDrive has it.
+type ShortcutBinding struct {
 	BindingItemID  string
 	Online         Place
 	RemoteDriveID  string
 	RemoteItemID   string
 	RemoteIsFolder bool
-}
-
-type ShortcutBindingDelete struct {
-	BindingItemID string
-}
-
-// ShortcutBindingUnavailable is a shortcut whose target cannot be used, and why.
-type ShortcutBindingUnavailable struct {
-	ShortcutBindingUpsert
-	Reason string
 }
 
 // ShortcutChildWorkSink takes over what is to be done for the shared folders now. It
@@ -227,134 +225,51 @@ func cloneShortcutChildRunCommands(commands []ShortcutChildRunCommand) []Shortcu
 }
 
 func shortcutChildRunCommandEqual(a *ShortcutChildRunCommand, b *ShortcutChildRunCommand) bool {
-	if shortcutChildRunCommandComparableFor(a) != shortcutChildRunCommandComparableFor(b) {
-		return false
-	}
-	return folderIdentitiesEqual(a.Engine.LocalRootIdentity, b.Engine.LocalRootIdentity) &&
-		slices.Equal(a.Engine.OtherFolders, b.Engine.OtherFolders) &&
-		syncdomain.ContentFilterConfigsEqual(a.Engine.ContentFilter, b.Engine.ContentFilter)
-}
-
-type shortcutChildRunCommandComparable struct {
-	ChildMountID  string
-	DisplayName   string
-	LocalRoot     string
-	RemoteDriveID string
-	RemoteItemID  string
-	Mode          ShortcutChildRunMode
-	AckRef        ShortcutChildAckRef
-}
-
-func shortcutChildRunCommandComparableFor(command *ShortcutChildRunCommand) shortcutChildRunCommandComparable {
-	return shortcutChildRunCommandComparable{
-		ChildMountID:  command.ChildMountID,
-		DisplayName:   command.DisplayName,
-		LocalRoot:     command.Engine.LocalRoot,
-		RemoteDriveID: command.Engine.RemoteDriveID,
-		RemoteItemID:  command.Engine.RemoteItemID,
-		Mode:          command.Mode,
-		AckRef:        command.AckRef,
-	}
+	return a.ChildMountID == b.ChildMountID &&
+		a.DisplayName == b.DisplayName &&
+		a.Mode == b.Mode &&
+		a.AckRef == b.AckRef &&
+		ShortcutChildEngineSpecsEqual(&a.Engine, &b.Engine)
 }
 
 func folderIdentitiesEqual(a, b *synctree.RootIdentity) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
-func (b *ShortcutTopologyBatch) hasFacts() bool {
-	return len(b.Upserts) > 0 || len(b.Deletes) > 0 || len(b.Unavailable) > 0 || len(b.Unanswered) > 0
-}
-
+// ShouldApply reports whether the batch says anything: a complete listing without a
+// shortcut says that there is none.
 func (b *ShortcutTopologyBatch) ShouldApply() bool {
-	return b.hasFacts() || b.Kind == ShortcutTopologyObservationComplete
+	return len(b.Facts) > 0 || b.Kind == ShortcutTopologyObservationComplete
 }
 
-func (b *ShortcutTopologyBatch) AppendUpsert(fact ShortcutBindingUpsert) {
-	if fact.BindingItemID == "" {
-		return
-	}
-	b.removeUnavailable(fact.BindingItemID)
-	b.removeDelete(fact.BindingItemID)
-	for i := range b.Upserts {
-		if b.Upserts[i].BindingItemID == fact.BindingItemID {
-			b.Upserts[i] = fact
-			return
-		}
-	}
-	b.Upserts = append(b.Upserts, fact)
+// SayThere records that the shortcut is there, whatever was said of it before.
+func (b *ShortcutTopologyBatch) SayThere(shortcut ShortcutBinding) {
+	b.say(shortcut.BindingItemID, ShortcutFact{There: &shortcut})
 }
 
-// UpsertOf is what the batch says of a shortcut that is there.
-func (b *ShortcutTopologyBatch) UpsertOf(bindingItemID string) (ShortcutBindingUpsert, bool) {
-	i := slices.IndexFunc(b.Upserts, func(fact ShortcutBindingUpsert) bool { return fact.BindingItemID == bindingItemID })
-	if i < 0 {
-		return ShortcutBindingUpsert{}, false
-	}
-
-	return b.Upserts[i], true
+// SayDeleted records that a change list tells of the shortcut as deleted.
+func (b *ShortcutTopologyBatch) SayDeleted(bindingItemID string) {
+	b.say(bindingItemID, ShortcutFact{There: b.Facts[bindingItemID].There, Deleted: true})
 }
 
-// ConfirmDelete records that the shortcut is gone, whatever else was said of it.
-func (b *ShortcutTopologyBatch) ConfirmDelete(bindingItemID string) {
-	b.removeUpsert(bindingItemID)
-	b.AppendDelete(ShortcutBindingDelete{BindingItemID: bindingItemID})
+// ConfirmDeleted records that OneDrive was asked and the shortcut is gone.
+func (b *ShortcutTopologyBatch) ConfirmDeleted(bindingItemID string) {
+	b.say(bindingItemID, ShortcutFact{Deleted: true})
 }
 
 // LeaveUnanswered has the batch say of the shortcut only that OneDrive gave no answer.
 func (b *ShortcutTopologyBatch) LeaveUnanswered(bindingItemID string) {
-	b.Unanswered = append(b.Unanswered, bindingItemID)
-	b.removeUpsert(bindingItemID)
-	b.removeDelete(bindingItemID)
-	b.removeUnavailable(bindingItemID)
+	b.say(bindingItemID, ShortcutFact{Unanswered: true})
 }
 
-// AppendDelete records that OneDrive told of the shortcut as deleted. A change list
-// can tell of an earlier delete last, so what it said before that stays until
-// OneDrive was asked (ConfirmDelete).
-func (b *ShortcutTopologyBatch) AppendDelete(fact ShortcutBindingDelete) {
-	if fact.BindingItemID == "" {
+func (b *ShortcutTopologyBatch) say(bindingItemID string, fact ShortcutFact) {
+	if bindingItemID == "" {
 		return
 	}
-	b.removeUnavailable(fact.BindingItemID)
-	if slices.ContainsFunc(b.Deletes, func(existing ShortcutBindingDelete) bool {
-		return existing.BindingItemID == fact.BindingItemID
-	}) {
-		return
+	if b.Facts == nil {
+		b.Facts = make(map[string]ShortcutFact)
 	}
-	b.Deletes = append(b.Deletes, fact)
-}
-
-func (b *ShortcutTopologyBatch) AppendUnavailable(fact ShortcutBindingUnavailable) {
-	if fact.BindingItemID == "" {
-		return
-	}
-	for i := range b.Unavailable {
-		if b.Unavailable[i].BindingItemID == fact.BindingItemID {
-			b.Unavailable[i] = fact
-			return
-		}
-	}
-	b.removeUpsert(fact.BindingItemID)
-	b.removeDelete(fact.BindingItemID)
-	b.Unavailable = append(b.Unavailable, fact)
-}
-
-func (b *ShortcutTopologyBatch) removeUpsert(bindingItemID string) {
-	b.Upserts = slices.DeleteFunc(b.Upserts, func(existing ShortcutBindingUpsert) bool {
-		return existing.BindingItemID == bindingItemID
-	})
-}
-
-func (b *ShortcutTopologyBatch) removeDelete(bindingItemID string) {
-	b.Deletes = slices.DeleteFunc(b.Deletes, func(existing ShortcutBindingDelete) bool {
-		return existing.BindingItemID == bindingItemID
-	})
-}
-
-func (b *ShortcutTopologyBatch) removeUnavailable(bindingItemID string) {
-	b.Unavailable = slices.DeleteFunc(b.Unavailable, func(existing ShortcutBindingUnavailable) bool {
-		return existing.BindingItemID == bindingItemID
-	})
+	b.Facts[bindingItemID] = fact
 }
 
 // ProtectedRootByBinding is each shortcut's shared folder: of several, the one it leads
