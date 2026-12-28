@@ -159,7 +159,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsUsesInjectedExecut
 		displayName: "Shortcut",
 	}}
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent-example-com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": &mockEngine{
 			ackCleanupFn: func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
 				acked = append(acked, "ack")
@@ -203,7 +203,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsAckFailureA
 		ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
 	}}
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent-example-com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": &mockEngine{
 			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				return errors.New("parent store temporarily unavailable")
 			},
@@ -284,7 +284,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailur
 		},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent-example-com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": &mockEngine{
 			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				return errors.New("parent store temporarily unavailable")
 			},
@@ -335,7 +335,7 @@ func TestRunOnce_CleansUpEachRemovedSharedFolderOnce(t *testing.T) {
 		if req.Mount.kind() != MountKindStandalone {
 			return &mockEngine{report: &syncengine.Report{}}, nil
 		}
-		publish := req.Mount.shortcutChildWorkSink()
+		publish := req.Mount.childWorkSink
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 				publish(processSnapshot(children...))

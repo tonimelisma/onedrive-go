@@ -48,18 +48,28 @@ type StandaloneMountSelection struct {
 	StartupResults []MountStartupResult
 }
 
-// mountSpec is the control plane's runtime unit. It is deliberately a
-// discriminated parent/child shape: common process fields live in the concrete
-// parent or child payload, and child-only lifecycle inputs cannot be attached
-// to a parent runtime mount.
+// mountSpec is the control plane's runtime unit: a drive, or a shared folder that a
+// drive asked to run.
 type mountSpec struct {
-	parent *parentMountRuntime
-	child  *childMountRuntime
+	mountSettings
+	contentFilter  syncdomain.ContentFilterConfig
+	selectionIndex int
+	paused         bool
+	// childWorkSink takes what a drive publishes of its shared folders, from the start
+	// of its runner on.
+	childWorkSink syncshortcut.ShortcutChildWorkSink
+	// command is what a shared folder's drive asked to run, nil for a drive.
+	command *syncshortcut.ShortcutChildRunCommand
 }
 
-type mountRuntimeCommon struct {
-	mountID                mountID
-	selectionIndex         int
+// mountSettings are the settings of a runner that are compared as they are: one of them
+// changed is another runner (mountSpecsEquivalentForWatchRestart).
+type mountSettings struct {
+	id mountID
+	// canonicalID is a drive's, zero for a shared folder; parentMountID is a shared
+	// folder's drive, empty for a drive.
+	canonicalID            driveid.CanonicalID
+	parentMountID          mountID
 	displayName            string
 	syncRoot               string
 	statePath              string
@@ -67,27 +77,11 @@ type mountRuntimeCommon struct {
 	remoteRootItemID       string
 	tokenOwnerCanonical    driveid.CanonicalID
 	accountEmail           string
-	paused                 bool
 	enableWebsocket        bool
 	remoteRootDeltaCapable bool
 	transferWorkers        int
 	checkWorkers           int
 	minFreeSpace           int64
-	contentFilter          syncdomain.ContentFilterConfig
-}
-
-type childMountRuntime struct {
-	common        mountRuntimeCommon
-	parentMountID mountID
-	mode          syncshortcut.ShortcutChildRunMode
-	ackRef        syncshortcut.ShortcutChildAckRef
-	engine        syncshortcut.ShortcutChildEngineSpec
-}
-
-type parentMountRuntime struct {
-	common        mountRuntimeCommon
-	canonicalID   driveid.CanonicalID
-	childWorkSink syncshortcut.ShortcutChildWorkSink
 }
 
 type runtimeWorkSet struct {
@@ -143,11 +137,11 @@ func buildRuntimeWorkForParents(
 	work := &runtimeWorkSet{Mounts: make([]*mountSpec, 0, len(parents)), Broken: make(map[mountID]error)}
 	for _, parent := range parents {
 		work.Mounts = append(work.Mounts, parent)
-		snapshot := snapshots[parent.id()]
+		snapshot := snapshots[parent.id]
 		children, err := buildChildMountSpecs(parent, snapshot.RunCommands, dataDir)
-		cleanups, cleanupErr := shortcutChildArtifactCleanups(parent.id(), snapshot.CleanupCommands)
+		cleanups, cleanupErr := shortcutChildArtifactCleanups(parent.id, snapshot.CleanupCommands)
 		if err = errors.Join(err, cleanupErr); err != nil {
-			work.Broken[parent.id()] = err
+			work.Broken[parent.id] = err
 			continue
 		}
 		work.Mounts = append(work.Mounts, children...)
@@ -169,7 +163,7 @@ func buildChildMountSpecs(
 		}
 		children = append(children, child)
 	}
-	slices.SortFunc(children, func(a, b *mountSpec) int { return cmp.Compare(a.id(), b.id()) })
+	slices.SortFunc(children, func(a, b *mountSpec) int { return cmp.Compare(a.id, b.id) })
 
 	return children, nil
 }
@@ -179,10 +173,10 @@ func buildStandaloneMountSpec(cfg *StandaloneMountConfig, dataDir string) (*moun
 		return nil, errors.New("standalone mount canonical ID is required")
 	}
 
-	return &mountSpec{parent: &parentMountRuntime{
-		common: mountRuntimeCommon{
-			mountID:                mountID(cfg.CanonicalID.String()),
-			selectionIndex:         cfg.SelectionIndex,
+	return &mountSpec{
+		mountSettings: mountSettings{
+			id:                     mountID(cfg.CanonicalID.String()),
+			canonicalID:            cfg.CanonicalID,
 			displayName:            cfg.DisplayName,
 			syncRoot:               cfg.SyncRoot,
 			statePath:              config.DriveStatePathForDataDir(dataDir, cfg.CanonicalID),
@@ -190,16 +184,16 @@ func buildStandaloneMountSpec(cfg *StandaloneMountConfig, dataDir string) (*moun
 			remoteRootItemID:       cfg.RemoteRootItemID,
 			tokenOwnerCanonical:    cfg.TokenOwnerCanonical,
 			accountEmail:           cfg.AccountEmail,
-			paused:                 cfg.Paused,
 			enableWebsocket:        cfg.EnableWebsocket,
 			remoteRootDeltaCapable: cfg.RemoteRootDeltaCapable,
 			transferWorkers:        cfg.TransferWorkers,
 			checkWorkers:           cfg.CheckWorkers,
 			minFreeSpace:           cfg.MinFreeSpaceBytes,
-			contentFilter:          syncdomain.CloneContentFilterConfig(cfg.ContentFilter),
 		},
-		canonicalID: cfg.CanonicalID,
-	}}, nil
+		contentFilter:  syncdomain.CloneContentFilterConfig(cfg.ContentFilter),
+		selectionIndex: cfg.SelectionIndex,
+		paused:         cfg.Paused,
+	}, nil
 }
 
 func buildChildMountFromCommand(
@@ -211,32 +205,20 @@ func buildChildMountFromCommand(
 	if err != nil {
 		return nil, err
 	}
-	tokenOwner := parent.tokenOwnerCanonical()
+	settings := parent.mountSettings
+	settings.id, settings.parentMountID, settings.canonicalID = mountID(childMountID), parent.id, driveid.CanonicalID{}
+	settings.displayName, settings.syncRoot = command.DisplayName, command.Engine.LocalRoot
+	settings.statePath = config.MountStatePathForDataDir(dataDir, childMountID)
+	settings.remoteDriveID, settings.remoteRootItemID = driveid.New(command.Engine.RemoteDriveID), command.Engine.RemoteItemID
+	settings.remoteRootDeltaCapable = config.RemoteRootDeltaCapableForTokenOwner(parent.tokenOwnerCanonical)
 
-	return &mountSpec{child: &childMountRuntime{
-		common: mountRuntimeCommon{
-			mountID:                mountID(childMountID),
-			selectionIndex:         parent.selectionIndex(),
-			displayName:            command.DisplayName,
-			syncRoot:               command.Engine.LocalRoot,
-			statePath:              config.MountStatePathForDataDir(dataDir, childMountID),
-			remoteDriveID:          driveid.New(command.Engine.RemoteDriveID),
-			remoteRootItemID:       command.Engine.RemoteItemID,
-			tokenOwnerCanonical:    tokenOwner,
-			accountEmail:           parent.accountEmail(),
-			paused:                 parent.paused(),
-			enableWebsocket:        parent.enableWebsocket(),
-			remoteRootDeltaCapable: config.RemoteRootDeltaCapableForTokenOwner(tokenOwner),
-			transferWorkers:        parent.transferWorkers(),
-			checkWorkers:           parent.checkWorkers(),
-			minFreeSpace:           parent.minFreeSpace(),
-			contentFilter:          syncdomain.CloneContentFilterConfig(command.Engine.ContentFilter),
-		},
-		parentMountID: parent.id(),
-		mode:          command.Mode,
-		ackRef:        command.AckRef,
-		engine:        command.Engine,
-	}}, nil
+	return &mountSpec{
+		mountSettings:  settings,
+		contentFilter:  command.Engine.ContentFilter,
+		selectionIndex: parent.selectionIndex,
+		paused:         parent.paused,
+		command:        command,
+	}, nil
 }
 
 func validateChildRunCommand(command *syncshortcut.ShortcutChildRunCommand) (string, error) {
@@ -249,132 +231,41 @@ func validateChildRunCommand(command *syncshortcut.ShortcutChildRunCommand) (str
 
 func (m *mountSpec) identity() MountIdentity {
 	return MountIdentity{
-		MountID:     m.id().String(),
+		MountID:     m.id.String(),
 		Kind:        m.kind(),
-		CanonicalID: m.parentCanonicalID(),
+		CanonicalID: m.canonicalID,
 	}
 }
-
-// common is the part a drive and a shared folder share, an empty one for a
-// mount that is neither.
-func (m *mountSpec) common() *mountRuntimeCommon {
-	switch {
-	case m.parent != nil:
-		return &m.parent.common
-	case m.child != nil:
-		return &m.child.common
-	default:
-		return &mountRuntimeCommon{}
-	}
-}
-
-func (m *mountSpec) id() mountID { return m.common().mountID }
 
 func (m *mountSpec) kind() MountKind {
-	switch {
-	case m.parent != nil:
-		return MountKindStandalone
-	case m.child != nil:
+	if m.command != nil {
 		return MountKindChild
-	default:
-		return ""
 	}
-}
 
-func (m *mountSpec) selectionIndex() int { return m.common().selectionIndex }
-
-func (m *mountSpec) displayName() string { return m.common().displayName }
-
-func (m *mountSpec) syncRoot() string { return m.common().syncRoot }
-
-func (m *mountSpec) statePath() string { return m.common().statePath }
-
-func (m *mountSpec) remoteDriveID() driveid.ID { return m.common().remoteDriveID }
-
-func (m *mountSpec) remoteRootItemID() string { return m.common().remoteRootItemID }
-
-func (m *mountSpec) tokenOwnerCanonical() driveid.CanonicalID { return m.common().tokenOwnerCanonical }
-
-func (m *mountSpec) accountEmail() string { return m.common().accountEmail }
-
-func (m *mountSpec) paused() bool { return m.common().paused }
-
-func (m *mountSpec) enableWebsocket() bool { return m.common().enableWebsocket }
-
-func (m *mountSpec) remoteRootDeltaCapable() bool { return m.common().remoteRootDeltaCapable }
-
-func (m *mountSpec) transferWorkers() int { return m.common().transferWorkers }
-
-func (m *mountSpec) checkWorkers() int { return m.common().checkWorkers }
-
-func (m *mountSpec) minFreeSpace() int64 { return m.common().minFreeSpace }
-
-func (m *mountSpec) contentFilter() syncdomain.ContentFilterConfig {
-	return syncdomain.CloneContentFilterConfig(m.common().contentFilter)
-}
-
-func (m *mountSpec) parentCanonicalID() driveid.CanonicalID {
-	if m.parent == nil {
-		return driveid.CanonicalID{}
-	}
-	return m.parent.canonicalID
-}
-
-func (m *mountSpec) shortcutChildWorkSink() syncshortcut.ShortcutChildWorkSink {
-	if m.parent == nil {
-		return nil
-	}
-	return m.parent.childWorkSink
-}
-
-func (m *mountSpec) childParentMountID() mountID {
-	if m.child == nil {
-		return ""
-	}
-	return m.child.parentMountID
+	return MountKindStandalone
 }
 
 func (m *mountSpec) isFinalDrainChild() bool {
-	return m.child != nil && m.child.mode == syncshortcut.ShortcutChildRunModeFinalDrain
-}
-
-func (m *mountSpec) shortcutChildAckRef() syncshortcut.ShortcutChildAckRef {
-	if m.child == nil {
-		return syncshortcut.ShortcutChildAckRef{}
-	}
-	return m.child.ackRef
-}
-
-func (m *mountSpec) shortcutChildRunCommand() *syncshortcut.ShortcutChildRunCommand {
-	if m.child == nil {
-		return nil
-	}
-	return &syncshortcut.ShortcutChildRunCommand{
-		ChildMountID: m.id().String(),
-		DisplayName:  m.displayName(),
-		Engine:       m.child.engine,
-		Mode:         m.child.mode,
-		AckRef:       m.child.ackRef,
-	}
+	return m.command != nil && m.command.Mode == syncshortcut.ShortcutChildRunModeFinalDrain
 }
 
 // label names the mount for people: its display name (the drive name, or the
 // shortcut name for a child), falling back to the stable identifier. Logs that
 // need the identifier itself carry mount_id separately.
 func (m *mountSpec) label() string {
-	if name := m.displayName(); name != "" {
+	if name := m.displayName; name != "" {
 		return name
 	}
 
-	return m.id().String()
+	return m.id.String()
 }
 
 func (m *mountSpec) syncSessionConfig() *driveops.MountSessionConfig {
 	return &driveops.MountSessionConfig{
-		Drive:               m.parentCanonicalID(),
-		TokenOwnerCanonical: m.tokenOwnerCanonical(),
-		DriveID:             m.remoteDriveID(),
-		RemoteRootItemID:    m.remoteRootItemID(),
-		AccountEmail:        m.accountEmail(),
+		Drive:               m.canonicalID,
+		TokenOwnerCanonical: m.tokenOwnerCanonical,
+		DriveID:             m.remoteDriveID,
+		RemoteRootItemID:    m.remoteRootItemID,
+		AccountEmail:        m.accountEmail,
 	}
 }

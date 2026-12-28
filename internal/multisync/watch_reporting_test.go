@@ -92,8 +92,7 @@ func TestReconcileWatchRunners_AnnouncesEachStartFailureOnceUntilItChanges(t *te
 	runners := make(map[mountID]*watchRunner)
 	childWork := newParentChildWorkSnapshots()
 	reconcile := func() {
-		require.NoError(t, orch.reconcileWatchRunners(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-			runners, make(chan watchRunnerEvent, 4), childWork))
+		require.NoError(t, orch.reconcileWatchRunners(t.Context(), testWatchRun(runners, make(chan watchRunnerEvent, 4), childWork)))
 	}
 	t.Cleanup(func() { stopTestRunners(t, runners) })
 
@@ -173,8 +172,7 @@ func newBackoffHarness(t *testing.T) *backoffHarness {
 
 func (h *backoffHarness) reconcile() {
 	h.t.Helper()
-	require.NoError(h.t, h.orch.reconcileWatchRunners(h.t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-		h.runners, h.events, h.childWork))
+	require.NoError(h.t, h.orch.reconcileWatchRunners(h.t.Context(), testWatchRun(h.runners, h.events, h.childWork)))
 }
 
 // exit makes the running runner fail with err right now. The event carries
@@ -185,9 +183,8 @@ func (h *backoffHarness) exit(err error) {
 	require.NotNil(h.t, wr)
 	wr.cancel()
 	synctest.ReceiveWithin(h.t, wr.done, "the canceled watch runner to return")
-	require.NoError(h.t, h.orch.handleWatchRunnerEvent(h.t.Context(),
-		watchRunnerEvent{mountID: h.id, generation: wr.generation, err: err},
-		syncdomain.SyncBidirectional, syncengine.WatchOptions{}, h.runners, h.events, h.childWork))
+	require.NoError(h.t, h.orch.handleWatchRunnerEvent(h.t.Context(), testWatchRun(h.runners, h.events, h.childWork),
+		watchRunnerEvent{mountID: h.id, generation: wr.generation, err: err}))
 }
 
 func (h *backoffHarness) stopWarnings() []string {
@@ -433,15 +430,8 @@ func TestHandleWatchRunnerEvent_IgnoresEventFromAlreadyStoppedRunner(t *testing.
 		return nil, assert.AnError
 	}
 
-	require.NoError(t, orch.handleWatchRunnerEvent(
-		t.Context(),
-		watchRunnerEvent{mountID: mountID(rd.CanonicalID.String()), err: fmt.Errorf("drain: %w", context.Canceled)},
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		make(map[mountID]*watchRunner),
-		make(chan watchRunnerEvent, 1),
-		newParentChildWorkSnapshots(),
-	))
+	require.NoError(t, orch.handleWatchRunnerEvent(t.Context(), testWatchRun(make(map[mountID]*watchRunner), make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots()),
+		watchRunnerEvent{mountID: mountID(rd.CanonicalID.String()), err: fmt.Errorf("drain: %w", context.Canceled)}))
 
 	assert.Empty(t, capture.AtLeast(slog.LevelWarn))
 }
@@ -484,7 +474,7 @@ func TestStartWatchRunner_CanceledFinalDrainSendsNoEvent(t *testing.T) {
 	}
 
 	events := make(chan watchRunnerEvent, 1)
-	wr, err := orch.startWatchRunner(t.Context(), childMount, 1, syncdomain.SyncBidirectional, syncengine.WatchOptions{}, events)
+	wr, err := orch.startWatchRunner(t.Context(), childMount, testWatchRun(nil, events, nil))
 	require.NoError(t, err)
 	synctest.ReceiveWithin(t, draining, "the final drain to start")
 	wr.cancel()
@@ -675,7 +665,7 @@ func newPanicIsolationEngines(siblingCanonicalID driveid.CanonicalID, firstRun f
 }
 
 func (e *panicIsolationEngines) factory(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-	if req.Mount.parentCanonicalID() == e.siblingCanonicalID {
+	if req.Mount.canonicalID == e.siblingCanonicalID {
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 				close(e.siblingStarted)
@@ -838,8 +828,7 @@ func TestHandleWatchRunnerEvent_AFinalDrainThatLeavesSomethingWaitsBeforeItRunsA
 		event := synctest.ReceiveWithin(t, h.events, "the final drain to end")
 		require.Equal(t, mountID(child.ChildMountID), event.mountID)
 		require.NoError(t, event.err)
-		require.NoError(t, h.orch.handleWatchRunnerEvent(t.Context(), event,
-			syncdomain.SyncBidirectional, syncengine.WatchOptions{}, h.runners, h.events, h.childWork))
+		require.NoError(t, h.orch.handleWatchRunnerEvent(t.Context(), testWatchRun(h.runners, h.events, h.childWork), event))
 	}
 
 	h.reconcile()

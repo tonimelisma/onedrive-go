@@ -46,8 +46,7 @@ func TestReconcileWatchRunners_ADriveWithABrokenSnapshotHoldsUpNoOther(t *testin
 	childWork := newParentChildWorkSnapshots()
 	events := make(chan watchRunnerEvent, 4)
 	reconcile := func() {
-		require.NoError(t, orch.reconcileWatchRunners(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-			runners, events, childWork))
+		require.NoError(t, orch.reconcileWatchRunners(t.Context(), testWatchRun(runners, events, childWork)))
 	}
 	childWork.receive(brokenID, processSnapshot(kept))
 	reconcile()
@@ -76,14 +75,14 @@ func TestReconcileWatchRunners_ADriveWithABrokenSnapshotHoldsUpNoOther(t *testin
 func TestHandleWatchRunnerEvent_ADriveThatExitsStopsItsSharedFoldersAndSaysWhy(t *testing.T) {
 	f := newStuckStopFixture(t, false)
 	f.orch.retireTimer = func(time.Duration) (<-chan time.Time, func()) { return make(chan time.Time), func() {} }
-	runners := map[mountID]*watchRunner{f.parent.id(): handMadeRunner(f.parent, true), f.child.id(): handMadeRunner(f.child, true)}
+	runners := map[mountID]*watchRunner{f.parent.id: handMadeRunner(f.parent, true), f.child.id: handMadeRunner(f.child, true)}
 
-	require.NoError(t, f.handle(t.Context(), runners, watchRunnerEvent{mountID: f.parent.id(), generation: 1, err: assert.AnError}))
+	require.NoError(t, f.handle(t.Context(), runners, watchRunnerEvent{mountID: f.parent.id, generation: 1, err: assert.AnError}))
 
 	assert.Empty(t, runners)
 	stopped := 0
 	for _, record := range f.capture.Records() {
-		if record.Attrs["mount_id"] == f.child.id().String() && record.Attrs["reason"] == stopReasonParent {
+		if record.Attrs["mount_id"] == f.child.id.String() && record.Attrs["reason"] == stopReasonParent {
 			stopped++
 		}
 	}
@@ -116,7 +115,7 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 	allAcknowledged := make(chan struct{})
 	acknowledged := 0 // the loop's goroutine alone counts
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		publish := req.Mount.shortcutChildWorkSink()
+		publish := req.Mount.childWorkSink
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 				publish(cleanupRequestSnapshot(commands...))
@@ -176,8 +175,7 @@ func TestReconcileWatchRunners_AFailedCleanupWarnsOncePerCause(t *testing.T) {
 	})
 	pass := func(cause error) int {
 		wrong = cause
-		require.NoError(t, orch.reconcileWatchRunners(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-			runners, make(chan watchRunnerEvent, 4), childWork))
+		require.NoError(t, orch.reconcileWatchRunners(t.Context(), testWatchRun(runners, make(chan watchRunnerEvent, 4), childWork)))
 		return len(warningsContaining(capture, "Couldn't clean up local state for removed shortcuts; will retry"))
 	}
 
@@ -217,7 +215,7 @@ func TestRunWatch_SyncsASharedFolderPublishedDuringACleanup(t *testing.T) {
 				return ctx.Err()
 			}}, nil
 		}
-		publish := req.Mount.shortcutChildWorkSink()
+		publish := req.Mount.childWorkSink
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 				publish(asked)

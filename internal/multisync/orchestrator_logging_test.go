@@ -176,7 +176,7 @@ func TestRunOnce_LogsEveryDrivesOutcome(t *testing.T) {
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		name := req.Mount.displayName()
+		name := req.Mount.displayName
 		if name == "refused" {
 			return nil, errors.New("its folder is missing")
 		}
@@ -274,7 +274,7 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 				namespaceID: parent,
 				ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
 				displayName: "Shortcut",
-			}}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}})
+			}}, map[mountID]shortcutChildAckHandle{parent: &mockEngine{ackCleanupFn: acknowledge}})
 			require.ErrorIs(t, err, tc.removeErr)
 
 			tc.want.level = slog.LevelDebug

@@ -76,7 +76,7 @@ func cleanUpAfterAnUnfinishedUpload(t *testing.T, isIn string, removed bool) {
 		AckRef: testShortcutChildAckRef(t, "binding-unfinished"),
 	}})
 	require.NoError(t, err)
-	ackers := map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{
+	ackers := map[mountID]shortcutChildAckHandle{parent: &mockEngine{
 		ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
 			return nil
 		},

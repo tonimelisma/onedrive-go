@@ -500,8 +500,8 @@ func TestBuildRuntimeMountSet_DoesNotLookIntoASharedFoldersFolder(t *testing.T) 
 
 	require.NoError(t, err)
 	require.Len(t, decisions.Mounts, 2)
-	assert.Equal(t, mountID(parent.CanonicalID.String()), decisions.Mounts[0].id())
-	assert.Equal(t, mountID(childID), decisions.Mounts[1].id())
+	assert.Equal(t, mountID(parent.CanonicalID.String()), decisions.Mounts[0].id)
+	assert.Equal(t, mountID(childID), decisions.Mounts[1].id)
 	assert.Empty(t, decisions.Skipped)
 }
 
@@ -597,7 +597,7 @@ func TestRunOnce_TwoMounts_OneFailsOneSucceeds(t *testing.T) {
 
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.syncRoot() == rd1.SyncRoot {
+		if req.Mount.syncRoot == rd1.SyncRoot {
 			return &mockEngine{err: errDelta}, nil
 		}
 
@@ -671,7 +671,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 				if !assert.NoError(t, os.RemoveAll(childRoot)) {
 					return assert.AnError
 				}
-				req.Mount.shortcutChildWorkSink()(cleanupRequestSnapshot(
+				req.Mount.childWorkSink(cleanupRequestSnapshot(
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: childID,
 						DisplayName:  filepath.Base(childRoot),
@@ -682,7 +682,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 			}
 			ackCleanupFn = func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
-				req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
+				req.Mount.childWorkSink(syncshortcut.ShortcutChildWorkSnapshot{})
 				return nil
 			}
 		}
@@ -691,14 +691,14 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 			ackCleanupFn: ackCleanupFn,
 			runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, opts syncengine.RunOptions) (*syncengine.Report, error) {
 				if req.Mount.kind() == MountKindStandalone {
-					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
+					if !assert.NotNil(t, req.Mount.childWorkSink) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(processSnapshot(child))
 				}
 				callsMu.Lock()
 				calls = append(calls, runCall{
-					mountID: req.Mount.id().String(),
+					mountID: req.Mount.id.String(),
 					mode:    mode,
 					opts:    opts,
 				})
@@ -798,13 +798,13 @@ func TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath(t *testing.T) {
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 				if req.Mount.kind() == MountKindStandalone {
-					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
+					if !assert.NotNil(t, req.Mount.childWorkSink) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(processSnapshot(child))
 				}
 				report := &syncengine.Report{Mode: mode}
-				if req.Mount.id().String() == childID {
+				if req.Mount.id.String() == childID {
 					report.Failed = 1
 					report.LastPassFailed = 1
 					report.Errors = []error{errors.New("upload blocked")}
@@ -840,10 +840,10 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 		assert.Equal(t, MountKindStandalone, req.Mount.kind())
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				if req.Mount.shortcutChildWorkSink() == nil {
+				if req.Mount.childWorkSink == nil {
 					return nil, errors.New("missing parent child work sink")
 				}
-				req.Mount.shortcutChildWorkSink()(cleanupRequestSnapshot(
+				req.Mount.childWorkSink(cleanupRequestSnapshot(
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: child.ChildMountID,
 						DisplayName:  child.DisplayName,
@@ -854,7 +854,7 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 			},
 			ackCleanupFn: func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
-				req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
+				req.Mount.childWorkSink(syncshortcut.ShortcutChildWorkSnapshot{})
 				return nil
 			},
 		}, nil
@@ -886,15 +886,15 @@ func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing
 		case MountKindStandalone:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if req.Mount.shortcutChildWorkSink() == nil {
+					if req.Mount.childWorkSink == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(runnableChild))
+					req.Mount.childWorkSink(processSnapshot(runnableChild))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
 		case MountKindChild:
-			assert.Equal(t, childID, req.Mount.id().String())
+			assert.Equal(t, childID, req.Mount.id.String())
 			childRan.Store(true)
 			return &mockEngine{report: &syncengine.Report{Mode: syncdomain.SyncBidirectional, Downloads: 1}}, nil
 		default:
@@ -940,16 +940,16 @@ func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) 
 		case MountKindStandalone:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
+					if !assert.NotNil(t, req.Mount.childWorkSink) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
-					req.Mount.shortcutChildWorkSink()(processSnapshot(runnableChild))
+					req.Mount.childWorkSink(syncshortcut.ShortcutChildWorkSnapshot{})
+					req.Mount.childWorkSink(processSnapshot(runnableChild))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
 		case MountKindChild:
-			assert.Equal(t, childID, req.Mount.id().String())
+			assert.Equal(t, childID, req.Mount.id.String())
 			childRan.Store(true)
 			return &mockEngine{report: &syncengine.Report{Mode: syncdomain.SyncBidirectional, Downloads: 1}}, nil
 		default:
@@ -1008,7 +1008,7 @@ func TestRunOnce_PanicRecovery(t *testing.T) {
 
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.syncRoot() == rd1.SyncRoot {
+		if req.Mount.syncRoot == rd1.SyncRoot {
 			return &mockEngine{shouldPanic: true}, nil
 		}
 
@@ -1071,7 +1071,7 @@ func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
 	_, err = work[0].work.fn(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, captured)
-	assert.True(t, captured.Mount.enableWebsocket())
+	assert.True(t, captured.Mount.enableWebsocket)
 	assert.NotNil(t, captured.Session)
 	assert.NotNil(t, captured.Session.Meta)
 }
@@ -1108,14 +1108,14 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 	mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{rd}, t.TempDir())
 	require.NoError(t, err)
 
-	wr, err := orch.startWatchRunner(ctx, mounts[0], 1, syncdomain.SyncDownloadOnly, syncengine.WatchOptions{}, nil)
+	wr, err := orch.startWatchRunner(ctx, mounts[0], &watchRun{mode: syncdomain.SyncDownloadOnly})
 	require.NoError(t, err)
 	require.NotNil(t, captured)
-	assert.True(t, captured.Mount.enableWebsocket())
+	assert.True(t, captured.Mount.enableWebsocket)
 	assert.NotNil(t, captured.Session)
 	assert.NotNil(t, captured.Session.Meta)
-	assert.Equal(t, rd.RemoteRootItemID, captured.Mount.remoteRootItemID())
-	assert.Equal(t, testAccountEmail, captured.Mount.accountEmail())
+	assert.Equal(t, rd.RemoteRootItemID, captured.Mount.remoteRootItemID)
+	assert.Equal(t, testAccountEmail, captured.Mount.accountEmail)
 
 	synctest.ReceiveWithin(t, started, "the watch runner to start")
 
@@ -1166,7 +1166,7 @@ func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testi
 				return &mockEngine{}, nil
 			}
 
-			wr, startErr := orch.startWatchRunner(t.Context(), mounts[0], 1, syncdomain.SyncDownloadOnly, syncengine.WatchOptions{}, nil)
+			wr, startErr := orch.startWatchRunner(t.Context(), mounts[0], &watchRun{mode: syncdomain.SyncDownloadOnly})
 
 			require.ErrorContains(t, startErr, tc.wantErr)
 			assert.Nil(t, wr)
@@ -1192,7 +1192,7 @@ func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testin
 	require.NoError(t, err)
 	var childMount *mountSpec
 	for i := range decisions.Mounts {
-		if decisions.Mounts[i].id().String() == childID {
+		if decisions.Mounts[i].id.String() == childID {
 			childMount = decisions.Mounts[i]
 			break
 		}
@@ -1220,14 +1220,7 @@ func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testin
 	}
 
 	runnerEvents := make(chan watchRunnerEvent, 1)
-	wr, err := orch.startWatchRunner(
-		t.Context(),
-		childMount,
-		1,
-		syncdomain.SyncDownloadOnly,
-		syncengine.WatchOptions{},
-		runnerEvents,
-	)
+	wr, err := orch.startWatchRunner(t.Context(), childMount, &watchRun{mode: syncdomain.SyncDownloadOnly, events: runnerEvents})
 	require.NoError(t, err)
 	defer func() {
 		require.NoError(t, wr.engine.Close(t.Context()))
@@ -1267,10 +1260,10 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 	require.Empty(t, decisions.Broken)
 	var parentMount, childMount *mountSpec
 	for i := range decisions.Mounts {
-		if decisions.Mounts[i].id().String() == parent.CanonicalID.String() {
+		if decisions.Mounts[i].id.String() == parent.CanonicalID.String() {
 			parentMount = decisions.Mounts[i]
 		}
-		if decisions.Mounts[i].id().String() == childID {
+		if decisions.Mounts[i].id.String() == childID {
 			childMount = decisions.Mounts[i]
 		}
 	}
@@ -1285,7 +1278,7 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 		},
 	}
 	runners := map[mountID]*watchRunner{
-		parentMount.id(): {
+		parentMount.id: {
 			mount:  parentMount,
 			engine: parentEngine,
 		},
@@ -1294,11 +1287,11 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 		mount: childMount,
 	}
 
-	err = orch.handleFinalDrainWatchRunnerEvent(t.Context(), runners, wr, watchRunnerEvent{
-		mountID: childMount.id(),
+	err = orch.handleFinalDrainWatchRunnerEvent(t.Context(), testWatchRun(runners, nil, childWork), wr, watchRunnerEvent{
+		mountID: childMount.id,
 		report:  &syncengine.Report{},
 		err:     fmt.Errorf("opening child root: %w", syncdomain.ErrMountRootUnavailable),
-	}, childWork)
+	})
 
 	require.ErrorIs(t, err, errFinalDrainKept)
 	assert.Equal(t, 0, ackCount)
@@ -1336,13 +1329,13 @@ func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *tes
 	require.NoError(t, err)
 	decisions := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
 	require.Empty(t, decisions.Broken)
-	at := slices.IndexFunc(decisions.Mounts, func(mount *mountSpec) bool { return mount.id().String() == ended.ChildMountID })
+	at := slices.IndexFunc(decisions.Mounts, func(mount *mountSpec) bool { return mount.id.String() == ended.ChildMountID })
 	require.NotEqual(t, -1, at)
 
-	err = orch.handleFinalDrainWatchRunnerEvent(t.Context(), nil, &watchRunner{mount: decisions.Mounts[at]}, watchRunnerEvent{
+	err = orch.handleFinalDrainWatchRunnerEvent(t.Context(), testWatchRun(nil, nil, childWork), &watchRunner{mount: decisions.Mounts[at]}, watchRunnerEvent{
 		mountID: mountID(ended.ChildMountID),
 		err:     errors.New("sync did not finish"),
-	}, childWork)
+	})
 
 	require.ErrorIs(t, err, errFinalDrainKept)
 	notices := keptDrainNotices(capture)
@@ -1402,7 +1395,7 @@ func TestRunOnce_EngineFactoryError_IsolatesAffectedMount(t *testing.T) {
 
 	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.syncRoot() == rd1.SyncRoot {
+		if req.Mount.syncRoot == rd1.SyncRoot {
 			return nil, errors.New("open sync store: corrupted database")
 		}
 
@@ -1465,14 +1458,14 @@ func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testi
 					if !assert.False(t, startup.Swap(true), "parent child work sink published more than once") {
 						return nil, assert.AnError
 					}
-					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
+					if !assert.NotNil(t, req.Mount.childWorkSink) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(
+					req.Mount.childWorkSink(processSnapshot(
 						child,
 					))
 					runMountsMu.Lock()
-					runMounts = append(runMounts, req.Mount.id())
+					runMounts = append(runMounts, req.Mount.id)
 					runMountsMu.Unlock()
 					parentRan.Store(true)
 					return &syncengine.Report{}, nil
@@ -1484,7 +1477,7 @@ func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testi
 			return nil, assert.AnError
 		}
 		runMountsMu.Lock()
-		runMounts = append(runMounts, req.Mount.id())
+		runMounts = append(runMounts, req.Mount.id)
 		runMountsMu.Unlock()
 		return &mockEngine{report: &syncengine.Report{}}, nil
 	}
@@ -1521,14 +1514,14 @@ func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T)
 	var parentBDone atomic.Bool
 	var childStartedOnce sync.Once
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.id().String() {
+		switch req.Mount.id.String() {
 		case parentA.CanonicalID.String():
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if req.Mount.shortcutChildWorkSink() == nil {
+					if req.Mount.childWorkSink == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(processSnapshot(child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
@@ -1554,7 +1547,7 @@ func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T)
 				},
 			}, nil
 		default:
-			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id())
+			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id)
 		}
 	}
 
@@ -1587,14 +1580,14 @@ func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T
 	var parentReturned atomic.Bool
 	var childStartedOnce sync.Once
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.id().String() {
+		switch req.Mount.id.String() {
 		case parent.CanonicalID.String():
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if req.Mount.shortcutChildWorkSink() == nil {
+					if req.Mount.childWorkSink == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(processSnapshot(child))
 					select {
 					case <-releaseParent:
 					case <-ctx.Done():
@@ -1613,7 +1606,7 @@ func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T
 				},
 			}, nil
 		default:
-			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id())
+			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id)
 		}
 	}
 
@@ -1647,15 +1640,15 @@ func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
 	childStarted := make(chan struct{})
 	var childStartedOnce sync.Once
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.id().String() {
+		switch req.Mount.id.String() {
 		case parent.CanonicalID.String():
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if req.Mount.shortcutChildWorkSink() == nil {
+					if req.Mount.childWorkSink == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(syncshortcut.ShortcutChildWorkSnapshot{})
+					req.Mount.childWorkSink(processSnapshot(child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
@@ -1667,7 +1660,7 @@ func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
 				},
 			}, nil
 		default:
-			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id())
+			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id)
 		}
 	}
 
@@ -1703,14 +1696,14 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 	var childCompletedOnce sync.Once
 	var ackedOnce sync.Once
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		switch req.Mount.id().String() {
+		switch req.Mount.id.String() {
 		case parent.CanonicalID.String():
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					if req.Mount.shortcutChildWorkSink() == nil {
+					if req.Mount.childWorkSink == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+					req.Mount.childWorkSink(processSnapshot(child))
 					select {
 					case <-releaseParent:
 					case <-ctx.Done():
@@ -1731,7 +1724,7 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 				},
 			}, nil
 		default:
-			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id())
+			return nil, fmt.Errorf("unexpected mount %s", req.Mount.id)
 		}
 	}
 
@@ -1777,7 +1770,7 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 	var childCompletedOnce sync.Once
 	var ackedOnce sync.Once
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if !assert.Equal(t, childID, req.Mount.id().String()) {
+		if !assert.Equal(t, childID, req.Mount.id.String()) {
 			return nil, assert.AnError
 		}
 		return &mockEngine{
@@ -1792,7 +1785,7 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 	coordinator.registerParents([]indexedMountWork{{
 		work: mountWork{
 			mount: parentMounts[0],
-			parentAck: mockShortcutChildAckHandle{
+			engine: &mockEngine{
 				ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
 					ackedOnce.Do(func() { close(acked) })
 					return nil
@@ -1846,10 +1839,10 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 			return &mockEngine{
 				runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 					startup = true
-					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
+					if !assert.NotNil(t, req.Mount.childWorkSink) {
 						return assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(
+					req.Mount.childWorkSink(processSnapshot(
 						child,
 					))
 					<-ctx.Done()
@@ -1860,7 +1853,7 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 			if !assert.True(t, startup, "child engine started before parent snapshot") {
 				return nil, assert.AnError
 			}
-			assert.Equal(t, mountID(childID), req.Mount.id())
+			assert.Equal(t, mountID(childID), req.Mount.id)
 			return &mockEngine{
 				runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 					close(childStarted)
@@ -1944,7 +1937,7 @@ func newLiveParentSnapshotWatchHarness(
 		case MountKindStandalone:
 			return harness.parentSnapshotEngine(t, req.Mount, firstSnapshot, secondSnapshot), nil
 		case MountKindChild:
-			return harness.childSnapshotEngine(t, req.Mount.id().String(), firstChildID, secondChildID, &firstStartedOnce, &secondStartedOnce), nil
+			return harness.childSnapshotEngine(t, req.Mount.id.String(), firstChildID, secondChildID, &firstStartedOnce, &secondStartedOnce), nil
 		default:
 			assert.Fail(t, "unexpected mount kind")
 		}
@@ -1969,16 +1962,16 @@ func (h *liveParentSnapshotWatchHarness) parentSnapshotEngine(
 			if h.parentRunCount.Add(1) == 1 {
 				close(h.parentStarted)
 			}
-			if !assert.NotNil(t, mount.shortcutChildWorkSink()) {
+			if !assert.NotNil(t, mount.childWorkSink) {
 				return assert.AnError
 			}
-			mount.shortcutChildWorkSink()(first)
+			mount.childWorkSink(first)
 			select {
 			case <-h.firstStarted:
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-			mount.shortcutChildWorkSink()(second)
+			mount.childWorkSink(second)
 			<-h.parentRelease
 			return nil
 		},
@@ -2070,7 +2063,7 @@ func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 		if mount.kind() != MountKindChild {
 			continue
 		}
-		switch mount.id().String() {
+		switch mount.id.String() {
 		case firstOld.ChildMountID:
 			firstOldMount = mount
 		case secondChild.ChildMountID:
@@ -2083,11 +2076,11 @@ func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	events := make([]string, 0)
 	firstDone := make(chan struct{})
 	secondDone := make(chan struct{})
-	firstParentID := parentMounts[0].id()
+	firstParentID := parentMounts[0].id
 	runners := map[mountID]*watchRunner{
-		firstParentID:        handMadeRunner(parentMounts[0], false),
-		parentMounts[1].id(): handMadeRunner(parentMounts[1], false),
-		firstOldMount.id(): {
+		firstParentID:      handMadeRunner(parentMounts[0], false),
+		parentMounts[1].id: handMadeRunner(parentMounts[1], false),
+		firstOldMount.id: {
 			mount:  firstOldMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -2096,7 +2089,7 @@ func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 			},
 			done: firstDone,
 		},
-		secondChildMount.id(): {
+		secondChildMount.id: {
 			mount:  secondChildMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -2113,23 +2106,16 @@ func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// The reconcile below calls this on the test's goroutine.
 		require.Equal(t, MountKindChild, req.Mount.kind())
-		assert.Equal(t, firstNew.ChildMountID, req.Mount.id().String())
+		assert.Equal(t, firstNew.ChildMountID, req.Mount.id.String())
 		events = append(events, "start-first")
 		return &mockEngine{}, nil
 	}
 
-	require.NoError(t, orch.reconcileWatchRunners(
-		t.Context(),
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		runners,
-		nil,
-		childWork,
-	))
+	require.NoError(t, orch.reconcileWatchRunners(t.Context(), testWatchRun(runners, nil, childWork)))
 
 	assert.Equal(t, []string{"stop-first", "start-first"}, events)
-	assert.Contains(t, runners, secondChildMount.id())
-	assert.NotContains(t, runners, firstOldMount.id())
+	assert.Contains(t, runners, secondChildMount.id)
+	assert.NotContains(t, runners, firstOldMount.id)
 	assert.Contains(t, runners, mountID(firstNew.ChildMountID))
 }
 
@@ -2170,8 +2156,8 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	events := make([]string, 0)
 	oldDone := make(chan struct{})
 	runners := map[mountID]*watchRunner{
-		parentMounts[0].id(): handMadeRunner(parentMounts[0], true), // no shared folder syncs without its drive
-		oldChildMount.id(): {
+		parentMounts[0].id: handMadeRunner(parentMounts[0], true), // no shared folder syncs without its drive
+		oldChildMount.id: {
 			mount:  oldChildMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -2193,15 +2179,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	stopped, started, startResults, err := orch.applyWatchMountSet(
-		ctx,
-		runners,
-		newDecisions,
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		nil,
-		newParentChildWorkSnapshots(),
-	)
+	stopped, started, startResults, err := orch.applyWatchMountSet(ctx, testWatchRun(runners, nil, newParentChildWorkSnapshots()), newDecisions)
 	require.NoError(t, err)
 
 	assert.Empty(t, summarizeStartupResults(startResults).SkippedResults())
@@ -2253,7 +2231,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 	parentDone := make(chan struct{})
 	childDone := make(chan struct{})
 	runners := map[mountID]*watchRunner{
-		parentMount.id(): {
+		parentMount.id: {
 			mount:  parentMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -2262,7 +2240,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 			},
 			done: parentDone,
 		},
-		childMount.id(): {
+		childMount.id: {
 			mount:  childMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -2286,23 +2264,15 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	stopped, started, startResults, err := orch.applyWatchMountSet(
-		ctx,
-		runners,
-		nextDecisions,
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		nil,
-		childWork,
-	)
+	stopped, started, startResults, err := orch.applyWatchMountSet(ctx, testWatchRun(runners, nil, childWork), nextDecisions)
 	require.NoError(t, err)
 
 	assert.Empty(t, summarizeStartupResults(startResults).SkippedResults())
 	assert.Equal(t, 2, stopped)
 	assert.Equal(t, 1, started)
 	assert.Equal(t, []string{"stop-child", "stop-parent", "start-parent"}, events)
-	assert.NotContains(t, runners, childMount.id())
-	assert.Empty(t, childWork.latestFor(parentMount.id()).RunCommands)
+	assert.NotContains(t, runners, childMount.id)
+	assert.Empty(t, childWork.latestFor(parentMount.id).RunCommands)
 
 	cancel()
 	for id, runner := range runners {
@@ -2348,13 +2318,13 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 	childDone := make(chan struct{})
 	childCanceled := false
 	runners := map[mountID]*watchRunner{
-		parentMount.id(): {
+		parentMount.id: {
 			mount:  parentMount,
 			engine: &mockEngine{},
 			cancel: func() {},
 			done:   parentRunnerDone,
 		},
-		childMount.id(): {
+		childMount.id: {
 			mount:  childMount,
 			engine: &mockEngine{},
 			cancel: func() {
@@ -2369,7 +2339,7 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// The event handling below calls this on the test's goroutine.
 		require.Equal(t, MountKindStandalone, req.Mount.kind())
-		restarted = append(restarted, req.Mount.id())
+		restarted = append(restarted, req.Mount.id)
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
 				<-ctx.Done()
@@ -2380,28 +2350,19 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	require.NoError(t, orch.handleWatchRunnerEvent(
-		ctx,
-		watchRunnerEvent{mountID: parentMount.id(), err: errors.New("parent stopped")},
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		runners,
-		make(chan watchRunnerEvent, 4),
-		childWork,
-	))
+	require.NoError(t, orch.handleWatchRunnerEvent(ctx, testWatchRun(runners, make(chan watchRunnerEvent, 4), childWork),
+		watchRunnerEvent{mountID: parentMount.id, err: errors.New("parent stopped")}))
 
 	require.True(t, childCanceled)
-	assert.NotContains(t, runners, childMount.id())
-	assert.Empty(t, childWork.latestFor(parentMount.id()).RunCommands)
+	assert.NotContains(t, runners, childMount.id)
+	assert.Empty(t, childWork.latestFor(parentMount.id).RunCommands)
 	// A failed runner restarts after its backoff, not in the same pass.
 	assert.Empty(t, restarted)
-	assert.NotContains(t, runners, parentMount.id())
+	assert.NotContains(t, runners, parentMount.id)
 
 	clock.advance(runnerRestartBaseDelay)
-	require.NoError(t, orch.reconcileWatchRunners(
-		ctx, syncdomain.SyncBidirectional, syncengine.WatchOptions{}, runners, make(chan watchRunnerEvent, 4), childWork,
-	))
-	assert.Equal(t, []mountID{parentMount.id()}, restarted)
+	require.NoError(t, orch.reconcileWatchRunners(ctx, testWatchRun(runners, make(chan watchRunnerEvent, 4), childWork)))
+	assert.Equal(t, []mountID{parentMount.id}, restarted)
 
 	cancel()
 	for id, runner := range runners {
@@ -2568,6 +2529,13 @@ func TestRunWatch_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 	releaseSocket()
 }
 
+// testWatchRun is a watch in both directions over these runners.
+func testWatchRun(
+	runners map[mountID]*watchRunner, events chan watchRunnerEvent, childWork *parentChildWorkSnapshots,
+) *watchRun {
+	return &watchRun{mode: syncdomain.SyncBidirectional, runners: runners, events: events, childWork: childWork}
+}
+
 // --- mockEngine ---
 
 // mockEngine implements engineRunner for unit tests.
@@ -2625,39 +2593,24 @@ func (m *mockEngine) Close(ctx context.Context) error {
 	return nil
 }
 
-func (m *mockEngine) ShortcutChildAckHandle() shortcutChildAckHandle {
-	if m.ackDrainFn == nil && m.ackCleanupFn == nil {
-		return nil
-	}
-	return mockShortcutChildAckHandle{
-		ackDrainFn:   m.ackDrainFn,
-		ackCleanupFn: m.ackCleanupFn,
-	}
-}
-
-type mockShortcutChildAckHandle struct {
-	ackDrainFn   func(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error
-	ackCleanupFn func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error
-}
-
-func (h mockShortcutChildAckHandle) AcknowledgeChildFinalDrain(
+func (m *mockEngine) AcknowledgeChildFinalDrain(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildDrainAck,
 ) error {
-	if h.ackDrainFn == nil {
+	if m.ackDrainFn == nil {
 		return nil
 	}
-	return h.ackDrainFn(ctx, ack)
+	return m.ackDrainFn(ctx, ack)
 }
 
-func (h mockShortcutChildAckHandle) AcknowledgeChildArtifactCleanup(
+func (m *mockEngine) AcknowledgeChildArtifactCleanup(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
 ) error {
-	if h.ackCleanupFn == nil {
+	if m.ackCleanupFn == nil {
 		return nil
 	}
-	return h.ackCleanupFn(ctx, ack)
+	return m.ackCleanupFn(ctx, ack)
 }
 
 // --- RunWatch ---
@@ -2743,7 +2696,7 @@ func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts
 
 	watchStarted := make(chan struct{})
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		if req.Mount.parentCanonicalID() == rd2.CanonicalID {
+		if req.Mount.canonicalID == rd2.CanonicalID {
 			return nil, &syncstore.StateStoreIncompatibleError{Reason: syncstore.StateStoreIncompatibleReasonIncompatibleSchema}
 		}
 
@@ -3204,7 +3157,7 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 	stopped := make(map[string]int)
 
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
-		mountID := string(req.Mount.id())
+		mountID := string(req.Mount.id)
 		mu.Lock()
 		made[mountID]++
 		mu.Unlock()
@@ -3624,7 +3577,7 @@ func TestRunOnce_DriveWhoseSharedFoldersCannotBeSetUpIsOneSelectedDrive(t *testi
 		}
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				req.Mount.shortcutChildWorkSink()(processSnapshot(child))
+				req.Mount.childWorkSink(processSnapshot(child))
 				return &syncengine.Report{}, nil
 			},
 		}, nil

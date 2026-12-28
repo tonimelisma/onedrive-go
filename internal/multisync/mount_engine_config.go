@@ -14,33 +14,33 @@ import (
 // synthesized by multisync.
 func engineMountConfigForMount(mount *mountSpec, dataDir string) (*syncengine.EngineMountConfig, error) {
 	cfg := &syncengine.EngineMountConfig{
-		MountID:                mount.id().String(),
-		DBPath:                 mount.statePath(),
-		SyncRoot:               mount.syncRoot(),
+		MountID:                mount.id.String(),
+		DBPath:                 mount.statePath,
+		SyncRoot:               mount.syncRoot,
 		DataDir:                dataDir,
-		DriveID:                mount.remoteDriveID(),
-		DriveType:              mount.parentCanonicalID().DriveType(),
-		AccountEmail:           mount.accountEmail(),
-		AccountCanonicalID:     mount.tokenOwnerCanonical(),
-		RemoteRootItemID:       mount.remoteRootItemID(),
-		RemoteRootDeltaCapable: mount.remoteRootDeltaCapable(),
-		EnableWebsocket:        mount.enableWebsocket(),
+		DriveID:                mount.remoteDriveID,
+		DriveType:              mount.canonicalID.DriveType(),
+		AccountEmail:           mount.accountEmail,
+		AccountCanonicalID:     mount.tokenOwnerCanonical,
+		RemoteRootItemID:       mount.remoteRootItemID,
+		RemoteRootDeltaCapable: mount.remoteRootDeltaCapable,
+		EnableWebsocket:        mount.enableWebsocket,
 		LocalRules: syncdomain.LocalObservationRules{
-			RejectSharePointRootForms: mount.parentCanonicalID().IsSharePoint(),
+			RejectSharePointRootForms: mount.canonicalID.IsSharePoint(),
 			// Whose sign-in the mount uses decides: a personal account's
 			// shared folders are on personal drives too.
-			PersonalNameRules: mount.tokenOwnerCanonical().IsPersonal(),
+			PersonalNameRules: mount.tokenOwnerCanonical.IsPersonal(),
 		},
-		ShortcutNamespaceID:   mount.id().String(),
-		ShortcutChildWorkSink: mount.shortcutChildWorkSink(),
-		TransferWorkers:       mount.transferWorkers(),
-		CheckWorkers:          mount.checkWorkers(),
-		MinFreeSpace:          mount.minFreeSpace(),
-		ContentFilter:         mount.contentFilter(),
+		ShortcutNamespaceID:   mount.id.String(),
+		ShortcutChildWorkSink: mount.childWorkSink,
+		TransferWorkers:       mount.transferWorkers,
+		CheckWorkers:          mount.checkWorkers,
+		MinFreeSpace:          mount.minFreeSpace,
+		ContentFilter:         mount.contentFilter,
 	}
 	if mount.kind() == MountKindChild {
 		if err := syncengine.ApplyShortcutChildRunCommandToEngineMountConfig(
-			mount.shortcutChildRunCommand(),
+			mount.command,
 			cfg,
 		); err != nil {
 			return nil, fmt.Errorf("apply shortcut settings: %w", err)

@@ -87,7 +87,7 @@ func (o *Orchestrator) emitWatchDrives(event *WatchLifecycleEvent, runners map[m
 	reports := o.watchReports()
 	for _, wr := range runners {
 		if wr.mount.kind() == MountKindStandalone {
-			event.SyncRoots = append(event.SyncRoots, wr.mount.syncRoot())
+			event.SyncRoots = append(event.SyncRoots, wr.mount.syncRoot)
 		}
 	}
 	slices.Sort(event.SyncRoots)
