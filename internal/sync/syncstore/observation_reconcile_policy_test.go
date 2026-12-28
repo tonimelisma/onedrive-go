@@ -19,83 +19,62 @@ func TestBuildObservationReconcilePlan_DeletesOnlyManagedCurrentIssues(t *testin
 		&syncdomain.ObservationFindingsBatch{
 			ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueLocalReadDenied},
 		},
-		observationReconcileStoreState{
-			issues: []syncdomain.ObservationIssueRow{
-				{Path: "Private/file.txt", IssueType: syncdomain.IssueLocalReadDenied},
-				{Path: "Other/file.txt", IssueType: syncdomain.IssueLocalReadDenied},
-				{Path: "other-issue.txt", IssueType: syncdomain.IssueInvalidFilename},
-			},
+		[]syncdomain.ObservationIssueRow{
+			{Path: "Other/file.txt", IssueType: syncdomain.IssueLocalReadDenied},
+			{Path: "Private/file.txt", IssueType: syncdomain.IssueLocalReadDenied},
+			{Path: "other-issue.txt", IssueType: syncdomain.IssueInvalidFilename},
 		},
 	)
 	require.NoError(t, err)
 
-	assert.Equal(t, []managedObservationIssueKey{
-		{path: "Other/file.txt", issueType: syncdomain.IssueLocalReadDenied},
-		{path: "Private/file.txt", issueType: syncdomain.IssueLocalReadDenied},
-	}, plan.issueDeletes, "every stored issue of the managed type goes, the other type stays")
+	assert.Equal(t, []string{"Other/file.txt", "Private/file.txt"}, plan.cleared, "every stored issue of the managed type goes, the other type stays")
 }
 
 // Validates: R-2.5.2
-func TestBuildObservationReconcilePlan_UpsertsCurrentIssuesOnly(t *testing.T) {
+func TestSyncStore_ReconcileObservationFindings_AReportReplacesAnIssueOfATypeTheBatchDoesNotManage(t *testing.T) {
 	t.Parallel()
 
-	batch := &syncdomain.ObservationFindingsBatch{
+	store := newTestStore(t)
+	seedObservationIssueForTest(t, store, "same.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
+
+	require.NoError(t, store.ReconcileObservationFindings(t.Context(), &syncdomain.ObservationFindingsBatch{
 		Issues: []syncdomain.ObservationIssue{{
 			Path:      "same.txt",
 			DriveID:   driveid.New(syncfixture.TestDriveID),
 			IssueType: syncdomain.IssuePathTooLong,
 		}},
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssuePathTooLong},
-	}
+	}))
 
-	plan, err := buildObservationReconcilePlan(batch, observationReconcileStoreState{
-		issues: []syncdomain.ObservationIssueRow{{
-			Path:      "same.txt",
-			IssueType: syncdomain.IssueInvalidFilename,
-		}},
-	})
+	rows, err := store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
-
-	require.Len(t, plan.issueUpserts, 1)
-	assert.Equal(t, batch.Issues[0], plan.issueUpserts[0])
-	assert.Empty(t, plan.issueDeletes)
+	assert.Equal(t, []syncdomain.ObservationIssueRow{{Path: "same.txt", IssueType: syncdomain.IssuePathTooLong}}, rows)
 }
 
 // Validates: R-2.5.2
-func TestBuildObservationReconcilePlan_ReconcilesExactManagedIssueSet(t *testing.T) {
+func TestSyncStore_ReconcileObservationFindings_MakesExactlyTheManagedIssueSet(t *testing.T) {
 	t.Parallel()
 
-	batch := &syncdomain.ObservationFindingsBatch{
+	store := newTestStore(t)
+	seedObservationIssueForTest(t, store, "same.txt", syncdomain.IssuePathTooLong, syncdomain.ScopeKey{})
+	seedObservationIssueForTest(t, store, "removed.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
+	seedObservationIssueForTest(t, store, "unmanaged.txt", syncdomain.IssueLocalReadDenied, syncdomain.ScopeKey{})
+
+	require.NoError(t, store.ReconcileObservationFindings(t.Context(), &syncdomain.ObservationFindingsBatch{
 		Issues: []syncdomain.ObservationIssue{
-			{
-				Path:      "same.txt",
-				DriveID:   driveid.New(syncfixture.TestDriveID),
-				IssueType: syncdomain.IssuePathTooLong,
-			},
-			{
-				Path:      "keep.txt",
-				DriveID:   driveid.New(syncfixture.TestDriveID),
-				IssueType: syncdomain.IssueInvalidFilename,
-			},
+			{Path: "same.txt", DriveID: driveid.New(syncfixture.TestDriveID), IssueType: syncdomain.IssuePathTooLong},
+			{Path: "keep.txt", DriveID: driveid.New(syncfixture.TestDriveID), IssueType: syncdomain.IssueInvalidFilename},
 		},
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssuePathTooLong, syncdomain.IssueInvalidFilename},
-	}
+	}))
 
-	plan, err := buildObservationReconcilePlan(batch, observationReconcileStoreState{
-		issues: []syncdomain.ObservationIssueRow{
-			{Path: "same.txt", IssueType: syncdomain.IssuePathTooLong},
-			{Path: "removed.txt", IssueType: syncdomain.IssueInvalidFilename},
-			{Path: "unmanaged.txt", IssueType: syncdomain.IssueLocalReadDenied},
-		},
-	})
+	rows, err := store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
-
-	require.Len(t, plan.issueUpserts, 2)
-	assert.ElementsMatch(t, batch.Issues, plan.issueUpserts)
-	assert.Equal(t, []managedObservationIssueKey{{
-		path:      "removed.txt",
-		issueType: syncdomain.IssueInvalidFilename,
-	}}, plan.issueDeletes)
+	assert.Equal(t, []syncdomain.ObservationIssueRow{
+		{Path: "keep.txt", IssueType: syncdomain.IssueInvalidFilename},
+		{Path: "same.txt", IssueType: syncdomain.IssuePathTooLong},
+		{Path: "unmanaged.txt", IssueType: syncdomain.IssueLocalReadDenied},
+	}, rows)
 }
 
 // A batch deletes only stored rows of its managed types, so an issue of a type
@@ -116,50 +95,30 @@ func TestBuildObservationReconcilePlan_RefusesAnIssueOfATypeTheBatchDoesNotManag
 		plan, err := buildObservationReconcilePlan(&syncdomain.ObservationFindingsBatch{
 			Issues:            []syncdomain.ObservationIssue{leftover},
 			ManagedIssueTypes: managed,
-		}, observationReconcileStoreState{issues: []syncdomain.ObservationIssueRow{
-			{Path: "bad:name.txt", IssueType: syncdomain.IssueInvalidFilename},
-		}})
+		}, []syncdomain.ObservationIssueRow{{Path: "bad:name.txt", IssueType: syncdomain.IssueInvalidFilename}})
 
 		require.ErrorContains(t, err, `issue type "local_interrupted_removal" at `+leftover.Path)
-		assert.Empty(t, plan.issueUpserts, "managed %v", managed)
-		assert.Empty(t, plan.issueDeletes, "managed %v", managed)
+		assert.Empty(t, plan, "managed %v", managed)
 	}
 }
 
 // Validates: R-2.5.2
-func TestSyncStore_ApplyObservationReconcilePlan_DeletesByPreviousIssueType(t *testing.T) {
+func TestSyncStore_ReconcileObservationFindings_APathWhoseIssueChangedItsTypeKeepsTheNewOne(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	ctx := t.Context()
+	seedObservationIssueForTest(t, store, "same.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 
-	seedObservationIssueRowForTest(t, store, &syncdomain.ObservationIssue{
-		Path:      "same.txt",
-		DriveID:   driveid.New(syncfixture.TestDriveID),
-		IssueType: syncdomain.IssueInvalidFilename,
-	})
-
-	tx, err := beginPerfTx(ctx, store.db, store.logger)
-	require.NoError(t, err)
-
-	plan := observationReconcilePlan{
-		issueUpserts: []syncdomain.ObservationIssue{{
+	require.NoError(t, store.ReconcileObservationFindings(t.Context(), &syncdomain.ObservationFindingsBatch{
+		Issues: []syncdomain.ObservationIssue{{
 			Path:      "same.txt",
 			DriveID:   driveid.New(syncfixture.TestDriveID),
 			IssueType: syncdomain.IssuePathTooLong,
 		}},
-		issueDeletes: []managedObservationIssueKey{{
-			path:      "same.txt",
-			issueType: syncdomain.IssueInvalidFilename,
-		}},
-	}
+		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueInvalidFilename, syncdomain.IssuePathTooLong},
+	}))
 
-	require.NoError(t, store.applyObservationFindingsReconcilePlanTx(ctx, tx, plan))
-	require.NoError(t, tx.Commit())
-
-	rows, err := store.ListObservationIssues(ctx)
+	rows, err := store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, "same.txt", rows[0].Path)
-	assert.Equal(t, syncdomain.IssuePathTooLong, rows[0].IssueType)
+	assert.Equal(t, []syncdomain.ObservationIssueRow{{Path: "same.txt", IssueType: syncdomain.IssuePathTooLong}}, rows)
 }

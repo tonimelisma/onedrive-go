@@ -459,17 +459,14 @@ The store does not own a mixed failure table, failure-role transitions,
 timer-time stale-row cleanup, or a store-owned grouped condition projection.
 
 Within that observation-findings boundary, pure reconciliation policy stays
-separate from SQLite mutation. The store computes the exact observation issue
-upserts and deletes to reconcile in a deterministic helper, then applies that
-plan inside one transaction. SQLite helpers do not own the policy for what a
-batch manages, and they do not re-infer managed issue types from
-`ObservationFindingsBatch` during apply. That policy should read as explicit
-set reconciliation: current managed observation issues, desired managed
-observation issues, exact deletes, exact upserts. The key used for those exact
-deletes is the same managed issue identity used on both the current and
-desired sides; the store does not need a second delete-only shape to express
-it. The same helper (`buildObservationReconcilePlan`) refuses a batch that
-reports an issue of a type it does not manage, before anything is written and
+separate from SQLite mutation. `buildObservationReconcilePlan` compares the
+batch with the stored issues, by path, and says which paths lose their issue and
+whether anything differs; the store then writes the batch's issues and clears
+those paths inside one transaction. A path has one stored issue: what a batch
+reports there replaces it, whatever its type. The issues of the twins
+(`remote_name_twin`) are reconciled by the same function, as a batch of that one
+type (`TestCommitObservation_ATwinReplacesAnotherIssueAtItsPath`). The helper
+refuses a batch that reports an issue of a type it does not manage, before anything is written and
 with an error naming the type and the path: a batch deletes only rows of its
 managed types, so such a row would outlive every later batch that stops
 reporting it. Every production batch satisfies the rule (the local batch
