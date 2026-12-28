@@ -169,7 +169,7 @@ func (r *randomRun) gotExactly(want map[string]string, idle Side, ids map[int]st
 func (r *randomRun) endAlike() string {
 	err := r.settle(false)
 	if err == nil {
-		err = r.sameTrees()
+		err = r.sameTrees(nil)
 	}
 	r.user.seen(err == nil)
 	if err != nil {

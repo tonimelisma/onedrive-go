@@ -39,10 +39,13 @@ type thing struct {
 	name       string
 	// strayed says that the user moved it since sync looked.
 	strayed bool
-	// leadsTo is the folder whose link this is, which sync follows, and seenBy says
+	// leadsTo is the folder or file whose link this is, which sync follows, and seenBy says
 	// that the thing is there only as what such a link shows of a folder.
 	leadsTo string
 	seenBy  bool
+	// broken says that nothing is where the link of leadsTo leads any more: the disk
+	// shows neither what it is nor anything in it, and sync leaves it alone.
+	broken bool
 	*body
 }
 
@@ -151,14 +154,15 @@ func (s *fakeSide) followLinks() {
 				s.things[id] = &thing{id: id, seenBy: true}
 			}
 			copied := s.things[id]
-			copied.parent, copied.name, copied.body = at.id, t.name, t.body
-			if t.folder {
+			copied.parent, copied.name, copied.body, copied.broken = at.id, t.name, t.body, t.broken
+			if t.folder && !t.broken {
 				show(copied, cmp.Or(t.leadsTo, t.id), in)
 			}
 		}
 	}
+	s.renewLinks()
 	for _, id := range slices.Sorted(maps.Keys(s.things)) {
-		if t := s.things[id]; t.leadsTo != "" {
+		if t := s.things[id]; t.leadsTo != "" && !t.broken && t.folder {
 			var in []*body
 			for up := s.things[t.parent]; up != nil; up = s.things[up.parent] {
 				in = append(in, up.body)
@@ -167,6 +171,31 @@ func (s *fakeSide) followLinks() {
 		}
 	}
 	maps.DeleteFunc(s.things, func(id string, t *thing) bool { return t.seenBy && !shown[id] })
+}
+
+// renewLinks has each link show what is at the name it leads to now: another file can have
+// replaced the one that was there.
+func (s *fakeSide) renewLinks() {
+	for _, t := range s.things {
+		if led := s.things[t.leadsTo]; led != nil && !t.broken {
+			t.body = led.body
+		}
+	}
+}
+
+// breakLinks has the links to a thing, or to one in it, lead nowhere, but for those that
+// lead there from in the thing.
+func (s *fakeSide) breakLinks(thing string) {
+	for _, id := range slices.Sorted(maps.Keys(s.things)) {
+		if t := s.things[id]; t.leadsTo != "" && !t.broken && !t.strayed && s.isIn(t.leadsTo, thing) && !s.isIn(id, thing) {
+			t.broken, t.body = true, s.w.newBody(t.folder, "")
+		}
+	}
+}
+
+// mend has the link lead to a thing again, or for the first time.
+func (t *thing) mend(to *thing) {
+	t.leadsTo, t.broken, t.body = to.id, false, to.body
 }
 
 func (s *fakeSide) inside(folder string) []*thing {
@@ -222,8 +251,8 @@ func (s *fakeSide) remove(id string) {
 		s.remove(t.id)
 	}
 	for _, link := range slices.Sorted(maps.Keys(s.things)) {
-		if t := s.things[link]; t != nil && t.leadsTo == id {
-			s.remove(link) // the model has no link that leads nowhere
+		if t := s.things[link]; t != nil && t.leadsTo == id && !t.broken {
+			s.remove(link) // unless the user broke it first (breakLinks)
 		}
 	}
 	b := s.things[id].body
@@ -304,7 +333,10 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 	if b.folder {
 		e.Type = syncdomain.ItemTypeFolder
 	}
-	e.LeftAlone = s.dark[t.id] || s.alone[t.id] // as the store tells either
+	e.LeftAlone = s.dark[t.id] || s.alone[t.id] || t.broken // as the store tells each
+	if t.broken {
+		e.Facts = Facts{}
+	}
 	e.Shared, e.Stays = s.shared[t.id], s.shared[t.id]
 
 	return e
@@ -313,7 +345,12 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 // list reads the side as it is now.
 func (s *fakeSide) list() Listing {
 	l := Listing{Began: s.w.clock + 1, TakenAt: s.w.clock + 1, Answers: map[Read]*Entry{}}
-	for _, id := range slices.Sorted(maps.Keys(s.things)) {
+	ids := slices.Sorted(maps.Keys(s.things))
+	if slices.ContainsFunc(ids, func(id string) bool { return s.things[id].leadsTo != "" }) {
+		// As the scan, by path: a link can come before the folder it leads to.
+		slices.SortStableFunc(ids, func(a, b string) int { return cmp.Compare(s.pathOf(a), s.pathOf(b)) })
+	}
+	for _, id := range ids {
 		if t := s.things[id]; !s.isDark(id) {
 			l.Entries = append(l.Entries, s.entry(t, t.body))
 		}

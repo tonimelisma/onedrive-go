@@ -93,3 +93,116 @@ func TestSteps_AFolderKeptHereStaysKeptBesideALinkToIt(t *testing.T) {
 	assert.FileExists(t, filepath.Join(root, "X", ".env"))
 	assert.Equal(t, "B", remote.pathOf(link.ID))
 }
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// The user renames a folder, and the link to it, which sorts before it, leads nowhere
+// since. The folder is renamed on OneDrive, and what OneDrive has of the link stays as it
+// is until the link leads to the folder again, which goes on with the same item.
+func TestRunOnce_FollowSymlinks_ABrokenLinkKeepsItsItem(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	eng, root := newFollowSymlinksTestEngine(t, remote.client(t))
+	syncfixture.WriteLocalFile(t, root, "c/x/f", "f")
+	require.NoError(t, os.Mkdir(filepath.Join(root, "a"), 0o700))
+	followLink(t, root, "c/x", "a/l")
+	runScenarioPass(t, eng)
+	folder, ok := remote.itemAt("c/x")
+	require.True(t, ok)
+	link, ok := remote.itemAt("a/l")
+	require.True(t, ok)
+
+	require.NoError(t, os.Rename(filepath.Join(root, "c", "x"), filepath.Join(root, "c", "w")))
+	syncfixture.WriteLocalFile(t, root, "c/w/new", "new")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	tree := remote.tree()
+	assert.Equal(t, "c/w", remote.pathOf(folder.ID))
+	assert.Equal(t, "a/l", remote.pathOf(link.ID))
+	assert.Equal(t, "f", tree["a/l/f"])
+	assert.Equal(t, "new", tree["c/w/new"])
+	assert.NotContains(t, tree, "a/l/new")
+	assert.Empty(t, remote.deletes)
+
+	require.NoError(t, os.Remove(filepath.Join(root, "a", "l")))
+	followLink(t, root, "c/w", "a/l")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.Equal(t, "new", remote.tree()["a/l/new"])
+	assert.Equal(t, "c/w", remote.pathOf(folder.ID))
+	assert.Equal(t, "a/l", remote.pathOf(link.ID))
+	assert.Empty(t, remote.deletes)
+}
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// The same of a file: it is renamed or moved, and the link to it, which was synced at the
+// same moment and sorts before it, leads nowhere since.
+func TestRunOnce_FollowSymlinks_ABrokenLinkToAFileKeepsItsItem(t *testing.T) {
+	t.Parallel()
+
+	for name, to := range map[string]string{
+		"renamed in its folder": "c/w", "moved to the link's folder": "a/w",
+		"moved to a third folder": "d/w", "moved, with its name": "d/x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			eng, root := newFollowSymlinksTestEngine(t, remote.client(t))
+			syncfixture.WriteLocalFile(t, root, "c/x", "x")
+			for _, folder := range []string{"a", "d"} {
+				require.NoError(t, os.Mkdir(filepath.Join(root, folder), 0o700))
+			}
+			followLink(t, root, "c/x", "a/l")
+			runScenarioPass(t, eng)
+			file, ok := remote.itemAt("c/x")
+			require.True(t, ok)
+			link, ok := remote.itemAt("a/l")
+			require.True(t, ok)
+
+			require.NoError(t, os.Rename(filepath.Join(root, "c", "x"), filepath.Join(root, filepath.FromSlash(to))))
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+			assert.Equal(t, to, remote.pathOf(file.ID))
+			assert.Equal(t, "a/l", remote.pathOf(link.ID))
+			assert.Empty(t, remote.deletes)
+		})
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// A folder holds a link to itself and one to a folder that goes out of reach, and is moved.
+// Each keeps its item, and OneDrive all it has of what cannot be seen.
+func TestRunOnce_FollowSymlinks_AFolderWithALinkToItselfMovesWithItsBrokenLink(t *testing.T) {
+	t.Parallel()
+
+	for _, to := range []string{"d/G", "G"} {
+		t.Run(to, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			eng, root := newFollowSymlinksTestEngine(t, remote.client(t))
+			for _, folder := range []string{"d", "F"} {
+				require.NoError(t, os.Mkdir(filepath.Join(root, folder), 0o700))
+			}
+			target := filepath.Join(t.TempDir(), "T")
+			syncfixture.WriteLocalFile(t, target, "t", "t")
+			require.NoError(t, os.Symlink(".", filepath.Join(root, "F", "A")))
+			require.NoError(t, os.Symlink(target, filepath.Join(root, "F", "k")))
+			runScenarioPass(t, eng)
+			require.Equal(t, map[string]string{"d": "/", "F": "/", "F/A": "/", "F/k": "/", "F/k/t": "t"}, remote.tree())
+
+			require.NoError(t, os.Rename(target, target+".away"))
+			require.NoError(t, os.Rename(filepath.Join(root, "F"), filepath.Join(root, filepath.FromSlash(to))))
+			for range 3 {
+				runScenarioPass(t, eng)
+			}
+
+			assert.Equal(t, map[string]string{"d": "/", to: "/", to + "/A": "/", to + "/k": "/", to + "/k/t": "t"}, remote.tree())
+			assert.Empty(t, remote.deletes)
+		})
+	}
+}

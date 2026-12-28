@@ -157,6 +157,13 @@ func (r *randomRun) play() (end *ending) {
 			return end
 		}
 	}
+	if r.follows {
+		if err := r.mended(); err != nil {
+			end.bad = err.Error()
+
+			return end
+		}
+	}
 	r.judge(end)
 
 	return end
@@ -211,9 +218,9 @@ func (r *randomRun) round(last bool) error {
 		}
 	}
 	err := r.settle(noisy)
-	r.user.seen(r.sameTrees() == nil)
+	r.user.seen(r.sameTrees(nil) == nil)
 	if err == nil && last {
-		err = r.sameTrees()
+		err = r.sameTrees(nil)
 	}
 
 	return err
@@ -233,6 +240,11 @@ func (r *randomRun) vanish() error {
 
 	return nil
 }
+
+// stuckError says what is left to do though nothing changes any more.
+type stuckError struct{ left []Left }
+
+func (e *stuckError) Error() string { return fmt.Sprintf("stuck: %+v", e.left) }
 
 func (r *randomRun) settle(noisy bool) error {
 	for range maxRounds {
@@ -261,7 +273,7 @@ func (r *randomRun) settle(noisy bool) error {
 				continue
 			}
 
-			return fmt.Errorf("stuck: %+v", left)
+			return &stuckError{left: left}
 		}
 	}
 	if noisy {
@@ -271,8 +283,159 @@ func (r *randomRun) settle(noisy bool) error {
 	return errors.New("never settles")
 }
 
-func (r *randomRun) sameTrees() error {
+// sighting is what OneDrive has at a path, and what is at that path here, if that can
+// be told.
+type sighting struct {
+	item, content string
+	body          *body
+}
+
+// isOf says that b is what the item stood for, where that is known.
+func (s sighting) isOf(b *body) bool { return s.body != nil && s.body == b }
+
+// onOneDriveOf is what OneDrive has of each thing here and of all in it, by their paths
+// in it.
+func (r *randomRun) onOneDriveOf() map[string]map[string]sighting {
+	here, there := r.w.sides[Here], r.w.sides[OneDrive]
+	if !r.follows {
+		return nil
+	}
+	bodies := map[string]*body{}
+	for id, t := range here.things {
+		if !t.broken {
+			bodies[namekey.StoredPath(here.pathOf(id))] = t.body
+		}
+	}
+	had := map[string]map[string]sighting{}
+	for id := range here.things {
+		had[id] = map[string]sighting{}
+		at := namekey.StoredPath(here.pathOf(id))
+		for item, twin := range there.things {
+			stands := namekey.StoredPath(there.pathOf(item))
+			if in, isIn := strings.CutPrefix(stands+"/", at+"/"); isIn {
+				had[id][in] = sighting{item: item, content: twin.content, body: bodies[stands]}
+			}
+		}
+	}
+
+	return had
+}
+
+// passesFor says that b is what the item stood for, or a new folder or equal file that
+// nothing tells from it: on a disk without birth times it can have the number of a deleted
+// one.
+func (r *randomRun) passesFor(b *body, was sighting) bool {
+	if was.body == nil || b == nil || was.isOf(b) {
+		return was.isOf(b)
+	}
+
+	return r.w.noBirthTimes && b.number == was.body.number && b.folder == was.body.folder && (b.folder || b.content == was.content)
+}
+
+// brokenLinksKeepTheirItems checks what OneDrive has of each link that leads nowhere
+// here. That stays as it was, or its item is that of another place that shows the same
+// folder, or the same link in it. Nothing tells which of two new places of a renamed
+// folder is the folder's own, so the link's item can be taken for either, and the link
+// can get the item of another place that showed what it led to. It then takes the place of
+// no other: each thing with that identity still has the item it had, at one of its places.
+func (r *randomRun) brokenLinksKeepTheirItems(had map[string]map[string]sighting) error {
+	here, has := r.w.sides[Here], r.onOneDriveOf()
+	shows := map[string]*body{} // what is here now where each item stands
+	for id, t := range here.things {
+		shows[has[id][""].item] = t.body
+	}
+	stoodFor := map[string]*body{}
+	for _, was := range had {
+		stoodFor[was[""].item] = was[""].body
+	}
+	taken, links := map[*body]bool{}, map[string]bool{} // links are the items that broken ones had
+	for id, t := range here.things {
+		was, stood := had[id]
+		if !t.broken || !stood {
+			continue
+		}
+		links[was[""].item] = true
+		at, went := has[id][""].item, shows[was[""].item]
+		if at != was[""].item && (r.passesFor(went, was[""]) || went == t.body || was[""].isOf(stoodFor[at])) {
+			taken[was[""].body] = true // and what is in the item is what the other place shows
+
+			continue
+		}
+		stayed := func(was, is sighting) bool { return is.item == was.item && is.content == was.content }
+		if !maps.EqualFunc(was, has[id], stayed) {
+			return fmt.Errorf("the broken link %s is %+v on OneDrive, and was %+v", here.pathOf(id), has[id], was)
+		}
+	}
+
+	return r.noneIsDisplaced(had, has, shows, taken, links)
+}
+
+// noneIsDisplaced fails when what the item of a broken link was taken for has lost its own.
+// That can have stayed at its place, for another file with the content that it has. And what
+// was at two places that are both gone can have the item of either.
+func (r *randomRun) noneIsDisplaced(
+	had, has map[string]map[string]sighting, shows map[string]*body, taken map[*body]bool, links map[string]bool,
+) error {
+	here := r.w.sides[Here]
+	for id, t := range here.things {
+		was := had[id][""]
+		now := shows[was.item]
+		stayed := now != nil && !now.folder && plain(now.content) == plain(was.content)
+		item := has[id][""].item
+		if taken[t.body] && was.body == t.body && !was.isOf(now) && !stayed && (item == "" || links[item]) {
+			return fmt.Errorf("the item %s of %s is not there any more, and a broken link's took its place", was.item, here.pathOf(id))
+		}
+	}
+
+	return nil
+}
+
+// waitsForLinks says that all that is left to do waits for a link that leads nowhere: what
+// was in such a link can be taken for what is at a new place, which has to wait then.
+func (r *randomRun) waitsForLinks(err error) bool {
+	var stuck *stuckError
+	if !errors.As(err, &stuck) {
+		return false
+	}
+	broken := slices.ContainsFunc(slices.Collect(maps.Values(r.w.sides[Here].things)), func(t *thing) bool { return t.broken })
+
+	return broken && !slices.ContainsFunc(stuck.left, func(l Left) bool { return l.Reason != NotSeen && l.Reason != Waits })
+}
+
+// mended has every link lead somewhere again, or go, after which the sides are alike.
+func (r *randomRun) mended() error {
+	r.user.mendLinks(r.w.sides[Here])
+	want := r.w.sides[Here].tree()
+	if err := r.settle(false); err != nil {
+		return err
+	}
+	if got := r.w.sides[Here].tree(); !maps.Equal(want, got) {
+		return fmt.Errorf("wrong tree once the links are mended: %v instead of %v", got, want)
+	}
+
+	return r.sameTrees(nil)
+}
+
+// sameTrees fails when the sides differ in anything but the links that lead nowhere here,
+// and the items of before where OneDrive takes their name for such a link's, in another
+// case too. Nothing new may be there.
+func (r *randomRun) sameTrees(before map[string]bool) error {
 	here, there := r.w.sides[Here].tree(), r.w.sides[OneDrive].tree()
+	for id, t := range r.w.sides[Here].things {
+		if !t.broken {
+			continue
+		}
+		link := r.w.sides[Here].pathOf(id)
+		delete(here, namekey.StoredPath(link))
+		for item := range before {
+			if r.w.sides[OneDrive].things[item] == nil {
+				continue
+			}
+			if at := r.w.sides[OneDrive].pathOf(item); namekey.OfPath(at).HasPrefix(namekey.OfPath(link)) {
+				delete(there, namekey.StoredPath(at))
+			}
+		}
+	}
 	if !maps.Equal(here, there) {
 		return fmt.Errorf("the sides differ: %v and %v", here, there)
 	}
@@ -282,8 +445,9 @@ func (r *randomRun) sameTrees() error {
 
 func (r *randomRun) oneSideRound() error {
 	there := r.w.sides[OneDrive]
-	before := map[int]string{}
+	before, items := map[int]string{}, map[string]bool{}
 	for id, t := range there.things {
+		items[id] = true
 		if _, linked := before[t.origin]; linked {
 			id = "" // two names here of one file: either may be either item
 		}
@@ -296,17 +460,28 @@ func (r *randomRun) oneSideRound() error {
 	stood := r.itemsHere()
 	clear(r.user.anew)
 	r.user.seen(true)
+	had := r.onOneDriveOf()
+	if r.follows {
+		r.user.mendLinks(s)
+	}
 	r.edits(s.side)
 	want := s.tree()
 	r.sync.confirm = true
-	if err := r.settle(false); err != nil {
-		return err
-	}
-	if err := r.sameTrees(); err != nil {
+	err := r.settle(false)
+	if err != nil && !r.waitsForLinks(err) {
 		return err
 	}
 	if got := s.tree(); !maps.Equal(want, got) {
 		return fmt.Errorf("wrong tree: %v instead of %v", got, want)
+	}
+	if err != nil {
+		return r.mended()
+	}
+	if err := r.brokenLinksKeepTheirItems(had); err != nil {
+		return err
+	}
+	if err := r.sameTrees(items); err != nil {
+		return err
 	}
 	if s.side == OneDrive {
 		return nil
