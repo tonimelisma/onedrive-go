@@ -17,7 +17,6 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 	roots []ShortcutRootRecord,
 ) ShortcutChildWorkSnapshot {
 	snapshot := ShortcutChildWorkSnapshot{
-		NamespaceID: namespaceID,
 		RunCommands: make([]ShortcutChildRunCommand, 0, len(roots)),
 	}
 	for i := range roots {

@@ -672,7 +672,6 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 					return assert.AnError
 				}
 				req.Mount.shortcutChildWorkSink()(cleanupRequestSnapshot(
-					parent.CanonicalID.String(),
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: childID,
 						DisplayName:  filepath.Base(childRoot),
@@ -683,7 +682,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 			}
 			ackCleanupFn = func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
-				req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: parent.CanonicalID.String()})
+				req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
 				return nil
 			}
 		}
@@ -695,7 +694,7 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 				}
 				callsMu.Lock()
 				calls = append(calls, runCall{
@@ -802,7 +801,7 @@ func TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath(t *testing.T) {
 					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 				}
 				report := &syncengine.Report{Mode: mode}
 				if req.Mount.id().String() == childID {
@@ -845,7 +844,6 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 					return nil, errors.New("missing parent child work sink")
 				}
 				req.Mount.shortcutChildWorkSink()(cleanupRequestSnapshot(
-					parent.CanonicalID.String(),
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: child.ChildMountID,
 						DisplayName:  child.DisplayName,
@@ -856,7 +854,7 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 			},
 			ackCleanupFn: func(ctx context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) error {
 				assert.False(t, ack.Ref.IsZero())
-				req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: parent.CanonicalID.String()})
+				req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
 				return nil
 			},
 		}, nil
@@ -891,7 +889,7 @@ func TestRunOnce_DropsStaleChildSkipAfterParentPublishesRunnableChild(t *testing
 					if req.Mount.shortcutChildWorkSink() == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), runnableChild))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(runnableChild))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
@@ -945,10 +943,8 @@ func TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip(t *testing.T) 
 					if !assert.NotNil(t, req.Mount.shortcutChildWorkSink()) {
 						return nil, assert.AnError
 					}
-					req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{
-						NamespaceID: parent.CanonicalID.String(),
-					})
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), runnableChild))
+					req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
+					req.Mount.shortcutChildWorkSink()(processSnapshot(runnableChild))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
@@ -1473,7 +1469,6 @@ func TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *testi
 						return nil, assert.AnError
 					}
 					req.Mount.shortcutChildWorkSink()(processSnapshot(
-						req.Mount.id().String(),
 						child,
 					))
 					runMountsMu.Lock()
@@ -1533,7 +1528,7 @@ func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T)
 					if req.Mount.shortcutChildWorkSink() == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parentA.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
@@ -1599,7 +1594,7 @@ func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T
 					if req.Mount.shortcutChildWorkSink() == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 					select {
 					case <-releaseParent:
 					case <-ctx.Done():
@@ -1659,10 +1654,8 @@ func TestRunOnce_EmptySnapshotDoesNotConsumeOneShotChildStart(t *testing.T) {
 					if req.Mount.shortcutChildWorkSink() == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{
-						NamespaceID: parent.CanonicalID.String(),
-					})
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(syncshortcut.ShortcutChildWorkSnapshot{})
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil
@@ -1717,7 +1710,7 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 					if req.Mount.shortcutChildWorkSink() == nil {
 						return nil, errors.New("missing parent child work sink")
 					}
-					req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 					select {
 					case <-releaseParent:
 					case <-ctx.Done():
@@ -1808,7 +1801,7 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 		},
 	}})
 	ctx, cancel := context.WithCancel(t.Context())
-	coordinator.cache.receive(mountID(parent.CanonicalID.String()), processSnapshot(parent.CanonicalID.String(), child))
+	coordinator.cache.receive(mountID(parent.CanonicalID.String()), processSnapshot(child))
 	cancel()
 	coordinator.markParentDone(ctx, mountID(parent.CanonicalID.String()))
 	coordinator.wait()
@@ -1857,7 +1850,6 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 						return assert.AnError
 					}
 					req.Mount.shortcutChildWorkSink()(processSnapshot(
-						req.Mount.id().String(),
 						child,
 					))
 					<-ctx.Done()
@@ -2029,7 +2021,6 @@ func shortcutSnapshot(
 	t.Helper()
 
 	return processSnapshot(
-		namespaceID,
 		syncshortcut.ShortcutChildRunCommand{
 			ChildMountID: config.ChildMountID(namespaceID, bindingItemID),
 			DisplayName:  name,
@@ -2060,8 +2051,8 @@ func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	firstNew := testChildRecord(t, mountID(firstParent.CanonicalID.String()), "binding-new", "Shortcuts/New")
 	secondChild := testChildRecord(t, mountID(secondParent.CanonicalID.String()), "binding-keep", "Shortcuts/Keep")
 	childWork := newParentChildWorkSnapshots()
-	childWork.receive(mountID(firstParent.CanonicalID.String()), processSnapshot(firstParent.CanonicalID.String(), firstOld))
-	childWork.receive(mountID(secondParent.CanonicalID.String()), processSnapshot(secondParent.CanonicalID.String(), secondChild))
+	childWork.receive(mountID(firstParent.CanonicalID.String()), processSnapshot(firstOld))
+	childWork.receive(mountID(secondParent.CanonicalID.String()), processSnapshot(secondChild))
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
@@ -2116,7 +2107,7 @@ func TestReconcileWatchRunners_ASnapshotTouchesNoOtherDrive(t *testing.T) {
 	}
 	childWork.receive(
 		mountID(firstParent.CanonicalID.String()),
-		processSnapshot(firstParent.CanonicalID.String(), firstNew),
+		processSnapshot(firstNew),
 	)
 	orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
 		// The reconcile below calls this on the test's goroutine.
@@ -3632,7 +3623,7 @@ func TestRunOnce_DriveWhoseSharedFoldersCannotBeSetUpIsOneSelectedDrive(t *testi
 		}
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				req.Mount.shortcutChildWorkSink()(processSnapshot(req.Mount.id().String(), child))
+				req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 				return &syncengine.Report{}, nil
 			},
 		}, nil

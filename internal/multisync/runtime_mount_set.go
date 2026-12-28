@@ -29,7 +29,7 @@ func (o *Orchestrator) buildRuntimeWorkForParentSnapshot(
 	snapshot syncshortcut.ShortcutChildWorkSnapshot,
 ) (*runtimeWorkSet, error) {
 	work := buildRuntimeWorkForParents([]*mountSpec{parent}, map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
-		parent.id(): syncshortcut.NormalizeShortcutChildWorkSnapshot(parent.id().String(), snapshot),
+		parent.id(): syncshortcut.NormalizeShortcutChildWorkSnapshot(snapshot),
 	}, o.cfg.DataDir)
 
 	return work, work.Broken[parent.id()]

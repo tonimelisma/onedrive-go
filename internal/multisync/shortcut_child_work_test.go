@@ -59,25 +59,22 @@ func finalDrainChildRecord(t *testing.T, parentID mountID, bindingID, relativePa
 	return child
 }
 
-func processSnapshot(namespaceID string, children ...syncshortcut.ShortcutChildRunCommand) syncshortcut.ShortcutChildWorkSnapshot {
-	return processSnapshotForRoot(namespaceID, "/tmp/parent", children...)
+func processSnapshot(children ...syncshortcut.ShortcutChildRunCommand) syncshortcut.ShortcutChildWorkSnapshot {
+	return processSnapshotForRoot("/tmp/parent", children...)
 }
 
 func processSnapshotForParent(
 	parent *StandaloneMountConfig,
 	children ...syncshortcut.ShortcutChildRunCommand,
 ) syncshortcut.ShortcutChildWorkSnapshot {
-	namespaceID := ""
 	parentRoot := ""
 	if parent != nil {
-		namespaceID = parent.CanonicalID.String()
 		parentRoot = parent.SyncRoot
 	}
-	return processSnapshotForRoot(namespaceID, parentRoot, children...)
+	return processSnapshotForRoot(parentRoot, children...)
 }
 
 func processSnapshotForRoot(
-	namespaceID string,
 	parentRoot string,
 	children ...syncshortcut.ShortcutChildRunCommand,
 ) syncshortcut.ShortcutChildWorkSnapshot {
@@ -91,17 +88,14 @@ func processSnapshotForRoot(
 		}
 	}
 	return syncshortcut.ShortcutChildWorkSnapshot{
-		NamespaceID: namespaceID,
 		RunCommands: children,
 	}
 }
 
 func cleanupRequestSnapshot(
-	namespaceID string,
 	requests ...syncshortcut.ShortcutChildCleanupCommand,
 ) syncshortcut.ShortcutChildWorkSnapshot {
 	return syncshortcut.ShortcutChildWorkSnapshot{
-		NamespaceID:     namespaceID,
 		CleanupCommands: requests,
 	}
 }
@@ -129,7 +123,6 @@ func TestReceiveParentChildWorkSnapshot_StoresSnapshotInMemory(t *testing.T) {
 	cache := newParentChildWorkSnapshots()
 
 	publication, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, processSnapshot(
-		parent.id().String(),
 		testChildRecord(t, parent.id(), "binding-1", "Shared/Docs"),
 	))
 
@@ -149,11 +142,9 @@ func TestReceiveParentChildWorkSnapshot_EquivalentSnapshotIsStable(t *testing.T)
 	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	first := processSnapshot(
-		parent.id().String(),
 		testChildRecord(t, parent.id(), "binding-1", "Shared/Docs"),
 	)
 	equivalent := processSnapshot(
-		parent.id().String(),
 		testChildRecord(t, parent.id(), "binding-1", "Shared/Docs"),
 	)
 
@@ -172,8 +163,8 @@ func TestParentChildWorkSnapshotCache_ChangesWakeOnceAndNeverWait(t *testing.T) 
 
 	parent := testParentMountSpec()
 	cache := newParentChildWorkSnapshots()
-	first := processSnapshot(parent.id().String(), testChildRecord(t, parent.id(), "binding-1", "Shared/Docs"))
-	second := processSnapshot(parent.id().String(), testChildRecord(t, parent.id(), "binding-2", "Shared/More"))
+	first := processSnapshot(testChildRecord(t, parent.id(), "binding-1", "Shared/Docs"))
+	second := processSnapshot(testChildRecord(t, parent.id(), "binding-2", "Shared/More"))
 	cache.receive(parent.id(), first)
 	cache.receive(parent.id(), second)
 
@@ -191,13 +182,10 @@ func TestReceiveParentChildWorkSnapshot_EmptySnapshotClearsCachedChildren(t *tes
 	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	cache.receive(parent.id(), processSnapshot(
-		parent.id().String(),
 		testChildRecord(t, parent.id(), "binding-old", "Shortcut"),
 	))
 
-	publication, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, syncshortcut.ShortcutChildWorkSnapshot{
-		NamespaceID: parent.id().String(),
-	})
+	publication, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, syncshortcut.ShortcutChildWorkSnapshot{})
 
 	assert.True(t, changed)
 	assert.Empty(t, publication.RunCommands)
@@ -213,7 +201,7 @@ func TestParentChildWorkSnapshotCache_ClonesSnapshot(t *testing.T) {
 	identity := &synctree.RootIdentity{Device: 1, Inode: 2}
 	child := testChildRecord(t, parent.id(), "binding-1", "Shortcuts/Docs")
 	child.Engine.LocalRootIdentity = identity
-	publication := processSnapshot(parent.id().String(), child)
+	publication := processSnapshot(child)
 
 	_, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, publication)
 	require.True(t, changed)
@@ -236,12 +224,9 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 
 	parent := testParentMountSpec()
 	cache := newParentChildWorkSnapshots()
-	cache.receive(parent.id(), syncshortcut.ShortcutChildWorkSnapshot{
-		NamespaceID: parent.id().String(),
-	})
+	cache.receive(parent.id(), syncshortcut.ShortcutChildWorkSnapshot{})
 
 	publication, changed := cache.receive(parent.id(), cleanupRequestSnapshot(
-		parent.id().String(),
 		syncshortcut.ShortcutChildCleanupCommand{
 			ChildMountID: config.ChildMountID(parent.id().String(), "binding-old"),
 			DisplayName:  "Old",
@@ -265,7 +250,6 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 	assert.Equal(t, "Old", decisions.CleanupChildren[0].displayName)
 
 	publication, changed = cache.receive(parent.id(), cleanupRequestSnapshot(
-		parent.id().String(),
 		syncshortcut.ShortcutChildCleanupCommand{
 			ChildMountID: config.ChildMountID(parent.id().String(), "binding-old"),
 			DisplayName:  "Old",
@@ -287,7 +271,6 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 		[]*mountSpec{parent},
 		map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
 			parent.id(): cleanupRequestSnapshot(
-				parent.id().String(),
 				syncshortcut.ShortcutChildCleanupCommand{
 					ChildMountID: requestedMountID,
 					DisplayName:  "Published",
@@ -334,7 +317,7 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 			work := buildRuntimeWorkForParents(
 				[]*mountSpec{parent},
 				map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
-					parent.id(): cleanupRequestSnapshot(parent.id().String(), tt.request),
+					parent.id(): cleanupRequestSnapshot(tt.request),
 				},
 				t.TempDir(),
 			)
@@ -352,7 +335,6 @@ func TestParentPublishesTheFinalDrainOfARemovedShortcut(t *testing.T) {
 	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	publication, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, processSnapshot(
-		parent.id().String(),
 		finalDrainChildRecord(t, parent.id(), "binding-old", "Shortcut"),
 	))
 
@@ -370,7 +352,7 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAut
 	cache := newParentChildWorkSnapshots()
 	first := testChildRecord(t, parent.id(), "binding-a", "Shortcuts/A")
 	second := testChildRecord(t, parent.id(), "binding-b", "Shortcuts/B")
-	cache.receive(parent.id(), processSnapshot(parent.id().String(), first, second))
+	cache.receive(parent.id(), processSnapshot(first, second))
 
 	decisions := buildRuntimeWorkForParents(
 		[]*mountSpec{parent},
@@ -399,7 +381,7 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBe
 	}
 	cache := newParentChildWorkSnapshots()
 	child := testChildRecord(t, parent.id(), "binding-a", "Shortcuts/A")
-	cache.receive(parent.id(), processSnapshot(parent.id().String(), child))
+	cache.receive(parent.id(), processSnapshot(child))
 
 	decisions := buildRuntimeWorkForParents(
 		[]*mountSpec{parent, standalone},

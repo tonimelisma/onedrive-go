@@ -30,7 +30,7 @@ func (c *parentChildWorkSnapshots) receive(
 	parentID mountID,
 	snapshot syncshortcut.ShortcutChildWorkSnapshot,
 ) (syncshortcut.ShortcutChildWorkSnapshot, bool) {
-	snapshot = syncshortcut.NormalizeShortcutChildWorkSnapshot(parentID.String(), snapshot)
+	snapshot = syncshortcut.NormalizeShortcutChildWorkSnapshot(snapshot)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	current, found := c.snapshots[parentID]
@@ -48,9 +48,7 @@ func (c *parentChildWorkSnapshots) receive(
 func (c *parentChildWorkSnapshots) latestFor(parentID mountID) syncshortcut.ShortcutChildWorkSnapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	snapshot := c.snapshots[parentID]
-	snapshot.NamespaceID = parentID.String()
-	return syncshortcut.NormalizeShortcutChildWorkSnapshot(parentID.String(), snapshot)
+	return syncshortcut.NormalizeShortcutChildWorkSnapshot(c.snapshots[parentID])
 }
 
 func shortcutChildWorkSnapshotHasWork(snapshot syncshortcut.ShortcutChildWorkSnapshot) bool {

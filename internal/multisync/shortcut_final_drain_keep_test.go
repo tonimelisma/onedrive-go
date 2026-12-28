@@ -156,7 +156,7 @@ func TestRunOnce_FinalDrainChildThatLeftWorkKeepsItsLocalCopy(t *testing.T) {
 					},
 					runOnceFn: func(ctx context.Context, mode syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
 						if req.Mount.kind() == MountKindStandalone {
-							req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+							req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 							return &syncengine.Report{Mode: mode}, nil
 						}
 						report := tc.report
