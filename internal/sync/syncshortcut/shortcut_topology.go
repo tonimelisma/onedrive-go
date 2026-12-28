@@ -77,6 +77,9 @@ type ShortcutChildRunCommand struct {
 }
 
 type ShortcutChildEngineSpec struct {
+	// DriveRoot is the drive's sync folder, and LocalRoot the shared folder's folder in it
+	// by its stored path: the disk can write its name another way (R-2.13.2).
+	DriveRoot     string
 	LocalRoot     string
 	RemoteDriveID string
 	RemoteItemID  string
@@ -99,7 +102,7 @@ func ValidateShortcutChildRunCommand(command *ShortcutChildRunCommand) (string, 
 	if !config.IsChildMountID(childMountID) {
 		return "", fmt.Errorf("syncshortcut: shortcut child run command has invalid child mount ID %s", childMountID)
 	}
-	if command.Engine.LocalRoot == "" {
+	if command.Engine.DriveRoot == "" || command.Engine.LocalRoot == "" {
 		return "", fmt.Errorf("syncshortcut: shortcut child %s is missing a local root", childMountID)
 	}
 	if command.Engine.RemoteDriveID == "" || command.Engine.RemoteItemID == "" {
@@ -117,7 +120,8 @@ func ValidateShortcutChildRunCommand(command *ShortcutChildRunCommand) (string, 
 }
 
 func ShortcutChildEngineSpecsEqual(a *ShortcutChildEngineSpec, b *ShortcutChildEngineSpec) bool {
-	return a.LocalRoot == b.LocalRoot &&
+	return a.DriveRoot == b.DriveRoot &&
+		a.LocalRoot == b.LocalRoot &&
 		a.RemoteDriveID == b.RemoteDriveID &&
 		a.RemoteItemID == b.RemoteItemID &&
 		syncdomain.ContentFilterConfigsEqual(a.ContentFilter, b.ContentFilter) &&

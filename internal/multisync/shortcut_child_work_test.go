@@ -40,6 +40,7 @@ func testChildRecord(t *testing.T, parentID mountID, bindingID, relativePath str
 		ChildMountID: config.ChildMountID(parentID.String(), bindingID),
 		DisplayName:  filepath.Base(filepath.FromSlash(relativePath)),
 		Engine: syncshortcut.ShortcutChildEngineSpec{
+			DriveRoot:     testParentProcessRoot(),
 			LocalRoot:     filepath.Join(testParentProcessRoot(), filepath.FromSlash(relativePath)),
 			RemoteDriveID: "remote-drive",
 			RemoteItemID:  "remote-root",

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // publishChildWork hands the orchestrator the child work the store declares
@@ -343,6 +345,9 @@ func shortcutAsKnown(root *syncshortcut.ShortcutRootRecord) syncshortcut.Shortcu
 	}
 }
 
+// ApplyShortcutChildRunCommandToEngineMountConfig has cfg be the engine that command
+// asks for. It is called for each start of the engine, so that each finds the folder by
+// the name that the disk has then.
 func ApplyShortcutChildRunCommandToEngineMountConfig(
 	command *syncshortcut.ShortcutChildRunCommand,
 	cfg *EngineMountConfig,
@@ -350,11 +355,30 @@ func ApplyShortcutChildRunCommandToEngineMountConfig(
 	if _, err := syncshortcut.ValidateShortcutChildRunCommand(command); err != nil {
 		return err
 	}
-	cfg.SyncRoot = command.Engine.LocalRoot
+	syncRoot, err := localRootOnDisk(&command.Engine)
+	if err != nil {
+		return err
+	}
+	cfg.SyncRoot = syncRoot
 	cfg.DriveID = driveid.New(command.Engine.RemoteDriveID)
 	cfg.RemoteRootItemID = command.Engine.RemoteItemID
 	cfg.ExpectedSyncRootIdentity = command.Engine.LocalRootIdentity
 	cfg.OtherSharedFolders = slices.Clone(command.Engine.OtherFolders)
 	cfg.ContentFilter = syncdomain.CloneContentFilterConfig(command.Engine.ContentFilter)
 	return nil
+}
+
+// localRootOnDisk is the shared folder's folder as the disk writes it (synctree.Root.Spelling).
+// One that is not there keeps its stored path, and the engine's start reports it.
+func localRootOnDisk(engine *syncshortcut.ShortcutChildEngineSpec) (string, error) {
+	drive, err := synctree.Open(engine.DriveRoot)
+	if err != nil {
+		return "", fmt.Errorf("sync: open the drive's sync folder to find a shared folder in it: %w", err)
+	}
+	stored, err := filepath.Rel(engine.DriveRoot, engine.LocalRoot)
+	if err != nil {
+		return "", fmt.Errorf("sync: find a shared folder in the drive's sync folder: %w", err)
+	}
+
+	return filepath.Join(engine.DriveRoot, drive.Spelling(stored)), nil
 }
