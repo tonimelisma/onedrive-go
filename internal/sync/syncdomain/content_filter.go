@@ -13,6 +13,9 @@ import (
 // per-drive config. It owns product filtering only; provider structural
 // exclusions and local admissibility issues stay in their existing boundaries.
 type ContentFilterConfig struct {
+	// Below is the folder of the drive that the paths asked about start in, "" for its
+	// root. The lists are paths from the drive's root all the same (In).
+	Below           string
 	IgnoredDirs     []string
 	IncludedDirs    []string
 	IgnoredPaths    []string
@@ -35,20 +38,26 @@ func NewContentFilter(config ContentFilterConfig) ContentFilter {
 	return ContentFilter{config: config}
 }
 
+// In is the drive's filter for the engine of a shared folder that is at folder, which
+// names files from there: it hides what the drive's hides, and nothing else.
+func (config ContentFilterConfig) In(folder string) ContentFilterConfig {
+	config = CloneContentFilterConfig(config)
+	config.Below = folder
+
+	return config
+}
+
 func CloneContentFilterConfig(config ContentFilterConfig) ContentFilterConfig {
-	return ContentFilterConfig{
-		IgnoredDirs:      slices.Clone(config.IgnoredDirs),
-		IncludedDirs:     slices.Clone(config.IncludedDirs),
-		IgnoredPaths:     slices.Clone(config.IgnoredPaths),
-		IgnoreDotfiles:   config.IgnoreDotfiles,
-		IgnoreJunkFiles:  config.IgnoreJunkFiles,
-		FollowSymlinks:   config.FollowSymlinks,
-		CrossFilesystems: config.CrossFilesystems,
-	}
+	config.IgnoredDirs = slices.Clone(config.IgnoredDirs)
+	config.IncludedDirs = slices.Clone(config.IncludedDirs)
+	config.IgnoredPaths = slices.Clone(config.IgnoredPaths)
+
+	return config
 }
 
 func ContentFilterConfigsEqual(a ContentFilterConfig, b ContentFilterConfig) bool {
-	return slices.Equal(a.IgnoredDirs, b.IgnoredDirs) &&
+	return a.Below == b.Below &&
+		slices.Equal(a.IgnoredDirs, b.IgnoredDirs) &&
 		slices.Equal(a.IncludedDirs, b.IncludedDirs) &&
 		slices.Equal(a.IgnoredPaths, b.IgnoredPaths) &&
 		a.IgnoreDotfiles == b.IgnoreDotfiles &&
@@ -58,12 +67,13 @@ func ContentFilterConfigsEqual(a ContentFilterConfig, b ContentFilterConfig) boo
 }
 
 // Visible reports whether path should be present in visible current
-// sync truth for the given item type.
+// sync truth for the given item type. The folder that all paths are in always is.
 func (f ContentFilter) Visible(path string, itemType ItemType) bool {
 	normalized := NormalizeContentFilterPath(path)
 	if normalized == "" || normalized == "." {
 		return true
 	}
+	normalized = slashpath.Join(f.config.Below, normalized)
 
 	isDir := itemType == ItemTypeFolder || itemType == ItemTypeRoot
 	if !f.inIncludedScope(normalized, isDir) {

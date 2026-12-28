@@ -564,19 +564,11 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		scannedHash = func(context.Context, string) (string, error) { return "", nil }
 	}
 	o := &LocalObserver{
-		synced:       in.Synced,
-		logger:       in.Logger,
-		hashCache:    in.HashCache,
-		checkWorkers: in.CheckWorkers,
-		filterConfig: syncdomain.ContentFilterConfig{
-			IgnoredDirs:      append([]string(nil), in.ContentFilter.IgnoredDirs...),
-			IncludedDirs:     append([]string(nil), in.ContentFilter.IncludedDirs...),
-			IgnoredPaths:     append([]string(nil), in.ContentFilter.IgnoredPaths...),
-			IgnoreDotfiles:   in.ContentFilter.IgnoreDotfiles,
-			IgnoreJunkFiles:  in.ContentFilter.IgnoreJunkFiles,
-			FollowSymlinks:   in.ContentFilter.FollowSymlinks,
-			CrossFilesystems: in.ContentFilter.CrossFilesystems,
-		},
+		synced:             in.Synced,
+		logger:             in.Logger,
+		hashCache:          in.HashCache,
+		checkWorkers:       in.CheckWorkers,
+		filterConfig:       syncdomain.CloneContentFilterConfig(in.ContentFilter),
 		protectedRoots:     protectedRootsOrNone(in.ProtectedRoots),
 		scannedHash:        scannedHash,
 		changed:            changed,

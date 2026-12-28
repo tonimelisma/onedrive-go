@@ -677,9 +677,15 @@ The same engine-owned apply path counts the full snapshot replacements for
 
 Managed shortcut child subtrees are not configured as ordinary skip dirs.
 Parent engines derive protected roots from the record of the shared folders and update their
-own observer state internally. Parent shortcut filters are translated into
-child-root-relative `contentFilter` values when the parent publishes child work
-commands.
+own observer state internally. A shared folder's engine gets the drive's
+`contentFilter` as it is, with the folder's path in the drive
+(`ContentFilterConfig.In`): `Visible` puts that path before the one it is asked
+about, so each rule says of a file in a shared folder what it says of the same path
+in the drive (`TestContentFilter_InAFolderAnswersAsTheDrives`,
+`TestRunOnce_APatternHidesOnlyItsOwnPathInASharedFolder`,
+`TestRunOnce_APatternFindsASharedFolderInAnother`). A folder that moves has another
+filter, so what is hidden in it may change. As with any change of the filter, that
+deletes nothing on either side (`TestRunOnce_WhatComesAndGoesFromSightInASharedFolderStays`).
 
 Full local scans persist `local_device`, `local_inode`, `local_birth_time` and
 `local_has_identity` for files and directories on platforms that expose stable

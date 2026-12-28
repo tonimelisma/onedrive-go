@@ -308,6 +308,7 @@ func logEngineOpening(cfg *engineInputs) {
 		slog.Bool("websocket", cfg.EnableWebsocket),
 		slog.Bool("verifies_drive", cfg.DriveVerifier != nil),
 		slog.Group("filter",
+			slog.String("below", filter.Below),
 			slog.Any("ignored_dirs", filter.IgnoredDirs),
 			slog.Any("included_dirs", filter.IncludedDirs),
 			slog.Any("ignored_paths", filter.IgnoredPaths),

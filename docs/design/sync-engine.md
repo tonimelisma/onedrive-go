@@ -1470,7 +1470,7 @@ A shortcut whose local path the parent's content filter excludes
 (`ignored_dirs`, `ignored_paths`, or outside `included_dirs`) is not touched
 (R-2.4.18). One rule decides it, `syncshortcut.ShortcutRootExcludedByContentFilter`,
 and both sides ask it: the child work publication publishes no run command for
-the shortcut and gives every other the parent's filter as it applies below it, and
+the shortcut and gives every other the parent's filter with its folder's path, and
 the placement does no more than say so in `status`: no folder is made at its path,
 a folder already there is left as it is, and one that is gone is not read as the
 user deleting it. Every

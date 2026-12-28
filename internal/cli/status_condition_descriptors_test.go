@@ -179,20 +179,22 @@ func rootReadFailureCases() []rootReadFailureCase {
 // rootRecordingQuerier answers every sync state query with an empty state and
 // records the root each query named.
 type rootRecordingQuerier struct {
-	roots []statusStoreRoot
+	roots  []statusStoreRoot
+	filter syncdomain.ContentFilterConfig
 }
 
 func (q *rootRecordingQuerier) QuerySyncState(
-	_ context.Context, _ string, root statusStoreRoot, _ syncdomain.ContentFilterConfig,
+	_ context.Context, _ string, root statusStoreRoot, filter syncdomain.ContentFilterConfig,
 ) *syncStateInfo {
-	q.roots = append(q.roots, root)
+	q.roots, q.filter = append(q.roots, root), filter
 	return &syncStateInfo{}
 }
 
-// Validates: R-2.10.4
+// Validates: R-2.10.4, R-2.10.48
 //
 // Status reads a shortcut child's store as a shared folder's, so a read
-// failure at its root is told as the shared folder's.
+// failure at its root is told as the shared folder's, and with the drive's filter, so what
+// that hides does not count as waiting.
 func TestBuildChildStatusDrive_ReadsTheStoreAsASharedFolder(t *testing.T) {
 	t.Parallel()
 
@@ -201,12 +203,17 @@ func TestBuildChildStatusDrive_ReadsTheStoreAsASharedFolder(t *testing.T) {
 	root := &syncshortcut.ShortcutRootStatusView{
 		MountID:     config.ChildMountID(parentID.String(), "binding-docs"),
 		DisplayName: "Docs",
+		LocalPath:   "Work/Docs",
 	}
+	drive := &config.Drive{DriveFilterConfig: config.DriveFilterConfig{IgnoredPaths: []string{"Work/Docs/tmp"}}}
 
-	status := buildChildStatusDrive(t.Context(), parentID, &config.Drive{}, root, querier)
+	status := buildChildStatusDrive(t.Context(), parentID, drive, root, querier)
 
 	assert.Equal(t, statusDriveKindSharedFolder, status.Kind)
 	assert.Equal(t, []statusStoreRoot{statusStoreRootSharedFolder}, querier.roots)
+	assert.Equal(t, syncdomain.ContentFilterConfig{
+		Below: "Work/Docs", IgnoredPaths: []string{"Work/Docs/tmp"}, IgnoreJunkFiles: true,
+	}, querier.filter)
 }
 
 // Validates: R-2.10.4
