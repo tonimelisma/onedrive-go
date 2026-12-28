@@ -275,6 +275,9 @@ out.
    elsewhere with something in it (R-2.17.13). The places of what is in two
    folders that are one are decided as in one folder, so the next look finds them
    as decided (`TestModel_Seed730013167_WhatIsInFoldersThatAreOneIsDecidedAsInOne`).
+   What is left alone here in the one, such as a disk that sync does not go into, is
+   left alone in the other from then on (`carryTaken`,
+   `TestDecide_NothingGoesIntoWhatIsLeftAloneInAFolderThatIsJoined`).
    When this side does have the first elsewhere, what is in the synced folder
    comes to the new one all the same when a shared folder is in that, since the
    shared folder cannot follow a new name, unless something left alone could not
