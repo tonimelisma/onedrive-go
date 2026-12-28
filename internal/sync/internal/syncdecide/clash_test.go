@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-2.17.6, R-2.17.11
@@ -67,6 +69,45 @@ func TestDecide_AFolderWithWhatIsLeftAloneDoesNotGiveWay(t *testing.T) {
 		require.Equal(t, p.ids["b"], p.itemAt("n"))
 		require.Equal(t, p.ids["a"], p.itemAt("n.conflict-*"))
 	}
+}
+
+// Validates: R-6.2.15
+//
+// A new folder that both sides have becomes one, and what sync leaves alone in it here, such as
+// a disk that it does not go into, is still left alone: what OneDrive has at that name is not
+// put into it.
+func TestDecide_NothingGoesIntoWhatIsLeftAloneInAFolderThatIsJoined(t *testing.T) {
+	t.Parallel()
+
+	for folder, made := range map[string]string{"n": "mkdir n", "n/k": "mkdir n; mkdir n/k"} {
+		p := newPlay(t, 1, "")
+		p.step("here: " + made + "; mkdir " + folder + "/disk; put " + folder + "/disk/own =own")
+		disk := p.w.sides[Here]
+		disk.alone[disk.find(folder+"/disk").id] = true
+		p.step("onedrive: " + made + "; mkdir " + folder + "/disk; put " + folder + "/disk/r =R; put " + folder + "/s =S")
+		require.NoError(t, p.sync.decide())
+		for _, step := range OpenWork(p.sync.decision, syncdomain.SyncBidirectional).Ready() {
+			require.NotEqual(t, "disk", step.To.Name, "%s: %+v", folder, step)
+		}
+		p.settle()
+		require.Equal(t, "own", shown(disk.tree())[folder+"/disk/own"], folder)
+		require.Contains(t, shown(p.w.sides[OneDrive].tree()), folder+"/disk/r", folder)
+	}
+}
+
+// Validates: R-2.4.19, R-2.17.13
+//
+// The name of a shared folder counts as free in a folder that is joined too, since that one
+// makes room: a folder that OneDrive put there gives its own name up.
+func TestWork_ASharedFolderInAFolderThatIsJoinedMakesRoom(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "d/a")
+	p.step("here: mkdir n; mkdir n/team")
+	p.share(Here, "n/team")
+	p.step("onedrive: mkdir n; mv d n/team")
+	require.NoError(t, p.sync.decide())
+	require.Equal(t, leaves, p.keeps(Foresee(p.sync.decision, nil), Here, "d"))
 }
 
 // Validates: R-2.4.17
