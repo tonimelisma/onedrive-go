@@ -265,7 +265,7 @@ func TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch(t *testing.
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestLoop_PendingReplanLocalObservationFailureAsksForThePlanAgain(t *testing.T) {
+func TestLoop_PendingReplanLocalObservationFailureAsksForALaterPlan(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -285,7 +285,8 @@ func TestLoop_PendingReplanLocalObservationFailureAsksForThePlanAgain(t *testing
 	rt.queuePendingReplan()
 	require.Empty(t, rt.currentOutbox())
 	require.Zero(t, rt.sched.QueuedCountForTest())
-	require.NoError(t, os.RemoveAll(syncRoot))
+	require.NoError(t, os.Chmod(syncRoot, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(syncRoot, 0o700)) }) //nolint:gosec // the test's own folder
 
 	replanned, err := rt.runPendingWatchReplan(t.Context(), &runPipeline{
 		bl:   bl,
@@ -298,13 +299,14 @@ func TestLoop_PendingReplanLocalObservationFailureAsksForThePlanAgain(t *testing
 	assert.Empty(t, rt.currentOutbox())
 	assert.Zero(t, rt.sched.QueuedCountForTest())
 	assert.Equal(t, 1, rt.sched.InFlight(), "retired outbox must stay retired after failed replacement replan")
+	assert.Positive(t, rt.loop.changes.blind, "the plan is made again after a wait")
 	require.True(t, planAskedForTest(rt))
 }
 
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestLoop_IdleReplanLocalObservationFailureAsksForThePlanAgain(t *testing.T) {
+func TestLoop_IdleReplanLocalObservationFailureAsksForALaterPlan(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -313,7 +315,8 @@ func TestLoop_IdleReplanLocalObservationFailureAsksForThePlanAgain(t *testing.T)
 	noteChangesForTest(rt)
 	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	require.NoError(t, os.RemoveAll(syncRoot))
+	require.NoError(t, os.Chmod(syncRoot, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(syncRoot, 0o700)) }) //nolint:gosec // the test's own folder
 
 	rt.planChanges()
 	_, err = rt.runPendingWatchReplan(t.Context(), &runPipeline{
@@ -327,6 +330,7 @@ func TestLoop_IdleReplanLocalObservationFailureAsksForThePlanAgain(t *testing.T)
 	assert.Zero(t, rt.sched.QueuedCountForTest())
 	assert.Equal(t, 0, rt.sched.RunningCount())
 	assert.Equal(t, 0, rt.sched.InFlight())
+	assert.Positive(t, rt.loop.changes.blind, "the plan is made again after a wait")
 	require.True(t, planAskedForTest(rt))
 }
 

@@ -11,12 +11,14 @@ import (
 )
 
 // handleLocalScan commits a full scan of the watch and marks the sync folder as
-// changed when that asks for a plan.
+// changed when that asks for a plan. A plan that was put off because its own scan could
+// not look is due now, whatever this one found.
 func (rt *engineFlow) handleLocalScan(ctx context.Context, scan *syncobserve.ScanResult) error {
 	changed, err := rt.applyLocalScan(ctx, scan)
 	if err != nil {
 		return err
 	}
+	rt.loop.changes.couldLook()
 	if changed {
 		rt.markReplanNeeded()
 	}

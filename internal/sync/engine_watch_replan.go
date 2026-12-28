@@ -16,7 +16,8 @@ import (
 // state; what changed says only when to plan.
 //
 // Failure policy is explicit:
-//   - local observation failure is recoverable and reports applied=false
+//   - local observation failure is recoverable and reports applied=false, but for a
+//     sync folder that is gone, which ends the run
 //   - transfers that have to end first ask for the next plan when they have ended
 //   - once the engine depends on authoritative local snapshot or runtime state,
 //     failures are fatal to watch
@@ -44,6 +45,7 @@ func (rt *engineFlow) runSteadyStateReplan(
 	if err != nil {
 		return rt.handleSteadyStateLocalRefreshError(ctx, err)
 	}
+	rt.loop.changes.blind = 0
 	rt.emitRuntimeDebugEvent(engineDebugEventLocalTruthRefreshFinished, "", len(localResult.Rows), observeStart)
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventSteadyStateObservationCompleted})
 	rt.deps.perf.RecordObserve(len(localResult.Rows), rt.deps.since(observeStart))
@@ -116,10 +118,13 @@ func (rt *engineFlow) handleSteadyStateLocalRefreshError(
 	if !ok {
 		return false, fmt.Errorf("sync: watch replan local refresh: %w", err)
 	}
-	if step == localCurrentRefreshStepObservation {
-		// Warn, not Error: watch keeps running and retries on the next
-		// change signal.
-		rt.deps.logger.Warn("Could not scan the sync folder for changes; will retry",
+	if step == localCurrentRefreshStepObservation && !errors.Is(err, syncdomain.ErrSyncRootGone) {
+		// Warn, not Error: watch keeps running and looks again (couldNotLook).
+		level := slog.LevelWarn
+		if rt.loop.changes.blind > 0 {
+			level = slog.LevelDebug
+		}
+		rt.deps.logger.Log(ctx, level, "Could not scan the sync folder for changes; will retry",
 			slog.Any("error", err),
 		)
 		return false, nil

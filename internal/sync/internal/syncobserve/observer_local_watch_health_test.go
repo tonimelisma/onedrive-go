@@ -738,20 +738,17 @@ func TestWatch_AFirstScanThatFailsRunsAgainSoon(t *testing.T) {
 			return noopSyncTimer{}
 		},
 	})
-	other, err := syncfixture.MustOpenSyncTree(t, t.TempDir()).RootIdentity()
+	own, err := syncfixture.MustOpenSyncTree(t, dir).RootIdentity()
 	require.NoError(t, err)
-	obs.expectedRoot = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &other, BindPending: true}, "")
+	obs.expectedRoot = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &own}, "")
+	require.NoError(t, os.Chmod(dir, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, 0o700)) }) //nolint:gosec // the test's own folder
 	scans, marks := localScans(obs, 8), marksOf(obs)
 	cancel, done := startMockWatch(t, obs, dir)
 	require.Empty(t, watcher.addedPaths())
 	synctest.ReceiveWithin(t, marks.next, "a mark for the scan that failed")
 
-	own, err := syncfixture.MustOpenSyncTree(t, dir).RootIdentity()
-	require.NoError(t, err)
-	_, err = obs.expectedRoot.CompleteBinding(func(*synctree.RootIdentity) (*synctree.RootIdentity, error) {
-		return &own, nil
-	})
-	require.NoError(t, err)
+	require.NoError(t, os.Chmod(dir, 0o700)) //nolint:gosec // the test's own folder
 	timer := synctest.ReceiveWithin(t, timers, "the timer of the next scan")
 	assert.Equal(t, recoveryScanDelay, timer.delay)
 	timer.fn()
