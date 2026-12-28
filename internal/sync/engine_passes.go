@@ -31,16 +31,16 @@ type passes struct {
 }
 
 // begin gives the run a context of its own under ctx, which the run's first
-// failure ends too (endAfter), and records its end for the whole run
-// (noteRunCancel), so the stop's bound starts at the cancel. The returned
-// function ends the run.
+// failure ends too (endAfter), and its store context, on which it records what
+// happened for stopDrainBound after that context's end (syncexec.WithStoreContext).
+// The returned function ends the run.
 func (rt *engineFlow) begin(ctx context.Context) (context.Context, func()) {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	rt.cancelRun = cancel
-	stopNoting := rt.noteRunCancel(runCtx)
+	runCtx, endStore := syncexec.WithStoreContext(runCtx, rt.stopDrainBound(), rt.deps.logger)
 
-	return rt.withRunStop(runCtx), func() {
-		stopNoting()
+	return runCtx, func() {
+		endStore()
 		cancel(nil)
 	}
 }

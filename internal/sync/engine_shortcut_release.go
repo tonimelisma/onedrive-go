@@ -650,8 +650,7 @@ func releaseAction(row *syncdomain.SyncedEntry, scanned *syncdecide.Facts) *sync
 // restoreForgottenRows puts back the rows whose entries are still on disk and
 // returns cause joined with any restore that failed. The restores run on a
 // context without the caller's cancellation, bounded like an outcome commit,
-// all of them under one bound (RunDetachedStoreAccess, which keeps the outer
-// deadline of a detached caller):
+// all of them under one bound (RunDetachedStoreAccess):
 // a row whose entry stays must not be lost to a shutdown. A row whose entry
 // is gone, or cannot be checked, stays forgotten: an entry without its row is
 // adopted by the next run, a row without its entry is not safe.

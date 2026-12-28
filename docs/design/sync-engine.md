@@ -97,7 +97,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | After a throttle, what waits goes out in held order at the pace of its drive, one step first; a further 429 closes the scope again and slows the drive down, admitted work a scope activation blocks is taken back from the outbox, and a one-shot pass that ends with such work still held reports it as left for the next sync (`Report.LeftForNextSync`, the planned work neither completed nor failed; the summary counts it as "will be retried"), the scope row is deleted once nothing waits for it, and the 429s an episode costs stay bounded by the transfers in flight (R-6.8.24). | `TestRunOnce_AThrottledBacklogGoesOutAtThePaceOfTheDrive`, `TestEngineFlow_TrialSuccess_LetsTheBacklogOutAtTheDrivesPace`, `TestEngineFlow_A429InAnOpenedScopeClosesItAgainAndSlowsTheDrive`, `TestEngineFlow_AnOpenedScopeGoesOnBesideLongTransfers`, `TestPace_APauseSlowsItsDriveDown`, `TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks`, `TestOneShotRunner_ScopeActivationRetiresPendingOutbox`, `TestSyncStore_SaveScopes`, `TestSyncStore_BlockScope_Roundtrip`, `TestEngineFlow_OpenScope_AnEmptyScopeIsRemovedAndNotWaitedFor` |
 | A drive begins with two steps waiting for an answer, and a round of answers doubles that up to the worker pool size; a transfer whose bytes move has its answer and holds back nothing; a 429 slows the drive down for the next pass too, and a later one-shot pass begins as the first did; replans leave the pace as it is, and what is older than five minutes is forgotten (R-6.8.25). | `TestPace_ADriveBeginsWithTwoInFlight`, `TestPace_VirtualTime_TheFirstBytesOfALongTransferWakeTheLoop`, `TestPace_RisesAlikeInEveryOrderOfThePlan`, `TestWatch_VirtualTime_PlansThatFollowEachOtherDoNotHoldThePaceDown`, `TestPace_KnowsNothingOfPlans`, `TestPace_WhatIsOldIsForgotten`, `TestInstall_AnOpenedScopeStaysOpen`, `TestPace_LongFirstTransfersDoNotHoldUpTheRest`, `TestPace_A429SlowsTheNextPassAndAFreshPlanBeginsLow`, `TestLoop_DispatchWaitsForThePaceOfTheDrive`, `TestPace_ARoundOfAnswersRaisesTheAllowance`, `TestPace_EachDriveHasItsOwn` |
 | Superseded action completions end the action without success, ordinary retry or blocker mutation, and what waited for its step stays for the next look. | `TestClassifyResult_LocalPersistenceAndScopeRouting`, `TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure`, `TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope`, `TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoFailure` |
-| A stopping run's completion, a scope trial's included, makes no permission probe and takes up nothing (`isStoppingRun`): the steps that could run next stay for the next sync, and its due held work stays held. | `TestHandleCompletion_AfterCancelReleasesNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial`, `TestEngineFlow_AStoppingRunReleasesNoHeldWork` |
+| A stopping run's completion, a scope trial's included, makes no permission probe and takes up nothing (`syncexec.RunHasEnded`): the steps that could run next stay for the next sync, and its due held work stays held. | `TestHandleCompletion_AfterCancelReleasesNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothing`, `TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial`, `TestEngineFlow_AStoppingRunReleasesNoHeldWork` |
 | Post-sync housekeeping skips the transfer-artifact cleanup for a pass whose protected-root refresh failed, warns once per failure streak and resumes when the store reads again (R-6.6.30). | `TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead`, `TestPostSyncHousekeeping_SkipsProtectedShortcutRoots`, `TestPostSyncHousekeeping_SkipsConfiguredChildRoots`, `TestPostSyncHousekeeping_RespectsIncludedDirs` |
 | A store failure while clearing `retry_work` after a successful action is returned from the completion path, and a store failure reading the persisted remote block scopes is returned from the 403 probe, and fails the completion, a scope trial's included, instead of answering "no blocked boundaries" or recording the 403 as ordinary retry work. | `TestClearRetryWorkOnSuccess_StoreFailureIsReturned`, `TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow`, `TestPermHandler_Handle403_BlockScopeReadFailureIsReturned`, `TestEngineFlow_ProcessCompletion_BoundaryReadFailureFailsTheCompletion`, `TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion` |
 | An action that keeps being superseded waits and is visible (R-2.8.10). A supersede is one more try in vain in the action's `retry_work` row, as a failure is, so there is one count, a later run goes on with it, a success resolves it and a plan without the action prunes it. The first two tries are due again at once; from the third on a supersede has the action wait on the durable curve (30 s doubling to 1 h, `staleRetryDelay`), so a wedge is a slow retry that status lists instead of a hot replan loop in a watch. The count belongs to what holds the action up: a condition only the user can clear that starts or ends starts another count (`RecordRetryWorkFailure`), so a stale try after it is due at once. Each supersede is logged at Debug, and the first of a run that has the action wait is warned about (`startsToWaitAsStale`), whether failures or stale tries came before. A run that leaves the action says so in its summary and exit status. A condition is said when it starts (`startsCondition`), whatever the count. | `TestApplySupersededCompletion_WarnsOnceWhenTheSameActionKeepsGoingStale`, `TestApplySupersededCompletion_TheThirdTimeTheActionWaits`, `TestRecordRetryWork_AnotherConditionStartsAnotherCount`, `TestApplySupersededCompletion_WarnsWhenFailuresCameBefore`, `TestReconcileRuntimeState_APlanWithoutTheStepForgetsItsStaleTries`, `TestRunOnce_AStepThatStaysStaleIsLeftWorkAndShownAsRetrying`, `TestRunOnce_AStepThatIsStaleAndFailsInTurnIsShownAsRetrying`, `TestStaleRetryDelay_IsNoneAndThenDoublesToACap`, `TestRecordRetryWork_AConditionAfterAStaleTryIsSaid`, `TestRunOnce_RandomizedBidirectionalEditsConverge` |
@@ -492,8 +492,8 @@ The loop, not its caller, owns these rules:
 - the run's own context ends with the caller's or with the run's first failure
   (`endAfter`). Either starts the drain: what is queued stays for the next
   sync, nothing held is released, and the loop ends when every worker has
-  left and what they finished is recorded, under the stop's one bound
-  (`stopDrain`). A failure is then what the run returns;
+  left and what they finished is recorded, on the run's store context
+  (Detached store writes). A failure is then what the run returns;
 - when work is queued, none of it may start and nothing runs that could change
   that, the run fails ("dispatch stalled") instead of waiting forever
   (`TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun`).
@@ -616,10 +616,10 @@ constructs a temporary startup parent engine for shortcut admission.
 
 Once a stop has begun, late worker completions never re-enter
 the normal outbox path: the drain records them and takes up nothing more.
-A stopping run's completion runs on a context marked as such (`isStoppingRun`),
-which the frontier's reduction (taking up steps and the release of due held work,
+Whether a run is stopping is whether its own context has ended
+(`syncexec.RunHasEnded`), which the frontier's reduction (taking up steps and the release of due held work,
 `reduceReadyFrontier`), the permission probes, a scope trial's included, and the
-persisted invariant checks read: it records what happened and starts nothing.
+persisted invariant checks read: a stopping run records what happened and starts nothing.
 Its held work stays for the next sync
 (`TestEngineFlow_AStoppingRunReleasesNoHeldWork`). A scope trial that
 succeeded still releases its scope's next batch, the record of that success:
@@ -1301,14 +1301,9 @@ lands during a stop is still what the watch returns.
 
 Once shutdown drain has sealed new admission, a late action completion is the
 result of work that already happened, and the drain records it as a live run
-does, on a context detached from the run's cancellation (`stopDrain`). One
-`OutcomeCommitTimeout` bounds the records of the whole drain whatever the
-number of completions. It is measured from the cancel, the instant the run's context
-ended (`noteRunCancel`), or from the moment the run first sees a stop no
-cancel caused, so a store wait the run's goroutine was in when the cancel
-landed leaves the drain what remains of the bound instead of adding one. A
-detached store access nested in the drain, such as a success's retry-work
-clear, keeps that bound instead of starting its own (`DetachedStoreContext`).
+does, on the run's store context (`recordCompletion`; Detached store writes). That
+ends one `OutcomeCommitTimeout` after the cancel, whatever the number of completions
+and whatever the run's goroutine was waiting for when the cancel landed.
 A record that fails for another reason is logged; the loop keeps draining the
 already-owned completion sources and returns clean shutdown rather than
 converting cancellation timing into a fatal error. A record the bound
@@ -1325,7 +1320,7 @@ boundary lives in `engine_runtime_shutdown.go` (`TestOneShotEngineLoop_ACanceled
 `TestLoop_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound`,
 `TestLoop_EveryRecordOfAStopSharesItsOneBound`,
 `TestLoop_AStopsBoundStartsAtItsCancel`,
-`TestRunWatch_RecordsTheCancelOfItsRun`,
+`TestRun_HasAStoreContextThatOutlivesItsCancelByTheStopsBound`,
 `TestOneShotEngineLoop_ACanceledPassSealsItsOutbox`,
 `TestEngineFlow_ACommitThatOutlastsItsBoundWhileStoppingIsSaid`).
 
@@ -1903,44 +1898,43 @@ writer (R-2.9.5, R-6.3.9,
 
 A few store accesses run on a context detached from the engine's
 cancellation, because a shutdown must not drop the record of work that
-already happened or skip a cleanup. Every one of them goes through the one
-helper, `syncexec.RunDetachedStoreAccess` (a bound from now) or
-`RunDetachedStoreAccessUntil` (a deadline the caller holds), both on
-`DetachedStoreContext`; only that helper, `DetachedAtStopContext` (below),
+already happened or skip a cleanup. A run has one such context, its store context
+(`syncexec.WithStoreContext`, made by `begin` for a watch and for a one-shot sync
+alike). It keeps the run's values and not its cancel, has no deadline while the run
+goes on, and ends `stopDrainBound` (`OutcomeCommitTimeout`) after the run's own
+context, with `ErrStoreAccessTimedOut` as its cause, or with the run. Every record of
+a stop runs on it, whichever goroutine writes it, so all of them share that one
+deadline, nested ones too
+(`TestRun_HasAStoreContextThatOutlivesItsCancelByTheStopsBound`,
+`TestStoreContext_EndsAtTheStopsDeadlineOnceTheRunEnded`,
+`TestLoop_AStopsBoundStartsAtItsCancel`).
+
+`syncexec.RunDetachedStoreAccess` runs one access on it with a bound of the access's
+own as well, so that a store that stops answering fails the action it belongs to while
+the run goes on, too; outside a run the access has its own bound alone
+(`TestRunDetachedStoreAccess_HasItsOwnBoundWhileNothingStops`,
+`TestRunDetachedStoreAccess_AfterTheRunEndedSharesTheStopsDeadline`,
+`TestRunDetachedStoreAccess_ANestedAccessKeepsTheStopsBound`). Only these two,
 `SyncStore.Close` and the begin of a store transaction (`beginTx`, `sync-store.md`)
 detach by hand, and no product code of the sync tree makes a context with
 `context.Background` or `context.TODO`
 (`TestDetachedContexts_TheSyncTreeDetachesOnlyThroughTheOneHelper`,
 `TestHandMadeDetaches_NamesTheFunctionOfEachDetach`,
-`TestContextsFromNothing_FindsBothForms`). Once the run's context
-ended, every one of them ends at the stop's one deadline when that comes
-before its own bound: the run marks its context (`withRunStop`,
-`syncexec.WithRunStop`, on the watch's context and on a one-shot pass's, which
-the workers run under), and `RunDetachedStoreAccess` reads the stop's deadline
-from it (`stopDrainBound` after the cancel, `canceledAt`, which any goroutine may
-read). A worker's outcome commit or an executor write that starts after the
-cancel therefore takes what remains of the stop's bound, not a whole bound of
-its own; one that started before the cancel ends within its own bound, which
-is the stop's bound and so ends no later
-(`TestRunDetachedStoreAccess_AfterTheRunEndedSharesTheStopsDeadline`):
+`TestContextsFromNothing_FindsBothForms`).
+
+What runs on it, each no longer than the stop's deadline:
 
 | Access | Where | Bound |
 | --- | --- | --- |
 | record of a finished step | `step.go` `executeStep` | `OutcomeCommitTimeout` (30 s) |
 | record of an item a create made | `executor_transfer.go` `recordPendingCreate` | `OutcomeCommitTimeout` |
-| taking back the note of a step that changed nothing | `executor_transfer.go` `forgetNote` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
-| restoring the synced rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row, or the outer deadline inside a detached caller |
+| taking back the note of a step that changed nothing | `executor_transfer.go` `forgetNote` | `OutcomeCommitTimeout` |
+| restoring the synced rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row |
 | clearing a succeeded action's retry work | `engine_retry_trial.go` `clearRetryWorkOnSuccess` | `OutcomeCommitTimeout` |
-| a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalScan` | the stop's one deadline (`runStoppedStoreAccess`, `stopDeadline`) |
+| a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalScan` | the stop's deadline |
 | persisted-invariant checks (tests and debug only) | `engine_runtime_invariants.go` | `OutcomeCommitTimeout` |
-| the records of the completions a stopping run drains | `engine_runtime_shutdown.go` `processShutdownCompletion` | one `OutcomeCommitTimeout` for the whole drain, measured from the cancel (`stopDrain`) |
+| the records of a completion, in a live run and in its drain | `engine_runtime_shutdown.go` `recordCompletion` | the stop's deadline |
 | the WAL checkpoint in `SyncStore.Close` | `store.go` | `StoreCloseCheckpointTimeout` (10 s) |
-
-An access detached inside a context that is already detached
-(`DetachedStoreContext`) keeps the outer bound instead of starting its own
-(`TestRunDetachedStoreAccess_ANestedAccessKeepsTheOuterBound`), so the
-records of a stop, a success's retry-work clear among them, add up to one
-bound.
 
 Callers of `SyncStore.Close` (engine close, startup failure, reset, rebind,
 the dry-run scratch store) pass their context as it is: Close detaches the
@@ -1952,7 +1946,7 @@ plane's stop and close bounds are derived from them
 `TestDetachedContexts_AlwaysCarryADeadline` fails on any
 `context.WithoutCancel` in `internal/sync` or `internal/multisync` production
 code that is not the first argument of `context.WithTimeout`,
-`context.WithDeadline` or their `Cause` forms, except `DetachedAtStopContext`,
+`context.WithDeadline` or their `Cause` forms, except `WithStoreContext`,
 whose deadline is armed at the run's end, and `beginTx`, whose waits the caller's
 context and SQLite's busy timeout bound (R-6.3.9).
 
@@ -1969,34 +1963,25 @@ run whose write of that failure fails on the ended run's context says it could
 not record the result, since the record of done work is lost
 (`TestEngineFlow_ACommitThatOutlastsItsBoundWhileStoppingIsSaid`).
 
-A local scan that reaches the watch after its context ended is committed
-under the stop's one deadline (`stopDeadline`: the running drain's, or
-`stopDrainBound` after the cancel), never a bound of its own, so it cannot hold a
-stop past that deadline. When the deadline cuts the commit short the lost scan
-is said once at Warn and the watch ends as the stop asked, with no new error:
+A local scan is committed on the store context too, so a stop that comes before the
+commit or during it loses nothing. When the stop's deadline cuts the commit short the
+lost scan is said once at Warn and the watch ends as the stop asked, with no new error:
 a scan is observation, not the record of work done, and the next sync scans
 the tree again
 (`TestLoop_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError`,
-`TestLoop_AScanAfterTheStopIsStillCommitted`).
+`TestLoop_AScanAfterTheStopIsStillCommitted`,
+`TestLoop_AStopDuringAScansCommitDoesNotCutIt`).
 
-A completion the run applies while it goes on (`applyLiveCompletion`, in the
-watch loop and in a one-shot pass's results loop) runs on
-`syncexec.DetachedAtStopContext`: a context the run's cancel does not cut,
-with no deadline while the run goes on, which from the cancel ends at the
-stop's one deadline with `ErrStoreAccessTimedOut` as its cause. A cancel that
-lands while the completion is being applied lets it finish its records, as a
-completion that reaches the drain after the cancel does, and from that moment
-it starts nothing (`isStoppingRun` reads `syncexec.RunHasEnded`: no probe, no
-admission, no release of held work). A record the deadline cuts short is
-counted in the stop's one warning (`endStopDrain`), not returned as the run's
-failure. A probe of OneDrive already under way at the cancel runs to its end
-or to the stop's deadline, whichever comes first. Its deadline is armed when
-the run's context ends, not in the same expression, so
-`TestDetachedContexts_AlwaysCarryADeadline` names it as an exception
+A completion is applied on the store context whether it reaches the run before the
+stop or after it (`recordCompletion`). A cancel that lands while the completion is
+being applied lets it finish its records, and from that moment it starts nothing
+(`syncexec.RunHasEnded`: no probe, no admission, no release of held work). A record the
+deadline cuts short is counted in the stop's one warning (`endStopDrain`), not returned
+as the run's failure. A probe of OneDrive already under way at the cancel runs to its
+end or to the stop's deadline, whichever comes first
 (`TestLoop_ACompletionAppliedAtTheCancelIsRecorded`,
 `TestLoop_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut`,
-`TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded`,
-`TestDetachedAtStopContext_EndsAtTheStopsDeadlineOnceTheRunEnded`).
+`TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded`).
 
 ### Permission recovery
 

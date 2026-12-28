@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // handleLocalScan commits a full scan of the watch and marks the sync folder as
@@ -33,33 +33,17 @@ func (rt *engineFlow) handleLocalScan(ctx context.Context, scan *syncobserve.Sca
 // (R-2.8.21). The observer's mount flags are then set from what the store holds,
 // so a disk mounted during the watch is recognized when it is unmounted.
 func (rt *engineFlow) applyLocalScan(ctx context.Context, scan *syncobserve.ScanResult) (bool, error) {
-	// A scan observed before a shutdown is still committed: detached from
-	// the cancellation, under the stop's one deadline (runStoppedStoreAccess).
-	// A commit that deadline cuts short is said once and costs nothing but
-	// the scan: the next sync scans the tree again, so the watch ends as the
-	// stop asked, not with a new error.
-	var (
-		result syncstore.LocalSnapshotCommitResult
-		err    error
-	)
-	if ctx.Err() != nil {
-		err = rt.runStoppedStoreAccess(ctx, func(commitCtx context.Context) error {
-			var commitErr error
-			result, commitErr = rt.commitLocalScan(commitCtx, scan)
-			return commitErr
-		})
-		if errors.Is(err, syncdomain.ErrStoreAccessTimedOut) {
-			rt.deps.logger.Warn("The stop's time ran out before the last local scan was recorded; the next sync scans again",
-				slog.Int("rows", len(scan.Rows)),
-				slog.Any("error", err),
-			)
-			return false, nil
-		}
-	} else {
-		result, err = rt.commitLocalScan(ctx, scan)
-	}
-	if err != nil && isWatchShutdownError(ctx, err) {
-		rt.deps.logger.Debug("local scan not saved: the sync is stopping", slog.Any("error", err))
+	// A scan observed before a shutdown is still committed, on the run's store
+	// context. A commit that the stop's time cuts short is said once and costs nothing
+	// but the scan: the next sync scans the tree again, so the watch ends as the stop
+	// asked, not with a new error.
+	storeCtx := syncexec.StoreContext(ctx)
+	result, err := rt.commitLocalScan(storeCtx, scan)
+	if err != nil && errors.Is(context.Cause(storeCtx), syncdomain.ErrStoreAccessTimedOut) {
+		rt.deps.logger.Warn("The stop's time ran out before the last local scan was recorded; the next sync scans again",
+			slog.Int("rows", len(scan.Rows)),
+			slog.Any("error", syncexec.StoreAccessError(storeCtx, err)),
+		)
 		return false, nil
 	}
 	if err != nil {

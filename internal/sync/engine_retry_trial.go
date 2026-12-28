@@ -32,8 +32,7 @@ func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncst
 	// cancellation, or a shutdown that lands between the effect and this
 	// write would leave the row behind and fail the completion. It has the
 	// outcome commit's bound too (RunDetachedStoreAccess), so a wedged store
-	// cannot hold a shutdown; in a stopping run's drain that is the drain's
-	// one bound.
+	// cannot hold the run, nor its stop.
 	if err := syncexec.RunDetachedStoreAccess(ctx, syncdomain.OutcomeCommitTimeout, func(clearCtx context.Context) error {
 		return flow.resolveRetryWork(clearCtx, work)
 	}); err != nil {

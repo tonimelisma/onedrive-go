@@ -58,7 +58,7 @@ func (flow *engineFlow) assertCurrentInvariants(ctx context.Context) error {
 		return nil
 	}
 
-	// A canceled run, and a stopping run's completion (isStoppingRun), which
+	// A canceled run, and a stopping run's completion (syncexec.RunHasEnded), which
 	// collapses its frontier as shutdown instead of admitting it, are not
 	// checked against persisted truth.
 	select {
@@ -66,22 +66,12 @@ func (flow *engineFlow) assertCurrentInvariants(ctx context.Context) error {
 		return nil
 	default:
 	}
-	if isStoppingRun(ctx) {
+	if syncexec.RunHasEnded(ctx) {
 		return nil
 	}
 
-	checkCtx, cancel := detachedInvariantCheckContext(ctx)
-	defer cancel()
-
-	return flow.assertPersistedInvariants(checkCtx)
-}
-
-// detachedInvariantCheckContext keeps ctx's values without its cancellation,
-// so an assertion is not skipped because a shutdown began, bounded like every
-// detached store access (DetachedStoreContext) so a wedged store cannot hold
-// it; inside a stopping run's drain it keeps the drain's one bound.
-func detachedInvariantCheckContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return syncexec.DetachedStoreContext(ctx, syncdomain.WallNow().Add(syncdomain.OutcomeCommitTimeout))
+	// A shutdown that begins meanwhile does not skip the check.
+	return syncexec.RunDetachedStoreAccess(ctx, syncdomain.OutcomeCommitTimeout, flow.assertPersistedInvariants)
 }
 
 func (flow *engineFlow) assertWatchRuntimeInvariants() error {
