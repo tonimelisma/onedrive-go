@@ -609,24 +609,49 @@ func (s *stepWork) mayRun(ctx context.Context, work *syncexec.StepWork) bool {
 	return true
 }
 
-// findStanding completes StandsHere. The work has only the items of its part of the drive,
-// so that it knows nothing at a path does not say that nothing is there: the store does.
-func (s *stepWork) findStanding(ctx context.Context, work *syncexec.StepWork) error {
-	if work.Step.Side != syncdecide.OneDrive || work.Step.Kind != syncdecide.Delete || work.StandsHere != nil {
+// findStanding says for a delete on OneDrive what is known to stand at its path here and at
+// the folders above it.
+func (s *stepWork) findStanding(ctx context.Context, work *syncexec.StepWork) (err error) {
+	work.StandsHere, work.StandsAbove = nil, nil
+	if work.Step.Side != syncdecide.OneDrive || work.Step.Kind != syncdecide.Delete {
 		return nil
 	}
-	known, err := s.flow.deps.store.StandsAt(ctx, work.Path)
-	if err != nil {
-		return fmt.Errorf("sync: reading what stands at %s: %w", work.Path, err)
+	if work.StandsHere, err = s.standsAt(ctx, work.Path); err != nil {
+		return err
 	}
-	if known != nil && known.ItemID != work.ItemID() {
-		identity, has := known.FileIdentity()
-		work.StandsHere = &syncexec.Standing{Path: known.Path, Type: known.ItemType, Facts: syncdecide.Facts{
-			Size: known.LocalSize, ModTime: known.LocalMtime, Identity: identity, HasIdentity: has,
-		}}
+	for up := slashpath.Dir(work.Path); up != "."; up = slashpath.Dir(up) {
+		above, err := s.standsAt(ctx, up)
+		if err != nil {
+			return err
+		}
+		if above != nil {
+			work.StandsAbove = append(work.StandsAbove, *above)
+		}
 	}
 
 	return nil
+}
+
+// standsAt is what is known to stand at path here, or else the file at a folder above it,
+// nil for nothing. It can be the item that is to be deleted: a folder that gives way goes on
+// both sides. The work has only the items of its part of the drive, so that it knows nothing
+// there does not say that nothing is: the store does.
+func (s *stepWork) standsAt(ctx context.Context, path string) (*syncexec.Standing, error) {
+	if known, at := s.StandsHere(path); known != nil {
+		return &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}, nil
+	}
+	known, err := s.flow.deps.store.StandsAt(ctx, path)
+	if err != nil {
+		return nil, fmt.Errorf("sync: reading what stands at %s: %w", path, err)
+	}
+	if known == nil {
+		return nil, nil //nolint:nilnil // nothing else is an answer
+	}
+	identity, has := known.FileIdentity()
+
+	return &syncexec.Standing{Path: known.Path, Type: known.ItemType, Facts: syncdecide.Facts{
+		Size: known.LocalSize, ModTime: known.LocalMtime, Identity: identity, HasIdentity: has,
+	}}, nil
 }
 
 // done tells the decision how a step ended.
@@ -666,15 +691,11 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	work.DriveID = s.flow.cfg.driveID
 	work.Path, work.OldPath = paths.of(step, &x.Sides[syncdecide.Here], &x.Sides[syncdecide.OneDrive])
 	work.SecondName, work.In, work.Into, work.IntoIsNew = "", "", "", false
-	work.StandsHere, work.PutInto = nil, s.folderHere(step.To.Parent)
+	work.PutInto = s.folderHere(step.To.Parent)
 	if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
 		work.In = s.folderID(there.On().Parent)
 	}
-	if step.Side == syncdecide.OneDrive && step.Kind == syncdecide.Delete {
-		if known, at := s.StandsHere(work.Path); known != nil && known != x {
-			work.StandsHere = &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
-		}
-	} else if step.Side == syncdecide.OneDrive {
+	if step.Side == syncdecide.OneDrive && step.Kind != syncdecide.Delete {
 		if folder := s.folderID(step.To.Parent); !s.goneThere[folder] {
 			work.Into, work.IntoIsNew = folder, s.isNewThere(step.To.Parent)
 		}

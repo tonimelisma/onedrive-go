@@ -8,6 +8,7 @@ import (
 	"os"
 	slashpath "path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -83,8 +84,8 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 		cleanLocalPath := slashpath.Clean(filepath.ToSlash(local))
 		if boundary != cleanLocalPath {
 			return e.failed(
-				work, fmt.Errorf("won't delete %s: %s is a symbolic link, and sync never deletes through one", work.Path, boundary),
-				syncdomain.PermissionCapabilityUnknown,
+				work, &behindLinkError{verb: "delete", path: work.Path, link: boundary},
+				syncdomain.PermissionCapabilityLocalWrite,
 			)
 		}
 
@@ -418,32 +419,38 @@ func NamedWithMore(count int, named []string) string {
 // validateRemoteDeleteLocalAbsence asks whether the item can have come back
 // here since the look that found it gone (a restore, a lone MOVED_FROM that was
 // really a move within the folder): its path must hold what the look saw there,
-// or nothing. An entry the look knew is no sign of the item, one it did not know
-// may be. The sync folder itself must still be the one the state belongs to, or
-// "absent" means nothing.
+// or nothing. An entry the look knew is no sign of the item, nor is a folder one
+// of a file; an entry it did not know may be. The path is read as the scan reads it, through links that are
+// followed (findAsObserved), since a delete on OneDrive changes nothing here.
+//
+// "Nothing" says something only in the folder that the look read. The sync
+// folder must still be the one the state belongs to, and a link on the way still
+// lead where it did: it can lead elsewhere since, or its disk be unmounted, which
+// leaves an empty folder.
 func (e *Executor) validateRemoteDeleteLocalAbsence(work *StepWork) error {
 	if err := e.syncRootIdentity.Validate(e.syncTree); err != nil {
 		return err
 	}
+	leadsAsBefore := func(link *observedEntry) error {
+		at := link.stored()
+		if slices.ContainsFunc(work.StandsAbove, func(known Standing) bool { return known.Path == at && known.isStill(link.info) }) {
+			return nil
+		}
+
+		return stalePreconditionError("remote delete source %s: the symbolic link %s leads elsewhere now", work.Path, at)
+	}
 	if known := work.StandsHere; known != nil {
-		if info, err := e.statAsObserved(e.syncTree.Spelling(known.Path)); err == nil && known.isStill(info) {
+		found, err := e.findAsObserved(known.Path, leadsAsBefore)
+		isNoFile := work.Step.Type == syncdomain.ItemTypeFile && known.Type == syncdomain.ItemTypeFolder
+		if err == nil && (known.isStill(found.info) || isNoFile && found.info.IsDir()) {
 			return nil
 		}
 	}
-	// Judged by the spelling on disk: on a byte-exact filesystem an NFD-named
-	// file that came back is missing only under its stored NFC spelling
-	// (R-2.13.2).
-	local := e.syncTree.Spelling(work.Path)
-	_, err := e.syncTree.Lstat(local)
-	if errors.Is(err, os.ErrNotExist) {
+	_, err := e.findAsObserved(work.Path, leadsAsBefore)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		return nil
-	}
-	if err != nil {
-		return normalizeSyncTreePathError(err)
-	}
-	// A shared folder's folder that the user put at the path of the deleted one is
-	// not that, and neither is a file in it.
-	if shared, err := e.sharedFolderOver(e.syncTree.Spelling(work.Path)); err != nil || shared != "" {
+	case err != nil:
 		return err
 	}
 

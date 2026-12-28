@@ -723,7 +723,7 @@ inode; ext4, xfs, btrfs, f2fs and tmpfs on current kernels report it. The top fo
 an exFAT disk has none on the disk, and Linux makes one up at each mount, which counts as
 unknown (`infoFromStatx`, `TestInfoFromStatx_TheTopOfAnExfatDiskHasNoBirthTime`). macOS
 and the BSDs read `st_birthtimespec` from the stat itself. Watch mode stats by
-absolute path (`statObservedPath`) and attaches
+absolute path (`synctree.StatFollowed`) and attaches
 the birth time there with `synctree.AttachBirthTime`, so the watch set holds
 the identity a full scan would record. A birth time both the synced state and the new
 path know is what lets a file renamed and edited pair as a move
@@ -794,17 +794,18 @@ Built-in local observation policy remains:
   a folder reached through one, that leads back to a folder the walk is
   already in is kept as an empty folder and walked no further: walked on, the
   same files would be found, and uploaded, a second time at a longer path
-  (`TestFullScan_AFollowedLinkBackUpEndsThere`). `folder_descent.go` is the one
-  place that says so (`enterFolder`): a full scan and the walk that watches a
-  new folder both ask it. Such a folder
+  (`TestFullScan_AFollowedLinkBackUpEndsThere`). `synctree.Folder` is the one
+  place that says so: a full scan, the walk that watches a new folder and the
+  look for a shared folder's folder ask it (`enterFolder`), and so does a step
+  that reads a path (`sync-execution.md`, Symlink Boundary Policy). Such a folder
   is not watched either: what happens in it is seen where it leads to
   (`TestFolderCycle_IsEnteredByNoTraversal`)
 - read every folder in one way (`walkFolder` in `scan_walk.go`), the sync
   folder, one in it and one a followed symlink leads to: what is recorded of an
   entry, and which folders are gone into and watched, does not hang on the way
   to it (`TestFullScan_SaysTheSameOfATreeBehindALink`). Each folder is read
-  through a `synctree.Root`, of the sync folder or of what the last followed
-  symlink leads to
+  through a `synctree.Folder`: in the sync folder, or in what the last followed
+  symlink on the way led to
 - never let unreadable content look deleted (R-2.4.12): a folder or an entry
   that cannot be read, unless it vanished, and a followed symlink whose target is
   missing or unreadable each record a `local_read_denied` read boundary at that

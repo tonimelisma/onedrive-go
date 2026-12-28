@@ -120,7 +120,7 @@ func (o *LocalObserver) syncedAs(ctx context.Context, info fs.FileInfo) ([]syncd
 // leadsTo reports whether relPath is, or through symlinks leads to, the file
 // or folder with this identity.
 func leadsTo(root, relPath string, identity synctree.FileIdentity) bool {
-	info, _, err := statObservedPath(filepath.Join(root, filepath.FromSlash(relPath)))
+	info, _, err := synctree.StatFollowed(filepath.Join(root, filepath.FromSlash(relPath)))
 	if err != nil {
 		return false
 	}

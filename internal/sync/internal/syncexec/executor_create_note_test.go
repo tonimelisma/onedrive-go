@@ -62,7 +62,7 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 
 	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
 	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
-		driveid.New(syncfixture.TestDriveID), "folder", "doc.txt", local)
+		driveid.New(syncfixture.TestDriveID), "folder", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 
 	require.NotNil(t, work.Step.Before.Begun)
@@ -96,7 +96,7 @@ func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 
 	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
 	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
-		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
+		driveid.New(syncfixture.TestDriveID), GraphRootID, local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 	assert.NotContains(t, logs.String(), "level=WARN", "a clean shutdown warns about nothing")
 

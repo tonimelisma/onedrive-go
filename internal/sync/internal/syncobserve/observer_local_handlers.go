@@ -258,7 +258,7 @@ func (o *LocalObserver) followFolder(ctx context.Context, tree *synctree.Root, f
 // folderAt reports whether a folder is at fsPath now, or a link to one that sync
 // follows.
 func (o *LocalObserver) folderAt(fsPath string) (info fs.FileInfo, isFolder bool) {
-	info, isSymlink, err := statObservedPath(fsPath)
+	info, isSymlink, err := synctree.StatFollowed(fsPath)
 
 	return info, err == nil && info.IsDir() && (!isSymlink || o.followsSymlinks())
 }
@@ -305,7 +305,7 @@ func (o *LocalObserver) watchFoldersRead(tree *synctree.Root, folders []string) 
 // asking for it under each name in turn would never end.
 func (o *LocalObserver) isWatchedElsewhere(fsPath string, info fs.FileInfo) bool {
 	return slices.ContainsFunc(o.watchedDirs.otherNames(fsPath, info), func(name string) bool {
-		there, _, err := statObservedPath(name)
+		there, _, err := synctree.StatFollowed(name)
 
 		return err == nil && o.isRegisteredSameDirectory(name, there)
 	})
@@ -317,11 +317,8 @@ func (o *LocalObserver) isWatchedElsewhere(fsPath string, info fs.FileInfo) bool
 func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string) error {
 	in := walkedFolder{fsPath: filepath.Dir(fsPath), dbRelPath: path.Dir(dbRelPath)}
 	var err error
-	if in.chain, err = chainOf(tree.Path(), in.fsPath); err != nil {
+	if in.folder, err = folderAt(tree, in.fsPath); err != nil {
 		return err
-	}
-	if in.tree, err = synctree.Open(in.fsPath); err != nil { // the way there can be through a link
-		return fmt.Errorf("open folder of new folder: %w", err)
 	}
 	entry, err := localpath.Lstat(fsPath)
 	if err != nil {
@@ -385,9 +382,9 @@ func (o *LocalObserver) isRegisteredSameDirectory(fsPath string, info fs.FileInf
 // late event of the rename would end it. That event comes from the folder the
 // name was in, whose watch stays. A followed link gives a folder a second name.
 func (o *LocalObserver) watchFolder(fsPath string) error {
-	info, _, err := statObservedPath(fsPath)
+	info, _, err := synctree.StatFollowed(fsPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("look at folder to watch: %w", err)
 	}
 	if here, _ := o.watchedDirs.get(fsPath); here.hasIdentity && !o.isRegisteredSameDirectory(fsPath, info) {
 		o.removeWatch(fsPath, fsPath)

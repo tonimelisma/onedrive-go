@@ -151,7 +151,7 @@ func TestHandleFsEvent_ASyncedItemOutOfReachIsFoundByTheScanThatFollows(t *testi
 	for _, name := range []string{"a", "b"} {
 		path := filepath.Join(root, "new", name+".tmp")
 		require.NoError(t, writeSmallFile(path))
-		info, _, err := statObservedPath(path)
+		info, _, err := synctree.StatFollowed(path)
 		require.NoError(t, err)
 		identity, ok := synctree.IdentityFromFileInfo(info)
 		require.True(t, ok)

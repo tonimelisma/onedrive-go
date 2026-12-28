@@ -192,6 +192,13 @@ func (d *diskDrive) mountPoint(path string) string {
 // was ever deleted there.
 func (d *diskDrive) requireOnOneDrive(want map[string]string, when string) {
 	d.t.Helper()
+	d.requireFilesOnOneDrive(want, when)
+	require.Empty(d.t, d.remote.deletes, when)
+}
+
+// requireFilesOnOneDrive asserts that OneDrive has just want besides keep.txt.
+func (d *diskDrive) requireFilesOnOneDrive(want map[string]string, when string) {
+	d.t.Helper()
 	files := map[string]string{"keep.txt": "keep\n"}
 	maps.Copy(files, want)
 	have := map[string]string{}
@@ -201,7 +208,6 @@ func (d *diskDrive) requireOnOneDrive(want map[string]string, when string) {
 		}
 	}
 	require.Equal(d.t, files, have, when)
-	require.Empty(d.t, d.remote.deletes, when)
 }
 
 func (d *diskDrive) requireDiskMissing(path string) {

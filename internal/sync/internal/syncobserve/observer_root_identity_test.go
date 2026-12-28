@@ -26,11 +26,12 @@ func TestFullScan_ASyncFolderThatCannotBeReadStopsTheScan(t *testing.T) {
 	})
 
 	scan := newFullScan(syncRoot, 0)
-	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+	folder, err := syncfixture.MustOpenSyncTree(t, syncRoot).Folder()
+	require.NoError(t, err)
 	require.NoError(t, os.Remove(syncRoot))
 	require.NoError(t, os.WriteFile(syncRoot, nil, 0o600))
 
-	err := obs.walkFolder(t.Context(), scan, &walkedFolder{fsPath: syncRoot, dbRelPath: ".", tree: tree})
+	err = obs.walkFolder(t.Context(), scan, &walkedFolder{fsPath: syncRoot, dbRelPath: ".", folder: folder})
 	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable, "an unreadable sync folder stops the scan")
 	require.NotErrorIs(t, err, syncdomain.ErrSyncRootGone)
 	assert.Empty(t, scan.skipped, "no read boundary at \".\" that would match no path")
