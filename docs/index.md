@@ -82,6 +82,8 @@ Dated records of analyses and measurements: what was found then, not current beh
   scenario on GitHub's Linux runners, against the targets of R-6.1.
 - [One pace per drive](research/2026-12-27-one-pace-per-drive.md) (2026-12-27): two slow starts
   against one, simulated against a throttled drive.
+- [One path per folder](research/2026-12-28-one-path-per-folder.md) (2026-12-28): why a folder
+  that followed links lead to is still synced at each of its paths.
 
 ## User documentation
 

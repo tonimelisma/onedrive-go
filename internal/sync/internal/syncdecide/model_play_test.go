@@ -36,6 +36,9 @@ const (
 	editMakeFolder = "mkdir"
 	// editFollow makes a link to a folder, which sync follows.
 	editFollow = "ln-s"
+	// editBreak moves a folder, or with no new name deletes it, away from the links
+	// that lead to it.
+	editBreak = "break"
 )
 
 func newPlay(tb testing.TB, seed int64, start string) *play {
@@ -170,8 +173,14 @@ func (p *play) edit(side Side, words []string) {
 		s.move(t, p.parent(s, words[2]), path.Base(words[2]))
 	case "share":
 		s.alone[t.id] = true // the engine of the shared folder syncs it
+	case editBreak:
+		p.breakAway(s, t, words[2:])
 	case editFollow:
-		s.add(p.parent(s, words[2]), path.Base(words[2]), t.body).leadsTo = t.id
+		if link := s.find(words[2]); link != nil {
+			link.mend(t)
+		} else {
+			s.add(p.parent(s, words[2]), path.Base(words[2]), t.body).leadsTo = t.id
+		}
 	case editLink:
 		s.add(p.parent(s, words[2]), path.Base(words[2]), t.body)
 	case "rm":
@@ -181,6 +190,19 @@ func (p *play) edit(side Side, words []string) {
 		require.Fail(p.t, "unknown edit", strings.Join(words, " "))
 	}
 	s.remember()
+}
+
+// breakAway moves the folder t to the name, or deletes it with none, and the links to it
+// lead nowhere then.
+func (p *play) breakAway(s *fakeSide, t *thing, name []string) {
+	p.t.Helper()
+	s.breakLinks(t.id)
+	if len(name) == 0 {
+		s.remove(t.id)
+
+		return
+	}
+	s.move(t, p.parent(s, name[0]), path.Base(name[0]))
 }
 
 const maxRounds = 100

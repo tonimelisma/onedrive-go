@@ -82,10 +82,44 @@ out.
    own filesystem. Where a folder stands is known only once the one it is in is
    recognized, so folders are taken from the top down: first each that
    stands where its item did, then what left its place, after the folder it was in and the
-   one it is in now, and last what sync had seen deleted here (`matchFolderIdentity`,
+   one it is in now.
+   What left its place goes by one order, files and folders alike (`likeness`): to a place
+   in the folder it was in, then to any other, and last comes what may not have gone. That is
+   what sync had seen deleted here, and what has something in its place, or in that of a
+   folder it was in, that sync cannot tell, such as a link that leads nowhere (`hasGone`).
+   The folder that an entry is in is matched before an item gets that entry, but not before
+   the turn of the entries elsewhere: a moved folder that holds a link to itself also shows
+   in itself, and the link's item would take the folder. A folder whose own folder is still
+   being matched waits for that one (`isInOneTried`), and an entry that an item is being
+   tried for is given to no other before (`matchAbove`).
+   Those items are noted before any folder is matched, as an item can stand in a
+   folder that is matched after it (`noteUnsure`; `matchFolderIdentity`,
    `TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre`,
-   `TestDecide_AFolderMadeWithTheNumberOfADeletedOneIsNotThatOne`). That one item alone has
-   an identity decides nothing, as in a part of the drive that says less than in the whole. Another file or folder put at the name of an item after a look
+   `TestDecide_AFolderThatLinksShowIsRenamedInEachPlace`,
+   `TestDecide_AFolderMadeWithTheNumberOfADeletedOneIsNotThatOne`,
+   `TestDecide_ABrokenLinkKeepsItsItem`, `TestDecide_ABrokenLinkToAFileKeepsItsItem`).
+   That one item alone has an identity decides nothing, as in a part of the drive that
+   says less than in the whole.
+   So a broken link keeps its item only while the folder or file has no place left over.
+   Where that shows at a second new place, such as a new link to it, the broken link's item
+   goes to one of the new places, whichever is the folder's or file's own. The same is so
+   where another file with the same content stands at the renamed file's old place, and so
+   is the file's item. OneDrive's copy of the link is renamed then. No item of another place
+   gives way to it, the content is the same, and once the link is mended OneDrive has it
+   there anew (`TestDecide_ABrokenLinksItemCanGoToANewLink`,
+   `TestDecide_ABrokenLinksItemCanGoToAFileWhosePlaceHasItsEqual`). On a disk that tells no
+   birth times a new folder with the file number of a deleted one, or a new file with that
+   number and the same content, looks the same as that one renamed, so with a new link to it
+   the broken link's item goes to one of the two as well
+   (`TestModel_Seed7003135_ABrokenLinksItemGoesToALinkToAFolderWithTheOldNumber`,
+   `TestModel_Seed32009234_ABrokenLinksItemGoesToALinkToAnEqualFileWithTheOldNumber`). An
+   equal file leaves the content as it was. What was in a link to a folder is not in the new
+   folder, and is kept on OneDrive in that item as what is not
+   seen (3) while the link is broken. An item in the broken link can be taken
+   for a new link to the folder in it that way, and that place waits for the broken link.
+   That the folder has another item already cannot keep the link's in its place: a settled
+   one is left out of a part of the drive.
+   Another file or folder put at the name of an item after a look
    had seen that item deleted on OneDrive is new: it is newer than the delete.
 3. **Not seen is not gone.** Where a side could not be read, or has something
    sync leaves alone, it keeps its old facts, and the name the look shows it
@@ -565,8 +599,12 @@ behind.
   (`TestSyncHistories_EndAsTheyState`).
 - `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
   by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
-  refusals, hard links, links to folders that sync follows, reused file numbers, missing birth times and identities,
-  Unicode names, steps in parallel and creates in two parts.
+  refusals, hard links, links to folders and files that sync follows and that break,
+  reused file numbers, missing birth times and identities, Unicode names, steps in parallel and creates in two parts.
+  Of a link that broke it demands that OneDrive's copy stays as it was, stands for
+  another place of the same folder, file or link, or is the one of such a place, that nothing
+  loses its item to it, that nothing waits but for such a link, and that the sides are
+  alike once the links are mended.
   `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
   `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`
   one mix. A failing seed logs the command that replays it.

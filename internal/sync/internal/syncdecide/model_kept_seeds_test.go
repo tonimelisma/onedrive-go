@@ -318,3 +318,94 @@ func TestModel_Seed750028655_AFilePutWhereSyncKnewNoneIsNew(t *testing.T) {
 
 	playSeed(t, "one-way", 750028655)
 }
+
+// Validates: R-2.4.12
+//
+// A folder that two links show as well is renamed, and a link to it breaks, which they
+// show in it. Each place of the folder keeps its item, and so each of the broken link.
+func TestModel_Seed2029724_ABrokenLinkThatLinksShowKeepsItsItems(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 2029724)
+}
+
+// Validates: R-2.4.12
+//
+// A link that broke has the name of a synced folder in another case, which waits for it.
+func TestModel_Seed2030611_ABrokenLinkHoldsItsNameInEveryCase(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 2030611)
+}
+
+// Validates: R-2.4.12
+//
+// A link broke in a folder that is there under a new identity, so that only its place
+// tells which item the link's is.
+func TestModel_Seed2000087_ABrokenLinkInAFolderWithANewIdentityKeepsItsItem(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 2000087)
+}
+
+// Validates: R-2.4.12
+//
+// A folder that a link in it shows too is moved with a broken link in it. The folder's
+// item goes to where the folder is, and the link's to where the link is.
+func TestModel_Seed7005925_AFolderThatShowsItselfMovesWithItsBrokenLink(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 7005925)
+}
+
+// Validates: R-2.4.12
+//
+// A folder that a link leads to is deleted. A new one gets its number, on a disk that tells
+// no birth times, and a new link: that looks like the old one renamed, at two new places.
+func TestModel_Seed7003135_ABrokenLinksItemGoesToALinkToAFolderWithTheOldNumber(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "followed links, no birth times", 7003135)
+}
+
+// Validates: R-2.4.12
+//
+// A file that a link leads to is saved as a new one. The link does not hold the content of
+// before, so sync may replace that on OneDrive.
+func TestModel_Seed11019088_AFileThatALinkLeadsToIsSavedAnew(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "followed links", 11019088)
+}
+
+// Validates: R-2.4.12
+//
+// A folder with a broken link in it is moved, a new link to it takes its name, and the
+// folder above that, two up, is moved into it. The one between them has no place before
+// that one has.
+func TestModel_Seed11004476_AFolderWaitsForTheOneAboveIt(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 11004476)
+}
+
+// Validates: R-2.4.12
+//
+// A folder with a link to itself and a broken one is moved into the folder that the broken
+// one led to. Its item has the first choice of where it stands, before that link's.
+func TestModel_Seed11044391_AFolderThatShowsItselfMovesIntoOneThatWasInIt(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 11044391)
+}
+
+// Validates: R-2.4.12
+//
+// A file that a link leads to is deleted. A new one with the same content gets its number,
+// on a disk that tells no birth times, and a new link: that looks like the old one renamed,
+// at two new places.
+func TestModel_Seed32009234_ABrokenLinksItemGoesToALinkToAnEqualFileWithTheOldNumber(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "followed links, no birth times", 32009234)
+}

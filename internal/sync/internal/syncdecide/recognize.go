@@ -197,6 +197,9 @@ type reading struct {
 	of      map[Key]*node
 	// halfMoved are the items whose file has two names here.
 	halfMoved map[Key]bool
+	// unsure are the items that something sync cannot tell stands in the place of
+	// (noteUnsure).
+	unsure map[*row]bool
 	// raced are the entries whose folder went while they were read.
 	raced map[string]bool
 }
@@ -252,7 +255,7 @@ func newReading(s *Seen, side Side, listing *Listing) *reading {
 	r := &reading{
 		Seen: s, Listing: listing, side: side, nodes: make([]*node, 0, len(listing.Entries)),
 		byRef: make(map[string]*node, len(listing.Entries)),
-		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, raced: map[string]bool{},
+		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, unsure: map[*row]bool{}, raced: map[string]bool{},
 	}
 	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]bool{}, map[Key]bool{}
 	s.shared[side] = map[slot]bool{}
@@ -322,7 +325,7 @@ func (r *reading) match() {
 		r.takeNew(n)
 	}
 	if r.side == Here { // where a file is known only once its folder is
-		r.matchFileIdentity(files)
+		r.matchFileIdentity(files, at)
 	}
 	for _, n := range files {
 		r.matchPlace(n, at)

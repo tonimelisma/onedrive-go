@@ -113,6 +113,54 @@ func TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.6, R-2.17.1
+//
+// A folder is renamed that links show, and so is what they show. Each item goes with the
+// folder it was in, though its new place there is not the only one of that folder.
+func TestDecide_AFolderThatLinksShowIsRenamedInEachPlace(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, start string
+		steps       []string
+		want, same  string
+	}{
+		{
+			"a folder is renamed that two links show", "a/x/f d/",
+			[]string{"here: ln-s a d/l", "sync", "here: ln-s a c", "sync", "here: mv a/x a/y"},
+			"a/y/f=a/x/f d/l/y/f=a/x/f c/y/f=a/x/f", "a/x>a/y d/l/x>d/l/y c/x>c/y d/l/x/f>d/l/y/f",
+		},
+		{
+			"a folder at the top is renamed that a link shows", "a/x/f",
+			[]string{"here: ln-s a/x z", "sync", "here: mv z b; mv a/x a/y"},
+			"a/y/f=a/x/f b/f=a/x/f", "a/x>a/y z>b",
+		},
+		{
+			"a folder is renamed that two links show, and the link made first is removed", "a/x/f",
+			[]string{"here: ln-s a k", "sync", "here: ln-s a l", "sync", "here: rm k; mv a/x a/y"},
+			"a/y/f=a/x/f l/y/f=a/x/f", "a/x>a/y l/x>l/y l/x/f>l/y/f",
+		},
+		{
+			"a folder is renamed in one that is moved, and has a new link", "q/ P/c/f",
+			[]string{"here: mv P/c P/z; mv P q/P; ln-s q/P/z a"},
+			"q/P/z/f=P/c/f a/f=P/c/f", "P>q/P P/c>q/P/z P/c/f>q/P/z/f",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, c.start)
+				for _, step := range c.steps {
+					p.step(step)
+				}
+				p.settle()
+				p.requireEnd(c.want, c.same)
+			}
+		})
+	}
+}
+
 // Validates: R-2.17.1, R-2.17.4
 //
 // The user deletes a folder while sync is about to make another, which gets its number on
@@ -173,4 +221,211 @@ func TestDecide_AFolderWithTheNumberOfADeletedOneIsNotThatOneForWhatIsInIt(t *te
 		p.requireEnd("k/ a/ r/c/f=k/c/f", "q>r k/c>r/c")
 	}
 	require.Positive(t, reused)
+}
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// A link that leads nowhere since the file it led to was renamed shows nothing of
+// what it is. It has not gone from its place, so the renamed file is the one the
+// link led to, and OneDrive keeps what it has of the link until that leads somewhere
+// again.
+func TestDecide_ABrokenLinkToAFileKeepsItsItem(t *testing.T) {
+	t.Parallel()
+
+	for name, to := range map[string]string{
+		"renamed in its folder": "c/w", "moved to the link's folder": "a/w",
+		"moved to a third folder": "d/w", "moved, with its name": "d/x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, "c/y a/y d/y")
+				p.step("here: put c/x =x; ln-s c/x a/l")
+				p.step("sync")
+				p.step("here: break c/x " + to)
+				p.settle()
+				rest := "c/y a/y d/y " + to + "=x"
+				p.requireEnds(rest+" a/l=x", rest+" a/l=", "")
+				p.step("here: ln-s " + to + " a/l")
+				p.settle()
+				p.requireEnd(rest+" a/l=x", "c/x>"+to+" a/l>a/l")
+			}
+		})
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// The same of a link to a folder, and of what is in it.
+func TestDecide_ABrokenLinkKeepsItsItem(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, start          string
+		steps                []string
+		broken, brokenHere   string
+		mend, want, sameThen string
+	}{
+		{
+			"the folder is renamed", "c/x/in/f c/y a/f",
+			[]string{"here: ln-s c/x a/l", "sync", "here: break c/x c/w"},
+			"c/w/in/f=c/x/in/f c/y a/f a/l/in/f=c/x/in/f", "c/w/in/f=c/x/in/f c/y a/f a/l/",
+			"here: ln-s c/w a/l", "c/w/in/f=c/x/in/f c/y a/f a/l/in/f=c/x/in/f", "c/x>c/w c/x/in>c/w/in a/l>a/l a/l/in>a/l/in",
+		},
+		{
+			"the folder is renamed, first synced with the link", "c/y a/",
+			[]string{"here: mkdir c/x; put c/x/f =f; ln-s c/x a/l", "sync", "here: break c/x c/w"},
+			"c/w/f=f c/y a/l/f=f", "c/w/f=f c/y a/l/",
+			"here: ln-s c/w a/l", "c/w/f=f c/y a/l/f=f", "c/x>c/w c/x/f>c/w/f a/l>a/l a/l/f>a/l/f",
+		},
+		{
+			"the folder is renamed to be in another, first synced with two links", "c/y a/",
+			[]string{"here: mkdir c/x; put c/x/f =f; ln-s c/x a/l; ln-s c/x a/k", "sync", "here: break c/x a/x"},
+			"a/x/f=f c/y a/l/f=f a/k/f=f", "a/x/f=f c/y a/l/ a/k/",
+			"here: ln-s a/x a/l; rm a/k", "a/x/f=f c/y a/l/f=f", "c/x>a/x c/x/f>a/x/f a/l>a/l a/l/f>a/l/f",
+		},
+		{
+			"the folder is renamed, the link sorts after it", "a/x/in/f a/y c/f",
+			[]string{"here: ln-s a/x c/l", "sync", "here: break a/x a/w"},
+			"a/w/in/f=a/x/in/f a/y c/f c/l/in/f=a/x/in/f", "a/w/in/f=a/x/in/f a/y c/f c/l/",
+			"here: ln-s a/w c/l", "a/w/in/f=a/x/in/f a/y c/f c/l/in/f=a/x/in/f", "a/x>a/w a/x/in>a/w/in c/l>c/l c/l/in>c/l/in",
+		},
+		{
+			"the folder above the one is renamed", "c/x/in/f c/y a/f",
+			[]string{"here: ln-s c/x a/l", "sync", "here: break c b"},
+			"b/x/in/f=c/x/in/f b/y=c/y a/f a/l/in/f=c/x/in/f", "b/x/in/f=c/x/in/f b/y=c/y a/f a/l/",
+			"here: ln-s b/x a/l", "b/x/in/f=c/x/in/f b/y=c/y a/f a/l/in/f=c/x/in/f", "c/x>b/x c/x/in>b/x/in a/l>a/l a/l/in>a/l/in",
+		},
+		{
+			"the folder, one in it and the one the link is in are renamed, all first synced together", "c/y",
+			[]string{"here: mkdir a; mkdir c/x; mkdir c/x/in; put c/x/in/f =f; ln-s c/x a/l", "sync", "here: mv c/x/in c/x/on; break c/x c/w; mv a b"},
+			"c/w/on/f=f c/y b/l/in/f=f", "c/w/on/f=f c/y b/l/",
+			"here: ln-s c/w b/l", "c/w/on/f=f c/y b/l/on/f=f", "a>b c/x>c/w c/x/in>c/w/on a/l>b/l a/l/in>b/l/on",
+		},
+		{
+			"the folder is renamed, and the one it was in is moved into it with the link", "x/f",
+			[]string{"here: mkdir c; put c/y =y; mv x c/x", "sync", "here: ln-s c/x c/l", "sync", "here: break c/x w; mv c w/c"},
+			"w/f=x/f w/c/y=y w/c/l/f=x/f", "w/f=x/f w/c/y=y w/c/l/",
+			"here: rm w/c/l", "w/f=x/f w/c/y=y", "x>w c>w/c",
+		},
+		{
+			"the folder is renamed and one in it moved out, all first synced together", "c/y a/ d/",
+			[]string{"here: mkdir c/x; mkdir c/x/in; put c/x/in/f =f; put c/x/g =g; ln-s c/x a/l", "sync", "here: mv c/x/in d/on; mv c/x/g d/h; break c/x c/w"},
+			"c/w/ c/y d/on/f=f d/h=g a/l/in/f=f a/l/g=g", "c/w/ c/y d/on/f=f d/h=g a/l/",
+			"here: rm a/l", "c/w/ c/y a/ d/on/f=f d/h=g", "c/x>c/w c/x/in>d/on c/x/in/f>d/on/f c/x/g>d/h",
+		},
+		{
+			"the folder is deleted, and the one the link is in, with a link to itself, moved", "d/ T/t",
+			[]string{"here: mkdir F; ln-s F F/A; ln-s T F/k", "sync", "here: break T; mv F d/G"},
+			"d/G/A/ d/G/k/t=T/t", "d/G/A/ d/G/k/",
+			"here: rm d/G/k", "d/G/A/", "F>d/G F/A>d/G/A",
+		},
+		{
+			"the folder is deleted, and the one the link is in moved, with one that has a link to it since moved into it", "d/M/P/f T/t",
+			[]string{"here: ln-s T d/M/P/k", "sync", "here: break T; mv d/M/P Q; ln-s Q d/M/P; mv d Q/d"},
+			"Q/f=d/M/P/f Q/k/t=T/t Q/d/M/P/", "Q/f=d/M/P/f Q/k/ Q/d/M/P/",
+			"here: rm Q/k", "Q/f=d/M/P/f Q/d/M/P/", "d>Q/d d/M>Q/d/M d/M/P>Q d/M/P/f>Q/f",
+		},
+		{
+			"the folder is deleted", "c/x/in/f c/y a/f",
+			[]string{"here: ln-s c/x a/l", "sync", "here: break c/x"},
+			"c/y a/f a/l/in/f=c/x/in/f", "c/y a/f a/l/",
+			"here: rm a/l", "c/y a/f", "",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, c.start)
+				for _, step := range c.steps {
+					p.step(step)
+				}
+				p.settle()
+				p.requireEnds(c.broken, c.brokenHere, "")
+				p.step(c.mend)
+				p.settle()
+				p.requireEnd(c.want, c.sameThen)
+			}
+		})
+	}
+}
+
+// Validates: R-2.17.1
+//
+// A folder is renamed, and something that sync leaves alone has its old name since, such
+// as a link to it that sync does not follow. No other item is that folder, so it moves.
+func TestDecide_ARenamedFolderIsFoundThoughSomethingUnknownHasItsName(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "d/in/f k/")
+		p.step("here: mv d e; mkdir d")
+		disk := p.w.sides[Here]
+		disk.alone[disk.find("d").id] = true
+		p.settle()
+		p.requireEnds("e/in/f=d/in/f k/", "d/ e/in/f=d/in/f k/", "d>e d/in>e/in d/in/f>e/in/f")
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// The folder that a broken link led to shows at two new places, its own and that of a new
+// link. Nothing tells which is which, so the item of the broken link goes to one of them
+// and the folder's to the other. What is in the folder is at both, and once the link is
+// mended OneDrive has it there again.
+func TestDecide_ABrokenLinksItemCanGoToANewLink(t *testing.T) {
+	t.Parallel()
+
+	const broken = "c/w/in/f=c/x/in/f c/y a/f e/g e/k/in/f=c/x/in/f"
+	for name, steps := range map[string][]string{
+		"made with the rename": {"here: break c/x c/w; ln-s c/w e/k", stepSync},
+		"made after it":        {"here: break c/x c/w", stepSync, "here: ln-s c/w e/k", stepSync},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, "c/x/in/f c/y a/f e/g")
+				p.step("here: ln-s c/x a/l")
+				p.step(stepSync)
+				had := []string{p.itemAt("c/x"), p.itemAt("a/l")}
+				for _, step := range steps {
+					p.step(step)
+				}
+				p.requireEnds(broken, broken+" a/l/", "")
+				moved := []string{p.itemAt("c/w"), p.itemAt("e/k")}
+				require.ElementsMatch(t, had, moved)
+				p.step("here: ln-s c/w a/l")
+				p.settle()
+				p.requireEnd(broken+" a/l/in/f=c/x/in/f", "")
+				mended := []string{p.itemAt("c/w"), p.itemAt("e/k")}
+				require.Equal(t, moved, mended)
+			}
+		})
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12, R-2.17.1
+//
+// A file is renamed, a link to it breaks, and another file with the same content gets the
+// name the file had. That one is the file's item, as nothing changed there, and so the item
+// of the broken link goes to the renamed file. Once the link is mended OneDrive has it again.
+func TestDecide_ABrokenLinksItemCanGoToAFileWhosePlaceHasItsEqual(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "a/y c/y")
+		p.step("here: put c/x =x; ln-s c/x a/l")
+		p.step(stepSync)
+		file, link := p.itemAt("c/x"), p.itemAt("a/l")
+		p.step("here: break c/x c/w; put c/x =x")
+		p.settle()
+		p.requireEnds("a/y c/y c/x=x c/w=x", "a/y c/y c/x=x c/w=x a/l=", "")
+		require.Equal(t, []string{file, link}, []string{p.itemAt("c/x"), p.itemAt("c/w")})
+		p.step("here: ln-s c/w a/l")
+		p.settle()
+		p.requireEnd("a/y c/y c/x=x c/w=x a/l=x", "")
+	}
 }
