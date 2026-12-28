@@ -709,6 +709,8 @@ not counted, and `ReadDriveStatusSnapshot` keeps those the drive's
 `ContentFilterConfig` makes `Visible`: a drive limited by `included_dirs` observes the
 whole account's change list, and counting it all reported thousands of pending
 remote changes forever (`TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope`).
+A shared folder's store is read with the drive's filter for its folder
+(`ContentFilterConfig.In`, `TestBuildChildStatusDrive_ReadsTheStoreAsASharedFolder`).
 
 `DriveStatusSnapshot.LocalDriftItems` (status "Local changes") is the local
 half, by the same rule: a `local_state` row without a synced row, a synced row

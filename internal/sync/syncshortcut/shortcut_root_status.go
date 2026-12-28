@@ -68,6 +68,7 @@ type ShortcutRootStatusView struct {
 	MountID          string
 	SortPath         string
 	DisplayName      string
+	LocalPath        string // its folder in the drive, "" when it has none
 	DisplayLocalRoot string
 	Metadata         shortcutRootStatusMetadata
 	Reason           string
@@ -88,6 +89,7 @@ func ShortcutRootStatusViewsFromRecords(
 			MountID:          config.ChildMountID(cmp.Or(namespaceID, record.NamespaceID), record.ID()),
 			SortPath:         record.DisplayPath(),
 			DisplayName:      record.Online.Name,
+			LocalPath:        record.LocalPath,
 			DisplayLocalRoot: shortcutLocalRoot(parentSyncRoot, record.LocalPath),
 			Metadata:         metadata,
 			Reason:           metadata.Issue,

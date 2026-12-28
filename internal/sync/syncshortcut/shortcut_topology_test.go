@@ -88,21 +88,25 @@ func TestShortcutChildWorkSnapshotIncludesExplicitRunnerScope(t *testing.T) {
 }
 
 // Validates: R-2.4.8
-func TestShortcutChildWorkSnapshotGivesTheParentsFilterBelowTheFolder(t *testing.T) {
+//
+// The filter is the parent's own, with its paths from the drive's root, and says where in
+// the drive the folder is.
+func TestShortcutChildWorkSnapshotGivesTheParentsFilterAndTheFoldersPath(t *testing.T) {
 	t.Parallel()
 
+	filter := syncdomain.ContentFilterConfig{
+		IgnoredDirs:     []string{"Shortcuts/Run/cache"},
+		IncludedDirs:    []string{"Shortcuts/Run/Docs"},
+		IgnoredPaths:    []string{"*.tmp", "Shortcuts/*/Logs", "Other/*.bak"},
+		IgnoreDotfiles:  true,
+		IgnoreJunkFiles: true,
+		FollowSymlinks:  true,
+	}
 	parentRoot := filepath.Join(t.TempDir(), "parent")
 	publication := ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 		syncfixture.ShortcutNamespaceTestID,
 		parentRoot,
-		syncdomain.ContentFilterConfig{
-			IgnoredDirs:     []string{"Shortcuts/Run/cache"},
-			IncludedDirs:    []string{"Shortcuts/Run/Docs"},
-			IgnoredPaths:    []string{"*.tmp", "Shortcuts/*/Logs", "Other/*.bak"},
-			IgnoreDotfiles:  true,
-			IgnoreJunkFiles: true,
-			FollowSymlinks:  true,
-		},
+		filter,
 		[]ShortcutRootRecord{{
 			NamespaceID:   syncfixture.ShortcutNamespaceTestID,
 			BindingItemID: "binding-run",
@@ -118,14 +122,8 @@ func TestShortcutChildWorkSnapshotGivesTheParentsFilterBelowTheFolder(t *testing
 	)
 
 	require.Len(t, publication.RunCommands, 1)
-	assert.Equal(t, syncdomain.ContentFilterConfig{
-		IgnoredDirs:     []string{"cache"},
-		IncludedDirs:    []string{"Docs"},
-		IgnoredPaths:    []string{"*.tmp", "Logs"},
-		IgnoreDotfiles:  true,
-		IgnoreJunkFiles: true,
-		FollowSymlinks:  true,
-	}, publication.RunCommands[0].Engine.ContentFilter)
+	filter.Below = "Shortcuts/Run"
+	assert.Equal(t, filter, publication.RunCommands[0].Engine.ContentFilter)
 }
 
 // Validates: R-2.4.8
