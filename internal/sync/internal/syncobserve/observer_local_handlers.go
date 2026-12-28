@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -75,6 +76,9 @@ func (o *LocalObserver) watchLoop(
 
 			// Successful event resets error backoff.
 			errBackoff.Reset()
+
+		case folders := <-o.foldersRead:
+			o.watchFoldersRead(tree, folders)
 
 		case <-o.recoveryScanRequests:
 			o.armRecoveryScan()
@@ -237,8 +241,7 @@ func (o *LocalObserver) logIgnoredEvent(msg string, fsEvent fsnotify.Event, dbRe
 // Create event of a folder that is watched already says nothing new: every folder
 // is watched before it is read.
 func (o *LocalObserver) followFolder(ctx context.Context, tree *synctree.Root, fsEvent fsnotify.Event, dbRelPath string) {
-	info, isSymlink, err := statObservedPath(fsEvent.Name)
-	isFolder := err == nil && info.IsDir() && (!isSymlink || o.followsSymlinks())
+	info, isFolder := o.folderAt(fsEvent.Name)
 	if isFolder && fsEvent.Has(fsnotify.Create) && o.isRegisteredSameDirectory(fsEvent.Name, info) {
 		return
 	}
@@ -250,6 +253,62 @@ func (o *LocalObserver) followFolder(ctx context.Context, tree *synctree.Root, f
 		o.logger.Debug("not every folder in a new one could be watched; the next full scan tries again",
 			slog.String("path", dbRelPath), slog.Any("error", err))
 	}
+}
+
+// folderAt reports whether a folder is at fsPath now, or a link to one that sync
+// follows.
+func (o *LocalObserver) folderAt(fsPath string) (info fs.FileInfo, isFolder bool) {
+	info, isSymlink, err := statObservedPath(fsPath)
+
+	return info, err == nil && info.IsDir() && (!isSymlink || o.followsSymlinks())
+}
+
+// watchFoldersRead watches those of the folders that another observer's scan read
+// (WatchRead) that have no watch. The scan read them unwatched, so what changed in
+// them since is for another one to find. When a limit is met, the others would meet
+// it too.
+func (o *LocalObserver) watchFoldersRead(tree *synctree.Root, folders []string) {
+	if o.activeWatcher == nil {
+		return
+	}
+	watched := 0
+	for _, fsPath := range folders {
+		if o.watchedDirs.has(fsPath) {
+			continue
+		}
+		info, isFolder := o.folderAt(fsPath)
+		if !isFolder || o.isWatchedElsewhere(fsPath, info) {
+			continue
+		}
+		err := o.watchFolder(fsPath)
+		if err == nil {
+			watched++
+			continue
+		}
+		relPath, relErr := tree.Rel(fsPath)
+		if relErr != nil {
+			relPath = fsPath
+		}
+		o.reportWatchAddFailure("failed to watch a folder that a plan's scan read", syncdomain.StoredPathOf(relPath), err)
+		if limit, _ := WatchLimit(err); limit != "" {
+			break
+		}
+	}
+	if watched > 0 {
+		o.logger.Debug("watch: watching folders that a plan's scan went into", slog.Int("folders", watched))
+		o.changed()
+	}
+}
+
+// isWatchedElsewhere reports whether the folder at fsPath, which info describes,
+// has its watch under another name that it still has. Where a folder has one watch,
+// asking for it under each name in turn would never end.
+func (o *LocalObserver) isWatchedElsewhere(fsPath string, info fs.FileInfo) bool {
+	return slices.ContainsFunc(o.watchedDirs.otherNames(fsPath, info), func(name string) bool {
+		there, _, err := statObservedPath(name)
+
+		return err == nil && o.isRegisteredSameDirectory(name, there)
+	})
 }
 
 // watchNewFolder watches the folder at fsPath, or that a link there leads to, and
