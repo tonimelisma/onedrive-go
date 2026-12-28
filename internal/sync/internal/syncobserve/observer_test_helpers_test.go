@@ -78,13 +78,14 @@ func rootWatchForTest(
 
 			return batch, err
 		},
-		Position: position,
-		Batches:  batches,
-		Interval: interval,
-		Wake:     wake,
-		Subject:  "OneDrive",
-		Logger:   obs.logger,
-		Clock:    obs.clock,
+		UntilFullCheck: func(context.Context) (time.Duration, error) { return time.Hour, nil },
+		Position:       position,
+		Batches:        batches,
+		Interval:       interval,
+		Wake:           wake,
+		Subject:        "OneDrive",
+		Logger:         obs.logger,
+		Clock:          obs.clock,
 	})
 }
 

@@ -200,11 +200,12 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCh
 
 	require.NoError(t, eng.store.CommitObservation(ctx, nil, "cursor-shared", eng.driveID))
 	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
-	require.NoError(t, rt.scheduleFullRefresh(ctx))
 
 	initialDueAt := clock.Now().Add(syncdomain.FullRemoteRefreshInterval)
 	enumerateDueAt := clock.Now().Add(syncstore.RemoteRefreshEnumerateInterval)
-	assert.Equal(t, initialDueAt, rt.resources.refreshAt)
+	until, err := rt.untilFullCheck(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, initialDueAt, clock.Now().Add(until))
 
 	batch := testMountRootWatchBatch(
 		syncdomain.RemoteObservationModeEnumerate,
@@ -213,13 +214,14 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCh
 		newRemoteObservationFindingsBatch(),
 	)
 	batch.Covers = syncdomain.ExtentWhole
-	err := rt.applyPoll(ctx, &batch)
-	require.NoError(t, err)
+	require.NoError(t, rt.applyPoll(ctx, &batch))
 
 	state, err := eng.store.ReadObservationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, enumerateDueAt.UnixNano(), state.NextFullRemoteRefreshAt)
-	assert.Equal(t, enumerateDueAt, rt.resources.refreshAt)
+	until, err = rt.untilFullCheck(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, enumerateDueAt, clock.Now().Add(until))
 }
 
 // Validates: R-2.10.4
@@ -339,29 +341,26 @@ func TestCommitLocalScan_ReturnsErrorOnFailure(t *testing.T) {
 
 // Validates: R-2.8.4
 //
-// A full check whose result could not be saved runs again after a minute, and
-// a new plan reads what of it was saved.
-func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t *testing.T) {
+// A full check that cannot be saved ends the watch, like any other listing: the
+// watch that starts after it reads what was saved, and makes the check that is
+// still due.
+func TestHandleRemoteObservationBatch_AFullCheckThatCannotBeSavedIsFatal(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	noteChangesForTest(rt)
-
-	ctx := t.Context()
-	require.NoError(t, eng.store.Close(ctx))
-
+	require.NoError(t, eng.store.Close(t.Context()))
 	batch := syncobserve.RemoteObservationBatch{
 		Covers:   syncdomain.ExtentWhole,
 		Findings: rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied),
 	}
-	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
-	installManualClockForTestEngine(eng, clock)
-	require.NoError(t, rt.applyFullRefresh(ctx, &batch))
 
-	assert.True(t, planAskedForTest(rt))
-	assert.Equal(t, clock.Now().Add(time.Minute), rt.resources.refreshAt)
+	err := rt.applyPoll(t.Context(), &batch)
+
+	require.ErrorContains(t, err, "save what a check of OneDrive saw")
+	_, err = rt.untilFullCheck(t.Context())
+	require.ErrorContains(t, err, "read when the next full check of OneDrive is due")
 }
 
 // Validates: R-2.10.4

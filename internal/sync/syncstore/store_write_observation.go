@@ -59,8 +59,6 @@ type ObservedWindow struct {
 	// MissingDelete says that OneDrive may have deleted an item the window says
 	// nothing about (treeWindow.remove, windowMissesADelete).
 	MissingDelete bool
-	// FullCheckMoved says that the next full check is due at another time.
-	FullCheckMoved bool
 }
 
 // CommitObservationWindow is CommitObservation for a caller that acts on what
@@ -93,7 +91,6 @@ func (s *SyncStore) CommitObservationWindow(ctx context.Context, window *Observa
 	did.Changed, did.MissingDelete = w.seen, did.MissingDelete || w.missingDelete
 	before := *state
 	moveOn(state, window, did.MissingDelete)
-	did.FullCheckMoved = state.NextFullRemoteRefreshAt != before.NextFullRemoteRefreshAt
 	if *state != before {
 		if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
 			return did, writeErr

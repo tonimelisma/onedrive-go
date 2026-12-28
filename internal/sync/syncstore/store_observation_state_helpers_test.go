@@ -151,7 +151,6 @@ func TestCommitObservationWindow_SavesWhenTheNextFullCheckIsDue(t *testing.T) {
 				want = now.Add(tc.want).UnixNano()
 			}
 			assert.Equal(t, tc.missingDelete, did.MissingDelete)
-			assert.Equal(t, want != due, did.FullCheckMoved)
 			state := readObservationStateForTest(t, store, ctx)
 			expected := testObservationState(driveID, "after", want)
 			expected.UndecidedRefreshStreak = tc.undecided

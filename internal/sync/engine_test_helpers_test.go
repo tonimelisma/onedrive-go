@@ -26,6 +26,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -283,7 +284,7 @@ func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncexec.StepWork {
 }
 
 // newTestWatchState initializes watch state on an engine for testing.
-// Creates the timers' channels, refreshResults, and scope detection state — the
+// Creates the timers' channels and scope detection state — the
 // minimum set needed for watch-mode tests.
 func newTestWatchState(t *testing.T, eng *testEngine) {
 	t.Helper()
@@ -443,9 +444,32 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 	}
 }
 
-func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context) {
+// startFullCheckForTest starts eng's watch of OneDrive while a full check is due. The
+// watch ends with ctx, and says so on the second channel.
+func startFullCheckForTest(
+	t *testing.T, eng *testEngine, ctx context.Context,
+) (<-chan syncobserve.RemoteObservationBatch, <-chan error) {
 	t.Helper()
-	require.NoError(t, testEngineFlow(t, eng).runFullRemoteRefreshAsync(ctx))
+
+	syncstoretest.SaveNextFullCheckForTest(t, eng.store, eng.nowFunc().Add(-time.Minute)) //nolint:contextcheck // it saves in the test's own context
+	batches, errs := make(chan syncobserve.RemoteObservationBatch), make(chan error, 1)
+	testEngineFlow(t, eng).startPrimaryRootWatch(ctx, batches, errs, time.Hour)
+
+	return batches, errs
+}
+
+// runFullCheckForTest has eng's watch make the full check that is due, and applies it
+// as the loop does.
+func runFullCheckForTest(t *testing.T, eng *testEngine, ctx context.Context) {
+	t.Helper()
+
+	watchCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	batches, errs := startFullCheckForTest(t, eng, watchCtx)
+	batch := synctest.ReceiveWithin(t, batches, "the full check's listing")
+	require.NotEqual(t, syncdomain.ExtentChanges, batch.Covers)
+	require.NoError(t, testEngineFlow(t, eng).applyPoll(ctx, &batch))
+	synctest.StopWatch(t, stop, errs)
 }
 
 func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {

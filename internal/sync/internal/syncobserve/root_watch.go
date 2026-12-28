@@ -48,24 +48,31 @@ type RootWatchInputs struct {
 	// (RemoteObservationBatch.PollStartedAt): the run compares that with what it
 	// did itself, so it is the run's clock. Nil is the real clock.
 	Clock syncdomain.SyncClock
-	// Turn is shared with the periodic full check; nil when nothing else lists
-	// the root.
-	Turn *ListingTurn
+	// UntilFullCheck is how long the saved deadline of the next listing of
+	// everything is away, zero once it has passed. Its error ends the watch.
+	UntilFullCheck func(ctx context.Context) (time.Duration, error)
 	// DebugEvents is the engine's debug event sink; nil reports nothing.
 	DebugEvents func(syncdomain.EngineDebugEvent)
 }
 
-// RootWatch polls the synced root for changes. Only its own goroutine uses it.
+// RootWatch polls the synced root for changes, and lists everything on it from
+// time to time. Nothing else lists the root while a watch runs: of two listings
+// that overlapped, the older could be saved last, and since the change list goes
+// on from past the newer one, OneDrive would never report again what the older one
+// undid. Only its own goroutine uses it.
 type RootWatch struct {
 	in       RootWatchInputs
 	position string
-	turnHeld bool
 
 	backoff *retry.Backoff
 	outage  PollOutageLog
 	stuck   cursorServerErrorTracker
 	// relistedAt is when everything was last listed for want of a position.
 	relistedAt time.Time
+	// fullBackoff spaces the tries of a full check that keeps failing, whose
+	// deadline has passed: none is made before fullRetryAt.
+	fullBackoff *retry.Backoff
+	fullRetryAt time.Time
 
 	polls    int
 	failures int
@@ -95,6 +102,7 @@ func (w *RootWatch) Run(ctx context.Context) error {
 	}
 	w.backoff = retry.NewBackoff(retry.WatchRemotePolicy(), w.in.Clock)
 	w.backoff.SetMaxOverride(interval)
+	w.fullBackoff = retry.NewBackoff(retry.FullRefreshPolicy(), w.in.Clock)
 
 	w.in.Logger.Info("remote observer starting watch loop",
 		slog.String("subject", w.in.Subject),
@@ -108,7 +116,6 @@ func (w *RootWatch) Run(ctx context.Context) error {
 			slog.Int("errors", w.failures),
 			slog.Bool("canceled", ctx.Err() != nil))
 	}()
-	defer w.giveTurn()
 
 	for {
 		wait, err := w.poll(ctx, interval)
@@ -129,14 +136,12 @@ func (w *RootWatch) Run(ctx context.Context) error {
 // for the next. Its error ends the watch: a listing that failed is tried again,
 // unless it needs a sign-in, which the user has to make.
 func (w *RootWatch) poll(ctx context.Context, interval time.Duration) (time.Duration, error) {
-	// Before the wake signals are dropped and the poll's start is taken: what
-	// happened during the wait is in what this poll sees.
-	if err := w.takeTurn(ctx); err != nil {
+	w.drainWakeSignals()
+	until, err := w.untilFullCheck(ctx)
+	if err != nil {
 		return 0, err
 	}
-	w.drainWakeSignals()
-
-	batch, err := w.observe(ctx)
+	batch, err := w.list(ctx, until == 0)
 	if err != nil {
 		if syncdomain.RunEnded(ctx, err) || graph.SignInReason(err) != "" {
 			return 0, err
@@ -165,12 +170,63 @@ func (w *RootWatch) poll(ctx context.Context, interval time.Duration) (time.Dura
 	} else if err != nil && !errors.Is(err, errToldAgain) {
 		return 0, err
 	}
+	if batch.Covers != syncdomain.ExtentChanges {
+		w.fullBackoff.Reset()
+		w.fullRetryAt = time.Time{}
+	}
 	w.in.Logger.Debug("a check of OneDrive is applied",
 		slog.Int("items", len(batch.Observed)),
 		slog.Bool("position_moved", moved),
 		slog.Duration("elapsed", w.in.Clock.Now().Sub(batch.PollStartedAt)))
 
 	return interval, nil
+}
+
+// errFullCheckRefused is a listing of everything that OneDrive refused, which is a
+// finding of the batch and no error (ObserveRoot).
+var errFullCheckRefused = errors.New("syncobserve: OneDrive refused to list the synced root")
+
+// list lists everything on the root once that is due, and what changed on it
+// otherwise.
+func (w *RootWatch) list(ctx context.Context, everything bool) (*RemoteObservationBatch, error) {
+	if everything {
+		if batch := w.fullCheck(ctx); batch != nil {
+			return batch, nil
+		}
+	}
+
+	return w.observe(ctx)
+}
+
+// fullCheck lists everything on the root. It returns nil when that failed: the
+// change list is then read, so that a full check that fails each time keeps no
+// change waiting.
+func (w *RootWatch) fullCheck(ctx context.Context) *RemoteObservationBatch {
+	w.in.Logger.Info("periodic full remote refresh starting", slog.String("subject", w.in.Subject))
+	batch, err := w.observeFrom(ctx, "", true, nil)
+	if err == nil && batch.Covers == syncdomain.ExtentChanges {
+		err = errFullCheckRefused
+	}
+	if err == nil {
+		return batch
+	}
+	if ctx.Err() == nil {
+		wait := w.fullBackoff.Next()
+		w.fullRetryAt = w.in.Clock.Now().Add(wait)
+		w.in.Logger.Warn("Full check of OneDrive for changes failed; will retry",
+			slog.Any("error", err), slog.Duration("retry_in", wait),
+			slog.Int("consecutive_failures", w.fullBackoff.Consecutive()))
+	}
+
+	return nil
+}
+
+// untilFullCheck is how long the next listing of everything is away. The saved
+// deadline alone would have one that fails run again at once.
+func (w *RootWatch) untilFullCheck(ctx context.Context) (time.Duration, error) {
+	until, err := w.in.UntilFullCheck(ctx)
+
+	return max(until, w.fullRetryAt.Sub(w.in.Clock.Now()), 0), err
 }
 
 // observe asks for what changed since the position, and for everything once
@@ -192,12 +248,8 @@ func (w *RootWatch) observe(ctx context.Context) (*RemoteObservationBatch, error
 	if wait := relistMinInterval - w.in.Clock.Now().Sub(w.relistedAt); !w.relistedAt.IsZero() && wait > 0 {
 		// No wake signal ends this wait.
 		w.in.Logger.Debug("waiting before everything on OneDrive is listed again", slog.Duration("wait", wait))
-		w.giveTurn()
 		if sleepErr := w.pause(ctx, wait); sleepErr != nil {
 			return nil, sleepErr
-		}
-		if turnErr := w.takeTurn(ctx); turnErr != nil {
-			return nil, turnErr
 		}
 	}
 	w.relistedAt = w.in.Clock.Now()
@@ -245,32 +297,14 @@ func (t *cursorServerErrorTracker) observe(now time.Time, position string, err e
 	return true
 }
 
-// takeTurn takes the listing turn, unless the watch holds it already.
-func (w *RootWatch) takeTurn(ctx context.Context) error {
-	if w.in.Turn == nil || w.turnHeld {
-		return nil
-	}
-	if err := w.in.Turn.Take(ctx); err != nil {
+// sleep waits for the next poll, delay or until the next full check is due. A
+// wake signal ends the wait and, with it, the backoff.
+func (w *RootWatch) sleep(ctx context.Context, delay time.Duration) error {
+	until, err := w.untilFullCheck(ctx)
+	if err != nil {
 		return err
 	}
-	w.turnHeld = true
-
-	return nil
-}
-
-// giveTurn hands the listing turn back, when the watch holds it.
-func (w *RootWatch) giveTurn() {
-	if w.turnHeld {
-		w.turnHeld = false
-		w.in.Turn.Give()
-	}
-}
-
-// sleep waits for the next poll. It hands the listing turn back first: whatever
-// the last poll listed is saved, or was dropped. A wake signal ends the wait
-// and, with it, the backoff.
-func (w *RootWatch) sleep(ctx context.Context, delay time.Duration) error {
-	w.giveTurn()
+	delay = min(delay, until)
 	if w.in.Wake == nil {
 		return w.pause(ctx, delay)
 	}

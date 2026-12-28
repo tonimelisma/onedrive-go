@@ -188,18 +188,17 @@ func (rt *engineFlow) bootstrapSync(ctx context.Context, pipe *runPipeline) erro
 		return err
 	}
 
-	return rt.finishBootstrap(ctx, done, start)
+	rt.finishBootstrap(ctx, done, start)
+
+	return nil
 }
 
 // finishBootstrap does what follows the watch's first sync, whose passes came
 // to done.
-func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start time.Time) error {
+func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start time.Time) {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
 	if done.executed {
 		rt.upkeep.afterSync(ctx, false)
-	}
-	if err := rt.scheduleFullRefresh(ctx); err != nil {
-		return err
 	}
 
 	if !done.executed {
@@ -207,7 +206,7 @@ func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start t
 			slog.String("run_id", rt.runID),
 			slog.Duration("duration", rt.deps.since(start)),
 		)
-		return nil
+		return
 	}
 	rt.deps.logger.Info("bootstrap sync complete",
 		slog.String("run_id", rt.runID),
@@ -217,8 +216,6 @@ func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start t
 		slog.Int("held", rt.sched.HeldCount()),
 		slog.Duration("duration", rt.deps.since(start)),
 	)
-
-	return nil
 }
 
 // startReplans has the loop take note of what changes from now on, for its next

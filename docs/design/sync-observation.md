@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -19,16 +19,16 @@ a name or a rename is in
 
 In watch mode, that ownership is explicit: local observers mark the sync folder
 as changed (`LocalObserverInputs.Changed`) and send the watch loop their full
-scans (`LocalObserverInputs.Scans`), while remote observers and full-refresh workers
-emit one `RemoteObservationBatch` value that the watch loop applies durably. No
+scans (`LocalObserverInputs.Scans`), while the watch of OneDrive
+emits one `RemoteObservationBatch` value that the watch loop applies durably. No
 observer goroutine commits state rows or observation cursors directly. Once the
 engine starts applying that batch as durable current truth, failures in local
 row commits, remote row commits, cursor commits, or observation-findings
 reconciliation are fail-closed for that run/session rather than best-effort
 warnings.
 Those observer outputs are runtime-owned too: the run owns the local
-observation stream, remote-batch stream, observer error stream, refresh
-channels, and active-observer count, while the pipeline shell keeps only
+observation stream, remote-batch stream, observer error stream, and
+active-observer count, while the pipeline shell keeps only
 the non-runtime dependencies needed by the loop.
 
 The observation stack has four main pieces:
@@ -36,8 +36,8 @@ The observation stack has four main pieces:
 - `RemoteObserver`: Graph delta/enumeration and wake-driven watch polling
 - `LocalObserver`: fsnotify-driven watch observation
 - `Scanner`: full local walk for one-shot bootstrap and rebuild cases
-- `ListingTurn`: one listing of OneDrive at a time in a watch, held until it is
-  saved (sync-engine.md)
+- `RootWatch`: the one lister of OneDrive in a watch, its polls and its periodic
+  full checks, each saved before the next begins (sync-engine.md)
 
 ## A Timed-Out Request Is Not A Stop
 

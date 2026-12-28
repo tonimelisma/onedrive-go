@@ -20,9 +20,8 @@ import (
 // housekeeping must not treat as this mount's content (R-2.4.10).
 //
 // It is refreshed on the loop goroutine before every observation and before
-// housekeeping, and off it from the full-refresh goroutine, the remote
-// observer's expired-delta recovery and the multisync orchestrator's
-// goroutine, whose final-drain acknowledgement through the ack handle
+// housekeeping, and off it from the watch of OneDrive's goroutine
+// and the multisync orchestrator's, whose final-drain acknowledgement through the ack handle
 // places the shared folders (shortcutRoots.place), so its
 // roots are read and written under its lock (R-6.3.4).
 type protectedRootSet struct {

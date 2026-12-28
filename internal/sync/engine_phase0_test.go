@@ -630,7 +630,7 @@ func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 }
 
 // Validates: R-2.1.6
-func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispatch(t *testing.T) {
+func TestPhase0_AFullCheckAsksForAPlanInsteadOfDispatching(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -660,8 +660,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
 
-	require.NoError(t, rt.runFullRemoteRefreshAsync(ctx))
-	waitForRefreshDone(t, t.Context(), eng)
+	runFullCheckForTest(t, eng, ctx)
 
 	select {
 	case ta := <-ready:

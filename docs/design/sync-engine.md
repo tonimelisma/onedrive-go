@@ -70,11 +70,10 @@ removed shared folder that cannot be read reconciles the same batch empty.
   fixed after construction apart from the owners it holds: the protected
   roots are a `protectedRootSet` (`engine_protected_roots.go`) that guards
   itself, read through `current` (a copy: by every observer build, which the
-  loop, the full-refresh goroutine and the expired-delta recovery each do, and
+  loop and the watch of OneDrive each do, and
   by housekeeping), because its `refresh` runs on the
-  loop goroutine before every observation and off it on three goroutines: the
-  full-refresh goroutine, the remote observer's expired-delta recovery, and
-  the multisync orchestrator's goroutine, whose final-drain acknowledgement
+  loop goroutine before every observation and off it on two goroutines: the
+  watch of OneDrive's, and the multisync orchestrator's, whose final-drain acknowledgement
   (`Engine.AcknowledgeChildFinalDrain`) reconciles the shortcut roots (R-6.3.4).
 - Error Boundary: the engine translates observer, decision, executor,
   permission, and store outcomes into engine-owned reports, retries, scope
@@ -115,7 +114,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | The run records aggregate stale-work perf counters without exposing paths or IDs. | `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters` |
 | Watch shutdown enters drain before it takes in anything else, a due plan and closed intake channels included, so the loop's timer stops at the observable shutdown boundary. | `TestLoop_RunNonDrainingWatchStep_ACancelComesBeforeADuePlan`, `TestLoop_RunWatchLoop_CanceledWithADuePlanDrainsBeforeReturn`, `TestLoop_RunWatchLoop_CanceledWithADuePlanDrainsFromBootstrapPhase`, `TestRunWatch_ShutdownStopsRetryAndTrialTimers` |
 | The observer-backed watch loop starts through an explicit phase boundary after the start has settled, so a stale syncing phase cannot make a running watch exit cleanly without observer intake. | `TestLoop_BeginObserverBackedRunningStartsFromASettledBootstrap`, `TestLoop_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers`, `TestLoop_RunWatchLoop_BootstrapPhaseQuiescesToReady`, `TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError`, `TestRunUntilSettled_BootstrapCompletionStaysClean`, `TestStartObservers_RefusalDuringDrainClassifiesAsShutdown` |
-| A panic inside a watch observer or the full-refresh goroutine fails its mount instead of terminating the process, a panic in the socket.io wake source leaves watch polling on its interval, a worker's panic fails that action, and each is logged once at Error with its stack (`panicguard.Recovered`) so the failure stays diagnosable after the goroutine is gone (R-6.3.8, R-6.3.10). | `TestRecoverObserverPanic_DeliversPanicAsObserverError`, `TestRecoverObserverPanic_CleanExitReportsNothing`, `TestRecoverObserverPanic_FullChannelDoesNotBlock`, `TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing`, `TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing`, `TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning`, `TestWorkerPool_PanicRecovery`, `TestEveryGoroutineHasAPanicBoundary` |
+| A panic inside a watch observer, in a full check of OneDrive too, fails its mount instead of terminating the process, a panic in the socket.io wake source leaves watch polling on its interval, a worker's panic fails that action, and each is logged once at Error with its stack (`panicguard.Recovered`) so the failure stays diagnosable after the goroutine is gone (R-6.3.8, R-6.3.10). | `TestRecoverObserverPanic_DeliversPanicAsObserverError`, `TestRecoverObserverPanic_CleanExitReportsNothing`, `TestRecoverObserverPanic_FullChannelDoesNotBlock`, `TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing`, `TestFullCheck_APanicFailsTheMountInsteadOfCrashing`, `TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning`, `TestWorkerPool_PanicRecovery`, `TestEveryGoroutineHasAPanicBoundary` |
 | A timer callback's panic ends the run `RunOnce` or `RunWatch` bound with an error wrapping `panicguard.ErrPanic`, its actions in flight ending as at a stop; a panic while no run is bound is only logged; every observer the engine builds runs on its one real clock (R-6.3.10). | `TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRunWatch_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged`, `TestEngineBuildsOneRealClockAndEveryObserverRunsOnIt` |
 | The protected roots are the one `Engine` field rewritten while a run is live; the lock keeps the loop's observer construction and the off-loop refreshes race-free (R-6.3.4). | `TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree` (run under `-race`), `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots` |
 | Housekeeping's transfer-artifact cleanup reads the protected roots through the lock, so a parent's final-drain acknowledgement, which rederives them on the multisync orchestrator's goroutine, cannot race it (R-6.3.4). | `TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock` (run under `-race`) |
@@ -161,7 +160,7 @@ runtime have not moved. Assertions made under that mix would prove nothing about
 production behavior.
 
 The clock is the sync tree's scheduler too: every goroutine its product code
-starts (the watch's observers, full refresh and socket.io wake source, the
+starts (the watch's observers and socket.io wake source, the
 worker pool, the socket.io reader) is started by
 `SyncClock.Go`, and the real clock's `Go` is the one `go` statement
 (`TestSyncTree_StartsGoroutinesOnlyThroughTheClock`). `Go`, `AfterFunc` and
@@ -391,7 +390,7 @@ question about what the runtime does, not about where its fields live.
 
 `engineFlow` holds what the loop alone changes in three named fields: `loop`
 (phase, pending replan, what the last look left open), `resources` (observer
-streams, the full check, the goroutines a watch starts beside its loop), and
+streams, the goroutines a watch starts beside its loop), and
 `wake` (the one timer: What The Loop Waits For, below). They are not embedded,
 so each method's reach is visible at its call sites. A one-shot sync has the same three; it starts no observers, so its
 `resources` stay empty.
@@ -630,25 +629,30 @@ returns no delta cursor. The engine still advances the persisted cadence in
 `observation_state` so enumerate-only and mount-root sessions do not fall
 into back-to-back expensive full refreshes.
 
-A periodic refresh that fails, that OneDrive refuses (forbidden or not found,
-which its issue tells), or whose result cannot be saved, is due again
-(`retryFullRefresh`) on `retry.FullRefreshPolicy`: after 1 minute,
-doubling to 1 hour, reset by the first one that succeeds. Its saved deadline
-has passed, so at that it would run again at once, and only a success brings
-the daily one back. A failed refresh asks for no replan, as it changed nothing
-(`TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff`,
-`TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain`).
+`RootWatch` alone lists OneDrive while a watch runs. A poll that begins once the saved
+deadline has passed lists everything, and the wait between two polls ends at the
+deadline at the latest. The loop saves each listing before the watch begins the next:
+of two listings that overlapped, the older could be saved last, and since the change
+list goes on from past the newer one, OneDrive would never report the difference again. So
+a poll waits out a full check that is running
+(`TestRootWatch_VirtualTime_AListingWaitsUntilTheOneBeforeIsSaved`).
 
-The poll and the periodic refresh list OneDrive from two goroutines, and the
-loop saves each listing as it arrives. They take turns (`syncobserve.ListingTurn`,
-one per run): a turn lasts from before the first page until the loop has saved
-the listing. Without it a refresh begun before a poll could be saved after it
-and put rows back to an older state, and since the poll's cursor was past the
-newer one, OneDrive never reported the difference again. The cost is that a
-poll waits out a refresh that is running
-(`TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap`,
-`TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved`,
-`TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile`).
+A full check that fails, or that OneDrive refuses (forbidden or not found), changes
+nothing: the same poll then reads the change list instead, so that no change waits for a
+check that keeps failing. It is made again on `retry.FullRefreshPolicy`, after 1 minute,
+doubling to 1 hour, reset by the first listing of everything that is saved. The backoff
+is needed because the saved deadline has passed, and only a success brings the daily one
+back (`TestWatch_VirtualTime_AFullCheckThatFailsRunsAgainOnABackoffAndHoldsUpNoPoll`).
+
+A listing that cannot be saved ends the watch, one of changes and one of everything alike,
+and so does a deadline that cannot be read; multisync starts the drive again on its own
+backoff, and tells the user. The new start reads what the store holds, makes
+the full check that is still due, and places the shared folders. A watch that
+went on would sync by an old state of OneDrive, with a store that also cannot record what
+it does, and nothing would do again what follows the save (the placement of shared
+folders), since the next listing finds that part already saved
+(`TestHandleRemoteObservationBatch_AFullCheckThatCannotBeSavedIsFatal`,
+`TestHandleRemoteObservationBatch_PrimaryWatchReconcileFailureIsFatal`).
 
 That cadence is capability-driven, not websocket-driven:
 
@@ -785,7 +789,7 @@ separate Info with the count, failure or not:
   (`TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved`,
   `TestHousekeeper_RemovePartialsWarnsOncePerStreak`,
   `TestCleanStalePartials_ReturnsEveryPartialItCannotRemove`)
-- a watch's bootstrap runs `afterSync` before its loop can make the
+- a watch's bootstrap runs `afterSync` before the watch can make its
   first full check (`TestRunWatch_HousekeepingRunsBeforeTheFirstFullCheck`)
 
 `Engine.Close` removes expired upload sessions too. A session it cannot
@@ -899,10 +903,9 @@ What is assumed of OneDrive here is in
 | A full refresh that is the first to meet a loss on OneDrive puts back what was lost, below and above the large-delete hold; deletes made on OneDrive are carried out here when it accepts the position or says that they are deletes; what an unusable or missing position leaves open comes back; without an answer nothing is done (R-2.15.6). | `TestFullCheck_OnlyOneDriveTellsALossFromADelete`, `TestFullCheck_WhatAnUnusablePositionLeavesOpenComesBack`, `TestFullCheck_WithoutASavedPosition`, `TestFullCheck_WithoutAnAnswerAboutThePositionNothingIsGone`, `TestFullCheck_AsksAboutThePositionOnce` |
 | A full refresh never treats an enumerated item as gone, only a live 404, deleted or moved-out answer is absence, a lookup that failed is made again by the next look, a listing with an unlisted parent is incomplete, and an omitted shortcut drains only on a confirmed removal. | `TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete`, `TestDirectReader_OnlyProofOfAbsenceSaysThatASharedItemIsGone`, `TestFullRefresh_AnItemNobodyCouldAskAboutIsAskedAboutInTheNextPass`, `TestValidateMountRootListingParents_ChildUnderUnlistedFolderAbortsListing`, `TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive`, `TestFullRefresh_AnItemTheListingOmitsIsNotDeleted` |
 
-If watch mode shortens `observation_state.next_full_remote_refresh_at` after
-startup, the run's own time of the next check (`refreshAt`) follows it in the
-same step (`scheduleFullRefresh`), as when a mount root falls back to
-enumeration
+When a listing brings `observation_state.next_full_remote_refresh_at` forward, as
+when a mount root falls back to enumeration, the running watch follows: it reads
+the deadline before each wait and each poll
 (`TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCheckForwardAtOnce`).
 
 In this increment, "degraded" means exactly "running without delta." The main
@@ -977,15 +980,15 @@ side has the folder at.
 - action completion drain
 - whatever only the passing of time ends, on one timer (What The Loop Waits
   For, below)
-- periodic maintenance ticks and full remote refresh
+- periodic maintenance ticks
 
 Its stop is the loop's (One Loop, above).
 
 ### What The Loop Waits For
 
-Five things wait for a time and nothing else: a parked member of a release
-batch, held work (a retry or a scope's trial), a plan for what changed, another look, and
-the next full check of OneDrive. Each owner keeps only when that is. Before a step blocks, the
+Four things wait for a time and nothing else: a parked member of a release
+batch, held work (a retry or a scope's trial), a plan for what changed, and another
+look. Each owner keeps only when that is. Before a step blocks, the
 loop asks `nextWait` for the soonest: when its time has come the step does it, and
 otherwise sets the one timer to it (`doOrWait`, `setWake`). So no code that
 changes such a time has to think of a timer, and the drain stops one. Stopping a timer
@@ -995,7 +998,7 @@ the loop, which owns the debug events, says that it woke (`woken`,
 
 What is due but cannot be done yet is not counted, or the loop would come back
 to it at once and without end: held work and what changed while a new plan is coming,
-which sees both, and a full check while one runs or before the observers do.
+which sees both.
 The event that ends each of these wakes the loop
 (`TestLoop_NextWaitIsTheSoonestThingThatCanBeDone`,
 `TestLoop_SetWakeKeepsOneTimer`,
@@ -1015,15 +1018,15 @@ again.
 
 The watch loop is the single owner of mutable scheduling/runtime state:
 its phase, outbox, dispatch admission, held-work timing,
-refresh coordination, and drain behavior. Remote observation commits now
+and drain behavior. Remote observation commits now
 follow the same single-owner rule:
-watch observers and full-refresh goroutines emit one loop-applied
+the watch of OneDrive emits one loop-applied
 `RemoteObservationBatch` value, and the loop itself owns projected remote
 observation commits, cursor commits, observation-finding reconciliation, dirty
 marking, and when the next full check is due.
 Observer lifecycle follows that same runtime-owned model. `startObservers`
 populates the run's observer error stream, local-observation stream,
-remote-batch stream, refresh channels, and active-observer
+remote-batch stream, and active-observer
 count directly. `runPipeline` keeps only loop inputs that are not already
 runtime-owned: the synced state, replan-ready debounce output, worker completions,
 maintenance ticks, worker pool, and cleanup.
@@ -1049,11 +1052,11 @@ of the observer start that can fail (the local hash cache and the mount
 boundaries read from the store) runs before the first observer starts, so a
 start that fails leaves nothing running.
 The goroutines the watch starts beside its loop that can write the store or
-the engine's state -- the remote and local observers, the full remote refresh
-and the socket.io wake source -- are owned by one `watchGoroutines` value:
+the engine's state -- the remote and local observers and the socket.io wake
+source -- are owned by one `watchGoroutines` value:
 each runs under a context of its own, and the pipeline's cleanup cancels them
 and waits for each before `RunWatch` returns (R-6.3.4). The wait, and the
-drain's wait for the observers' exits and a refresh's result once every
+drain's wait for the observers' exits once every
 completion is in, share one bound on the engine clock,
 `watchGoroutineStopTimeout` (5 s): when it passes, one Warn names the kinds
 still running and the watch returns (R-6.3.9). An observer's exit debug
@@ -1085,8 +1088,8 @@ retirement, running-drain, local-observation, planning, new-plan, and
 first-post-replan-dispatch stages. Each event carries outbox, running, and idle
 worker counts so production/debug traces can distinguish workers waiting on
 legitimate replanning from coordinator stalls.
-The timer's callback and full-refresh goroutines signal through stable
-runtime-owned channels for the lifetime of the watch session. The watch loop
+The timer's callback signals through a stable
+runtime-owned channel for the lifetime of the watch session. The watch loop
 disables select cases by phase instead of mutating those channel pointers
 mid-shutdown, so asynchronous senders never race the single-owner runtime over
 which signal channel is authoritative.
@@ -1094,7 +1097,7 @@ which signal channel is authoritative.
 The full scan a replan runs is local truth. An event of the local watch only
 tells the watch loop when something changed; a safety scan is sent to the loop, which
 applies it to `local_state` before it takes note of a change. Remote
-delta batches and full remote refresh results similarly arrive as loop-applied
+delta batches, full checks among them, similarly arrive as loop-applied
 durable observation batches. Websocket wakes only have the next poll come sooner. Once
 a plan is due, watch mode refreshes local truth as a recovery/full-snapshot
 step, reads a look from the store, decides, reconciles durable retry/blocker
@@ -1693,13 +1696,6 @@ report.
 The other goroutines the run starts have the same boundary, and
 each delivers the panic through the error path it already had:
 
-- The full-refresh goroutine (`runFullRemoteRefreshAsync`) recovers in
-  `recoverFullRemoteRefreshPanic` and sends a refresh result carrying
-  `fatalErr` over `refreshResults`, the channel a finished refresh uses, so
-  the loop learns of it in order. `applyFullRefresh` marks the refresh
-  finished and returns that error, which fails the mount: the same reasoning
-  as the observer case, since the ordinary retry-when-idle path would repeat
-  the bug at every refresh interval while the mount's status read healthy.
 - The socket.io wake-source goroutine recovers in `runSocketIOWakeSource` and
   takes the Info "notifications stopped; still checking on the poll interval"
   path its errors already take. The wake source is an accelerator, so losing
