@@ -548,6 +548,35 @@ func itemNames(items []ownDriveItem) []string {
 	return names
 }
 
+func TestOwnDrive_ChangesSinceNamesTheFieldsOfEveryPage(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		link := "http://" + r.Host + "/me/drive/root/delta?token="
+		answer := map[string]string{
+			"latest": `{"value":[],"@odata.deltaLink":"` + link + `one"}`,
+			"one":    `{"value":[{"id":"a","deleted":{},"name":"secret"}],"@odata.nextLink":"` + link + `two"}`,
+			"two":    `{"value":[{"id":"b","folder":{}}],"@odata.deltaLink":"` + link + `three"}`,
+			"three":  `{"value":[]}`,
+		}[r.URL.Query().Get("token")]
+		_, err := w.Write([]byte(answer))
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+	drive := (&fakeOwnDrive{server: server}).own()
+
+	none, position, err := drive.changesSince(t.Context(), "")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	changes, position, err := drive.changesSince(t.Context(), position)
+	require.NoError(t, err)
+	require.Len(t, changes, 2)
+	assert.Equal(t, []string{"deleted", "id", "name"}, changes[0].fields())
+	assert.Equal(t, []string{"folder", "id"}, changes[1].fields())
+	_, _, err = drive.changesSince(t.Context(), position)
+	require.Error(t, err, "an answer without a position")
+}
+
 // Validates: R-6.10.46
 //
 // The scrub deletes what these names match with all it holds.

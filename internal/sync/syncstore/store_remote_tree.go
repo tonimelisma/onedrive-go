@@ -49,10 +49,12 @@ const (
 	sqlOutdateWrites = `UPDATE items SET r_wrote = 0,
 			r_begun = CASE WHEN r_begun IS NOT NULL THEN json_set(r_begun, '$.At', 0) END
 		WHERE r_id = ? AND r_id <> '' AND r_presence = 1`
-	// sqlHidesDeletes asks whether an item reported gone is a folder, by its own
-	// report or by what was seen of it, and was not gone already, as it is after
-	// sync deleted it.
-	sqlHidesDeletes = `SELECT (?2 = 'folder' OR EXISTS (SELECT 1 FROM remote_tree WHERE item_id = ?1 AND item_type = 'folder'))
+	// sqlHidesDeletes asks whether an item reported gone may be a folder, and was
+	// not gone already, as it is after sync deleted it. It is what it was seen as,
+	// else what the report ?2 calls it, which is nothing when ?3 says that the
+	// report left it out. The kind of an unplaced item (unplaced) may be a guess.
+	sqlHidesDeletes = `SELECT COALESCE((SELECT item_type FROM remote_tree WHERE item_id = ?1 AND parent_id <> '` + unplaced + `'),
+			IIF(?3, '', ?2)) <> 'file'
 		AND NOT EXISTS (SELECT 1 FROM items WHERE r_id = ?1 AND r_id <> '' AND r_presence <> 1)`
 	// sqlListRemoteTwins lists the items OneDrive has two of under one name in
 	// one folder, each beside the one that stands for the name: the one sync
@@ -92,11 +94,12 @@ type treeWindow struct {
 	// before, and seen says that sync looks at one of them, there or where it was.
 	changed []*syncdomain.ObservedItem
 	seen    bool
-	// missingDelete says that the window deletes a folder, and not as the echo
-	// of sync's own delete. Delta reports a deleted folder alone, never what was
-	// in it (R-2.17.2), and that silence covers an item moved into the folder in
-	// the same window too: its row stays where it was, and only a full listing
-	// can tell that it is gone. The folder need not be one that was ever seen.
+	// missingDelete says that the window deletes a folder, or what is not known to
+	// be a file, and not as the echo of sync's own delete. Delta reports a deleted
+	// folder alone, never what was in it (R-2.17.2), and that silence covers an
+	// item moved into the folder in the same window too: its row stays where it
+	// was, and only a full listing can tell that it is gone. The folder need not
+	// be one that was ever seen, and the report need not say that it was one.
 	missingDelete bool
 	// lacking is how many items a listing of everything took out of the tree.
 	lacking int
@@ -287,8 +290,8 @@ func sameButFolderFacts(a, b *syncdecide.Entry) bool {
 func (w *treeWindow) remove(ctx context.Context, item *syncdomain.ObservedItem) error {
 	w.takenBack.Delete(item.ItemID)
 	var hides bool
-	if err := w.tx.QueryRowContext(ctx, sqlHidesDeletes, item.ItemID, item.ItemType).Scan(&hides); err != nil {
-		return fmt.Errorf("syncstore: looking for the deleted folder %s: %w", item.ItemID, err)
+	if err := w.tx.QueryRowContext(ctx, sqlHidesDeletes, item.ItemID, item.ItemType, item.TypeUnknown).Scan(&hides); err != nil {
+		return fmt.Errorf("syncstore: asking what the deleted item %s was: %w", item.ItemID, err)
 	}
 	w.missingDelete = w.missingDelete || hides
 	if _, err := w.tx.ExecContext(ctx, sqlOutdateWrites, item.ItemID); err != nil {
@@ -351,7 +354,7 @@ func (w *treeWindow) report(ctx context.Context) error {
 		w.logger.Debug("observed a remote change",
 			slog.String("item_id", item.ItemID), slog.String("path", path), slog.String("name", item.Name),
 			slog.String("parent_id", item.ParentID), slog.String("item_type", item.ItemType.String()),
-			slog.Bool("deleted", item.IsDeleted), slog.Bool("left_alone", item.LeftAlone),
+			slog.Bool("type_unknown", item.TypeUnknown), slog.Bool("deleted", item.IsDeleted), slog.Bool("left_alone", item.LeftAlone),
 			slog.Int64("size", item.Size), slog.String("hash", item.Hash), slog.String("etag", item.ETag))
 	}
 

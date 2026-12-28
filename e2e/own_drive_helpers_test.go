@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -227,25 +229,53 @@ func (d *ownDrive) itemStatus(ctx context.Context, itemID string) (int, error) {
 }
 
 func (d *ownDrive) list(ctx context.Context, route, prefer string) ([]ownDriveItem, error) {
-	var items []ownDriveItem
-	next := d.baseURL + "/me/drive/" + route
-	for next != "" {
-		//nolint:tagliatelle // Graph's wire format is camelCase.
-		var page struct {
-			Value    []ownDriveItem `json:"value"`
-			NextLink string         `json:"@odata.nextLink"`
-		}
-		if err := d.read(ctx, next, prefer, &page); err != nil {
-			return nil, err
-		}
-		if page.NextLink == next || page.NextLink != "" && !strings.HasPrefix(page.NextLink, d.baseURL+"/") {
-			return nil, errors.New("list the drive: the next page's link is not one to follow")
-		}
-		items = append(items, page.Value...)
-		next = page.NextLink
+	items, _, err := listPages[ownDriveItem](ctx, d, d.baseURL+"/me/drive/"+route, prefer)
+
+	return items, err
+}
+
+// reportedItem is an item with every field an answer gives it, by name.
+type reportedItem map[string]json.RawMessage
+
+// fields are the names of the fields the answer has, and no value of one.
+func (i reportedItem) fields() []string {
+	return slices.Sorted(maps.Keys(i))
+}
+
+// changesSince is every report of the change list from position on, a link that
+// OneDrive gave, or from now on when it is empty, and the position after them.
+func (d *ownDrive) changesSince(ctx context.Context, position string) (changes []reportedItem, next string, err error) {
+	if position == "" {
+		position = d.baseURL + "/me/drive/root/delta?token=latest"
+	}
+	changes, next, err = listPages[reportedItem](ctx, d, position, deltaPrefer)
+	if err == nil && !strings.HasPrefix(next, d.baseURL+"/") {
+		return nil, "", errors.New("read the change list: the answer has no position to go on from")
 	}
 
-	return items, nil
+	return changes, next, err
+}
+
+// listPages reads a listing to its end, and the position a change list gives there.
+func listPages[T any](ctx context.Context, d *ownDrive, first, prefer string) (items []T, position string, err error) {
+	for next := first; next != ""; {
+		//nolint:tagliatelle // Graph's wire format is camelCase.
+		var page struct {
+			Value     []T    `json:"value"`
+			NextLink  string `json:"@odata.nextLink"`
+			DeltaLink string `json:"@odata.deltaLink"`
+		}
+		if err := d.read(ctx, next, prefer, &page); err != nil {
+			return nil, "", err
+		}
+		if page.NextLink == next || page.NextLink != "" && !strings.HasPrefix(page.NextLink, d.baseURL+"/") {
+			return nil, "", errors.New("list the drive: the next page's link is not one to follow")
+		}
+		items = append(items, page.Value...)
+		next, position = page.NextLink, page.DeltaLink
+	}
+
+	return items, position, nil
 }
 
 func (d *ownDrive) read(ctx context.Context, target, prefer string, into any) error {
