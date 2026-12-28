@@ -1482,6 +1482,47 @@ func TestReadLook_WhatElseIsNotSettled(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.12
+//
+// What the scan can say nothing of is not gone, and what else is missing is. The next look
+// that lacks it too deletes it, and is the first that says since when it is missing: when a
+// folder cannot be read any more by then, it may be in there.
+func TestReadLook_WhatAScanCannotSayIsNotGone(t *testing.T) {
+	t.Parallel()
+
+	for name, unreadable := range map[string]bool{"all can be read": false, "a folder cannot be read any more": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newItemDrive(t, 1)
+			d.observe(folderThere("dir", "", "dir"), fileThere("moves", "dir", "moves"), fileThere("gone", "dir", "gone"),
+				folderThere("one", "", "one"), folderThere("two", "", "two"))
+			for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+			}
+			exec := func(query string) {
+				_, err := d.db.ExecContext(t.Context(), query)
+				require.NoError(t, err)
+			}
+			const cannotRead = `INSERT INTO observation_issues (path, issue_type, scope_key) VALUES `
+			exec(cannotRead + `('one', 'local_read_denied', 'perm:dir:read:one')`)
+			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
+			exec(`DELETE FROM observation_issues`)
+
+			exec(`DELETE FROM local_state WHERE path IN ('dir/moves', 'dir/gone')`)
+			unsure := map[string]bool{"moves": true}
+			assert.Equal(t, 1, d.syncOnce(&LookOptions{Began: d.tick(), Unsure: unsure}), "the other file is gone")
+			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), Unsure: unsure}))
+
+			want := 1
+			if unreadable {
+				exec(cannotRead + `('two', 'local_read_denied', 'perm:dir:read:two')`)
+				want = 0
+			}
+			assert.Equal(t, want, d.syncOnce(&LookOptions{Began: d.tick()}))
+		})
+	}
+}
+
 // An item can have two steps of one kind on a side, a move out of the way and
 // the move to its place: the retry row names the one that comes first.
 //
