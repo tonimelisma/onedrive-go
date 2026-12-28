@@ -117,7 +117,7 @@ The system shall never silently lose or corrupt user data. This umbrella princip
 
 Constraints derived from the OneDrive API that the system must satisfy for correctness. See [graph-api-quirks.md](reference/graph-api-quirks.md) for the underlying API behaviors.
 
-- R-6.7.1: The system shall handle delta operation reordering (deletions arriving after creations at the same path). [verified]
+- R-6.7.1: An item that takes a deleted item's name, and one that leaves a deleted folder, shall sync the same whether OneDrive reports the deletion before it or after it, on one page of the change list or on several. [verified]
 - R-6.7.2: The system shall normalize driveId values across all endpoints to a canonical form. [verified]
 - R-6.7.3: The system shall track items by ID: an item is in the folder whose ID OneDrive reports, never where `parentReference.path` puts it. The executor's live preflight likewise checks a live item's location by parent ID plus NFC name, not by a path rebuilt from `parentReference.path`. [verified]
 - R-6.7.4: The system shall detect server-side file modification after upload (SharePoint enrichment) and not re-upload. [verified]
@@ -126,7 +126,7 @@ Constraints derived from the OneDrive API that the system must satisfy for corre
 - R-6.7.7: The system shall not compare hashes for deleted items. [verified]
 - R-6.7.8: The system shall treat item names in API responses as opaque and pass them through verbatim, never URL-decoding them, and shall put a name or an item ID into a route escaped as one path segment. [verified]
 - R-6.7.9: Sync remote observation shall filter out OneNote package items (`type: "oneNote"`) that lack standard file/folder facets; direct Graph-backed file operations shall still expose provider-visible package items. [verified]
-- R-6.7.10: The system shall deduplicate identical items appearing multiple times within a single delta response, keeping the last occurrence per item ID. [verified]
+- R-6.7.10: Of an item that one reading of the change list names more than once, on one page or on several, the last report shall say whether it is there. [verified]
 - R-6.7.11: The system shall filter out phantom system drives provisioned by Microsoft for Personal accounts (face crops, albums) that return HTTP 400 on access. For Personal accounts, the system shall use `GET /me/drive` (singular) to discover the primary drive. [verified]
 - R-6.7.12: When `GET /drives/{driveID}/items/root/children` returns transient HTTP 404 with Graph code `itemNotFound` for a valid resource (cross-datacenter load balancer timeout), the system shall classify it as transient and retry with backoff. [verified]
 - R-6.7.13: When `GET /me/drives` returns HTTP 403 with Graph code `accessDenied` shortly after token refresh (eventual consistency), the system shall classify it as transient and retry with backoff. The current production retry budget is 5 total attempts with the standard 1s base, 2x multiplier, ±25% jitter, and 60s cap. [verified]

@@ -129,7 +129,7 @@ func readLoggingCases() []loggingCase {
 			run:  func(ctx context.Context, c *Client) error { _, err := c.Delta(ctx, drive, ""); return err },
 			want: []synctest.WantRecord{
 				{Message: "fetching delta page", Attrs: map[string]string{"initial_sync": "true"}},
-				{Message: "fetched delta page", Attrs: map[string]string{"drive_id": drive.String(), "raw_count": "0", "duration": synctest.AnyValue}},
+				{Message: "fetched delta page", Attrs: map[string]string{"drive_id": drive.String(), "items": "0", "duration": synctest.AnyValue}},
 				{Message: "the delta page's next link does not resolve", Attrs: map[string]string{"error": synctest.AnyValue}},
 			},
 		},

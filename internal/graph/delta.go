@@ -14,7 +14,7 @@ import (
 )
 
 // deltaResponse mirrors the Graph API delta response JSON structure.
-// Unexported — callers receive normalized DeltaPage values.
+// Unexported — callers receive DeltaPage values.
 type deltaResponse struct {
 	Value     []driveItemResponse `json:"value"`
 	NextLink  string              `json:"@odata.nextLink"`
@@ -36,7 +36,8 @@ type deltaPathBuilder func() (string, error)
 // Pass an empty token for the initial sync (fetches all items).
 // For subsequent calls, pass the DeltaLink or NextLink value from the
 // previous DeltaPage — these are full URLs that get converted to paths.
-// Returns a DeltaPage with normalized items, and either NextLink (more pages)
+// Returns a DeltaPage with the items as OneDrive reported them: one may be
+// named twice, and its last report holds. It has either NextLink (more pages)
 // or DeltaLink (done). HTTP 410 (Gone) means the token has expired — returns ErrGone.
 func (c *Client) Delta(ctx context.Context, driveID driveid.ID, token string) (*DeltaPage, error) {
 	path, err := c.resolveDeltaToken(token, func() (string, error) {
@@ -49,9 +50,8 @@ func (c *Client) Delta(ctx context.Context, driveID driveid.ID, token string) (*
 	return c.fetchDeltaPath(ctx, path, token == "", slog.String("drive_id", driveID.String()))
 }
 
-// fetchDeltaPath fetches the delta page at path, decodes the response, and
-// applies the normalization pipeline. initialSync says whether the page is
-// asked for without a token: the first page of an initial sync.
+// fetchDeltaPath fetches the delta page at path, and decodes the
+// response. initialSync says whether the page is asked for without a token: the first page of an initial sync.
 func (c *Client) fetchDeltaPath(
 	ctx context.Context,
 	path string,
@@ -79,13 +79,8 @@ func (c *Client) fetchDeltaPath(
 		items = append(items, dr.Value[i].toItem(c.logger))
 	}
 
-	// Apply delta-specific normalization pipeline (hash clearing,
-	// dedup, deletion reordering).
-	items = normalizeDeltaItems(items, c.logger)
-
 	args = append(args,
-		slog.Int("raw_count", len(dr.Value)),
-		slog.Int("normalized_count", len(items)),
+		slog.Int("items", len(items)),
 		slog.Bool("has_next_link", dr.NextLink != ""),
 		slog.Bool("has_delta_link", dr.DeltaLink != ""),
 		slog.Duration("duration", time.Since(started)),

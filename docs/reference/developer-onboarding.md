@@ -404,7 +404,7 @@ in:
 | Package or file family | Role |
 | --- | --- |
 | `internal/graphtransport` | Builds stateless Graph-facing HTTP transport profiles and transport defaults |
-| `internal/graph/auth.go`, `normalize.go`, `errors.go` | Authentication and Graph-specific normalization/error handling |
+| `internal/graph/auth.go`, `errors.go` | Authentication and Graph-specific error handling |
 | `internal/graph/delta.go`, `items.go`, `socketio.go`, `download.go`, `upload.go` | Graph API surfaces for sync, file ops, websocket/bootstrap, and transfers |
 | `internal/driveops` | `SessionRuntime`, authenticated drive/file operations, and transfer/path-convergence workflows |
 | `internal/retry` | Stateful retry and backoff behavior reused across remote operations |
