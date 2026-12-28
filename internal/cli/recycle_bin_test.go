@@ -61,6 +61,21 @@ func TestPrintRecycleBinTable_Items(t *testing.T) {
 	assert.Contains(t, output, "id-1")
 }
 
+// OneDrive can leave out what a deleted item was.
+//
+// Validates: R-1.9.6
+func TestPrintRecycleBin_AnItemOfUnknownKindIsNoFile(t *testing.T) {
+	t.Parallel()
+
+	items := []graph.Item{{ID: "id-1", Name: "bare", TypeFacetMissing: true}}
+	var table, doc bytes.Buffer
+	require.NoError(t, printRecycleBinTable(&table, items))
+	require.NoError(t, printRecycleBinJSON(&doc, items))
+
+	assert.Regexp(t, `bare +0 B +unknown `, table.String())
+	assert.Contains(t, doc.String(), `"type": "unknown"`)
+}
+
 // Validates: R-1.9.4
 func TestPrintRecycleBinJSON(t *testing.T) {
 	t.Parallel()
