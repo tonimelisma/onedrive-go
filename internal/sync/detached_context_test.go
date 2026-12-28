@@ -153,16 +153,16 @@ func TestDetachedContexts_AlwaysCarryADeadline(t *testing.T) {
 
 // stopArmedDetaches names, by file and function, the detaches whose deadline
 // is armed when the run's context ends rather than in the same expression:
-// the context a live completion is applied on, which the run's cancel does
-// not cut and which ends at the stop's one deadline from that cancel on. The
+// a run's store context, which the run's cancel does not cut and which ends at
+// the stop's one deadline from that cancel on. The
 // context a store transaction begins on has no deadline either: the caller's
 // context ends it until the transaction has begun. After that each statement
 // runs on the caller's context, and a commit waits for a lock no longer than
 // SQLite's busy_timeout.
 func stopArmedDetaches() map[string]bool {
 	return map[string]bool{
-		filepath.Join("internal", "syncexec", "worker.go") + ":DetachedAtStopContext": true,
-		filepath.Join("syncstore", "tx.go") + ":beginTx":                              true,
+		filepath.Join("internal", "syncexec", "worker.go") + ":WithStoreContext": true,
+		filepath.Join("syncstore", "tx.go") + ":beginTx":                         true,
 	}
 }
 
@@ -216,20 +216,20 @@ func f(ctx context.Context) {
 }
 
 // detachSiteAllowed names, by file and function, the places in the sync
-// tree's product code that may detach from cancellation by hand: the one
-// helper every store wait after a run's context ended goes through
-// (syncexec.DetachedStoreContext, under RunDetachedStoreAccess and
-// RunDetachedStoreAccessUntil), the store's own close, which runs after
+// tree's product code that may detach from cancellation by hand: a run's store
+// context (syncexec.WithStoreContext), the helper that bounds one access on it, or
+// on a context of its own outside a run (syncexec.RunDetachedStoreAccess), the
+// store's own close, which runs after
 // every run is over and checkpoints under its own bound, and the begin of a
 // store transaction, which only the store ends: the caller's context ends the
 // wait to begin and each statement, but not the transaction. Every other detach
 // takes the helper, so a stopping run's waits share the stop's one deadline.
 func detachSiteAllowed() map[string]bool {
 	return map[string]bool{
-		filepath.Join("internal", "syncexec", "worker.go") + ":DetachedStoreContext":  true,
-		filepath.Join("internal", "syncexec", "worker.go") + ":DetachedAtStopContext": true,
-		filepath.Join("syncstore", "store.go") + ":Close":                             true,
-		filepath.Join("syncstore", "tx.go") + ":beginTx":                              true,
+		filepath.Join("internal", "syncexec", "worker.go") + ":WithStoreContext":       true,
+		filepath.Join("internal", "syncexec", "worker.go") + ":RunDetachedStoreAccess": true,
+		filepath.Join("syncstore", "store.go") + ":Close":                              true,
+		filepath.Join("syncstore", "tx.go") + ":beginTx":                               true,
 	}
 }
 
@@ -289,7 +289,7 @@ func TestDetachedContexts_TheSyncTreeDetachesOnlyThroughTheOneHelper(t *testing.
 			site := source.Path + ":" + function
 			seen[site] = true
 			assert.True(t, allowed[site],
-				"%s detaches by hand: run the store wait through syncexec.RunDetachedStoreAccess or, after the run's context ended, the stop's deadline (runStoppedStoreAccess)", site)
+				"%s detaches by hand: run the store wait through syncexec.RunDetachedStoreAccess, or on the run's syncexec.StoreContext", site)
 		}
 	}
 	for site := range allowed {

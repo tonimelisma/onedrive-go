@@ -10,13 +10,11 @@ import (
 func (rt *engineFlow) beginDrain(ctx context.Context) {
 	if rt.enterDraining() {
 		rt.wake.stop()
-		// The stop's one bound for recording the completions still to come
-		// is set when the watch first sees its stop, measured from the
-		// cancel (beginStopDrain).
-		rt.beginStopDrain()
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventShutdownStarted})
 		rt.deps.logger.Info("graceful shutdown: sealing new work admission",
 			slog.Int("in_flight", rt.sched.InFlight()),
+			slog.Int("running", rt.sched.RunningCount()),
+			slog.Int("held", rt.sched.HeldCount()),
 		)
 	}
 
@@ -36,8 +34,8 @@ func (rt *engineFlow) completeDrainOutbox() {
 
 // runDrainStep runs one step of the drain; a drain that is over moves the
 // phase to Stopped. When the drain is over, its sources being dry or its time
-// up, the stop's bound ends: what the bound cut short is said once, and its
-// store failure is the watch's error (endStopDrain).
+// up, what the stop's bound cut short is said once, and its store failure is the
+// watch's error (endStopDrain).
 func (rt *engineFlow) runDrainStep(
 	ctx context.Context,
 	p *runPipeline,
@@ -90,9 +88,9 @@ func (rt *engineFlow) takeDrainStep(
 			p.completions = nil
 			return false
 		}
-		if err := rt.processShutdownCompletion(ctx, &completion); err != nil {
-			rt.logSuppressedShutdownCompletionError(&completion, err)
-		}
+		ready, err := rt.recordCompletion(ctx, &completion)
+		rt.completeOutboxAsShutdown(ready)
+		rt.logSuppressedShutdownCompletionError(&completion, err)
 		rt.mustAssertInvariants(ctx, "handle draining completion")
 
 		return false

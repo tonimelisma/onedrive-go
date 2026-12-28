@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,10 +18,8 @@ func TestLoop_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 
-	err := rt.handleLocalScan(ctx, &syncobserve.ScanResult{
+	err := rt.handleLocalScan(runStoppedAt(t, rt), &syncobserve.ScanResult{
 		Skipped: []syncdomain.SkippedItem{{
 			Path:   "bad?.txt",
 			Reason: syncdomain.IssueInvalidFilename,

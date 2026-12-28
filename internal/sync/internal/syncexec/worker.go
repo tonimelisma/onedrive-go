@@ -328,177 +328,99 @@ func actionOutcomeName(ctx context.Context, result *actionResult) string {
 	}
 }
 
-// RunDetachedStoreAccess runs access on a context that keeps ctx's values but
-// not its cancellation, bounded by bound: a shutdown cannot drop the record of
-// work that already happened, and a store that stopped answering cannot hold
-// the shutdown. A failure the bound ended carries ErrStoreAccessTimedOut beside
-// the store's own error, because database/sql returns the context's error and
-// not its cause. The sentinel is joined last: the sync console prints the
-// innermost error of the last error a chain joins, so a user reads that the
-// sync database did not answer, not the deadline the store gave up at.
-//
-// Once the run ctx belongs to has ended (WithRunStop), the access ends at the
-// stop's one deadline when that comes first, so a worker's commit or an
-// executor write that starts after a cancel shares the stop's bound instead
-// of taking a whole bound of its own after it.
-func RunDetachedStoreAccess(ctx context.Context, bound time.Duration, access func(context.Context) error) error {
-	deadline := syncdomain.WallNow().Add(bound)
-	if stop, ended := runStopDeadline(ctx); ended && stop.Before(deadline) {
-		deadline = stop
-	}
+// runStoreKey marks the contexts of a run that has a store context
+// (WithStoreContext).
+type runStoreKey struct{}
 
-	return RunDetachedStoreAccessUntil(ctx, deadline, access)
+// runStore is a run's store context, and what says whether the run has ended.
+type runStore struct {
+	ctx      context.Context //nolint:containedctx // it lives as long as the run whose contexts carry it
+	runEnded func() error
 }
 
-// runStopKey marks a context that belongs to a run whose stop has one
-// deadline (WithRunStop).
-type runStopKey struct{}
-
-// runStop is what WithRunStop hands down about the run's own context, whose
-// end is the stop: whether it ended, a callback on its end, and the stop's one
-// deadline, read once it ended. It holds functions over that context rather
-// than the context itself, so a context derived from a detached one cannot
-// take the run's cancellation back by mistake.
-type runStop struct {
-	ended    func() bool
-	onEnd    func(func()) func() bool
-	deadline func() time.Time
-	logger   *slog.Logger
+func runStoreOf(ctx context.Context) (*runStore, bool) {
+	store, ok := ctx.Value(runStoreKey{}).(*runStore)
+	return store, ok
 }
 
-// WithRunStop returns ctx carrying the stop of the run ctx is: once ctx has
-// ended, every detached store access under it, its own or a context derived
-// from it (the workers', a completion's), ends at deadline() when that comes
-// before its own bound. deadline is called from any goroutine once ctx ended,
-// so it reads only what is safe to read there. A panic in a callback the
-// run's end starts is logged through logger and ends that callback only.
-func WithRunStop(ctx context.Context, deadline func() time.Time, logger *slog.Logger) context.Context {
-	return context.WithValue(ctx, runStopKey{}, runStop{
-		ended: func() bool { return ctx.Err() != nil },
-		onEnd: func(f func()) func() bool {
-			return context.AfterFunc(ctx, func() {
-				defer recoverRunStopCallback(logger)
-				f()
-			})
-		},
-		deadline: deadline,
-		logger:   logger,
+// WithStoreContext gives the run under ctx its one store context, on which what
+// already happened is recorded: it keeps the run's values, the run's cancel does not
+// end it, and it ends bound after that cancel, with ErrStoreAccessTimedOut as its
+// cause. So a stop loses no record of work done, and a store that does not answer holds
+// it no longer than bound, whatever the number of records and whichever goroutine
+// writes them. The run uses the returned context; the returned function ends the store
+// context, once nothing of the run is left to record.
+func WithStoreContext(ctx context.Context, bound time.Duration, logger *slog.Logger) (context.Context, func()) {
+	run := &runStore{runEnded: ctx.Err}
+	runCtx := context.WithValue(ctx, runStoreKey{}, run)
+	store, end := context.WithCancelCause(context.WithoutCancel(runCtx))
+	run.ctx = store
+	disarm := context.AfterFunc(ctx, func() {
+		defer func() {
+			if r := recover(); r != nil {
+				end(panicguard.Recovered(logger, "while the stop's time ran", r))
+			}
+		}()
+		bounded, release := context.WithTimeoutCause(store, bound, syncdomain.ErrStoreAccessTimedOut)
+		defer release()
+		<-bounded.Done()
+		end(context.Cause(bounded))
 	})
-}
 
-// recoverRunStopCallback is the panic boundary of a goroutine the run's end
-// starts: the panic is a bug, logged with its stack, and the callback ends.
-func recoverRunStopCallback(logger *slog.Logger) {
-	if r := recover(); r != nil {
-		//nolint:errcheck // Recovered logs the panic at Error; the callback has no caller to return it to
-		_ = panicguard.Recovered(logger, "in the run stop's deadline watch", r)
+	return runCtx, func() {
+		disarm()
+		end(nil)
 	}
 }
 
-// RunHasEnded reports that ctx belongs to a run (WithRunStop) whose context
-// has ended, even when ctx itself is detached from that end.
+// StoreContext is the store context of the run ctx belongs to (WithStoreContext), or
+// ctx where there is no run.
+func StoreContext(ctx context.Context) context.Context {
+	if run, ok := runStoreOf(ctx); ok {
+		return run.ctx
+	}
+
+	return ctx
+}
+
+// RunHasEnded reports that ctx belongs to a run whose own context has ended, also when
+// ctx is its store context. What such a run still does records what happened and
+// starts nothing: no step is admitted, no due held work released, and no permission
+// asked for, a scope trial's included. A trial that succeeded still releases its
+// scope's next batch, which records the success: the batch completes as shutdown, its
+// rows unblocked for the next sync.
 func RunHasEnded(ctx context.Context) bool {
-	stop, ok := ctx.Value(runStopKey{}).(runStop)
-	return ok && stop.ended()
+	run, ok := runStoreOf(ctx)
+	return ok && run.runEnded() != nil
 }
 
-// runStopDeadline is the stop's one deadline of the run ctx belongs to, and
-// whether that run's context has ended.
-func runStopDeadline(ctx context.Context) (time.Time, bool) {
-	stop, ok := ctx.Value(runStopKey{}).(runStop)
-	if !ok || !stop.ended() {
-		return time.Time{}, false
-	}
-
-	return stop.deadline(), true
-}
-
-// DetachedAtStopContext is the context a run applies a completion on while
-// the run goes on: it keeps ctx's values but not its cancellation, so a
-// cancel that lands while the completion is being applied does not cut its
-// records short; from the moment the run's context ends (WithRunStop) it ends
-// at the stop's one deadline, with ErrStoreAccessTimedOut as its cause. A
-// ctx that carries no run stop is returned as it is. The returned cancel
-// releases the watch on the run's end; the caller defers it.
-func DetachedAtStopContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	stop, ok := ctx.Value(runStopKey{}).(runStop)
-	if !ok {
-		return ctx, func() {}
-	}
-
-	// The stop's deadline is armed when the run's context ends, so this
-	// detach has no deadline before then: a live completion is not bounded,
-	// as the run's own context bounds nothing either.
-	detached, cancelCause := context.WithCancelCause(context.WithoutCancel(ctx))
+// RunDetachedStoreAccess runs access on the store context of ctx's run, for no longer
+// than bound: a shutdown cannot drop the record of work that already happened, and a
+// store that stopped answering cannot hold the run, nor its stop, which ends every
+// access at its one deadline. Outside a run, access has bound alone. A failure either
+// end caused carries ErrStoreAccessTimedOut beside the store's own error, because
+// database/sql returns the context's error and not its cause. The sentinel is joined
+// last: the sync console prints the innermost error of the last error a chain joins, so
+// a user reads that the sync database did not answer, not the deadline the store gave
+// up at. It is the one way sync product code detaches a store wait from a
+// cancellation; a source-reading test refuses a hand-made detach anywhere else.
+func RunDetachedStoreAccess(ctx context.Context, bound time.Duration, access func(context.Context) error) error {
 	var (
-		// mu guards cancelDeadline, which the callback on the run's end sets
-		// and the returned cancel calls.
-		mu             stdsync.Mutex
-		cancelDeadline context.CancelFunc
+		accessCtx context.Context //nolint:contextcheck // either is ctx without its cancel: its run's, or its own
+		cancel    context.CancelFunc
 	)
-	stopWatching := stop.onEnd(func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if detached.Err() != nil {
-			return
-		}
-		// The deadline is a context deadline on detached itself, so its end
-		// carries the store-timeout cause to the context the completion
-		// runs on.
-		bounded, cancel := context.WithDeadlineCause(detached, stop.deadline(), syncdomain.ErrStoreAccessTimedOut)
-		cancelDeadline = cancel
-		context.AfterFunc(bounded, func() {
-			defer recoverRunStopCallback(stop.logger)
-			cancelCause(context.Cause(bounded))
-		})
-	})
-
-	return detached, func() {
-		stopWatching()
-		cancelCause(context.Canceled)
-		mu.Lock()
-		defer mu.Unlock()
-		if cancelDeadline != nil {
-			cancelDeadline()
-		}
+	if run, ok := runStoreOf(ctx); ok {
+		accessCtx, cancel = context.WithTimeoutCause(run.ctx, bound, syncdomain.ErrStoreAccessTimedOut)
+	} else {
+		accessCtx, cancel = context.WithTimeoutCause(context.WithoutCancel(ctx), bound, syncdomain.ErrStoreAccessTimedOut)
 	}
-}
-
-// RunDetachedStoreAccessUntil is RunDetachedStoreAccess under a deadline the
-// caller already holds: a stopping run's one deadline, which every store wait
-// after the run's context ended shares. It is the one way sync product code
-// detaches a store wait from a cancellation; a source-reading test refuses a
-// hand-made detach anywhere else.
-func RunDetachedStoreAccessUntil(ctx context.Context, deadline time.Time, access func(context.Context) error) error {
-	accessCtx, cancel := DetachedStoreContext(ctx, deadline)
 	defer cancel()
 
 	return StoreAccessError(accessCtx, access(accessCtx))
 }
 
-// detachedStoreAccessKey marks a context DetachedStoreContext made.
-type detachedStoreAccessKey struct{}
-
-// DetachedStoreContext is the context RunDetachedStoreAccess runs its access
-// on: it keeps ctx's values but not its cancellation and ends at deadline with
-// ErrStoreAccessTimedOut as its cause. A caller that runs several accesses
-// under one bound (a stopping run's drain) gives each the same deadline. A
-// ctx that runs under such a context, itself or one derived from it, is
-// returned as it is, any cancel of its own included, so an access detached
-// inside a detached one keeps the outer deadline: nested accesses add up to
-// one bound, never to one each.
-func DetachedStoreContext(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
-	if detached, ok := ctx.Value(detachedStoreAccessKey{}).(bool); ok && detached {
-		return ctx, func() {}
-	}
-
-	accessCtx, cancel := context.WithDeadlineCause(context.WithoutCancel(ctx), deadline, syncdomain.ErrStoreAccessTimedOut)
-
-	return context.WithValue(accessCtx, detachedStoreAccessKey{}, true), cancel
-}
-
 // StoreAccessError is err from an access that ran on accessCtx, with
-// ErrStoreAccessTimedOut joined once when accessCtx's bound ended it.
+// ErrStoreAccessTimedOut joined once when its bound or the stop's ended it.
 func StoreAccessError(accessCtx context.Context, err error) error {
 	if err == nil || errors.Is(err, syncdomain.ErrStoreAccessTimedOut) ||
 		!errors.Is(context.Cause(accessCtx), syncdomain.ErrStoreAccessTimedOut) {

@@ -2,8 +2,6 @@ package sync
 
 import (
 	"context"
-	"sync/atomic"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
@@ -79,14 +77,8 @@ type engineFlow struct {
 	// how the run stops itself. It does nothing until the run sets it.
 	cancelRun context.CancelCauseFunc
 
-	// stop is the one bound a stopping run records the results of its
-	// completions under (beginStopDrain); nil while the run goes on.
-	stop *stopDrain
-
-	// canceledAt is when the run's context ended, set once by the callback
-	// noteRunCancel registers; nil while the run goes on. The stop's bound
-	// starts there.
-	canceledAt atomic.Pointer[time.Time]
+	// lost are the results that the stop's time was too short to record.
+	lost lostRecords
 }
 
 // runConfig is the engine configuration a run reads: plain values fixed when

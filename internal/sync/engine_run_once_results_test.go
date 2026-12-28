@@ -320,8 +320,10 @@ func TestHandleCompletion_AfterFatalReleasesNothing(t *testing.T) {
 	})
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	require.True(t, runner.endAfter(t.Context(), assert.AnError))
-	drainCompletionForTest(t, runner, t.Context(), &runPipeline{}, &syncexec.Completion{
+	ctx, end := runner.begin(t.Context())
+	defer end()
+	require.True(t, runner.endAfter(ctx, assert.AnError))
+	drainCompletionForTest(t, runner, ctx, &runPipeline{}, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
 		Success:  true,
 	})
@@ -353,9 +355,7 @@ func TestHandleCompletion_AfterCancelReleasesNothing(t *testing.T) {
 	})
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
+	ctx := runStoppedAt(t, runner)
 	runner.beginDrain(ctx)
 	drainCompletionForTest(t, runner, ctx, &runPipeline{}, &syncexec.Completion{
 		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
