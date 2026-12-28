@@ -534,34 +534,11 @@ func windowMissesADelete(twins []remoteTwin, events []syncdomain.ObservedItem) b
 // reconcileRemoteTwinIssuesTx makes the remote_name_twin issues exactly the
 // paths two items have.
 func (s *SyncStore) reconcileRemoteTwinIssuesTx(ctx context.Context, tx sqlTxRunner, twins []remoteTwin) error {
-	held, err := collectRows(ctx, tx,
-		`SELECT path FROM observation_issues WHERE issue_type = ?`, []any{string(syncdomain.IssueRemoteNameTwin)}, scanOne[string])
-	if err != nil {
-		return fmt.Errorf("syncstore: listing remote twin issues: %w", err)
-	}
-	shared := make([]string, 0, len(twins))
+	batch := syncdomain.ObservationFindingsBatch{ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueRemoteNameTwin}}
 	for _, twin := range twins {
-		shared = append(shared, twin.path)
+		batch.Issues = append(batch.Issues, syncdomain.ObservationIssue{Path: twin.path, IssueType: syncdomain.IssueRemoteNameTwin})
 	}
-	slices.Sort(shared)
-	shared = slices.Compact(shared)
+	_, err := s.reconcileObservationFindingsTx(ctx, tx, &batch)
 
-	var stale []managedObservationIssueKey
-	for _, path := range held {
-		if !slices.Contains(shared, path) {
-			stale = append(stale, managedObservationIssueKey{path: path, issueType: syncdomain.IssueRemoteNameTwin})
-		}
-	}
-	if err := deleteObservationIssuesTx(ctx, tx, stale); err != nil {
-		return err
-	}
-
-	var found []syncdomain.ObservationIssue
-	for _, path := range shared {
-		if !slices.Contains(held, path) {
-			found = append(found, syncdomain.ObservationIssue{Path: path, IssueType: syncdomain.IssueRemoteNameTwin})
-		}
-	}
-
-	return s.upsertObservationIssuesTx(ctx, tx, found)
+	return err
 }
