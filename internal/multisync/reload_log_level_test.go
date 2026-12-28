@@ -82,8 +82,7 @@ func TestOrchestrator_Reload_ARejectedConfigLeavesTheLogLevelAlone(t *testing.T)
 	}
 	orch := NewOrchestrator(cfg)
 
-	err := orch.reload(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
-		map[mountID]*watchRunner{}, make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots())
+	err := orch.reload(t.Context(), testWatchRun(map[mountID]*watchRunner{}, make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots()))
 
 	require.Error(t, err)
 	assert.Empty(t, applied)

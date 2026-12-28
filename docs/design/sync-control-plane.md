@@ -562,7 +562,7 @@ back for as long as one file holds the folder. A final drain the orchestrator ca
 reloads and parent changes never surface "context canceled".
 
 Every runner gets a generation from a counter the RunWatch goroutine owns
-(`startNextWatchRunner`), and every event it sends carries it. An event
+(`startWatchRunner`), and every event it sends carries it. An event
 whose generation is not that of the runner now under its mount ID came from
 a runner the orchestrator already stopped or replaced, and is ignored: before
 the generation, a reload that replaced a failed runner under the same ID
@@ -856,7 +856,10 @@ before it starts anything: the client is answered HTTP 500 `internal_error`
 Removed or newly paused mounts are stopped and closed. Newly added or newly
 resumed mounts are started when they are runnable; incompatible-store mounts
 are warned and skipped without bouncing healthy runners. Already-running mounts
-remain running only when their runtime mount specs are equivalent. Content
+remain running only when their runtime mount specs are equivalent: `mountSettings`,
+the content filter and what a shared folder's drive asked to run, so every setting but the
+pause and the place in the selection
+(`TestMountSpecsEquivalentForWatchRestart_KnowsEverySettingOfADrive`). Content
 filter fields (`included_dirs`, `ignored_dirs`, `ignored_paths`,
 `ignore_dotfiles`, `ignore_junk_files`, `follow_symlinks`) are part of that
 equivalence check, so a filter config change restarts the affected runner and

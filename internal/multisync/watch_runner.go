@@ -17,11 +17,10 @@ import (
 // watchRunner holds per-mount state for a running watch-mode engine. All
 // fields but done are owned by the RunWatch goroutine.
 type watchRunner struct {
-	mount     *mountSpec
-	engine    engineRunner
-	parentAck shortcutChildAckHandle
-	cancel    context.CancelFunc
-	done      chan struct{} // closed exactly once by the goroutine started in startWatchRunner
+	mount  *mountSpec
+	engine engineRunner
+	cancel context.CancelFunc
+	done   chan struct{} // closed exactly once by the goroutine started in startWatchRunner
 	// startedAt tells a runner that failed straight away from one that ran
 	// for a while first; see runnerHealthyRunDuration.
 	startedAt time.Time
@@ -38,6 +37,27 @@ type watchRunner struct {
 	stuckErr error
 }
 
+// watchRun is one RunWatch: how it syncs, the runners of its drives and shared
+// folders, what they report, and the work the drives asked for. The RunWatch
+// goroutine owns it.
+type watchRun struct {
+	mode      syncdomain.SyncMode
+	opts      syncengine.WatchOptions
+	runners   map[mountID]*watchRunner
+	events    chan watchRunnerEvent
+	childWork *parentChildWorkSnapshots
+}
+
+func newWatchRun(mode syncdomain.SyncMode, opts syncengine.WatchOptions) *watchRun {
+	return &watchRun{
+		mode:      mode,
+		opts:      opts,
+		runners:   make(map[mountID]*watchRunner),
+		events:    make(chan watchRunnerEvent, watchRunnerEventBuffer),
+		childWork: newParentChildWorkSnapshots(),
+	}
+}
+
 type watchRunnerEvent struct {
 	mountID mountID
 	// generation is the sending runner's. An event whose generation is not
@@ -48,39 +68,20 @@ type watchRunnerEvent struct {
 	err        error
 }
 
-// startNextWatchRunner starts the runner for mount under the next generation,
-// with the mount's child-work publications going to childWork.
-func (o *Orchestrator) startNextWatchRunner(
-	ctx context.Context,
-	mount *mountSpec,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-) (*watchRunner, error) {
+// startWatchRunner starts mount's engine on a goroutine of its own, under the
+// next generation, with what mount publishes of its shared folders going to
+// run.childWork. The goroutine reports a failure, or a final drain's result, on
+// run.events, stamped with the generation; it gives up on the send once the
+// runner is canceled, because the loop that canceled it may be waiting for done.
+func (o *Orchestrator) startWatchRunner(ctx context.Context, mount *mountSpec, run *watchRun) (*watchRunner, error) {
 	generation := o.nextWatchRunnerGeneration()
-	o.attachParentChildWorkSink(mount, childWork)
+	o.attachParentChildWorkSink(mount, run.childWork)
 	o.logger.Debug("starting watch runner",
-		slog.String("mount_id", mount.id().String()),
+		slog.String("mount_id", mount.id.String()),
 		slog.Uint64("generation", generation),
 		slog.Bool("final_drain", mount.isFinalDrainChild()),
 	)
 
-	return o.startWatchRunner(ctx, mount, generation, mode, opts, runnerEvents)
-}
-
-// startWatchRunner starts mount's engine on a goroutine of its own. The
-// goroutine reports a failure, or a final drain's result, on runnerEvents,
-// stamped with generation; it gives up on the send once the runner is
-// canceled, because the loop that canceled it may be waiting for done.
-func (o *Orchestrator) startWatchRunner(
-	ctx context.Context,
-	mount *mountSpec,
-	generation uint64,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runnerEvents chan<- watchRunnerEvent,
-) (*watchRunner, error) {
 	endStep := o.heartbeat.beatFor("starting a drive", watchRunnerStartStepLimit)
 	defer endStep()
 	startingAt := o.clockNow()
@@ -94,7 +95,7 @@ func (o *Orchestrator) startWatchRunner(
 		return nil, fmt.Errorf("connect to OneDrive: %w", err)
 	}
 
-	mountCollector := o.registerMountPerfCollector(mount.id().String())
+	mountCollector := o.registerMountPerfCollector(mount.id.String())
 	engine, engineErr := o.engineFactory(ctx, engineFactoryRequest{
 		Session:       session,
 		Mount:         mount,
@@ -102,7 +103,7 @@ func (o *Orchestrator) startWatchRunner(
 		PerfCollector: mountCollector,
 	})
 	if engineErr != nil {
-		o.removeMountPerfCollector(mount.id().String())
+		o.removeMountPerfCollector(mount.id.String())
 		return nil, engineErr
 	}
 
@@ -114,7 +115,6 @@ func (o *Orchestrator) startWatchRunner(
 	wr := &watchRunner{
 		mount:      mount,
 		engine:     engine,
-		parentAck:  shortcutParentAckHandleForMount(mount, engine),
 		cancel:     mountCancel,
 		done:       done,
 		startedAt:  o.clockNow(),
@@ -124,21 +124,21 @@ func (o *Orchestrator) startWatchRunner(
 	go func() {
 		defer close(done)
 		defer mountCancel()
-		defer o.removeMountPerfCollector(mount.id().String())
+		defer o.removeMountPerfCollector(mount.id.String())
 		// runWatchRunnerEngine turns a panic of the engine into runErr. This
 		// covers the hand-off after it: a panic there is the runner's failure
 		// all the same, sent as its event so the loop restarts the drive
 		// (R-6.3.8).
 		defer func() {
 			if r := recover(); r != nil {
-				sendWatchRunnerEvent(mountCtx, runnerEvents, watchRunnerEvent{
-					mountID: mount.id(), generation: generation,
-					err: recoveredSyncPanic(o.logger, mount.label(), mount.id().String(), r),
+				sendWatchRunnerEvent(mountCtx, run.events, watchRunnerEvent{
+					mountID: mount.id, generation: generation,
+					err: recoveredSyncPanic(o.logger, mount.label(), mount.id.String(), r),
 				})
 			}
 		}()
 
-		report, runErr := o.runWatchRunnerEngine(mountCtx, mount, engine, mode, opts)
+		report, runErr := o.runWatchRunnerEngine(mountCtx, mount, engine, run)
 
 		if mount.isFinalDrainChild() {
 			// The main loop reports a failed drain once; this goroutine only
@@ -147,13 +147,13 @@ func (o *Orchestrator) startWatchRunner(
 			// that cancellation and nobody needs to hear about it.
 			if runErr != nil && mountCtx.Err() != nil {
 				o.logger.Debug("final-drain runner stopped",
-					slog.String("mount_id", mount.id().String()),
+					slog.String("mount_id", mount.id.String()),
 					slog.Any("error", runErr),
 				)
 				return
 			}
-			sendWatchRunnerEvent(mountCtx, runnerEvents, watchRunnerEvent{
-				mountID: mount.id(), generation: generation, report: report, err: runErr,
+			sendWatchRunnerEvent(mountCtx, run.events, watchRunnerEvent{
+				mountID: mount.id, generation: generation, report: report, err: runErr,
 			})
 			return
 		}
@@ -161,12 +161,12 @@ func (o *Orchestrator) startWatchRunner(
 		if runErr != nil && mountCtx.Err() == nil {
 			// Reported once, in user words, by handleWatchRunnerEvent.
 			o.logger.Debug("watch runner exited",
-				slog.String("mount_id", mount.id().String()),
+				slog.String("mount_id", mount.id.String()),
 				slog.Uint64("generation", generation),
 				slog.Any("error", runErr),
 			)
-			sendWatchRunnerEvent(mountCtx, runnerEvents, watchRunnerEvent{
-				mountID: mount.id(), generation: generation, err: runErr,
+			sendWatchRunnerEvent(mountCtx, run.events, watchRunnerEvent{
+				mountID: mount.id, generation: generation, err: runErr,
 			})
 			return
 		}
@@ -175,7 +175,7 @@ func (o *Orchestrator) startWatchRunner(
 
 	o.logger.Info("Started syncing drive",
 		slog.String("drive", mount.label()),
-		slog.String("mount_id", mount.id().String()),
+		slog.String("mount_id", mount.id.String()),
 		slog.Uint64("generation", generation),
 		slog.Duration("duration", wr.startedAt.Sub(startingAt)),
 	)
@@ -187,7 +187,7 @@ func (o *Orchestrator) startWatchRunner(
 // report: it was told to stop, or its engine returned on its own.
 func (o *Orchestrator) logWatchRunnerReturn(mount *mountSpec, generation uint64, canceled bool, runErr error) {
 	attrs := []any{
-		slog.String("mount_id", mount.id().String()),
+		slog.String("mount_id", mount.id.String()),
 		slog.Uint64("generation", generation),
 		slog.Bool("canceled", canceled),
 	}
@@ -219,8 +219,7 @@ func (o *Orchestrator) runWatchRunnerEngine(
 	ctx context.Context,
 	mount *mountSpec,
 	engine engineRunner,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
+	run *watchRun,
 ) (report *syncengine.Report, err error) {
 	defer func() {
 		r := recover()
@@ -228,17 +227,17 @@ func (o *Orchestrator) runWatchRunnerEngine(
 			return
 		}
 		report = nil
-		err = recoveredSyncPanic(o.logger, mount.label(), mount.id().String(), r)
+		err = recoveredSyncPanic(o.logger, mount.label(), mount.id.String(), r)
 	}()
 
 	// The engine's errors already name what it was doing; see the
-	// engineRunnerAdapter comment for why this layer adds no prefix.
+	// engineRunner comment for why this layer adds no prefix.
 	if mount.isFinalDrainChild() {
 		return runFinalDrain(ctx, engine, syncengine.RunOptions{})
 	}
 
 	//nolint:wrapcheck // The engine error carries its own context; this layer only reports it.
-	return nil, engine.RunWatch(ctx, mode, opts)
+	return nil, engine.RunWatch(ctx, run.mode, run.opts)
 }
 
 func (o *Orchestrator) registerMountPerfCollector(mountID string) *perf.Collector {
@@ -252,16 +251,8 @@ func (o *Orchestrator) removeMountPerfCollector(mountID string) {
 // handleWatchRunnerEvent applies one runner event. It returns an error only
 // when a runner it had to stop missed its bound (ErrSyncStuck), which
 // ends the watch.
-func (o *Orchestrator) handleWatchRunnerEvent(
-	ctx context.Context,
-	event watchRunnerEvent,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runners map[mountID]*watchRunner,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-) error {
-	wr := runners[event.mountID]
+func (o *Orchestrator) handleWatchRunnerEvent(ctx context.Context, run *watchRun, event watchRunnerEvent) error {
+	wr := run.runners[event.mountID]
 	if wr == nil || wr.generation != event.generation {
 		// The orchestrator already stopped the sender (reload, parent
 		// change, or shutdown), and may have started a new runner under the
@@ -276,16 +267,16 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 
 	// The sender has returned or is about to: only its deferred cleanup is
 	// left, so the bounded stop returns at once unless that cleanup hangs.
-	if err := o.retireWatchRunner(ctx, runners, event.mountID); err != nil {
+	if err := o.retireWatchRunner(ctx, run.runners, event.mountID); err != nil {
 		return err
 	}
 	if wr.mount != nil && wr.mount.kind() == MountKindStandalone {
-		childWork.forget(event.mountID) // the pass below stops its shared folders
+		run.childWork.forget(event.mountID) // the pass below stops its shared folders
 	}
 
 	var drainErr error
 	if wr.mount.isFinalDrainChild() {
-		drainErr = o.handleFinalDrainWatchRunnerEvent(ctx, runners, wr, event, childWork)
+		drainErr = o.handleFinalDrainWatchRunnerEvent(ctx, run, wr, event)
 	}
 
 	switch {
@@ -296,16 +287,16 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 		o.reportUnfinishedFinalDrain(ctx, wr, drainErr)
 	}
 
-	return o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
+	return o.reconcileWatchRunners(ctx, run)
 }
 
 // reportWatchRunnerExit records a runner failure for restart backoff and tells
 // the user once: the first time, and again only when the error changes. The
 // restart itself happens from the RunWatch loop once the backoff has passed.
 func (o *Orchestrator) reportWatchRunnerExit(wr *watchRunner, err error) {
-	delay, isNew := o.recordRunnerFailure(wr.mount.id(), wr.startedAt, err)
+	delay, isNew := o.recordRunnerFailure(wr.mount.id, wr.startedAt, err)
 	stopped := mountStartupResultForMount(wr.mount, err)
-	o.watchReports().restarts[wr.mount.id()].stopped = &stopped
+	o.watchReports().restarts[wr.mount.id].stopped = &stopped
 	name := wr.mount.label()
 
 	switch {
@@ -324,7 +315,7 @@ func (o *Orchestrator) reportWatchRunnerExit(wr *watchRunner, err error) {
 		)
 	default:
 		o.logger.Debug("drive stopped again with the same error",
-			slog.String("mount_id", wr.mount.id().String()),
+			slog.String("mount_id", wr.mount.id.String()),
 			slog.String("retry_in", delay.String()),
 			slog.Any("error", err),
 		)
@@ -339,7 +330,7 @@ func (o *Orchestrator) reportWatchRunnerExit(wr *watchRunner, err error) {
 // (reportKeptFinalDrains); a failure to finish is warned about once per
 // distinct error.
 func (o *Orchestrator) reportUnfinishedFinalDrain(ctx context.Context, wr *watchRunner, err error) {
-	delay, isNew := o.recordRunnerFailure(wr.mount.id(), time.Time{}, err)
+	delay, isNew := o.recordRunnerFailure(wr.mount.id, time.Time{}, err)
 	level := slog.LevelDebug
 	if isNew && !errors.Is(err, errFinalDrainKept) {
 		level = slog.LevelWarn
@@ -359,25 +350,24 @@ var errFinalDrainKept = errors.New("the final sync has not finished cleanly")
 // whose final drain ended, and returns why the removal is not finished.
 func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	ctx context.Context,
-	runners map[mountID]*watchRunner,
+	run *watchRun,
 	wr *watchRunner,
 	event watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
 ) error {
-	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
+	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, run.childWork)
 	if err != nil {
 		return err
 	}
 	// Another shared folder's final drain ends in its own event: here it has
 	// no report, which reads as a failed one.
 	drained := slices.DeleteFunc(decisions.Mounts, func(mount *mountSpec) bool {
-		return mount.id() != event.mountID
+		return mount.id != event.mountID
 	})
 	finalized, err := o.finalizeSuccessfulFinalDrainMounts(
 		ctx,
 		drained,
 		[]*MountReport{mountReport(wr.mount, event.report, event.err)},
-		watchParentAckers(runners),
+		watchParentAckers(run.runners),
 	)
 	if err != nil {
 		return err
@@ -398,13 +388,9 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 func watchParentAckers(runners map[mountID]*watchRunner) map[mountID]shortcutChildAckHandle {
 	ackers := make(map[mountID]shortcutChildAckHandle)
 	for id, runner := range runners {
-		if runner.mount.kind() != MountKindStandalone {
-			continue
+		if runner.mount.kind() == MountKindStandalone {
+			ackers[id] = runner.engine
 		}
-		if runner.parentAck == nil {
-			continue
-		}
-		ackers[id] = runner.parentAck
 	}
 	return ackers
 }
@@ -424,7 +410,7 @@ func (o *Orchestrator) requireAccountInCatalog(mount *mountSpec) error {
 	if o.cfg.AccountInCatalog == nil {
 		return nil
 	}
-	account := mount.tokenOwnerCanonical()
+	account := mount.tokenOwnerCanonical
 	if account.IsZero() {
 		return nil
 	}
