@@ -89,19 +89,25 @@ func (i *Item) HoldsItems() bool {
 	return i.IsRoot || i.IsFolder || i.IsPackage
 }
 
-// SpecialKind says what an item is that is no ordinary file or folder, "" for
-// one that is: the Personal Vault, a package such as a OneNote notebook, a
-// bundle such as an album, or a shortcut to an item of another drive.
+// kindVault is OneDrive's name of the special folder that is the Personal Vault,
+// and the word SpecialKind has for it.
+const kindVault = "vault"
+
+// SpecialKind says in one word what an item is that is no ordinary file or
+// folder, "" for one that is: "vault" for the Personal Vault, "package" such as a
+// OneNote notebook, "bundle" such as an album, or "shortcut" to an item of another
+// drive, whether or not OneDrive gives it a folder field too. The CLI prints the
+// word.
 func (i *Item) SpecialKind() string {
 	switch {
-	case i.SpecialFolderName == "vault":
-		return "Personal Vault"
+	case i.SpecialFolderName == kindVault:
+		return kindVault
 	case i.IsPackage:
 		return "package"
 	case i.IsBundle:
 		return "bundle"
 	case i.IsShortcut():
-		return "shortcut to a shared folder"
+		return "shortcut"
 	default:
 		return ""
 	}

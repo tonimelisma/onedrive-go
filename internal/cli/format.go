@@ -120,15 +120,29 @@ func (cc *CLIContext) Status() io.Writer {
 	return statusWriterOrDefault(cc.StatusWriter)
 }
 
-// The item types the CLI prints, in text and in --json alike.
+// The item types the CLI prints, in text and in --json alike, besides the words
+// of graph.Item.SpecialKind.
 const (
-	typeFile   = "file"
-	typeFolder = "folder"
+	typeFile    = "file"
+	typeFolder  = "folder"
+	typeUnknown = "unknown"
 )
 
-// itemType returns the printed type of a drive item: folder or file.
+// itemType returns the printed type of a drive item, as OneDrive says it: what
+// SpecialKind calls it, or an ordinary folder or file. It is unknown when
+// OneDrive does not say.
 func itemType(item *graph.Item) string {
-	return folderOrFile(item.IsFolder)
+	kind := item.SpecialKind()
+	switch {
+	case kind != "":
+		return kind
+	case item.IsFolder || item.IsRoot:
+		return typeFolder
+	case item.TypeFacetMissing:
+		return typeUnknown
+	}
+
+	return typeFile
 }
 
 // folderOrFile returns the printed type of anything known only as a folder or
