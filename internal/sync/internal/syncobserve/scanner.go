@@ -166,7 +166,7 @@ func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*
 	if err != nil {
 		return nil, err
 	}
-	if len(first.missing) == 0 || !first.raced(tree) {
+	if len(first.missing) == 0 || !first.raced() {
 		return first, nil
 	}
 	o.logger.Debug("a folder changed while the sync folder was read, and synced items are missing: reading it again",

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -299,13 +300,9 @@ func (s *fullScan) folderPaths() []string {
 // raced reports whether a folder that was read has changed or gone since, or another
 // one is there now: a mount that came or went shows another folder at its path, which
 // can have the same modification time.
-func (s *fullScan) raced(tree *synctree.Root) bool {
+func (s *fullScan) raced() bool {
 	return slices.ContainsFunc(s.folders, func(folder readFolder) bool {
-		rel, err := filepath.Rel(tree.Path(), folder.path)
-		if err != nil {
-			return true
-		}
-		info, err := tree.Stat(rel) // a folder may be a link that is followed
+		info, err := localpath.Stat(folder.path) // as it was read, so through links that are followed
 		if err != nil {
 			return true
 		}

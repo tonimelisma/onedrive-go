@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // followLink makes the link at name lead to the folder at target, both in root.
@@ -92,4 +93,63 @@ func TestSteps_AFolderKeptHereStaysKeptBesideALinkToIt(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs.String(), "folder kept here for what sync ignores in it"), "nothing tried to delete it again")
 	assert.FileExists(t, filepath.Join(root, "X", ".env"))
 	assert.Equal(t, "B", remote.pathOf(link.ID))
+}
+
+// Validates: R-2.4.6, R-2.17.1
+//
+// A followed link, wherever it leads, is no folder that changed while the scan read the
+// sync folder: what is missing then is gone after one walk of the tree. Where another
+// folder is at its end since, it is one.
+func TestRunOnce_FollowSymlinks_ALinkIsNoFolderThatChangedDuringTheScan(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		leadsOutside, anotherSince bool
+		walksAnew                  int
+	}{
+		"to a folder in the sync folder":  {},
+		"to a folder outside":             {leadsOutside: true},
+		"to another outside since a look": {leadsOutside: true, anotherSince: true, walksAnew: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			var logs bytes.Buffer
+			eng, root := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+				in.Logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+				in.ContentFilter = syncdomain.ContentFilterConfig{FollowSymlinks: true}
+			})
+			holds := root
+			if tc.leadsOutside {
+				holds = t.TempDir()
+			}
+			for _, dir := range []string{"dir", "other"} {
+				syncfixture.WriteLocalFile(t, holds, dir+"/"+dir+".txt", dir)
+			}
+			require.NoError(t, os.Symlink(filepath.Join(holds, "dir"), filepath.Join(root, "link")))
+			syncfixture.WriteLocalFile(t, root, "gone.txt", "gone")
+			syncfixture.WriteLocalFile(t, root, "read-last/a.txt", "a")
+			runScenarioPass(t, eng)
+			require.Equal(t, "dir", remote.tree()["link/dir.txt"])
+			require.NotContains(t, logs.String(), "reading it again")
+
+			require.NoError(t, os.Remove(filepath.Join(root, "gone.txt")))
+			stands := !tc.anotherSince
+			eng.hooks.observe.MountAt = func(fsPath string) (synctree.Mount, error) {
+				if !stands && filepath.Base(fsPath) == "read-last" {
+					stands = true
+					require.NoError(t, os.Rename(filepath.Join(holds, "dir"), filepath.Join(holds, "was")))
+					require.NoError(t, os.Rename(filepath.Join(holds, "other"), filepath.Join(holds, "dir")))
+				}
+
+				return synctree.MountAt(fsPath)
+			}
+			runScenarioPass(t, eng)
+
+			assert.True(t, stands)
+			assert.Equal(t, tc.walksAnew, strings.Count(logs.String(), "reading it again"))
+			assert.NotContains(t, remote.tree(), "gone.txt")
+		})
+	}
 }
