@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -51,11 +52,12 @@ func InChild(tb testing.TB) bool {
 func RunInChild(tb testing.TB, extraEnv ...string) ChildResult {
 	tb.Helper()
 
-	return runInChildWithin(tb, childTestTimeout, extraEnv...)
+	return runInChildWithin(tb, childTestTimeout, nil, extraEnv...)
 }
 
-// runInChildWithin is RunInChild with the child bounded by bound.
-func runInChildWithin(tb testing.TB, bound time.Duration, extraEnv ...string) ChildResult {
+// runInChildWithin is RunInChild with the child bounded by bound and started
+// with attributes, nil for none of its own.
+func runInChildWithin(tb testing.TB, bound time.Duration, attributes *syscall.SysProcAttr, extraEnv ...string) ChildResult {
 	tb.Helper()
 
 	exe, err := os.Executable()
@@ -73,6 +75,7 @@ func runInChildWithin(tb testing.TB, bound time.Duration, extraEnv ...string) Ch
 	cmd := exec.CommandContext(ctx, exe, "-test.run="+strings.Join(parts, "/"), "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), childTestEnv+"="+tb.Name())
 	cmd.Env = append(cmd.Env, extraEnv...)
+	cmd.SysProcAttr = attributes
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output

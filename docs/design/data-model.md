@@ -63,7 +63,7 @@ rebuildable runtime facts:
 | `held_deletes` | Deletes that wait for the user's confirmation | `(item_id, side)` |
 | `delete_ledger` | Deletes sync ran without confirmation, by side and commit time, for the proportional hold's 24-hour window | zero or more rows |
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
-| `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
+| `mount_boundaries` | Mount points crossed under `cross_filesystems` | `path` |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `lost_items` | Remembered items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
@@ -308,8 +308,8 @@ the same inode on the same filesystem is accepted; the delete-safety hold
 
 ## `mount_boundaries`
 
-`mount_boundaries` lists folders (by path) that a scan crossed into another
-filesystem under `cross_filesystems`. It is written in the local-snapshot
+`mount_boundaries` lists the mount points (by path) that a scan crossed under
+`cross_filesystems`, a bind mount like a disk. It is written in the local-snapshot
 transaction and pruned of paths that are neither synced nor in
 `local_state`; a flag outlives an unmount on purpose, because it is how the
 next scan recognises the empty folder as a disk that is not mounted.

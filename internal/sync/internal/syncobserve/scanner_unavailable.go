@@ -26,20 +26,21 @@ import (
 //   - a synced item renamed to a name OneDrive refuses or a path too long, or
 //     into an excluded name such as a dotfile (R-6.2.14), recognized by its
 //     filesystem identity reappearing under the skipped name;
-//   - a folder that is a mount point for another filesystem, which sync does
-//     not cross by default (R-6.2.15). The boundary is a read boundary, so
+//   - a folder that is a mount point, which sync does not cross by default
+//     (R-6.2.15). The boundary is a read boundary, so
 //     whatever the synced state holds beneath it stays unavailable, and an
 //     unmounted disk leaves an empty folder that never held synced content.
 
-// rootDeviceForScan is the device of the sync folder itself. Without it no
-// mount boundary below the root can be recognized, so a failure stops the
-// scan rather than letting it cross into other filesystems unnoticed.
-func rootDeviceForScan(tree *synctree.Root) (uint64, error) {
-	identity, err := tree.RootIdentity()
+// rootMountForScan is the mount that the sync folder itself is on. Without it
+// no mount point below the root can be recognized, so a failure stops the scan
+// rather than letting it go into other mounts unnoticed.
+func (o *LocalObserver) rootMountForScan(tree *synctree.Root) (synctree.Mount, error) {
+	mount, err := o.mountAt(tree.Path())
 	if err != nil {
-		return 0, fmt.Errorf("%w: reading the sync folder's device: %w", syncdomain.ErrMountRootUnavailable, err)
+		return synctree.Mount{}, fmt.Errorf("%w: reading the sync folder's mount: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
-	return identity.Device, nil
+
+	return mount, nil
 }
 
 // recordSyncedPathReplaced keeps a synced path that now holds an entry sync
@@ -142,17 +143,15 @@ func leadsTo(root, relPath string, identity synctree.FileIdentity) bool {
 	return ok && current.Device == identity.Device && current.Inode == identity.Inode
 }
 
-// admitScannedFolder applies judgeMount to a folder of the scan, whose device
+// admitScannedFolder applies judgeMount to a folder of the scan, whose mount
 // it keeps for the folders in it, and records why one is not gone into. A
 // mount point crossed under cross_filesystems is remembered in the scan
 // result, so a later scan can tell its unmounted, empty folder from deleted
 // content.
-func (o *LocalObserver) admitScannedFolder(scan *fullScan, at *walkedFolder, info fs.FileInfo) bool {
+func (o *LocalObserver) admitScannedFolder(scan *fullScan, at *walkedFolder) bool {
 	dbRelPath := at.dbRelPath
-	verdict := o.judgeMount(dbRelPath, info, scan.dirDevices[parentRelPath(dbRelPath)], scan.mountBoundaryFlags)
-	if identity, known := synctree.IdentityFromFileInfo(info); known {
-		scan.dirDevices[dbRelPath] = identity.Device
-	}
+	verdict, mount := o.judgeMount(at.fsPath, dbRelPath, scan.mounts[parentRelPath(dbRelPath)], scan.mountBoundaryFlags)
+	scan.mounts[dbRelPath] = mount
 	switch verdict {
 	case folderIsNoMount:
 	case folderIsCrossedMount:
@@ -181,8 +180,8 @@ func VanishedMountSkippedItem(dbRelPath string) syncdomain.SkippedItem {
 	return syncdomain.SkippedItem{
 		Path:   dbRelPath,
 		Reason: syncdomain.IssueLocalMountMissing,
-		Detail: "this folder was a mount point for another filesystem that is no longer mounted; " +
-			"its synced content is kept until the disk is back, and 'onedrive-go drive rebind-root' keeps it " +
+		Detail: "this folder was a mount point, and nothing is mounted there any more; " +
+			"its synced content is kept until it is mounted again, and 'onedrive-go drive rebind-root' keeps it " +
 			"(if the disk is gone for good, remove this empty folder: sync then deletes its content on OneDrive)",
 		BlocksReadBoundary: true,
 	}
@@ -192,7 +191,7 @@ func MountBoundarySkippedItem(dbRelPath string) syncdomain.SkippedItem {
 	return syncdomain.SkippedItem{
 		Path:   dbRelPath,
 		Reason: syncdomain.IssueLocalMountBoundary,
-		Detail: "this folder is a mount point for another filesystem; sync does not cross into it " +
+		Detail: "this folder is a mount point; sync does not go into it " +
 			"(set cross_filesystems = true to sync it)",
 		BlocksReadBoundary: true,
 	}

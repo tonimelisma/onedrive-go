@@ -323,9 +323,9 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	if in.tree, err = synctree.Open(in.fsPath); err != nil { // the way there can be through a link
 		return fmt.Errorf("open folder of new folder: %w", err)
 	}
-	parent, _, err := statObservedPath(in.fsPath)
+	parent, err := o.mountAt(in.fsPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("find the mount of new folder: %w", err)
 	}
 	entry, err := localpath.Lstat(fsPath)
 	if err != nil {
@@ -338,10 +338,8 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	if was != nil {
 		in.synced = []syncdomain.SyncedEntry{*was}
 	}
-	scan := newFullScan(tree.Path(), 0, 0)
-	if identity, known := synctree.IdentityFromFileInfo(parent); known {
-		scan.dirDevices[parentRelPath(dbRelPath)] = identity.Device
-	}
+	scan := newFullScan(tree.Path(), synctree.Mount{}, 0)
+	scan.mounts[parentRelPath(dbRelPath)] = parent
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}

@@ -416,6 +416,9 @@ type LocalObserver struct {
 	// FUSE root, whose remote-side changes produce no local events, gets a
 	// warning and a shorter safety-scan interval. Injectable for tests.
 	filesystemKind func(path string) (filesystemInfo, error)
+	// mountAt says which mount a folder is on (synctree.MountAt); only a test
+	// replaces it (Hooks.MountAt).
+	mountAt func(fsPath string) (synctree.Mount, error)
 
 	// reportedWatchLimits and safetyScanFailing let the watch loop report a
 	// persistent condition once instead of per directory or per scan.
@@ -568,6 +571,10 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 	if scannedHash == nil {
 		scannedHash = func(context.Context, string) (string, error) { return "", nil }
 	}
+	mountAt := in.Hooks.MountAt
+	if mountAt == nil {
+		mountAt = synctree.MountAt
+	}
 	o := &LocalObserver{
 		synced:             in.Synced,
 		logger:             in.Logger,
@@ -585,6 +592,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		descriptorBudget:   watchDescriptorBudget(),
 		oneWatchPerFolder:  oneWatchPerFolder,
 		filesystemKind:     localFilesystemKind,
+		mountAt:            mountAt,
 		safetyScanInterval: in.SafetyScanInterval,
 		clock:              clock,
 		scans:              in.Scans,

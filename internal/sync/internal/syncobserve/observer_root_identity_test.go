@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Validates: R-6.2.13
@@ -25,7 +26,7 @@ func TestFullScan_ASyncFolderThatCannotBeReadStopsTheScan(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	scan := newFullScan(syncRoot, 10, 0)
+	scan := newFullScan(syncRoot, synctree.Mount{Device: 10}, 0)
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 	require.NoError(t, os.Remove(syncRoot))
 	require.NoError(t, os.WriteFile(syncRoot, nil, 0o600))

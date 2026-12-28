@@ -233,7 +233,7 @@ func TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted(t *testing.T) {
 	t.Parallel()
 
 	detail := syncobserve.VanishedMountSkippedItem("nas").Detail
-	assert.Contains(t, detail, "its synced content is kept until the disk is back")
+	assert.Contains(t, detail, "its synced content is kept until it is mounted again")
 	assert.Contains(t, detail, "'onedrive-go drive rebind-root' keeps it")
 	assert.Contains(t, detail, "remove this empty folder")
 

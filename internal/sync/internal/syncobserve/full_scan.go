@@ -60,9 +60,9 @@ type fullScan struct {
 	entries int
 	// folders are the folders read so far, for raced and ScanResult.Folders.
 	folders []readFolder
-	// dirDevices maps a scanned folder's relative path ("" for the root) to
-	// its device, so a child folder on a different device is a mount point.
-	dirDevices map[string]uint64
+	// mounts maps a scanned folder's relative path ("" for the root) to the
+	// mount it is on, so a child folder on a different one is a mount point.
+	mounts map[string]synctree.Mount
 	// mountBoundaryFlags are the folders recorded as crossed mount points
 	// when the scan started; crossedMounts the ones this scan crossed under
 	// cross_filesystems, which the engine records (mount_boundaries).
@@ -79,7 +79,7 @@ type fullScan struct {
 
 // newFullScan starts a scan of root, which held about expected entries when it
 // was last synced.
-func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
+func newFullScan(root string, rootMount synctree.Mount, expected int) *fullScan {
 	return &fullScan{
 		root:            root,
 		byPath:          make(map[string]int32, expected),
@@ -87,7 +87,7 @@ func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
 		rows:            make([]syncdomain.LocalStateRow, 0, expected),
 		names:           ScanNames{},
 		droppedHashJobs: map[string]struct{}{},
-		dirDevices:      map[string]uint64{"": rootDevice},
+		mounts:          map[string]synctree.Mount{"": rootMount},
 	}
 }
 
@@ -265,7 +265,14 @@ type deviceInode struct {
 // readFolder is a folder on disk as it was before the scan read it.
 type readFolder struct {
 	path     string
+	identity synctree.FileIdentity
 	modified time.Time
+}
+
+func readFolderOf(fsPath string, info fs.FileInfo) readFolder {
+	identity, _ := synctree.IdentityFromFileInfo(info)
+
+	return readFolder{path: fsPath, identity: identity, modified: info.ModTime()}
 }
 
 // noteRoot notes the sync folder as the first folder the scan reads.
@@ -274,7 +281,7 @@ func (s *fullScan) noteRoot(tree *synctree.Root) error {
 	if err != nil {
 		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
-	s.folders = append(s.folders, readFolder{path: tree.Path(), modified: info.ModTime()})
+	s.folders = append(s.folders, readFolderOf(tree.Path(), info))
 
 	return nil
 }
@@ -289,7 +296,9 @@ func (s *fullScan) folderPaths() []string {
 	return paths
 }
 
-// raced reports whether a folder that was read has changed or gone since.
+// raced reports whether a folder that was read has changed or gone since, or another
+// one is there now: a mount that came or went shows another folder at its path, which
+// can have the same modification time.
 func (s *fullScan) raced(tree *synctree.Root) bool {
 	return slices.ContainsFunc(s.folders, func(folder readFolder) bool {
 		rel, err := filepath.Rel(tree.Path(), folder.path)
@@ -297,8 +306,12 @@ func (s *fullScan) raced(tree *synctree.Root) bool {
 			return true
 		}
 		info, err := tree.Stat(rel) // a folder may be a link that is followed
+		if err != nil {
+			return true
+		}
+		now := readFolderOf(folder.path, info)
 
-		return err != nil || !info.ModTime().Equal(folder.modified)
+		return !now.modified.Equal(folder.modified) || !synctree.SameIdentity(now.identity, folder.identity)
 	})
 }
 

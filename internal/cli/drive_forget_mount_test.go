@@ -79,7 +79,7 @@ func TestRunDriveForgetMount_ForgetsAPlainFolderWithContent(t *testing.T) {
 
 	require.NoError(t, runDriveForgetMountWithInput(t.Context(), f.cc, bytes.NewBufferString(""), "nas", true))
 
-	assert.Contains(t, f.out.String(), "nas of "+f.cid.String()+" is recorded as the mount point of another disk, "+
+	assert.Contains(t, f.out.String(), "nas of "+f.cid.String()+" is recorded as a mount point, "+
 		"and holds 2 files on the sync folder's own disk now.")
 	assert.Contains(t, f.out.String(), "The next sync for "+f.cid.String()+
 		" reads nas as an ordinary folder and compares its 2 files with OneDrive.\n")

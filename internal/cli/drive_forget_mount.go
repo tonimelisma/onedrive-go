@@ -23,24 +23,25 @@ import (
 func newDriveForgetMountCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "forget-mount <path>",
-		Short: "Forget that a folder of the sync folder was another disk's mount point",
-		Long: `Forget that a folder of the selected drive's sync folder was the mount point of
-another disk, so the next sync reads it as an ordinary folder.
+		Short: "Forget that a folder of the sync folder was a mount point",
+		Long: `Forget that a folder of the selected drive's sync folder was a mount point, so
+the next sync reads it as an ordinary folder.
 
-Sync remembers a folder it crossed into another disk at, so that when the disk
-is not mounted its empty folder is "Disk not mounted" rather than every file on
-the disk deleted. When the disk's content is now in that folder as a plain
-folder of the sync folder's own disk (a whole-tree restore, or the disk copied
-in), the folder stays "Disk not mounted" while the record stands. Forgetting
-it lets the next sync compare that content with OneDrive like any other: what
-is the same stays, nothing is deleted and uploaded again.
+Sync remembers a mount point it went into, of a disk or of another folder of the
+same disk (a bind mount), so that when it is not mounted its empty folder is
+"Disk not mounted" rather than every file on it deleted. When the disk's
+content is now in that folder as a plain folder of the sync folder's own disk
+(a whole-tree restore, or the disk copied in), the folder stays "Disk not
+mounted" while the record stands. Forgetting it lets the next sync compare that
+content with OneDrive like any other: what is the same stays, nothing is
+deleted and uploaded again.
 
 <path> is the folder as 'onedrive-go status' names it, relative to the sync
 folder, or its absolute path. The command refuses a folder that is not a
 recorded mount point, one that is missing or empty (that is a disk that is not
-mounted: mount it again instead), and one that is still the mount point of
-another disk. It shows what the folder holds; type FORGET to confirm, or use
---yes for non-interactive use. Nothing is deleted, here or on OneDrive.`,
+mounted: mount it again instead), and one that is still a mount point. It shows
+what the folder holds; type FORGET to confirm, or use --yes for non-interactive
+use. Nothing is deleted, here or on OneDrive.`,
 		Annotations: map[string]string{skipConfigAnnotation: skipConfigValue},
 		Args:        cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -167,9 +168,9 @@ func notRecordedMountPointError(drive, rel string, recorded []string) error {
 // disk that holds content, and returns how many files it holds. Only then is
 // forgetting its record safe: a missing or empty folder is a disk that is not
 // mounted, whose content the next sync would otherwise delete on OneDrive,
-// and a folder on another device is still a mount point.
+// and a folder on another mount than the one it is in is still a mount point.
 func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error) {
-	folder, err := tree.IdentityNoFollow(filepath.FromSlash(rel))
+	_, err := tree.IdentityNoFollow(filepath.FromSlash(rel))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return 0, fmt.Errorf("%s is missing from the sync folder: the disk is not mounted; mount it again "+
@@ -177,17 +178,20 @@ func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error)
 	case err != nil:
 		return 0, fmt.Errorf("look at %s: %w", rel, err)
 	}
-	parentRel := path.Dir(rel)
-	parent, err := tree.IdentityNoFollow(filepath.FromSlash(parentRel))
+	folder := filepath.Join(syncDir, filepath.FromSlash(rel))
+	mount, err := synctree.MountAt(folder)
+	if err != nil {
+		return 0, fmt.Errorf("look at %s: %w", rel, err)
+	}
+	parent, err := synctree.MountAt(filepath.Dir(folder))
 	if err != nil {
 		return 0, fmt.Errorf("look at the folder that holds %s: %w", rel, err)
 	}
-	if folder.Device != parent.Device {
-		return 0, fmt.Errorf("%s is still the mount point of another disk: sync keeps its record while it is; "+
-			"nothing was changed", rel)
+	if mount != parent {
+		return 0, fmt.Errorf("%s is still a mount point: sync keeps its record while it is; nothing was changed", rel)
 	}
 
-	present, err := syncdomain.CountSyncFolderFiles(filepath.Join(syncDir, filepath.FromSlash(rel)))
+	present, err := syncdomain.CountSyncFolderFiles(folder)
 	if err != nil {
 		return 0, fmt.Errorf("look at %s: %w", rel, err)
 	}
@@ -203,7 +207,7 @@ func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error)
 // confirmForgetMountIntent shows what forgetting the record accepts and asks
 // for FORGET, unless --yes was given.
 func confirmForgetMountIntent(stdin io.Reader, output io.Writer, drive, rel string, present int, yes bool) error {
-	if err := writef(output, "%s of %s is recorded as the mount point of another disk, and holds %s on the sync "+
+	if err := writef(output, "%s of %s is recorded as a mount point, and holds %s on the sync "+
 		"folder's own disk now. After this, sync compares them with OneDrive as ordinary files; nothing is deleted.\n",
 		rel, drive, humanunit.Count(present, "file")); err != nil {
 		return err

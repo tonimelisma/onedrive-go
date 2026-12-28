@@ -402,11 +402,11 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 			localScanClears: true,
 			words: ConditionWords{
 				Folders: true,
-				Label:   "on another filesystem inside the sync folder",
+				Label:   "mounted inside the sync folder",
 				Status: StatusText{
-					Title: "Another filesystem inside the sync folder",
-					Reason: "This folder is a mount point for another disk or filesystem. Sync does not cross into it, so a " +
-						"disk that is not mounted can never look like deleted files.",
+					Title: "Mount point inside the sync folder",
+					Reason: "Another disk or folder is mounted at this folder. Sync does not go into it, so a " +
+						"mount that is gone can never look like deleted files.",
 					Action: "Move the mount outside the sync folder, or set cross_filesystems = true to sync it.",
 				},
 			},
@@ -422,7 +422,7 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 				Label:   "whose disk is not mounted",
 				Status: StatusText{
 					Title: "Disk not mounted",
-					Reason: "This folder was the mount point of another disk or filesystem, and that disk is not mounted now. " +
+					Reason: "Another disk or folder was mounted at this folder, and is not mounted now. " +
 						"Its synced content is kept, and nothing is deleted on OneDrive.",
 					Action: "Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not " +
 						"clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need " +

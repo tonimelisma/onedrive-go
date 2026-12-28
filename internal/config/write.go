@@ -86,7 +86,7 @@ func defaultConfigTemplate() string {
 #   ignored_paths = ["*.iso"]
 #   included_dirs = ["Documents"] # sync only these folders
 #   follow_symlinks = true
-#   cross_filesystems = true      # also sync disks mounted inside the folder
+#   cross_filesystems = true      # also sync what is mounted inside the folder
 `,
 		defaultTransferWorkers,
 		defaultCheckWorkers,

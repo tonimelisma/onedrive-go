@@ -72,7 +72,7 @@ func TestBuildSyncStateInfo_RootReadFailureSaysWhatTheRootIs(t *testing.T) {
 
 // Validates: R-6.2.15
 //
-// A folder sync crossed into as the mount point of another filesystem, found
+// A folder sync crossed into as a mount point, found
 // not mounted now, is its own condition: status says what happened, that the
 // synced content is kept and nothing is deleted on OneDrive, what clears it
 // without losing anything (TestRunOnce_ADiskMountedAgainLosesNothing), that
@@ -98,7 +98,7 @@ func TestBuildSyncStateInfo_AMountPointNotMountedSaysWhatClearsIt(t *testing.T) 
 	condition := info.Conditions[0]
 	assert.Equal(t, "local_mount_missing", condition.ConditionType)
 	assert.Equal(t, "Disk not mounted", condition.Title)
-	assert.Equal(t, "This folder was the mount point of another disk or filesystem, and that disk is not mounted now. "+
+	assert.Equal(t, "Another disk or folder was mounted at this folder, and is not mounted now. "+
 		"Its synced content is kept, and nothing is deleted on OneDrive.", condition.Reason)
 	assert.Equal(t, "Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does "+
 		"not clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need "+

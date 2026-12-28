@@ -69,12 +69,12 @@ const (
 	// or renamed to an invalid name or an excluded location. The synced path
 	// is unavailable truth, never a delete (R-6.2.14).
 	IssueLocalUnsyncableReplacement IssueType = "local_unsyncable_replacement"
-	// IssueLocalMountBoundary marks a folder on another filesystem inside the
-	// sync folder; sync does not cross into it (R-6.2.15).
+	// IssueLocalMountBoundary marks a mount point inside the sync folder, that
+	// of a disk or of a folder of the same disk; sync does not cross into it
+	// (R-6.2.15).
 	IssueLocalMountBoundary IssueType = "local_mount_boundary"
-	// IssueLocalMountMissing marks a folder sync crossed into as the mount
-	// point of another filesystem (cross_filesystems) that is not mounted
-	// now. Its synced content is unavailable truth, never deleted, until the
+	// IssueLocalMountMissing marks a folder sync crossed into as a mount
+	// point (cross_filesystems) at which nothing is mounted now. Its synced content is unavailable truth, never deleted, until the
 	// disk is back or the user removes the folder; `drive rebind-root` keeps
 	// the mount point (R-6.2.15).
 	// Unlike at an IssueLocalMountBoundary, what is there cannot be seen.

@@ -241,7 +241,7 @@ with `--json` output. It forgets one recorded mount point, and only one whose
 folder is a plain folder of the sync folder's own disk that holds files, the
 whole-tree-restore case `status` would otherwise report as "Disk not mounted"
 for ever; a missing or empty folder (a disk that is not mounted) or one still
-on another device is refused, because forgetting its record would let the
+a mount point is refused, because forgetting its record would let the
 next sync delete the disk's content on OneDrive or cross the disk unseen
 (R-6.2.18, cli.md Verified By).
 

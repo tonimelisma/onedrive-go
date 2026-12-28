@@ -139,9 +139,9 @@ still kept as two files rather than resolved in the direction of the mode.
   hashed, is reported in `status` and left alone on OneDrive. Once the path
   holds an ordinary file or folder again, the next sync clears the report and
   syncs it as usual.
-- **A disk mounted inside the sync folder.** A folder that is the mount point
-  of another filesystem is not entered (unless `cross_filesystems = true`),
-  and a disk that was synced and is later not mounted reads as unavailable,
+- **A disk or folder mounted inside the sync folder.** A mount point, that of a
+  disk or of another folder of the same disk (a bind mount), is not entered
+  (unless `cross_filesystems = true`), and one that was synced and is later not mounted reads as unavailable,
   not as deleted, also after a `drive rebind-root`. A folder that stops being
   a mount point syncs again on the next sync, as does a disk that is mounted
   again. When the empty folder of such a disk is missing (you removed it

@@ -192,11 +192,11 @@ func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*
 // hash jobs, and skipped items.
 func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullScan, error) {
 	syncRoot := tree.Path()
-	rootDevice, err := rootDeviceForScan(tree)
+	rootMount, err := o.rootMountForScan(tree)
 	if err != nil {
 		return nil, err
 	}
-	scan := newFullScan(syncRoot, rootDevice, o.scanLog.synced)
+	scan := newFullScan(syncRoot, rootMount, o.scanLog.synced)
 	scan.startNano = o.clock.Now().UnixNano()
 	if scan.chain, err = chainOf(syncRoot, syncRoot); err != nil {
 		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
@@ -415,7 +415,7 @@ func (o *LocalObserver) processObservedInfo(
 		return false, nil
 	}
 
-	if kind == syncdomain.ObservedKindDir && !o.admitScannedFolder(scan, at, info) {
+	if kind == syncdomain.ObservedKindDir && !o.admitScannedFolder(scan, at) {
 		return false, nil
 	}
 
@@ -432,7 +432,7 @@ func (o *LocalObserver) processObservedInfo(
 	row := observedRow(dbRelPath, itemType, info)
 	scan.setRow(&row)
 	if itemType == syncdomain.ItemTypeFolder {
-		scan.folders = append(scan.folders, readFolder{path: fsPath, modified: info.ModTime()})
+		scan.folders = append(scan.folders, readFolderOf(fsPath, info))
 	}
 
 	o.classifyObservedInfo(at, info, kind, scan)

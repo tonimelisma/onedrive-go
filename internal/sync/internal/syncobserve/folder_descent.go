@@ -2,7 +2,6 @@ package syncobserve
 
 import (
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -109,23 +108,22 @@ func resolvedFolder(fsPath string) (string, error) {
 	return filepath.Clean(resolved), nil
 }
 
-// mountVerdict is what a folder is to the filesystem of the folder it is in.
+// mountVerdict is what a folder is to the mount of the folder it is in.
 type mountVerdict int
 
 const (
-	// folderIsNoMount is a folder on the same filesystem, or one whose
-	// filesystem or parent's is unknown.
+	// folderIsNoMount is a folder on the same mount, or one whose mount or
+	// parent's is unknown.
 	folderIsNoMount mountVerdict = iota
-	// folderIsCrossedMount is the mount point of another filesystem, which
-	// cross_filesystems has sync go into.
+	// folderIsCrossedMount is a mount point, which cross_filesystems has sync
+	// go into: that of a disk, or of a folder of the same disk (a bind mount).
 	folderIsCrossedMount
 	// folderIsForeignMount is one sync does not go into.
 	folderIsForeignMount
 	// folderLostItsMount is a folder recorded as a crossed mount point that is
-	// back on its parent's filesystem: the disk is not mounted, so its synced
-	// content is unavailable, not deleted. While the folder is still on a
-	// filesystem of its own the disk is mounted, and emptying it is an
-	// ordinary delete the hold judges.
+	// back on its parent's mount: nothing is mounted there, so its synced
+	// content is unavailable, not deleted. While the folder still has a mount
+	// of its own, emptying it is an ordinary delete the hold judges.
 	folderLostItsMount
 )
 
@@ -134,29 +132,29 @@ func (v mountVerdict) isEntered() bool {
 	return v == folderIsNoMount || v == folderIsCrossedMount
 }
 
-// judgeMount says what the folder with info is, in a folder on parentDevice,
-// zero when that is unknown; recorded are the folders recorded as crossed
-// mount points. Every traversal asks it (R-6.2.15). It compares devices read
-// now, because their numbers can change between boots.
+// judgeMount says what the folder at fsPath is, in a folder on the mount
+// parent, zero when that is unknown, and which mount it is on; recorded are the
+// folders recorded as crossed mount points. Every traversal asks it (R-6.2.15).
+// It compares mounts read now, because their numbers can change between boots.
 func (o *LocalObserver) judgeMount(
-	dbRelPath string, info fs.FileInfo, parentDevice uint64, recorded map[string]struct{},
-) mountVerdict {
-	identity, known := synctree.IdentityFromFileInfo(info)
-	if !known || parentDevice == 0 {
-		return folderIsNoMount
+	fsPath, dbRelPath string, parent synctree.Mount, recorded map[string]struct{},
+) (mountVerdict, synctree.Mount) {
+	mount, err := o.mountAt(fsPath)
+	if err != nil || parent == (synctree.Mount{}) {
+		return folderIsNoMount, mount
 	}
 	_, wasCrossed := recorded[dbRelPath]
 	switch {
-	case identity.Device != parentDevice && o.filterConfig.CrossFilesystems:
-		o.logSkip("crossing into another filesystem", dbRelPath)
-		return folderIsCrossedMount
-	case identity.Device != parentDevice:
-		o.logSkip("not crossing into another filesystem", dbRelPath)
-		return folderIsForeignMount
+	case mount != parent && o.filterConfig.CrossFilesystems:
+		o.logSkip("going into a mount point", dbRelPath)
+		return folderIsCrossedMount, mount
+	case mount != parent:
+		o.logSkip("not going into a mount point", dbRelPath)
+		return folderIsForeignMount, mount
 	case wasCrossed:
 		o.logSkip("a crossed mount point is no longer mounted", dbRelPath)
-		return folderLostItsMount
+		return folderLostItsMount, mount
 	default:
-		return folderIsNoMount
+		return folderIsNoMount, mount
 	}
 }

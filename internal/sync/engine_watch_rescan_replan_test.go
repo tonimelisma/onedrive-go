@@ -252,14 +252,17 @@ func TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain(t *testing.T) {
 			syncRoot := t.TempDir()
 			capture, logger := synctest.NewLogCapture()
 			marks, scans := 0, make(chan *syncobserve.ScanResult, 1)
+			tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+			identity, err := tree.RootIdentity()
+			require.NoError(t, err)
 			obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 				Synced:       syncfixture.EmptySyncedState(),
 				Logger:       logger,
 				CheckWorkers: 1,
 				Changed:      func() { marks++ },
 				Scans:        scans,
+				RootIdentity: syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, ""),
 			})
-			tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 
 			blinded := blind(t, tree)
 			obs.RunSafetyScanForTest(t.Context(), blinded)

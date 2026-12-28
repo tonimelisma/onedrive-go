@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // ---------------------------------------------------------------------------
@@ -191,6 +192,7 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	tickCh := make(chan time.Time, 1)
 
 	obs := &LocalObserver{
+		mountAt:        synctree.MountAt,
 		protectedRoots: protectedRootsOrNone(nil),
 		synced:         syncfixture.EmptySyncedState(),
 		logger:         synctest.TestLogger(t),
@@ -250,6 +252,7 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 
 	obs := &LocalObserver{
+		mountAt:        synctree.MountAt,
 		protectedRoots: protectedRootsOrNone(nil),
 		synced:         syncfixture.EmptySyncedState(),
 		logger:         synctest.TestLogger(t),
