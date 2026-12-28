@@ -84,6 +84,10 @@ type Known struct {
 	// entry elsewhere is a new one: where the user puts things here moves nothing
 	// there.
 	Releasing bool
+	// Kept are the folders that stayed here for what sync ignores in them, which the
+	// scan does not list, with the time each had then. Once it has changed, what it
+	// stayed for may be gone.
+	Kept map[Key]int64
 }
 
 // ErrPart says that the part of the drive that was passed is too small to
@@ -121,7 +125,8 @@ type Seen struct {
 	rows  []*row
 	by    map[Key]*row
 	// taken are the names that hold something sync leaves alone, and littered the
-	// folders with such a thing in them that no item is known for.
+	// folders with such a thing in them that no item is known for, or that stayed for
+	// what sync ignores (Known.Kept).
 	taken    [sides]map[slot]bool
 	littered [sides]map[Key]bool
 	// shared are the taken names that a shared folder has, or that are kept for one.
@@ -233,6 +238,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 		r.match()
 		r.takeIn()
 	}
+	here.keepFolders()
 	there.dropMakes()
 	if reads := there.meet(here.nodes); len(reads) > 0 {
 		return nil, reads, nil
@@ -303,14 +309,14 @@ func (r *reading) countsAsThere(n *node) bool {
 // something else takes its old name for it.
 func (r *reading) match() {
 	folders, files := r.nodes[:r.folders], r.nodes[r.folders:]
+	at := r.places()
 	if r.side == Here {
-		r.matchFileIdentity(folders)
+		r.matchFolderIdentity(folders, at)
 	} else {
 		for _, x := range r.rows {
 			r.pair(x, r.byRef[x.Sides[OneDrive].ID()])
 		}
 	}
-	at := r.places()
 	for _, n := range folders {
 		r.matchPlace(n, at)
 		r.takeNew(n)
@@ -367,6 +373,15 @@ func (r *reading) matchPlace(n *node, at map[slot][]*row) {
 	for _, x := range at[slotOf(place)] {
 		if r.isItemAt(x, n) {
 			r.pair(x, n)
+		}
+	}
+}
+
+// keepFolders notes the folders that hold what they stayed here for.
+func (r *reading) keepFolders() {
+	for key, asOf := range r.known.Kept {
+		if n := r.of[key]; n != nil && !n.row.isFile() && n.Facts.ModTime == asOf && sameEntry(&n.row.was.Sides[Here].Facts, &n.Facts) {
+			r.littered[Here][key] = true
 		}
 	}
 }

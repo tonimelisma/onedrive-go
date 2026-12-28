@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math/rand"
@@ -38,6 +39,10 @@ type thing struct {
 	name       string
 	// strayed says that the user moved it since sync looked.
 	strayed bool
+	// leadsTo is the folder whose link this is, which sync follows, and seenBy says
+	// that the thing is there only as what such a link shows of a folder.
+	leadsTo string
+	seenBy  bool
 	*body
 }
 
@@ -88,6 +93,8 @@ const pastListings = 12
 func (s *fakeSide) remember() {
 	s.w.clock++
 	if s.side == Here {
+		s.followLinks()
+
 		return
 	}
 	past := pastListing{at: s.w.clock, things: map[string]thing{}, bodies: map[string]body{}}
@@ -121,6 +128,45 @@ func (s *fakeSide) add(parent, name string, b *body) *thing {
 // move gives t another place, which changes the inode here (rename(2)).
 func (s *fakeSide) move(t *thing, parent, name string) {
 	t.parent, t.name, t.touched = parent, name, s.w.clock+1
+}
+
+// followLinks shows in every link what is in the folder it leads to, under the
+// link's own names and with the same bodies. As the scan, it does not go into a
+// folder that it is in already.
+func (s *fakeSide) followLinks() {
+	shown := map[string]bool{}
+	var show func(at *thing, folder string, in []*body)
+	show = func(at *thing, folder string, in []*body) {
+		if slices.Contains(in, at.body) {
+			return
+		}
+		in = append(slices.Clone(in), at.body)
+		for _, t := range s.inside(folder) {
+			if t.seenBy {
+				continue
+			}
+			id := at.id + "/" + t.id
+			shown[id] = true
+			if s.things[id] == nil {
+				s.things[id] = &thing{id: id, seenBy: true}
+			}
+			copied := s.things[id]
+			copied.parent, copied.name, copied.body = at.id, t.name, t.body
+			if t.folder {
+				show(copied, cmp.Or(t.leadsTo, t.id), in)
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.things)) {
+		if t := s.things[id]; t.leadsTo != "" {
+			var in []*body
+			for up := s.things[t.parent]; up != nil; up = s.things[up.parent] {
+				in = append(in, up.body)
+			}
+			show(t, t.leadsTo, in)
+		}
+	}
+	maps.DeleteFunc(s.things, func(id string, t *thing) bool { return t.seenBy && !shown[id] })
 }
 
 func (s *fakeSide) inside(folder string) []*thing {
@@ -169,8 +215,16 @@ func (s *fakeSide) isDark(id string) bool {
 }
 
 func (s *fakeSide) remove(id string) {
+	if s.things[id] == nil {
+		return // a link that went with the folder it leads to
+	}
 	for _, t := range s.inside(id) {
 		s.remove(t.id)
+	}
+	for _, link := range slices.Sorted(maps.Keys(s.things)) {
+		if t := s.things[link]; t != nil && t.leadsTo == id {
+			s.remove(link) // the model has no link that leads nowhere
+		}
 	}
 	b := s.things[id].body
 	delete(s.things, id)

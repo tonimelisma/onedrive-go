@@ -34,6 +34,8 @@ const (
 	stepSync       = "sync"
 	editLink       = "ln"
 	editMakeFolder = "mkdir"
+	// editFollow makes a link to a folder, which sync follows.
+	editFollow = "ln-s"
 )
 
 func newPlay(tb testing.TB, seed int64, start string) *play {
@@ -168,6 +170,8 @@ func (p *play) edit(side Side, words []string) {
 		s.move(t, p.parent(s, words[2]), path.Base(words[2]))
 	case "share":
 		s.alone[t.id] = true // the engine of the shared folder syncs it
+	case editFollow:
+		s.add(p.parent(s, words[2]), path.Base(words[2]), t.body).leadsTo = t.id
 	case editLink:
 		s.add(p.parent(s, words[2]), path.Base(words[2]), t.body)
 	case "rm":

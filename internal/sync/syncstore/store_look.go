@@ -564,32 +564,18 @@ func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[stri
 	return unseen
 }
 
-// keepFolders shows, in each folder that stayed for what sync ignores in it,
-// one thing sync leaves alone. The scan does not list what it ignores. Once the
-// folder has changed, what it stayed for may be gone, and it is tried again.
+// keepFolders reads which folders stayed for what sync ignores in them. The scan does
+// not list what it ignores.
 func (l *lookReader) keepFolders(ctx context.Context) error {
-	here := &l.look[syncdecide.Here]
+	l.known.Kept = map[syncdecide.Key]int64{}
 
-	return forEachRow(ctx, l.tx, `SELECT item, mtime FROM kept_local_folders ORDER BY item`, nil, func(rows *sql.Rows) error {
+	return forEachRow(ctx, l.tx, `SELECT item, mtime FROM kept_local_folders`, nil, func(rows *sql.Rows) error {
 		var key syncdecide.Key
 		var mtime int64
 		if err := rows.Scan(&key, &mtime); err != nil {
 			return fmt.Errorf("syncstore: reading a folder kept here: %w", err)
 		}
-		x := l.byKey[key]
-		if x == nil || x.Sides[syncdecide.Here].Presence != syncdecide.Has {
-			return nil
-		}
-		folder := &x.Sides[syncdecide.Here].Facts
-		at := slices.IndexFunc(here.Entries, func(e syncdecide.Entry) bool {
-			return e.Type == syncdomain.ItemTypeFolder && e.Facts.HasIdentity && e.Facts.Identity == folder.Identity && e.Facts.ModTime == mtime
-		})
-		if at >= 0 {
-			path := here.Entries[at].Ref
-			here.Entries = append(here.Entries, syncdecide.Entry{
-				Ref: "ignored:" + path, Parent: path, Name: "ignored:", Type: syncdomain.ItemTypeFile, LeftAlone: true,
-			})
-		}
+		l.known.Kept[key] = mtime
 
 		return nil
 	})
