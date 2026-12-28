@@ -325,6 +325,39 @@ func TestSteps_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
 	}
 }
 
+// Validates: R-2.17.8
+//
+// Its other name, a hard link that is where it was, does not say where it went.
+func TestSteps_WhatMovedDuringTheScanIsNotDeletedForItsOtherName(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	remote.addFile(t, "item-ze", "item-z", "e.txt", "e\n")
+	hook := &openHook{name: "z", always: true} // docs has been read then
+	eng, root := newTestEngineOnFS(t, remote.client(t), hook.wrap)
+	runScenarioPass(t, eng)
+	require.NoError(t, os.Link(filepath.Join(root, "z", "d.txt"), filepath.Join(root, "other.txt")))
+	runScenarioPass(t, eng)
+	opens := 0
+	hook.arm(func() {
+		opens++
+		switch opens { // the first is the walk for left temporary files
+		case 2: // so that the scan reads the folders again
+			assert.NoError(t, os.WriteFile(filepath.Join(root, "docs", "new.txt"), []byte("n\n"), 0o600))
+			assert.NoError(t, os.Remove(filepath.Join(root, "z", "e.txt")))
+		case 3:
+			assert.NoError(t, os.Rename(filepath.Join(root, "z", "d.txt"), filepath.Join(root, "docs", "d.txt")))
+		}
+	})
+	for range 3 {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []string{"item-ze"}, remote.deletes)
+	assert.Equal(t, "docs/d.txt", remote.pathOf("item-zd"))
+	assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+}
+
 // Validates: R-2.4.12
 //
 // A folder in which files come and go at every scan keeps no delete back.

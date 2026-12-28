@@ -76,7 +76,15 @@ out.
    (`TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere`).
    Then by name. On a disk without file identities, one missing file and one new
    file with its content are one item. An identity at two names stays with the name it had
-   (R-2.17.8). Another file or folder put at the name of an item after a look
+   (R-2.17.8). Folders share one too: a link that sync follows has that of the folder it
+   leads to, and so has everything in it, as with a folder mounted a second time on its
+   own filesystem. Where a folder stands is known only once the one it is in is
+   recognized, so folders are taken from the top down: first each that
+   stands where its item did, then what left its place, after the folder it was in and the
+   one it is in now, and last what sync had seen deleted here (`matchFolderIdentity`,
+   `TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre`,
+   `TestDecide_AFolderMadeWithTheNumberOfADeletedOneIsNotThatOne`). That one item alone has
+   an identity decides nothing, as in a part of the drive that says less than in the whole. Another file or folder put at the name of an item after a look
    had seen that item deleted on OneDrive is new: it is newer than the delete.
 3. **Not seen is not gone.** Where a side could not be read, or has something
    sync leaves alone, it keeps its old facts, and the name the look shows it
@@ -482,8 +490,16 @@ except:
 - everything in a folder that an unsettled item is in, leaves or enters;
 - everything below a folder that is not settled.
 
+That is enough only if a settled item is recognized as itself, in any part and in
+the whole drive: what its entry shares with another item, such as a file identity, must
+never outweigh that it stands where the item stood. Otherwise an item that is
+passed seems to have moved to where a settled one is, and what is around that place was
+left out.
+
 `Recognize` and `Decide` refuse a part that is too small with `ErrPart`, before
-anything is saved. A folder that something was left out of is not empty and
+anything is saved. The whole drive is not read instead: a decision that asks for more
+than the rule above gives is wrong about an item, and on the whole drive
+it would be carried out. A folder that something was left out of is not empty and
 does not give way (`TestDecide_AFolderIsInUseWhenItsInsideWasLeftOut`). What is
 left out without being counted cannot be noticed and reads as gone, so the
 counts are part of the contract. The model puts its items and its look into a
@@ -548,7 +564,7 @@ behind.
   (`TestSyncHistories_EndAsTheyState`).
 - `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
   by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
-  refusals, hard links, reused file numbers, missing birth times and identities,
+  refusals, hard links, links to folders that sync follows, reused file numbers, missing birth times and identities,
   Unicode names, steps in parallel and creates in two parts.
   `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
   `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`

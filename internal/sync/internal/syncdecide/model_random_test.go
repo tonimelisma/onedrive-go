@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -26,6 +27,12 @@ type mix struct {
 	crash, meddle float64
 	modes, holds, holes, stale, refuses, alters, losesStore,
 	links, reuses, noBirthTimes, noIdentity bool
+	// follows has links to folders made here, which sync follows. Only the user
+	// here changes anything then: what each such history ends as is known, while two
+	// names of one file that OneDrive changes apart have no end.
+	follows bool
+	// nests has many of them lead to a folder that holds others.
+	nests bool
 	// setsBack has the clock set back before the last round by far more than
 	// the rounds that round may take.
 	setsBack bool
@@ -48,6 +55,10 @@ func mixes() []mix {
 		{name: "no birth times", reuses: true, noBirthTimes: true, links: true},
 		{name: "no identity", noIdentity: true},
 		{name: "one side, links", oneSide: true, links: true, reuses: true},
+		{name: "followed links", oneSide: true, follows: true},
+		{name: "followed links and hard links", oneSide: true, follows: true, links: true, reuses: true},
+		{name: "followed links, no birth times", oneSide: true, follows: true, links: true, reuses: true, noBirthTimes: true},
+		{name: "nested followed links", oneSide: true, follows: true, nests: true},
 		{name: "one side, altered", oneSide: true, alters: true},
 		{name: "clock set back", crash: 0.05, meddle: 0.1, stale: true, setsBack: true},
 	}
@@ -84,6 +95,8 @@ type randomRun struct {
 const (
 	randomRounds = 3
 	randomEdits  = 4
+	followRounds = 6
+	nestRounds   = 8
 	pRefuse      = 0.1
 	pLoseStore   = 0.02
 	clockSetBack = 100 * maxRounds
@@ -93,7 +106,13 @@ func newRandomRun(m *mix, seed int64) *randomRun {
 	r := &randomRun{mix: *m, w: newFakeWorld(seed), rounds: randomRounds, trace: func(string, ...any) {}}
 	r.w.noBirthTimes, r.w.noIdentity, r.w.reuses, r.w.alters = m.noBirthTimes, m.noIdentity, m.reuses, m.alters
 	r.user, r.sync = newModelUser(r.w), newModelSync(r.w)
-	r.user.links, r.sync.wide = m.links, true
+	if m.follows {
+		r.rounds = followRounds // a link matters once both it and the folder have synced
+	}
+	if m.nests {
+		r.rounds = nestRounds // it takes several to nest them
+	}
+	r.user.links, r.user.follows, r.user.nests, r.sync.wide = m.links, m.follows, m.nests, true
 	r.sync.destroyed = r.mayDestroy
 	r.sync.onMove = func(s *fakeSide, t *thing) { noteAllIn(r.user.carried[s.side], s, t) }
 	r.sync.onWrite = r.user.becomes
@@ -271,6 +290,10 @@ func (r *randomRun) oneSideRound() error {
 		before[t.origin] = id
 	}
 	s := r.w.sides[r.w.rnd.Intn(int(sides))]
+	if r.follows {
+		s = r.w.sides[Here]
+	}
+	stood := r.itemsHere()
 	clear(r.user.anew)
 	r.user.seen(true)
 	r.edits(s.side)
@@ -285,13 +308,54 @@ func (r *randomRun) oneSideRound() error {
 	if got := s.tree(); !maps.Equal(want, got) {
 		return fmt.Errorf("wrong tree: %v instead of %v", got, want)
 	}
-	for id, t := range there.things {
-		if was := before[t.origin]; s.side == Here && was != "" && was != id && !r.user.linked[plain(t.content)] && !r.user.anew[t.origin] {
+	if s.side == OneDrive {
+		return nil
+	}
+
+	return r.sameItems(stood, before)
+}
+
+// sameItems fails when something that is where and what it was, or was moved here, is
+// another item on OneDrive now: stood is itemsHere before, and before the item of each
+// origin, "" for one that may be either of two.
+func (r *randomRun) sameItems(stood map[string]string, before map[int]string) error {
+	for at, item := range r.itemsHere() {
+		if was, stands := stood[at]; stands && was != item {
+			return fmt.Errorf("another item: %s is %s", was, item)
+		}
+	}
+	if r.follows {
+		return nil // what a link shows has the origin of what is in the folder
+	}
+	for id, t := range r.w.sides[OneDrive].things {
+		if was := before[t.origin]; was != "" && was != id && !r.user.linked[plain(t.content)] && !r.user.anew[t.origin] {
 			return fmt.Errorf("another item: %s is %s", was, id)
 		}
 	}
 
 	return nil
+}
+
+// itemsHere is OneDrive's item for everything here, by what each folder on the way
+// to it is and is called: what is the same in all of that is the same item.
+func (r *randomRun) itemsHere() map[string]string {
+	here, there := r.w.sides[Here], r.w.sides[OneDrive]
+	items := map[string]string{}
+	for id := range there.things {
+		items[namekey.StoredPath(there.pathOf(id))] = id
+	}
+	found := map[string]string{}
+	for id := range here.things {
+		at := ""
+		for t := here.things[id]; t != nil; t = here.things[t.parent] {
+			at = fmt.Sprintf("%s/%d-%d%s", t.name, t.number, t.born, at)
+		}
+		if item := items[namekey.StoredPath(here.pathOf(id))]; item != "" {
+			found[at] = item
+		}
+	}
+
+	return found
 }
 
 //nolint:gocyclo // every way an end can be wrong

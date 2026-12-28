@@ -321,7 +321,8 @@ longer has and that stayed here because they hold only content sync ignores.
 The step that deletes such a folder writes the row. While it is there, the
 folder is neither new here nor deleted, so sync does not make it on OneDrive
 again, empty (R-2.17.2). It holds while the folder is as the decision to delete
-it saw it, at `mtime`: once anything has come or gone in the folder, the delete is
+it saw it, at `mtime`. The store passes the rows on (`Known.Kept`) and `Recognize`, which knows
+the folder's entry from that of a link to it, compares the time: once anything has come or gone in the folder, the delete is
 tried again, and the folder goes when nothing is left in it
 (`TestSteps_AFolderKeptHereGoesOnceNothingIsLeftInIt`). A row goes when the
 folder is gone, or holds something sync sees.

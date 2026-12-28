@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -40,6 +41,8 @@ type modelUser struct {
 	cut, unmatched, unproven map[int]bool
 	linked                   map[string]bool // contents that had two names here
 	links                    bool            // makes hard links
+	follows                  bool            // makes links to folders, which sync follows
+	nests                    bool            // makes those above all, and folders for them
 	// anew are the items saved here as a new file, which moved as well are
 	// other files to anyone who did not watch.
 	anew map[int]bool
@@ -255,7 +258,7 @@ func (u *modelUser) drop(s *fakeSide, t *thing) {
 		}
 	}
 	for _, other := range s.things {
-		if other != t && other.body == t.body {
+		if other != t && other.body == t.body && !other.seenBy {
 			u.partPair(t)
 
 			return
@@ -271,6 +274,11 @@ const (
 	pMove   = 0.72
 	pEdit   = 0.86
 	pLink   = 0.89
+	// pLinkFolder is how often a change is a link to a folder, where sync follows them.
+	pLinkFolder = 0.25
+	// pNest is how often a change is one of nestLinks, where links are to be nested,
+	// and of these pNestNew make a folder and those up to pNestLink a link.
+	pNest, pNestNew, pNestLink = 0.8, 0.25, 0.6
 )
 
 func (u *modelUser) act(side Side) {
@@ -279,17 +287,20 @@ func (u *modelUser) act(side Side) {
 	var things []*thing
 	for _, id := range slices.Sorted(maps.Keys(s.things)) {
 		t := s.things[id]
-		if strings.Contains(t.name, asidePrefix) {
-			continue // sync's own, for a moment
+		if strings.Contains(t.name, asidePrefix) || t.seenBy {
+			continue // sync's own, for a moment, or changed where it is
 		}
 		things = append(things, t)
-		if t.folder {
+		if t.folder && t.leadsTo == "" {
 			folders = append(folders, id)
 		}
 	}
 	folder, name := folders[rnd.Intn(len(folders))], modelNames()[rnd.Intn(len(modelNames()))]
 	k := rnd.Float64()
 	defer s.remember()
+	if u.follows && s.side == Here && u.actOnLinks(s, things, folder, name) {
+		return
+	}
 	switch {
 	case k >= pSwap && k < pFolder && s.at(folder, name) == nil:
 		u.makeNew(s, folder, name, k >= pNew)
@@ -298,6 +309,53 @@ func (u *modelUser) act(side Side) {
 		u.swap(s, things)
 	default:
 		u.change(s, things[rnd.Intn(len(things))], folder, name, k)
+	}
+}
+
+// actOnLinks does something with links to folders, or says that it did not.
+func (u *modelUser) actOnLinks(s *fakeSide, things []*thing, folder, name string) bool {
+	if u.nests && u.w.rnd.Float64() < pNest {
+		u.nestLinks(s, things, folder, name)
+
+		return true
+	}
+	if len(things) == 0 || u.w.rnd.Float64() >= pLinkFolder {
+		return false
+	}
+	u.linkFolder(s, things[u.w.rnd.Intn(len(things))], folder, name)
+
+	return true
+}
+
+// linkFolder makes a link to the folder t, or to the one that t leads to.
+func (u *modelUser) linkFolder(s *fakeSide, t *thing, folder, name string) {
+	if !t.folder || s.at(folder, name) != nil || s.isIn(folder, t.id) {
+		return
+	}
+	u.log("user %v: ln -s %q %q", s.side, s.pathOf(t.id), s.pathOf(folder)+"/"+name)
+	s.add(folder, name, t.body).leadsTo = cmp.Or(t.leadsTo, t.id)
+}
+
+// nestLinks makes a folder or a link, or moves one: with little else done, many links
+// lead to folders that hold links.
+func (u *modelUser) nestLinks(s *fakeSide, things []*thing, folder, name string) {
+	things = slices.DeleteFunc(things, func(t *thing) bool { return !t.folder })
+	k := u.w.rnd.Float64()
+	if len(things) == 0 || k < pNestNew {
+		if s.at(folder, name) == nil {
+			u.makeNew(s, folder, name, true)
+		}
+
+		return
+	}
+	t := things[u.w.rnd.Intn(len(things))]
+	if holds := s.things[t.parent]; t.leadsTo != "" && holds != nil && u.w.rnd.Intn(2) == 0 {
+		t = holds
+	}
+	if k < pNestLink {
+		u.linkFolder(s, t, folder, name)
+	} else {
+		u.change(s, t, folder, name, pFolder)
 	}
 }
 
@@ -526,7 +584,7 @@ func (u *modelUser) edit(s *fakeSide, t *thing) {
 	u.letGo(s, t)
 	c := u.content(t.origin, was.content)
 	for _, other := range s.things {
-		if other != t && other.body == t.body {
+		if other != t && other.body == t.body && !other.seenBy {
 			u.linked[c] = true
 		}
 	}
