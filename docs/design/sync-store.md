@@ -590,10 +590,11 @@ probe L-33: U+FB2A next to U+05E9 U+05C1, U+1F71 next to U+03AC), and stored
 names are NFC, so two rows of `remote_tree` can have one name in one folder. They
 stay two items at one path, each with what is in it (`remoteTwin`). Each commit that
 placed a twin, or that finds an issue of the kind, makes the
-`remote_name_twin` issues those of the tree; the issue makes OneDrive's truth
-unavailable for P and everything below it, so neither twin syncs and nothing
-here is deleted. When one of the two is deleted, moved or renamed, the issue goes
-and the other syncs. A delete a live read proved (`ForgetRemoteItem`) does the
+`remote_name_twin` issues those of the tree. What holds the twins back is each look at
+the tree, not the issue: it leaves alone every two entries of one name in one folder,
+with all that is in them (`layAnswers`), so neither twin syncs and nothing here is
+deleted. The issue tells the user. When one of the two is deleted, moved or renamed,
+the issue goes and the other syncs. A delete a live read proved (`ForgetRemoteItem`) does the
 same as one OneDrive reported (R-2.12.6,
 `TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit`,
 `TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed`,

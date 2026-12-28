@@ -978,6 +978,14 @@ made, with nothing else at work in it (`request-id:
 ef669f80-9ce9-4370-910d-06d3decac672`, LI-20261227-01). It is a refusal like the 404:
 nothing was created, and no name is taken.
 
+Whether a new folder can be read by its ID while its children route refuses is unknown.
+The refused route names the folder by its ID too, and reads, changes and deletes by ID
+have answered 404 for files just made (above). `TestE2E_Create_AnswersAboutANewFolder`
+(`e2e/new_folder_answers_full_e2e_test.go`, in the nightly) makes folders and asks about
+each at once, in turn with a create in it, by ID and by path, and logs when each was
+refused. It asks through `/me/drive/items/{id}`, where the client uses
+`/drives/{driveID}/items/{id}`. It has not run yet; its log settles this.
+
 Runtime policy:
 - new files and folders are created by body (`CreateFile`, `CreateFolder`,
   `POST /items/{parent}/children`),
