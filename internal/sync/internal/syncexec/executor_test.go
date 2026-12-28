@@ -2302,7 +2302,8 @@ func TestCreateLocalFolder_TraversalBlocked(t *testing.T) {
 
 	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	require.Error(t, o.Err)
-	assert.ErrorIs(t, o.Err, errPathEscapesSyncRoot)
+	require.ErrorIs(t, o.Err, synctree.ErrUnsafePath)
+	assert.ErrorContains(t, o.Err, "path leaves the sync folder")
 }
 
 // ---------------------------------------------------------------------------

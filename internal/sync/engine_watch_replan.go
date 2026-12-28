@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -31,8 +30,6 @@ func (rt *engineFlow) runSteadyStateReplan(
 	rt.deps.perf.RecordWatchBatch(1)
 
 	replanStart := rt.deps.now()
-	rt.emitRuntimeDebugEvent(engineDebugEventSteadyStateReplanStarted, "", 0, time.Time{})
-
 	observeStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventLocalTruthRefreshStarted, "", 0, replanStart)
 	localResult, gone, err := rt.refreshAndCommitLocalCurrentState(ctx)
@@ -42,12 +39,9 @@ func (rt *engineFlow) runSteadyStateReplan(
 		return rt.handleSteadyStateLocalRefreshError(ctx, err)
 	}
 	rt.loop.changes.blind = 0
-	rt.emitRuntimeDebugEvent(engineDebugEventLocalTruthRefreshFinished, "", len(localResult.Rows), observeStart)
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventSteadyStateObservationCompleted})
 	rt.deps.perf.RecordObserve(len(localResult.Rows), rt.deps.since(observeStart))
 
 	planStart := rt.deps.now()
-	rt.emitRuntimeDebugEvent(engineDebugEventPlanningStarted, "", 0, replanStart)
 	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, lookedAt(&localResult, gone))
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhasePlanning, planStart, rt.totalWorkers())
 	if errors.Is(err, errTransfersEnding) {
@@ -56,7 +50,6 @@ func (rt *engineFlow) runSteadyStateReplan(
 	if err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "build_current_plan", err)
 	}
-	rt.emitRuntimeDebugEvent(engineDebugEventPlanningFinished, "", 0, planStart)
 
 	installStart := rt.deps.now()
 	planned := runtime.Plan.Count() // the install takes the actions out of the plan
@@ -67,7 +60,6 @@ func (rt *engineFlow) runSteadyStateReplan(
 		return false, rt.finishSteadyStateReplanStep(ctx, "start_runtime", err)
 	}
 	rt.replaceOutbox(dispatch)
-	rt.loop.postReplanOutbox = len(dispatch) > 0
 	// A plan whose steps ended without a worker has already settled.
 	if err := rt.finishSettledPlan(ctx); err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "finish_settled_plan", err)

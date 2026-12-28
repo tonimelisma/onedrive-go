@@ -6,11 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
-
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
@@ -143,8 +139,8 @@ func (tx *perfTx) Commit() error {
 }
 
 // Rollback ends a transaction that was not committed. After a stop, a failure of it is
-// noted and not returned: the stop is all the caller has to know. SQLite rolls back by
-// itself when it interrupts a write, and then has nothing left to roll back.
+// noted and not returned: the stop is all the caller has to know. It fails too when
+// SQLite interrupted a write, rolled back by itself and has no transaction any more.
 func (tx *perfTx) Rollback() error {
 	if tx == nil || tx.Tx == nil {
 		return nil
@@ -155,8 +151,8 @@ func (tx *perfTx) Rollback() error {
 	if err != nil && tx.stopped() == nil {
 		return fmt.Errorf("rollback transaction: %w", err)
 	}
-	if err != nil && !errors.Is(err, sql.ErrTxDone) && !rolledBackAlready(err) {
-		tx.logger.Debug("could not roll back a stopped transaction", slog.Any("error", err))
+	if err != nil && !errors.Is(err, sql.ErrTxDone) {
+		tx.logger.Debug("the rollback of a stopped transaction failed", slog.Any("error", err))
 	}
 
 	return nil
@@ -206,14 +202,3 @@ func (tx *perfTx) record() {
 
 	tx.collector.RecordDBTransaction(syncdomain.WallSince(tx.startedAt))
 }
-
-// rolledBackAlready reports whether a rollback failed only because SQLite had made it by
-// itself. It has the general code for that, which says nothing without the sentence.
-func rolledBackAlready(err error) bool {
-	var sqliteErr *sqlite.Error
-
-	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_ERROR &&
-		strings.Contains(sqliteErr.Error(), sqliteNoTransaction)
-}
-
-const sqliteNoTransaction = "no transaction is active"

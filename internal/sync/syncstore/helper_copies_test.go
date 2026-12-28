@@ -7,7 +7,6 @@ package syncstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -99,16 +98,18 @@ func observationIssuePathsForTest(t *testing.T, store *SyncStore) []string {
 	return paths
 }
 
-func readRemoteStateRow(t *testing.T, db *sql.DB, itemID string) *syncdomain.RemoteStateRow {
+func readRemoteStateRow(t *testing.T, store *SyncStore, itemID string) *RemoteItemForTest {
 	t.Helper()
 
-	row, err := scanRemoteStateRow(db.QueryRowContext(t.Context(), sqlGetRemoteStateByID, itemID).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	rows, err := store.ListRemoteStateForTest(t.Context())
 	require.NoError(t, err)
+	for i := range rows {
+		if rows[i].ItemID == itemID {
+			return &rows[i]
+		}
+	}
 
-	return row
+	return nil
 }
 
 func twinIssuePaths(t *testing.T, mgr *SyncStore) []string {

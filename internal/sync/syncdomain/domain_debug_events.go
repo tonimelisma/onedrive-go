@@ -30,7 +30,6 @@ type EngineDebugEvent struct {
 	Type        EngineDebugEventType
 	DriveID     string
 	ScopeKey    ScopeKey
-	Path        string
 	Observer    string
 	Delay       time.Duration
 	Note        string

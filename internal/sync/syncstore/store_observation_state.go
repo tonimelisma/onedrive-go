@@ -50,10 +50,7 @@ func remoteRefreshIntervalForMode(mode syncdomain.RemoteObservationMode) time.Du
 	}
 }
 
-func (s *SyncStore) contentDriveIDForRead(
-	ctx context.Context,
-	fallback driveid.ID,
-) (driveid.ID, error) {
+func (s *SyncStore) contentDriveIDForRead(ctx context.Context) (driveid.ID, error) {
 	if cached := s.contentDriveID(); !cached.IsZero() {
 		return cached, nil
 	}
@@ -64,15 +61,9 @@ func (s *SyncStore) contentDriveIDForRead(
 	}
 	if !contentDriveID.IsZero() {
 		s.rememberContentDriveID(contentDriveID)
-		return contentDriveID, nil
 	}
 
-	if !fallback.IsZero() {
-		s.rememberContentDriveID(fallback)
-		return fallback, nil
-	}
-
-	return driveid.ID{}, nil
+	return contentDriveID, nil
 }
 
 func contentDriveIDForDB(ctx context.Context, runner sqlTxRunner) (driveid.ID, error) {

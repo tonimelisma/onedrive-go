@@ -1083,10 +1083,9 @@ remote observer's name) is therefore in the domain family
 the engine's own event kinds and the local observer's name, unexported since
 only the engine and its tests name them.
 Watch replan debug events include timestamped pending-replan, old-outbox
-retirement, running-drain, local-observation, planning, new-plan, and
-first-post-replan-dispatch stages. Each event carries outbox, running, and idle
-worker counts so production/debug traces can distinguish workers waiting on
-legitimate replanning from coordinator stalls.
+retirement, waiting-for-running-actions, local-refresh and new-plan stages. Each
+event carries outbox, running, and idle worker counts so production/debug traces
+can distinguish workers waiting on legitimate replanning from coordinator stalls.
 The timer's callback signals through a stable
 runtime-owned channel for the lifetime of the watch session. The watch loop
 disables select cases by phase instead of mutating those channel pointers
@@ -2205,8 +2204,8 @@ an opened scope lets out at Debug, "Resumed syncing" once when the scope is remo
 The shared picker is `nextDispatchable`: the first outbox entry, in order,
 whose drive has room, not necessarily the head; -1 when none has. A step whose dependents wait counts
 as one and nothing more, so dependency order is never starved. `markDispatched` is the
-one place an action leaves the outbox for a worker, and it emits `action_dispatched` for
-diagnostics. A queued action held back with nothing in flight to make room is a broken
+one place an action leaves the outbox for a worker, and it logs each one at Debug.
+A queued action held back with nothing in flight to make room is a broken
 invariant and ends the pass with an error rather than a hang. Both loops and the
 reverse-dispatch test order go through the picker.
 

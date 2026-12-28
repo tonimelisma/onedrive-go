@@ -187,10 +187,8 @@ func (rt *engineFlow) runPendingWatchReplan(
 	}
 	defer rt.gate.EndLook()
 
-	pendingStartedAt := rt.pendingReplanStartedAt()
 	rt.advancePendingReplanDrainIdleTracking()
 	rt.takePendingReplan()
-	rt.emitRuntimeDebugEvent(engineDebugEventRunningActionsDrained, "", 0, pendingStartedAt)
 
 	applied, err := rt.runSteadyStateReplan(ctx, p)
 	if err != nil {
@@ -280,13 +278,8 @@ func (rt *engineFlow) runLiveStep(
 }
 
 func (rt *engineFlow) handleDispatch(next int) {
-	postReplanDispatch := rt.loop.postReplanOutbox
-	rt.loop.postReplanOutbox = false
 	rt.loop.createAttempts.dispatched(rt.outboxEntry(next))
 	rt.outbox = rt.markDispatched(rt.outbox, next)
-	if postReplanDispatch {
-		rt.emitRuntimeDebugEvent(engineDebugEventFirstPostReplanDispatch, "", 0, time.Time{})
-	}
 }
 
 func (rt *engineFlow) handleCompletionSignal(
@@ -346,9 +339,7 @@ func (rt *engineFlow) appendReadyFrontier(ready []*syncexec.StepWork) {
 		rt.retireReadyFrontierForPendingReplan(ready)
 		return
 	}
-	nextOutbox := append(rt.currentOutbox(), ready...)
-	rt.replaceOutbox(nextOutbox)
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventReadyFrontierAppended})
+	rt.replaceOutbox(append(rt.currentOutbox(), ready...))
 }
 
 func (rt *engineFlow) releaseHeldFrontier(ctx context.Context) error {

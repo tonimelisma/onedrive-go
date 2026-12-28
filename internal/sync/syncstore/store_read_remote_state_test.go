@@ -38,10 +38,9 @@ func TestSyncStore_GetRemoteStateByID(t *testing.T) {
 	require.True(t, found)
 	require.NotNil(t, row)
 	assert.Equal(t, "docs/report.txt", row.Path)
-	assert.Equal(t, "hash-1", row.Hash)
-	assert.Equal(t, int64(42), row.Size)
-	assert.Equal(t, int64(1234), row.Mtime)
-	assert.Equal(t, "etag-1", row.ETag)
+	assert.Equal(t, &RemoteItemForTest{
+		RemoteStateRow: *row, Hash: "hash-1", ETag: "etag-1", Size: 42, Mtime: 1234, SizeKnown: true,
+	}, readRemoteStateRow(t, store, "item-1"))
 
 	missing, found, err := store.GetRemoteStateByID(ctx, "missing")
 	require.NoError(t, err)

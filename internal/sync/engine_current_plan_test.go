@@ -46,7 +46,7 @@ func localRowsContainPath(rows []syncdomain.LocalStateRow, path string) bool {
 	return false
 }
 
-func remoteRowsContainPath(rows []syncdomain.RemoteStateRow, path string) bool {
+func remoteRowsContainPath(rows []syncstore.RemoteItemForTest, path string) bool {
 	for i := range rows {
 		if rows[i].Path == path {
 			return true

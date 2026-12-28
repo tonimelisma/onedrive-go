@@ -114,16 +114,25 @@ func (s *SyncStore) ReplaceLocalStateForTest(
 	return err
 }
 
+// RemoteItemForTest is an item sync sees on OneDrive with what the store keeps of it.
+type RemoteItemForTest struct {
+	syncdomain.RemoteStateRow
+	Hash, ETag  string
+	Size, Mtime int64
+	SizeKnown   bool // false when OneDrive did not tell the size
+}
+
 // ListRemoteStateForTest returns every item sync sees on OneDrive.
-func (s *SyncStore) ListRemoteStateForTest(ctx context.Context) ([]syncdomain.RemoteStateRow, error) {
-	return collectRows(ctx, s.db, `SELECT `+sqlSelectRemoteStateCols+` FROM remote_state ORDER BY path`, nil,
-		func(rows *sql.Rows) (syncdomain.RemoteStateRow, error) {
-			row, err := scanRemoteStateRow(rows.Scan)
-			if err != nil {
-				return syncdomain.RemoteStateRow{}, fmt.Errorf("syncstore: reading a remote_state row: %w", err)
+func (s *SyncStore) ListRemoteStateForTest(ctx context.Context) ([]RemoteItemForTest, error) {
+	return collectRows(ctx, s.db, `SELECT item_id, path, item_type, COALESCE(hash, ''), COALESCE(etag, ''),
+			COALESCE(size, 0), COALESCE(mtime, 0), size IS NOT NULL
+		FROM remote_state ORDER BY path`, nil,
+		func(rows *sql.Rows) (row RemoteItemForTest, err error) {
+			if err = rows.Scan(&row.ItemID, &row.Path, &row.ItemType, &row.Hash, &row.ETag, &row.Size, &row.Mtime, &row.SizeKnown); err != nil {
+				err = fmt.Errorf("syncstore: reading a remote_state row: %w", err)
 			}
 
-			return *row, nil
+			return row, err
 		})
 }
 

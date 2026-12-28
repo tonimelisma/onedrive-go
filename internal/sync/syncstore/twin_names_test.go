@@ -29,8 +29,8 @@ func TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit(t *testing.T)
 		// whole commit, and every retry of the drive with it.
 		require.NoError(t, mgr.CommitObservation(t.Context(), items, "t1", driveID), order)
 
-		holder := readRemoteStateRow(t, mgr.db, order[0])
-		twin := readRemoteStateRow(t, mgr.db, order[1])
+		holder := readRemoteStateRow(t, mgr, order[0])
+		twin := readRemoteStateRow(t, mgr, order[1])
 		require.NotNil(t, holder)
 		require.NotNil(t, twin)
 		assert.Equal(t, syncfixture.RemoteTwinPath, holder.Path)
@@ -53,8 +53,8 @@ func TestCommitObservation_RemoteTwinAcrossBatchesKeepsTheSyncedHolder(t *testin
 		{ItemID: "newcomer", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t2", driveID))
 
-	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "synced").Path, "the one that was there stays")
-	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "newcomer").Path)
+	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "synced").Path, "the one that was there stays")
+	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "newcomer").Path)
 	assert.Equal(t, []string{syncfixture.RemoteTwinPath}, twinIssuePaths(t, mgr))
 }
 
@@ -72,8 +72,8 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 		{ItemID: "kid-b", ParentID: "tonos", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "b", Size: 1},
 	}, "t1", driveID))
 
-	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-a").Path)
-	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-b").Path)
+	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr, "kid-a").Path)
+	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr, "kid-b").Path)
 	assert.Equal(t, []string{folder}, twinIssuePaths(t, mgr), "the two folders share a name, what is in them does not")
 
 	// Deleting one folder leaves the other with what is in it.
@@ -81,9 +81,9 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 		{ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
 	}, "t2", driveID))
 
-	assert.Nil(t, readRemoteStateRow(t, mgr.db, "kid-a"))
-	assert.Equal(t, folder, readRemoteStateRow(t, mgr.db, "tonos").Path)
-	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-b").Path)
+	assert.Nil(t, readRemoteStateRow(t, mgr, "kid-a"))
+	assert.Equal(t, folder, readRemoteStateRow(t, mgr, "tonos").Path)
+	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr, "kid-b").Path)
 	assert.Empty(t, twinIssuePaths(t, mgr))
 }
 
@@ -131,7 +131,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 			{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		}, "t2", driveID))
-		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "b").Path)
+		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "b").Path)
 		assert.Empty(t, twinIssuePaths(t, mgr))
 	})
 
@@ -139,7 +139,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		t.Parallel()
 		mgr := twins(t)
 		require.NoError(t, mgr.ForgetRemoteItem(t.Context(), "a"))
-		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "b").Path)
+		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "b").Path)
 		assert.Empty(t, twinIssuePaths(t, mgr))
 	})
 
@@ -147,7 +147,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		t.Parallel()
 		mgr := twins(t)
 		require.NoError(t, mgr.ForgetRemoteItem(t.Context(), "b"))
-		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "a").Path)
+		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "a").Path)
 		assert.Empty(t, twinIssuePaths(t, mgr))
 	})
 
@@ -157,7 +157,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 			{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		}, "t2", driveID))
-		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "a").Path)
+		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "a").Path)
 		assert.Empty(t, twinIssuePaths(t, mgr))
 	})
 
@@ -171,8 +171,8 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 				{ItemID: renamed.moved, Name: "renamed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h" + renamed.moved, Size: 1},
 			}, "t2", driveID))
-			assert.Equal(t, "renamed.txt", readRemoteStateRow(t, mgr.db, renamed.moved).Path)
-			assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, renamed.stays).Path)
+			assert.Equal(t, "renamed.txt", readRemoteStateRow(t, mgr, renamed.moved).Path)
+			assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, renamed.stays).Path)
 			assert.Empty(t, twinIssuePaths(t, mgr))
 		})
 	}
