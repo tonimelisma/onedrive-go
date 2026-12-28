@@ -97,135 +97,35 @@ func newLocalWatchState() localWatchState {
 	}
 }
 
-// WatchUnavailableCause names the operating-system limit that left watch
-// mode without the watches it needs. Each cause has its own operator fix, so
-// the one-time warning names the cause rather than a generic failure.
-type WatchUnavailableCause int
+// errDescriptorBudget: watching the tree with kqueue would use more than the
+// descriptors left for hashing, transfers and SQLite.
+var errDescriptorBudget = errors.New("watching every folder would use too many open files")
 
-const (
-	// watchCauseWatchLimit: inotify max_user_watches is exhausted (ENOSPC).
-	watchCauseWatchLimit WatchUnavailableCause = iota + 1
-	// watchCauseInstanceLimit: inotify max_user_instances is exhausted
-	// (EMFILE from inotify_init1 on Linux).
-	watchCauseInstanceLimit
-	// watchCauseFileLimit: the process or system open-file limit is reached
-	// (EMFILE or ENFILE). On kqueue every watched directory holds a descriptor.
-	watchCauseFileLimit
-	// watchCauseKernelMemory: the kernel could not allocate a watch (ENOMEM).
-	watchCauseKernelMemory
-	// watchCauseDescriptorBudget: watching the tree with kqueue would use more
-	// than the descriptor budget left for hashing, transfers and SQLite.
-	watchCauseDescriptorBudget
-)
-
-// localWatchUnavailableError carries the cause of a watch failure from the
-// observer to the watch runtime, which falls back to periodic full scans.
-// It matches errLocalWatchUnavailable with errors.Is.
-type localWatchUnavailableError struct {
-	cause WatchUnavailableCause
-	err   error
-}
-
-func (e *localWatchUnavailableError) Error() string {
-	if e.err == nil {
-		return errLocalWatchUnavailable.Error()
-	}
-
-	return errLocalWatchUnavailable.Error() + ": " + e.err.Error()
-}
-
-func (e *localWatchUnavailableError) Unwrap() error { return e.err }
-
-func (e *localWatchUnavailableError) Is(target error) bool {
-	return target == errLocalWatchUnavailable
-}
-
-// WatchUnavailableCauseOf returns the cause carried by err, if any.
-func WatchUnavailableCauseOf(err error) (WatchUnavailableCause, bool) {
-	var unavailable *localWatchUnavailableError
-	if !errors.As(err, &unavailable) {
-		return 0, false
-	}
-
-	return unavailable.cause, true
-}
-
-// classifyWatchAddError maps a failed watcher.Add to the resource limit it
-// hit. Any other error (EACCES on one directory, a vanished path) is a
-// per-directory failure that the safety scan covers, not a reason to stop
-// watching. Recognizing only ENOSPC would leave EMFILE, ENFILE and ENOMEM
-// logged at Debug and the directories silently unwatched.
-func classifyWatchAddError(err error) (WatchUnavailableCause, bool) {
+// WatchLimit says which system limit kept err's folder from being watched and
+// what lifts it, both empty when it was none. It is for the words of a warning:
+// watching that is not possible means scans whatever the reason.
+func WatchLimit(err error) (limit, fix string) {
 	switch {
 	case errors.Is(err, syscall.ENOSPC):
-		return watchCauseWatchLimit, true
-	case errors.Is(err, syscall.EMFILE), errors.Is(err, syscall.ENFILE):
-		return watchCauseFileLimit, true
+		return "the system inotify watch limit is reached", "sudo sysctl -w fs.inotify.max_user_watches=524288"
 	case errors.Is(err, syscall.ENOMEM):
-		return watchCauseKernelMemory, true
+		return "the system is out of memory for file watches", "free memory, or exclude large folders with ignored_dirs"
+	case errors.Is(err, errDescriptorBudget):
+		return errDescriptorBudget.Error(), openFilesFix
+	case isOutOfFiles(err):
+		return outOfFilesLimit, outOfFilesFix
 	default:
-		return 0, false
+		return "", ""
 	}
 }
 
-// classifyWatcherCreateError maps a failed watcher creation to its limit.
-// EMFILE from inotify_init1 means max_user_instances on Linux, not the
-// open-file limit, so that case is platform-owned (watchCreateEMFILECause).
-// Without it, any creation failure would end local observation for the session.
-func classifyWatcherCreateError(err error) (WatchUnavailableCause, bool) {
-	switch {
-	case errors.Is(err, syscall.EMFILE):
-		return watchCreateEMFILECause, true
-	case errors.Is(err, syscall.ENFILE):
-		return watchCauseFileLimit, true
-	case errors.Is(err, syscall.ENOMEM):
-		return watchCauseKernelMemory, true
-	default:
-		return 0, false
-	}
-}
+// openFilesFix is what lifts the open-file limit.
+const openFilesFix = "raise the open-file limit (ulimit -n, or LimitNOFILE= for a service), or exclude large folders with ignored_dirs"
 
-// WatchUnavailableReason is the user-facing description of a cause.
-func WatchUnavailableReason(cause WatchUnavailableCause) string {
-	switch cause {
-	case watchCauseWatchLimit:
-		return "the system inotify watch limit is reached"
-	case watchCauseInstanceLimit:
-		return "the system inotify instance limit or the open-file limit is reached"
-	case watchCauseFileLimit:
-		return "the open-file limit is reached"
-	case watchCauseKernelMemory:
-		return "the system is out of memory for file watches"
-	case watchCauseDescriptorBudget:
-		return "watching every folder would use too many open files"
-	default:
-		return "the system refused to watch the folder"
-	}
-}
-
-// WatchUnavailableFix is the operator action that clears a cause.
-func WatchUnavailableFix(cause WatchUnavailableCause) string {
-	switch cause {
-	case watchCauseWatchLimit:
-		return "sudo sysctl -w fs.inotify.max_user_watches=524288"
-	case watchCauseInstanceLimit:
-		return "sudo sysctl -w fs.inotify.max_user_instances=1024, or raise the open-file limit (ulimit -n)"
-	case watchCauseFileLimit, watchCauseDescriptorBudget:
-		return "raise the open-file limit (ulimit -n, or LimitNOFILE= for a service), or exclude large folders with ignored_dirs"
-	case watchCauseKernelMemory:
-		return "free memory, or exclude large folders with ignored_dirs"
-	default:
-		return "check the system log"
-	}
-}
-
-// watchCauseStopsWatching reports whether a mid-session watch failure must
-// end watching altogether. A descriptor-limit failure does: on kqueue every
-// watched directory holds a descriptor, and continuing to hold them starves
-// hashing, uploads and SQLite. The other causes leave existing watches
-// healthy, so only new folders fall back to the safety scan.
-func watchCauseStopsWatching(cause WatchUnavailableCause) bool {
-	return cause == watchCauseFileLimit
+// isOutOfFiles reports a reached open-file limit. On kqueue every watched folder
+// holds a descriptor, so watching on would starve hashing, uploads and SQLite.
+func isOutOfFiles(err error) bool {
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)
 }
 
 // watchedDir is one directory registration: the identity the directory had
@@ -512,10 +412,10 @@ type LocalObserver struct {
 	// warning and a shorter safety-scan interval. Injectable for tests.
 	filesystemKind func(path string) (filesystemInfo, error)
 
-	// reportedWatchCauses and safetyScanFailing let the watch loop report a
+	// reportedWatchLimits and safetyScanFailing let the watch loop report a
 	// persistent condition once instead of per directory or per scan.
 	// Both are touched only by the goroutine running Watch.
-	reportedWatchCauses map[WatchUnavailableCause]struct{}
+	reportedWatchLimits map[string]struct{}
 	safetyScanFailing   bool
 
 	// activeWatcher is the watcher of the running Watch call, so full scans
@@ -811,7 +711,8 @@ func (o *LocalObserver) EstimateDirCount() int {
 
 // Watch monitors the local filesystem for changes using fsnotify and tells
 // LocalObserverInputs.Changed of them. It blocks until the context is canceled,
-// returning nil. A periodic safety scan (every 5 minutes), which goes to
+// returning nil, or until it cannot watch, returning why: ErrMountRootUnavailable
+// when the sync folder is not there. A periodic safety scan (every 5 minutes), which goes to
 // LocalObserverInputs.Scans, catches any events that fsnotify may miss (e.g.,
 // during brief watcher gaps or platform edge cases).
 func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
@@ -829,10 +730,6 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 
 	watcher, err := o.newWatcher()
 	if err != nil {
-		if cause, ok := classifyWatcherCreateError(err); ok {
-			return &localWatchUnavailableError{cause: cause, err: fmt.Errorf("create filesystem watcher: %w", err)}
-		}
-
 		return fmt.Errorf("create filesystem watcher: %w", err)
 	}
 	defer watcher.Close() //nolint:errcheck // watcher shutdown releases OS resources and reports nothing a caller can act on
@@ -927,12 +824,6 @@ func (o *LocalObserver) EffectiveSafetyScanInterval() time.Duration {
 
 	return o.safetyScanInterval
 }
-
-// errLocalWatchUnavailable is matched (through localWatchUnavailableError)
-// when the operating system cannot give watch mode the watches it needs: the
-// inotify watch or instance limit, the open-file limit, kernel memory, or the
-// kqueue descriptor budget. The engine falls back to periodic full scans.
-var errLocalWatchUnavailable = errors.New("local change watching unavailable")
 
 // newWatcher builds the filesystem watcher Watch reads events from.
 func (o *LocalObserver) newWatcher() (FsWatcher, error) {

@@ -337,31 +337,30 @@ func (rt *engineFlow) startLocalObserver(
 	})
 }
 
-// watchLocalWithFallback runs the local watcher and, while the operating
-// system cannot provide the watches it needs, falls back to periodic full
-// scans and retries the watcher with backoff. It returns the observer's exit
-// error, or nil on shutdown.
+// watchLocalWithFallback runs the local watcher and, while there can be none,
+// whatever the reason, falls back to periodic full scans and retries the watcher
+// with backoff. It ends only when the sync folder is gone (ErrSyncRootGone), with
+// the observer's exit error, or on shutdown.
 //
 // The fallback scans at once, which covers the writes and the recovery scan the
 // stopped watcher had pending, then at the normal safety-scan interval. It
-// tries to watch again after 10 minutes, doubling to an hour while the limit
-// persists, so a transient limit (another program briefly holding inotify
+// tries to watch again after 10 minutes, doubling to an hour while that
+// lasts, so a transient limit (another program briefly holding inotify
 // instances or descriptors) does not degrade the rest of the session.
 func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syncobserve.LocalObserver) error {
 	tree := rt.cfg.syncTree
 	retryDelay := syncobserve.LocalWatchRetryInitialDelay
-	var warnedCause syncobserve.WatchUnavailableCause
+	warned := ""
 
 	for {
 		watchStart := rt.deps.now()
 		watchErr := localObs.Watch(ctx, tree)
-		cause, ok := syncobserve.WatchUnavailableCauseOf(watchErr)
-		if !ok {
+		if watchErr == nil || errors.Is(watchErr, syncdomain.ErrSyncRootGone) {
 			return observerExitError(observerNameLocal, watchErr)
 		}
 		if rt.deps.since(watchStart) >= syncobserve.LocalWatchRetryMaxDelay {
 			// Watching worked for a long stretch before failing again: this
-			// is a new episode, not a persisting limit.
+			// is a new episode, not the last one persisting.
 			retryDelay = syncobserve.LocalWatchRetryInitialDelay
 		}
 
@@ -369,11 +368,14 @@ func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syn
 		rt.deps.emit(syncdomain.EngineDebugEvent{
 			Type: engineDebugEventObserverFallbackStarted, Observer: engineDebugObserverLocal,
 		})
-		if cause != warnedCause {
-			warnedCause = cause
-			rt.deps.logger.Warn("Cannot watch the sync folder for changes ("+syncobserve.WatchUnavailableReason(cause)+"). "+
-				"Local changes will be noticed every "+humanunit.Duration(interval, humanunit.Wait)+
-				" instead of at once; watching will be retried. To fix: "+syncobserve.WatchUnavailableFix(cause),
+		message := "Cannot watch the sync folder for changes. Local changes will be noticed every " +
+			humanunit.Duration(interval, humanunit.Wait) + " instead of at once; watching will be retried."
+		if limit, fix := syncobserve.WatchLimit(watchErr); fix != "" {
+			message += " The reason: " + limit + ". To fix: " + fix
+		}
+		if message != warned {
+			warned = message
+			rt.deps.logger.Warn(message,
 				slog.Duration("scan_interval", interval),
 				slog.Duration("retry_after", retryDelay),
 				slog.Any("error", watchErr),
@@ -385,12 +387,12 @@ func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syn
 			)
 		}
 
-		retryDue := rt.runPeriodicFullScan(ctx, localObs, tree, interval, retryDelay)
+		scanErr := rt.runPeriodicFullScan(ctx, localObs, tree, interval, retryDelay)
 		rt.deps.emit(syncdomain.EngineDebugEvent{
 			Type: engineDebugEventObserverFallbackStopped, Observer: engineDebugObserverLocal,
 		})
-		if !retryDue {
-			return nil // clean exit after context cancel
+		if scanErr != nil {
+			return observerExitError(observerNameLocal, scanErr)
 		}
 
 		retryDelay = min(2*retryDelay, syncobserve.LocalWatchRetryMaxDelay)
@@ -495,12 +497,13 @@ func (rt *observation) emitSocketIOLifecycleEvent(event syncobserve.SocketIOLife
 
 // runPeriodicFullScan runs full filesystem scans while watching is
 // unavailable: one at once (it also covers whatever the stopped watcher had
-// pending), then every interval. It returns true when retryAfter has passed
-// and the caller should try to watch again, false when the context ended.
+// pending), then every interval. It returns nil when retryAfter has passed and
+// the caller should try to watch again, and else why the scans ended: the sync
+// folder is gone, or the context ended.
 func (rt *observation) runPeriodicFullScan(
 	ctx context.Context, obs *syncobserve.LocalObserver, tree *synctree.Root,
 	interval time.Duration, retryAfter time.Duration,
-) bool {
+) error {
 	ticker := rt.deps.clock.NewTicker(interval)
 	defer syncdomain.StopTicker(ticker)
 
@@ -520,8 +523,8 @@ func (rt *observation) runPeriodicFullScan(
 
 	// scanFailing keeps a persistent scan failure to one Warn per streak.
 	scanFailing := false
-	if !rt.runFallbackScan(ctx, obs, tree, &scanFailing) {
-		return false
+	if err := rt.runFallbackScan(ctx, obs, tree, &scanFailing); err != nil {
+		return err
 	}
 	for {
 		select {
@@ -530,30 +533,31 @@ func (rt *observation) runPeriodicFullScan(
 			// when multiple drives fire periodic scans simultaneously.
 			if jitter := interval / periodicScanJitterDivisor; jitter > 0 {
 				if err := rt.deps.clock.Sleep(ctx, rt.deps.clock.Jitter(jitter)); err != nil {
-					return false
+					return fmt.Errorf("waiting to scan: %w", err)
 				}
 			}
-			if !rt.runFallbackScan(ctx, obs, tree, &scanFailing) {
-				return false
+			if err := rt.runFallbackScan(ctx, obs, tree, &scanFailing); err != nil {
+				return err
 			}
 		case <-retryCh:
-			return true
+			return nil
 		case <-ctx.Done():
-			return false
+			return fmt.Errorf("waiting to scan: %w", ctx.Err())
 		}
 	}
 }
 
 // runFallbackScan runs one full scan and hands it to the runtime. It stands in
 // for both the watcher and the safety scan, so it goes exactly as a safety scan
-// does. It returns false when the context ended.
+// does. It returns the error of a scan that ends the scans: the sync folder is
+// gone, or the context ended.
 func (rt *observation) runFallbackScan(
 	ctx context.Context, obs *syncobserve.LocalObserver, tree *synctree.Root, scanFailing *bool,
-) bool {
+) error {
 	result, err := obs.FullScan(ctx, tree)
 	if err != nil {
-		if ctx.Err() != nil {
-			return false
+		if ctx.Err() != nil || errors.Is(err, syncdomain.ErrSyncRootGone) {
+			return fmt.Errorf("scanning instead of watching: %w", err)
 		}
 
 		level := slog.LevelDebug
@@ -566,7 +570,7 @@ func (rt *observation) runFallbackScan(
 		)
 		obs.MarkChanged()
 
-		return true
+		return nil
 	}
 	*scanFailing = false
 
@@ -575,7 +579,7 @@ func (rt *observation) runFallbackScan(
 		Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
 	})
 
-	return true
+	return nil
 }
 
 // resolveDebounce returns the configured debounce or the default.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Live incident, 2026-11-01: a run whose steady-state replan took
@@ -211,42 +213,66 @@ func TestLoop_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	require.NoError(t, os.WriteFile(leftover, []byte("half-removed\n"), 0o600))
 	scanFailing := false
 
-	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
+	require.NoError(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
 	applyScan(t, rt, sentScan(t, scans))
 	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 
 	require.NoError(t, os.Remove(leftover))
-	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
+	require.NoError(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
 	applyScan(t, rt, sentScan(t, scans))
 	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store), "the scan that no longer finds it clears it")
 }
 
+// A scan that could not look at the sync folder says nothing about it: the scans go
+// on, and the next one finds what is there. What it did not see is for the next plan
+// to find.
+//
 // Validates: R-2.8.8, R-2.8.22
 //
-// What a fallback scan that fails did not see is for the next plan to find.
-//
 //stress:repeat
-func TestLoop_AFallbackScanThatFailsMarksAChange(t *testing.T) {
+func TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain(t *testing.T) {
 	t.Parallel()
 
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	rt := testEngineFlow(t, eng)
-	marks := 0
-	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:  syncfixture.EmptySyncedState(),
-		Logger:  eng.logger,
-		Changed: func() { marks++ },
-	})
-	root := filepath.Join(t.TempDir(), "sync")
-	require.NoError(t, os.Mkdir(root, 0o700))
-	tree := syncfixture.MustOpenSyncTree(t, root)
-	require.NoError(t, os.Remove(root))
-	scanFailing := false
+	for name, blind := range map[string]func(t *testing.T, tree *synctree.Root) *synctree.Root{
+		"unreadable": func(t *testing.T, tree *synctree.Root) *synctree.Root {
+			t.Helper()
+			require.NoError(t, os.Chmod(tree.Path(), 0))
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(tree.Path(), 0o700)) }) //nolint:gosec // the test's own folder
 
-	require.True(t, rt.runFallbackScan(t.Context(), obs, tree, &scanFailing))
+			return tree
+		},
+		"out of open files": func(_ *testing.T, tree *synctree.Root) *synctree.Root {
+			return tree.WithUnreadableRootMarkForTest(syscall.EMFILE)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.True(t, scanFailing)
-	assert.Equal(t, 1, marks)
+			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+			setupWatchEngine(t, eng)
+			rt := testEngineFlow(t, eng)
+			marks, scans := 0, make(chan *syncobserve.ScanResult, 1)
+			obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
+				Synced:       syncfixture.EmptySyncedState(),
+				Logger:       eng.logger,
+				CheckWorkers: 1,
+				Changed:      func() { marks++ },
+				Scans:        scans,
+			})
+			tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+			scanFailing := false
+
+			require.NoError(t, rt.runFallbackScan(t.Context(), obs, blind(t, tree), &scanFailing))
+			assert.True(t, scanFailing)
+			assert.Equal(t, 1, marks)
+			assert.Empty(t, scans)
+
+			require.NoError(t, os.Chmod(syncRoot, 0o700)) //nolint:gosec // the test's own folder
+			require.NoError(t, rt.runFallbackScan(t.Context(), obs, tree, &scanFailing))
+			assert.False(t, scanFailing)
+			sentScan(t, scans)
+		})
+	}
 }
 
 // Validates: R-2.8.8, R-2.8.22

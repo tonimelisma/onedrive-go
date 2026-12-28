@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,6 +32,7 @@ func TestFullScan_ASyncFolderThatCannotBeReadStopsTheScan(t *testing.T) {
 
 	err := obs.walkFolder(t.Context(), scan, &walkedFolder{fsPath: syncRoot, dbRelPath: ".", tree: tree})
 	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable, "an unreadable sync folder stops the scan")
+	require.NotErrorIs(t, err, syncdomain.ErrSyncRootGone)
 	assert.Empty(t, scan.skipped, "no read boundary at \".\" that would match no path")
 }
 
@@ -55,6 +57,7 @@ func TestCheckSyncRoot(t *testing.T) {
 	} {
 		err := CheckSyncRoot(path)
 		require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+		assert.Equal(t, path != loop, errors.Is(err, syncdomain.ErrSyncRootGone), path)
 		assert.ErrorContains(t, err, says)
 	}
 }

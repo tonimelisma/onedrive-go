@@ -81,10 +81,7 @@ func TestWatch_EMFILEAtTheStartReturnsWatchUnavailable(t *testing.T) {
 	})
 	err := watchUntilUnavailable(t, obs, watcher, syncfixture.MustOpenSyncTree(t, root))
 
-	require.ErrorIs(t, err, errLocalWatchUnavailable)
-	cause, ok := WatchUnavailableCauseOf(err)
-	require.True(t, ok)
-	assert.Equal(t, watchCauseFileLimit, cause)
+	require.ErrorIs(t, err, syscall.EMFILE)
 }
 
 // Validates: R-2.8.22
@@ -126,10 +123,7 @@ func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 	// keeping the watcher starves transfers and SQLite, so watching stops and
 	// the runtime falls back to periodic scans.
 	err := synctest.ReceiveWithin(t, done, "the watch to stop at the descriptor limit")
-	require.ErrorIs(t, err, errLocalWatchUnavailable)
-	cause, ok := WatchUnavailableCauseOf(err)
-	require.True(t, ok)
-	assert.Equal(t, watchCauseFileLimit, cause)
+	require.ErrorIs(t, err, syscall.EMFILE)
 }
 
 // ---------------------------------------------------------------------------
@@ -277,7 +271,7 @@ func TestFullScan_AsksForNoWatchOnceWatchingEnds(t *testing.T) {
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, root))
 
-	require.ErrorIs(t, err, errLocalWatchUnavailable, "the scan ends: the runtime falls back to one without watches")
+	require.ErrorIs(t, err, syscall.EMFILE, "the scan ends: the runtime falls back to one without watches")
 	assert.Empty(t, result.Rows)
 	assert.Equal(t, []string{root}, obs.watchedDirs.paths())
 }
@@ -666,7 +660,7 @@ func TestWatch_ALimitInADeferredFirstScanEndsTheWatching(t *testing.T) {
 	require.Empty(t, obs.watchedDirs.paths(), "the scan waits for room")
 	<-scans
 
-	assert.ErrorIs(t, watchTree(t, obs, watcher, tree), errLocalWatchUnavailable)
+	assert.ErrorIs(t, watchTree(t, obs, watcher, tree), syscall.ENOSPC)
 }
 
 // Validates: R-2.8.22
@@ -689,7 +683,7 @@ func TestWatch_ALimitInTheFirstScanOfALaterWatchEndsTheWatching(t *testing.T) {
 
 	err := obs.Watch(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 
-	assert.ErrorIs(t, err, errLocalWatchUnavailable)
+	assert.ErrorIs(t, err, syscall.ENOSPC)
 }
 
 // Validates: R-2.8.13

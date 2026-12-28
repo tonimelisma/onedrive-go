@@ -3,6 +3,7 @@ package syncdomain
 import (
 	"context"
 	"errors"
+	"fmt"
 )
 
 // Sentinel texts are user words without a package prefix: the sync console
@@ -125,6 +126,11 @@ var ErrRemoteObservationIncomplete = errors.New("OneDrive change list was incomp
 // root is missing or inaccessible. Runtimes treat this as mount lifecycle, not
 // a request to delete remote content below that root.
 var ErrMountRootUnavailable = errors.New("sync folder unavailable")
+
+// ErrSyncRootGone is the ErrMountRootUnavailable of a look that saw what is at the
+// sync path: no folder, or another one. It alone ends a run that goes on. A look
+// that failed says nothing about the folder, and the next one can succeed.
+var ErrSyncRootGone = fmt.Errorf("%w", ErrMountRootUnavailable)
 
 // ---------------------------------------------------------------------------
 // Store errors

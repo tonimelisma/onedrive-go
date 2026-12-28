@@ -81,11 +81,13 @@ func checkInotifyCapacity(estimatedDirs int, logger *slog.Logger) {
 	}
 }
 
-// watchCreateEMFILECause: on Linux, EMFILE from inotify_init1 usually means
-// fs.inotify.max_user_instances is exhausted (other inotify users such as
-// editors and IDEs share it); the per-process open-file limit is the other
-// possibility, and the warning names both.
-const watchCreateEMFILECause = watchCauseInstanceLimit
+// On Linux only the making of a watcher runs out of files (inotify_init1), usually
+// because fs.inotify.max_user_instances is exhausted (other inotify users such as
+// editors and IDEs share it); the open-file limit is the other possibility.
+const (
+	outOfFilesLimit = "the system inotify instance limit or the open-file limit is reached"
+	outOfFilesFix   = "sudo sysctl -w fs.inotify.max_user_instances=1024, or " + openFilesFix
+)
 
 // watchDescriptorBudget is zero on Linux: an inotify watch is a kernel watch
 // descriptor counted against max_user_watches, not an open file.

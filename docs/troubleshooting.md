@@ -194,7 +194,7 @@ files are recognized; differing ones become conflict copies).
 
 Watch mode uses inotify, which has a per-user limit on watched folders. When a
 tree comes close to it, onedrive-go warns. If the limit is already reached
-when watching starts (or the inotify instance or open-file limit is), watch
+when watching starts, or watching is not possible for another reason, watch
 mode keeps syncing by scanning the whole folder every 5 minutes instead, warns
 once with the setting to raise, and tries to watch again after 10 minutes,
 doubling up to an hour. If the limit is reached for a new folder later, that
