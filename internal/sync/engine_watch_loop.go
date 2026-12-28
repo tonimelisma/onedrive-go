@@ -231,14 +231,14 @@ func (rt *engineFlow) runLiveStep(
 	default:
 	}
 
-	dispatchCh, next, admitAt := rt.dispatchChannelForOutbox()
-	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() && admitAt.IsZero() {
-		// Every queued action is held back by the slow start, yet nothing
+	dispatchCh, next := rt.dispatchChannelForOutbox()
+	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() {
+		// Every queued action is held back by its drive's pace, yet nothing
 		// is in flight to finish and make room: the in-flight accounting is
 		// broken. Said loudly rather than waited on forever.
 		return false, fmt.Errorf("sync: dispatch stalled: %d queued actions, none admissible, nothing in flight", len(rt.outbox))
 	}
-	if did, err := rt.doOrWait(ctx, admitAt); did || err != nil {
+	if did, err := rt.doOrWait(ctx); did || err != nil {
 		return false, err
 	}
 	phase := rt.phase()
@@ -379,29 +379,28 @@ func observerExitError(observerName string, err error) error {
 // dispatchChannelForOutbox returns the channel to hand the next outbox entry
 // to a worker on and that entry's index, or a nil channel and -1 when nothing
 // may be dispatched now: an empty outbox, a draining or replanning runtime,
-// every entry's target full under the slow start (R-6.8.25; a completion
-// wakes the loop), or every due entry parked on its admission instant
-// (R-6.8.24), the soonest of which is the time returned.
-func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int, time.Time) {
+// or no entry whose drive's pace has room (R-6.8.25; a completion wakes the
+// loop).
+func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int) {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
-		return nil, -1, time.Time{}
+		return nil, -1
 	}
 
 	if rt.isDraining() {
 		rt.mustAssertDispatchAdmissionSealed(outbox, "dispatch channel for outbox")
-		return nil, -1, time.Time{}
+		return nil, -1
 	}
 	if rt.hasPendingReplan() {
-		return nil, -1, time.Time{}
+		return nil, -1
 	}
 
-	next, admitAt := rt.nextDispatchable(outbox, rt.deps.now())
+	next := rt.nextDispatchable(outbox)
 	if next < 0 {
-		return nil, -1, admitAt
+		return nil, -1
 	}
 
-	return rt.dispatchCh, next, time.Time{}
+	return rt.dispatchCh, next
 }
 
 func (rt *engineFlow) handleCompletion(

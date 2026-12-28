@@ -491,7 +491,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionWaitsForItsRet
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Empty(t, waitingForTest(t, eng))
-	assert.Equal(t, retryRows[0].Due(), rt.nextWait(time.Time{}).at, "the run waits for the retry of a file-level permission failure")
+	assert.Equal(t, retryRows[0].Due(), rt.nextWait().at, "the run waits for the retry of a file-level permission failure")
 }
 
 // Validates: R-2.10.5, R-2.10.33, R-2.14.1
@@ -527,7 +527,7 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionWaitsForTheSco
 
 	require.NoError(t, err)
 	requireNextDueIsTheTrialForTest(t, flow, syncdomain.SKPermRemoteWrite(""))
-	assert.NotZero(t, flow.nextWait(time.Time{}).at, "the scope's trial is waited for")
+	assert.NotZero(t, flow.nextWait().at, "the scope's trial is waited for")
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
@@ -656,7 +656,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
-	assert.NotZero(t, rt.nextWait(time.Time{}).at, "the retry is waited for")
+	assert.NotZero(t, rt.nextWait().at, "the retry is waited for")
 
 	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
@@ -722,7 +722,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		"trial retry fallback should activate the newly classified blocked scope")
 	assert.False(t, rt.sched.HasScope(trialScopeKey),
 		"the old trial scope should be discarded once its blocked work is reclassified")
-	assert.NotZero(t, rt.nextWait(time.Time{}).at, "the new scope's trial is waited for")
+	assert.NotZero(t, rt.nextWait().at, "the new scope's trial is waited for")
 
 	assert.Equal(t, map[string]syncdomain.ScopeKey{"file.txt": throttleScopeKey}, waitingForTest(t, eng))
 }

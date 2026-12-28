@@ -34,7 +34,6 @@ const (
 // (zero for none). Holding a task again replaces the earlier hold.
 func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncdomain.ScopeKey, nextRetry time.Time) {
 	s.Finished(work)
-	work.AdmitAt = time.Time{}
 	key := work.Step.Task()
 	s.Release(key)
 	s.nextHeldOrder++

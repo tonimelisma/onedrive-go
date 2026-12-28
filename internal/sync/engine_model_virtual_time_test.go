@@ -204,8 +204,8 @@ func allGoroutines() string {
 
 // Validates: R-6.10.33
 //
-// A chaos seed waits out its storm's Retry-After answers, backoffs and
-// admission instants in virtual time: the run waits longer on its clock than
+// A chaos seed waits out its storm's Retry-After answers and backoffs
+// in virtual time: the run waits longer on its clock than
 // it takes on the wall clock. Before the bubble every wait ran for real (71 s
 // for seed 1 and 119 s for seed 2 on a 4-core host), so the run took at
 // least as long as it waited.
