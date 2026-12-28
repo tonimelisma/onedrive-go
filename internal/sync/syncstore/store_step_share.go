@@ -44,11 +44,17 @@ const (
 // errCrashed marks what a crash point returned: nothing is tried again after it.
 var errCrashed = errors.New("syncstore: stopped at a crash point")
 
+// errNotBegun marks why a transaction could not begin though nobody stopped it: the
+// store is held or broken, and that is so for whoever else wants to write now.
+var errNotBegun = errors.New("syncstore: the store cannot be written to")
+
 // shareTx writes w in one transaction with whatever else is waiting, and
 // returns when that is on the disk. Writes that fail together are tried again
-// one by one, so that each fails for its own reason alone.
+// one by one, so that each fails for its own reason alone. When no transaction can
+// begin, that is the reason of all, those that came meanwhile included: each would
+// wait as long for nothing.
 func (s *SyncStore) shareTx(w *stepWrite) error {
-	w.turn = make(chan stepTurn, 1)
+	w.turn, w.err = make(chan stepTurn, 1), errNotWritten
 	if !s.stepWrites.lead(w) {
 		select {
 		case turn := <-w.turn:
@@ -64,17 +70,25 @@ func (s *SyncStore) shareTx(w *stepWrite) error {
 			}
 		}
 	}
-	batch := s.stepWrites.take(w)
-	defer s.stepWrites.handOver(batch)
+	batch := append([]*stepWrite{w}, s.stepWrites.take()...)
+	defer func() { s.stepWrites.handOver(batch) }()
 	err := s.writeTogether(w.ctx, batch)
 	for _, one := range batch {
 		one.err = err
 	}
-	if err == nil || len(batch) == 1 || errors.Is(err, errCrashed) {
-		return w.err
+	if err != nil && len(batch) > 1 && !errors.Is(err, errCrashed) {
+		for _, one := range batch {
+			if !errors.Is(err, errNotBegun) {
+				err = s.writeTogether(one.ctx, []*stepWrite{one})
+			}
+			one.err = err
+		}
 	}
-	for _, one := range batch {
-		one.err = s.writeTogether(one.ctx, []*stepWrite{one})
+	if errors.Is(err, errNotBegun) {
+		for _, late := range s.stepWrites.take() {
+			late.err = err
+			batch = append(batch, late)
+		}
 	}
 
 	return w.err
@@ -109,17 +123,14 @@ func (q *stepWrites) withdraw(w *stepWrite) bool {
 	return false
 }
 
-// take is what the caller writes: its own and all that wait.
-func (q *stepWrites) take(own *stepWrite) []*stepWrite {
+// take takes over all that wait.
+func (q *stepWrites) take() []*stepWrite {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	batch := append([]*stepWrite{own}, q.waiting...)
+	taken := q.waiting
 	q.waiting = nil
-	for _, w := range batch {
-		w.err = errNotWritten
-	}
 
-	return batch
+	return taken
 }
 
 var errNotWritten = errors.New("syncstore: the step was not written")
@@ -145,6 +156,10 @@ func (q *stepWrites) handOver(batch []*stepWrite) {
 func (s *SyncStore) writeTogether(ctx context.Context, batch []*stepWrite) (err error) {
 	perf, err := beginPerfTx(ctx, s.db)
 	if err != nil {
+		if ctx.Err() == nil {
+			err = fmt.Errorf("%w: %w", errNotBegun, err)
+		}
+
 		return fmt.Errorf("syncstore: beginning to write steps: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, perf, "syncstore: rollback steps") }()

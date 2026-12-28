@@ -378,7 +378,9 @@ written together by the first of them (`shareTx`, `store_step_share.go`): one
 commit, and one `fsync`, for all, and none returns before that commit, so a
 step still runs only once its note is durable. When the shared transaction
 fails, each is written again alone, so that only the one at fault fails
-(`TestShareTx_WritesWhatWaitsTogetherAndFailsOneByOne`). The statements of
+(`TestShareTx_WritesWhatWaitsTogetherAndFailsOneByOne`). When none can begin,
+because another process holds the store, one wait is over for all, and for those
+that came meanwhile (`TestShareTx_StepsWaitForAnotherConnectionOnce`). The statements of
 these writes stay prepared.
 
 A step records the local filesystem identity it observed, for folders as well
@@ -856,7 +858,12 @@ fragment. Interpolated unescaped, a data folder named `data?v=1#part` opened
 a database file `data` beside the folder, and the pragma after the `?` was
 lost. The URI carries the pragmas every pooled connection applies: WAL,
 `synchronous(FULL)`, `fullfsync(ON)`, foreign keys, a busy timeout of `storeBusyTimeout`
-(5 s) and a journal size limit of `storeJournalSizeLimitBytes` (64 MiB).
+(5 s), which the end of a caller's context cuts short, and a journal size limit of `storeJournalSizeLimitBytes` (64 MiB).
+`_txlock=immediate` has every transaction take the write lock as it begins: SQLite
+does not wait where a transaction that began with a read goes on to write
+(`TestStore_AWriteWaitsForAnotherConnection`, `TestStore_AStopEndsTheWaitOfAWrite`).
+`ReadLook` writes nothing but temporary tables and begins as a reader
+(`beginPerfReadTx`), so it waits for no writer.
 A test's store, opened through the test helpers (`syncstoretest.TestStoreHooks`,
 the engine tests' `newTestEngineInputs`),
 sets `Hooks.SkipFsync` and opens with `synchronous(OFF)`: it is thrown away
