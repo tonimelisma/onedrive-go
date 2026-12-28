@@ -1,14 +1,15 @@
 package syncobserve
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -30,7 +31,7 @@ type fullScan struct {
 	byPath map[string]int32
 	paths  []scannedPath
 	rows   []syncdomain.LocalStateRow
-	// present counts the paths found present, those set aside too.
+	// present counts the paths found present, those set aside or left since too.
 	present int
 	// changed holds the rows that are new or differ from the synced state; jobs
 	// the files still to be hashed; skipped what the engine records as
@@ -50,6 +51,12 @@ type fullScan struct {
 	// synced items that it did not enter (findMissing).
 	missing []syncdomain.SyncedEntry
 	unread  []string
+	// displaced are the synced items at whose paths the walk met something else.
+	displaced []syncdomain.SyncedEntry
+	// spelled are the paths on disk that are not the stored path below the root.
+	spelled map[string]string
+	// unsure is ScanResult.Unsure.
+	unsure map[string]bool
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
 	// of folder twins' subtrees, whose hash jobs the walk queued before the
 	// synced item's own entry claimed the row.
@@ -58,8 +65,8 @@ type fullScan struct {
 
 	// entries counts what the folders read so far hold (countWatchedEntries).
 	entries int
-	// folders are the folders read so far, for raced and ScanResult.Folders.
-	folders []readFolder
+	// folders is ScanResult.Folders, so far.
+	folders []string
 	// dirDevices maps a scanned folder's relative path ("" for the root) to
 	// its device, so a child folder on a different device is a mount point.
 	dirDevices map[string]uint64
@@ -88,6 +95,7 @@ func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
 		names:           ScanNames{},
 		droppedHashJobs: map[string]struct{}{},
 		dirDevices:      map[string]uint64{"": rootDevice},
+		spelled:         map[string]string{},
 	}
 }
 
@@ -103,6 +111,10 @@ type scannedPath struct {
 	hasRow bool
 	// present reports that the path was found, set aside or not.
 	present bool
+	// moved reports that what was found at the path is not what was synced there.
+	moved bool
+	// tree is what the row of the path was read through (walkedFolder.tree).
+	tree *synctree.Root
 	// entered reports that the walk read what is in the folder there, or tried to.
 	entered bool
 }
@@ -262,46 +274,6 @@ type deviceInode struct {
 	inode  uint64
 }
 
-// readFolder is a folder on disk as it was before the scan read it.
-type readFolder struct {
-	path     string
-	modified time.Time
-}
-
-// noteRoot notes the sync folder as the first folder the scan reads.
-func (s *fullScan) noteRoot(tree *synctree.Root) error {
-	info, err := tree.Lstat(".")
-	if err != nil {
-		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
-	}
-	s.folders = append(s.folders, readFolder{path: tree.Path(), modified: info.ModTime()})
-
-	return nil
-}
-
-// folderPaths are the paths of the folders that were read, a folder before those in it.
-func (s *fullScan) folderPaths() []string {
-	paths := make([]string, len(s.folders))
-	for i := range s.folders {
-		paths[i] = s.folders[i].path
-	}
-
-	return paths
-}
-
-// raced reports whether a folder that was read has changed or gone since.
-func (s *fullScan) raced(tree *synctree.Root) bool {
-	return slices.ContainsFunc(s.folders, func(folder readFolder) bool {
-		rel, err := filepath.Rel(tree.Path(), folder.path)
-		if err != nil {
-			return true
-		}
-		info, err := tree.Stat(rel) // a folder may be a link that is followed
-
-		return err != nil || !info.ModTime().Equal(folder.modified)
-	})
-}
-
 // noteUnmet keeps those of the synced items in a folder that the walk has not met, and the
 // folders among them that it did not enter: what is in these is still to be asked for.
 func (s *fullScan) noteUnmet(synced []syncdomain.SyncedEntry) {
@@ -344,70 +316,116 @@ func (o *LocalObserver) findMissing(ctx context.Context, scan *fullScan) error {
 	return nil
 }
 
-// keepWhatMayHaveMoved gives the synced items that the scan before found and
-// this one lacks the row of the last sync, and returns how many. They may have
-// moved into a folder that had been read by then. An item found elsewhere has moved, and
-// what is in a folder that is not there is not either.
-func (o *LocalObserver) keepWhatMayHaveMoved(ctx context.Context, s, before *fullScan) (kept int, err error) {
-	mayHaveMoved := func(entry *syncdomain.SyncedEntry) bool { return before.isPresent(entry.Path) }
-	if !slices.ContainsFunc(s.missing, func(entry syncdomain.SyncedEntry) bool { return mayHaveMoved(&entry) }) {
-		return 0, nil
-	}
-	found := map[deviceInode][]*syncdomain.LocalStateRow{}
-	for i := range s.rows {
-		if is, known := s.rows[i].FileIdentity(); known {
-			at := deviceInode{device: is.Device, inode: is.Inode}
-			found[at] = append(found[at], &s.rows[i])
-		}
-	}
-	for i := range s.missing {
-		entry := &s.missing[i]
-		if !mayHaveMoved(entry) {
-			continue
-		}
-		if up := path.Dir(entry.Path); up != "." && !s.isPresent(up) {
-			continue
-		}
-		was, _ := entry.FileIdentity()
-		moved, err := o.isElsewhere(ctx, entry, found[deviceInode{device: was.Device, inode: was.Inode}])
-		if err != nil {
-			return kept, err
-		}
-		if moved {
-			continue
-		}
-		row := syncedLocalStateRow(entry)
-		s.setRow(&row)
-		s.markPresent(entry.Path)
-		kept++
-	}
-	s.missing = slices.DeleteFunc(s.missing, func(entry syncdomain.SyncedEntry) bool { return s.isPresent(entry.Path) })
-
-	return kept, nil
+// numberOf is the number of an item, without its birth time (deviceInode).
+func numberOf(is synctree.FileIdentity) deviceInode {
+	return deviceInode{device: is.Device, inode: is.Inode}
 }
 
-// isElsewhere reports whether one of the rows found with the number of a synced item is
-// that item. The other name of a hard link, or a followed link to a folder, that is where
-// it was synced is not: it says nothing of where the item went.
-func (o *LocalObserver) isElsewhere(ctx context.Context, entry *syncdomain.SyncedEntry, found []*syncdomain.LocalStateRow) (bool, error) {
-	was, known := entry.FileIdentity()
-	if !known || len(found) == 0 {
-		return false, nil
+// dropLeft takes the row from each item that moved and is not where the walk met it any more,
+// and from all that is in it: it is where the walk met it later, or nobody knows. What is in
+// two places, as a hard link or the folder behind a followed link is, stays in both.
+func (s *fullScan) dropLeft() {
+	met := s.metMoved()
+	left := map[string]bool{}
+	for i := range s.rows { // a folder comes before what is in it
+		at := s.rows[i].Path
+		in, _ := path.Split(at)
+		in = strings.TrimSuffix(in, "/")
+		if !left[in] && s.isStillThere(i, met) {
+			continue
+		}
+		if !left[in] { // what is synced there was asked for before it left
+			s.paths[s.at(in)].entered = false
+			s.unread = append(s.unread, in)
+		}
+		left[at] = true
+		s.paths[i] = scannedPath{moved: s.paths[i].moved}
 	}
-	named, err := o.synced.SyncedWithInode(ctx, was.Inode)
+	s.jobs = slices.DeleteFunc(s.jobs, func(job hashJob) bool { return left[job.row.Path] })
+	s.changed = slices.DeleteFunc(s.changed, func(row syncdomain.LocalStateRow) bool { return left[row.Path] })
+}
+
+// metMoved is at how many paths the walk met each item that it met where it was not synced.
+func (s *fullScan) metMoved() map[synctree.FileIdentity]int {
+	met := map[synctree.FileIdentity]int{}
+	for _, moved := range []bool{true, false} {
+		for i := range s.rows {
+			if is, _ := s.rows[i].FileIdentity(); s.paths[i].moved == moved && (moved || met[is] > 0) {
+				met[is]++
+			}
+		}
+	}
+
+	return met
+}
+
+// isStillThere reports whether row i is of an item that did not move, or that is where the walk
+// met it. It looks as the walk did. Something else at the path of an item that was met nowhere
+// else is that item: an app saves files by a rename, and a disk can number its folders anew at
+// every look.
+func (s *fullScan) isStillThere(i int, met map[synctree.FileIdentity]int) bool {
+	was, _ := s.rows[i].FileIdentity()
+	tree, at := s.paths[i].tree, s.rows[i].Path
+	if tree == nil || met[was] == 0 {
+		return true
+	}
+	rel, err := tree.Rel(cmp.Or(s.spelled[at], filepath.Join(s.root, at)))
 	if err != nil {
-		return false, fmt.Errorf("find the other names of an item: %w", err)
+		return true
 	}
+	info, err := tree.Lstat(rel)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	is, _ := synctree.IdentityFromFileInfo(info)
 
-	return slices.ContainsFunc(found, func(row *syncdomain.LocalStateRow) bool {
-		is, _ := row.FileIdentity()
+	return met[was] == 1 || synctree.SameIdentity(is, was)
+}
 
-		return synctree.SameIdentity(is, was) && !slices.ContainsFunc(named, func(other syncdomain.SyncedEntry) bool {
-			had, _ := other.FileIdentity()
+// noteUnsure notes which of the items that this walk found nowhere it or the one before met,
+// and what is in them. Another name of a file, a hard link that is where it was synced, says
+// nothing of the name that is missing.
+func (s *fullScan) noteUnsure(before *fullScan) {
+	met, placed := map[deviceInode]synctree.FileIdentity{}, map[deviceInode]synctree.FileIdentity{}
+	for _, walk := range []*fullScan{before, s} {
+		for i := range walk.rows { // the rows taken from an item too
+			if !walk.paths[i].moved {
+				continue
+			}
+			is, _ := walk.rows[i].FileIdentity()
+			met[numberOf(is)] = is
+			if walk == s && s.paths[i].hasRow {
+				placed[numberOf(is)] = is
+			}
+		}
+	}
+	s.unsure = map[string]bool{}
+	unsure := map[string]bool{} // by path
+	lost := slices.Concat(s.missing, s.displaced)
+	slices.SortFunc(lost, func(a, b syncdomain.SyncedEntry) int { return strings.Compare(a.Path, b.Path) })
+	for i := range lost { // a folder comes before what is in it
+		at := &lost[i]
+		was, _ := at.FileIdentity()
+		isIn := func(items map[deviceInode]synctree.FileIdentity) bool {
+			is, found := items[numberOf(was)]
+			return found && synctree.SameIdentity(is, was)
+		}
+		if !isIn(placed) && (isIn(met) || before.metAtItsPath(at) || unsure[path.Dir(at.Path)]) {
+			unsure[at.Path], s.unsure[at.ItemID] = true, true
+		}
+	}
+}
 
-			return other.Path == row.Path && synctree.SameIdentity(had, is)
-		})
-	}), nil
+// metAtItsPath reports whether the walk met a synced item where it was synced.
+func (s *fullScan) metAtItsPath(entry *syncdomain.SyncedEntry) bool {
+	i, came := s.byPath[entry.Path]
+	if !came {
+		return false
+	}
+	was, _ := entry.FileIdentity()
+	is, _ := s.rows[i].FileIdentity()
+
+	return synctree.SameIdentity(is, was)
 }
 
 // observedRow is the local row of an entry as info describes it, without a
