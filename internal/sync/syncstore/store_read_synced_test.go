@@ -206,6 +206,87 @@ func seedRandomItems(t *testing.T, s *SyncStore, random *rand.Rand, allPlaced bo
 	return paths, numbers
 }
 
+// Validates: R-2.8.10
+//
+// Of two items that were synced at one path the one that is here stands there, and one that
+// is gone, or has another name here, does not.
+func TestStandsAt_IsTheItemThatIsThere(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ old, want string }{
+		"alone":                 {want: "new"},
+		"after a deleted one":   {old: `UPDATE items SET l_presence = 2`, want: "new"},
+		"a deleted one":         {old: `UPDATE items SET l_presence = 2`},
+		"a renamed one":         {old: `UPDATE items SET l_name = 'b'`},
+		"one in another folder": {old: `UPDATE items SET l_parent = 9`},
+		"one set aside":         {old: `UPDATE items SET l_aside = '.swap-1-a'`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			insert := func(id string) {
+				_, err := s.db.ExecContext(t.Context(), `INSERT INTO items (item_type, agreed, agreed_name, l_presence, l_name, r_presence, r_id)
+					VALUES ('folder', 1, 'a', 1, 'a', 1, ?)`, id)
+				require.NoError(t, err)
+			}
+			if tc.old != "" {
+				insert("old")
+				_, err := s.db.ExecContext(t.Context(), tc.old)
+				require.NoError(t, err)
+			}
+			if tc.want != "" {
+				insert(tc.want)
+			}
+
+			is, err := s.StandsAt(t.Context(), "a")
+
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.Nil(t, is)
+			} else {
+				require.NotNil(t, is)
+				assert.Equal(t, tc.want, is.ItemID)
+			}
+		})
+	}
+}
+
+// Validates: R-2.8.10
+//
+// A file has nothing below it, so it stands at every path below its own, and what was synced in a
+// folder that is gone, or has another name here, stands nowhere.
+func TestStandsAt_GoesDownThroughWhatStands(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ top, want, wantPath string }{
+		"a folder above":         {want: "f", wantPath: "a/b/c"},
+		"a file above":           {top: `UPDATE items SET item_type = 'file' WHERE key = 2`, want: "b", wantPath: "a/b"},
+		"a file at the top":      {top: `UPDATE items SET item_type = 'file' WHERE key = 1`, want: "a", wantPath: "a"},
+		"a deleted folder above": {top: `UPDATE items SET l_presence = 2 WHERE key = 1`},
+		"a renamed folder above": {top: `UPDATE items SET l_name = 'z' WHERE key = 2`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			_, err := s.db.ExecContext(t.Context(), `INSERT INTO items
+				(key, item_type, agreed, agreed_parent, agreed_name, l_presence, l_parent, l_name, r_presence, r_id) VALUES
+				(1, 'folder', 1, 0, 'a', 1, 0, 'a', 1, 'a'), (2, 'folder', 1, 1, 'b', 1, 1, 'b', 1, 'b'), (3, 'file', 1, 2, 'c', 1, 2, 'c', 1, 'f')`)
+			require.NoError(t, err)
+			_, err = s.db.ExecContext(t.Context(), tc.top)
+			require.NoError(t, err)
+
+			is, err := s.StandsAt(t.Context(), "a/b/c")
+
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.Nil(t, is)
+			} else {
+				require.NotNil(t, is)
+				assert.Equal(t, tc.want, is.ItemID)
+				assert.Equal(t, tc.wantPath, is.Path)
+			}
+		})
+	}
+}
+
 // Validates: R-6.1.1
 //
 // A scan asks once for each folder, and once for each entry it leaves out, so neither
@@ -223,6 +304,10 @@ func TestSynced_AFolderAndANumberAreFoundByIndex(t *testing.T) {
 	assert.NotContains(t, in, "SCAN items")
 	at := queryPlan(t, s, sqlSyncedAt, `["docs"]`, "a.txt")
 	assert.Contains(t, at, "USING INDEX idx_items_agreed_place (agreed_parent=? AND agreed_name=?)")
+	standing := queryPlan(t, s, sqlStandsAt, `["docs","a.txt"]`)
+	assert.Contains(t, standing, "USING INDEX idx_items_agreed_place (agreed_parent=? AND agreed_name=?)")
+	assert.Contains(t, standing, "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)")
+	assert.NotContains(t, standing, "SCAN i")
 	assert.Contains(t, queryPlan(t, s, sqlSyncedWithInode, 7), "USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlOwnIdentities, "folder", 7), "USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlSyncedByID, "id"), "USING INDEX idx_items_r_id (r_id=?)")
