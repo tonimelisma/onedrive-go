@@ -58,7 +58,7 @@ type fullScan struct {
 
 	// entries counts what the folders read so far hold (countWatchedEntries).
 	entries int
-	// folders are the folders read so far, for raced.
+	// folders are the folders read so far, for raced and ScanResult.Folders.
 	folders []readFolder
 	// dirDevices maps a scanned folder's relative path ("" for the root) to
 	// its device, so a child folder on a different device is a mount point.
@@ -277,6 +277,16 @@ func (s *fullScan) noteRoot(tree *synctree.Root) error {
 	s.folders = append(s.folders, readFolder{path: tree.Path(), modified: info.ModTime()})
 
 	return nil
+}
+
+// folderPaths are the paths of the folders that were read, a folder before those in it.
+func (s *fullScan) folderPaths() []string {
+	paths := make([]string, len(s.folders))
+	for i := range s.folders {
+		paths[i] = s.folders[i].path
+	}
+
+	return paths
 }
 
 // raced reports whether a folder that was read has changed or gone since.

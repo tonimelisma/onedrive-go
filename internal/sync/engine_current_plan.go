@@ -409,6 +409,9 @@ func (flow *engineFlow) scanAndCommitLocal(
 		return syncobserve.ScanResult{}, syncshortcut.SightingOutcome{},
 			localCurrentRefreshFailure(localCurrentRefreshStepSnapshotCommit, err)
 	}
+	if flow.resources.localObs != nil {
+		flow.resources.localObs.WatchRead(localResult.Folders)
+	}
 	flow.deps.logger.Debug("sync folder observed and saved",
 		slog.String("run_id", flow.runID),
 		slog.Int("rows", len(localResult.Rows)),
