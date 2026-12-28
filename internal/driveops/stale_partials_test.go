@@ -72,7 +72,7 @@ func TestCleanStalePartials_NestedDir(t *testing.T) {
 }
 
 // Validates: R-2.4.10, R-6.2.7
-func TestCleanStalePartials_SkipsConfiguredDirs(t *testing.T) {
+func TestCleanStalePartials_LeavesAFolderThatIsNotSynced(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -86,7 +86,7 @@ func TestCleanStalePartials_SkipsConfiguredDirs(t *testing.T) {
 		mustOpenSyncTree(t, dir),
 		testLogger(t),
 		PartialCleanupOptions{
-			SkipDirs: []string{"Shortcuts/Docs"},
+			IsSynced: func(relPath string) bool { return relPath != "Shortcuts/Docs" },
 		},
 	)
 	require.NoError(t, err)
