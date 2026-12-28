@@ -202,7 +202,9 @@ told of again.
 A shared folder that has none looks at its own place alone, after a scan
 (`engine_shortcut_recognize.go`). What stands there becomes its folder when it is empty,
 or when every file in it is the shared folder's by path, size and hash: nothing in it
-can then reach anybody new. Anything else stays, and the shared folder waits, `status`
+can then reach anybody new. What is the shared folder's is its change list from the start,
+taken by the last word on each item, less what is in a folder the list deletes, of which it
+names the folder alone. Anything else stays, and the shared folder waits, `status`
 naming the folder and the first thing in it that is not in the shared folder on OneDrive.
 What the shared folder's own sync would leave out counts for nothing. Folders elsewhere
 are the user's own, whatever is in them. That one rule is for a new shortcut, for a lost

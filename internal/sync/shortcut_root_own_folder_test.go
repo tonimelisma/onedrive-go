@@ -29,12 +29,20 @@ const ownFolderItemID = "own-docs"
 func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 	t.Parallel()
 
+	friends := graph.Item{ID: "f", Name: "friends.txt", Size: int64(len("mine\n")), QuickXorHash: syncfixture.HashContentQuickXor(t, "mine\n")}
+	inBox := friends
+	inBox.ParentID = "box"
+	box := graph.Item{ID: "box", Name: "box", IsFolder: true}
+	deleted := func(item graph.Item) graph.Item {
+		return graph.Item{ID: item.ID, IsFolder: item.IsFolder, IsDeleted: true}
+	}
 	cases := []struct {
 		name      string
-		synced    string // where the drive synced the folder at the path; "" is nowhere
-		online    string // where OneDrive has it now; "" is nowhere
-		file      string // an unsynced file in it
-		neverRan  bool   // this store has not synced the sync folder yet
+		synced    string       // where the drive synced the folder at the path; "" is nowhere
+		online    string       // where OneDrive has it now; "" is nowhere
+		file      string       // an unsynced file in it
+		neverRan  bool         // this store has not synced the sync folder yet
+		list      []graph.Item // the shared folder's change list; nil is friends alone
 		wantState syncshortcut.ShortcutRootState
 		says      string
 	}{
@@ -44,6 +52,18 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 		{name: "an empty folder of the drive moved here", synced: "pics", online: "pics", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForOccupant("docs")},
 		{name: "a folder that never synced", file: "secret.txt", wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForContent("docs", "docs/secret.txt")},
 		{name: "an empty folder", wantState: syncshortcut.ShortcutRootStateActive},
+		{
+			name: "a file that the list deletes later on", file: "friends.txt", list: []graph.Item{friends, deleted(friends)},
+			wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForContent("docs", "docs/friends.txt"),
+		},
+		{
+			name: "a file in a folder that the list deletes later on", file: "friends.txt", list: []graph.Item{box, inBox, deleted(box)},
+			wantState: syncshortcut.ShortcutRootStateWaiting, says: syncshortcut.WaitsForContent("docs", "docs/friends.txt"),
+		},
+		{
+			name: "a file that the list has again after its delete", file: "friends.txt", list: []graph.Item{friends, deleted(friends), friends},
+			wantState: syncshortcut.ShortcutRootStateActive,
+		},
 		{name: "a rebuilt store", file: "friends.txt", neverRan: true, wantState: syncshortcut.ShortcutRootStateActive},
 	}
 	for _, tt := range cases {
@@ -53,9 +73,11 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{
 				GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) { return nil, graph.ErrNotFound },
 				ListChildrenRecursiveFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) {
-					return []graph.Item{{
-						ID: "f", Name: "friends.txt", Size: int64(len("mine\n")), QuickXorHash: syncfixture.HashContentQuickXor(t, "mine\n"),
-					}}, nil
+					if tt.list != nil {
+						return tt.list, nil
+					}
+
+					return []graph.Item{friends}, nil
 				},
 			})
 			dir := filepath.Join(syncRoot, "docs")

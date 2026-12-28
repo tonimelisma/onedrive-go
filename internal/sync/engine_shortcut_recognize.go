@@ -192,21 +192,24 @@ func (p *placement) listTheirs(ctx context.Context, record *syncshortcut.Shortcu
 			return nil, fmt.Errorf("sync: list a shared folder: %w", err)
 		}
 	}
-	byID := make(map[string]*graph.Item, len(items))
+	byID := make(map[string]*graph.Item, len(items)) // by the last word of the list on each
 	for i := range items {
-		if items[i].ID != record.RemoteItemID && !items[i].IsDeleted {
+		if items[i].ID != record.RemoteItemID {
 			byID[items[i].ID] = &items[i]
 		}
 	}
 	theirs := make(map[string]*graph.Item, len(byID))
 	for _, item := range byID {
-		at := namekey.Stored(item.Name)
+		at, gone := namekey.Stored(item.Name), item.IsDeleted
 		above, inList := byID[item.ParentID]
 		for depth := 0; inList && depth < len(byID); depth++ {
 			at = path.Join(namekey.Stored(above.Name), at)
+			gone = gone || above.IsDeleted // the list says it of a folder alone
 			above, inList = byID[above.ParentID]
 		}
-		theirs[at] = item
+		if !gone {
+			theirs[at] = item
+		}
 	}
 
 	return theirs, nil
