@@ -824,7 +824,14 @@ subtree:
   entry only may be the item. That is enough to hold a delete, which then runs once
   the entry is gone or the user deletes the OneDrive copy, and the message says "may".
   A file is never a synced folder, or a folder a file, so there the delete runs
-  (`TestLeftOutEntry_IsASyncedItemOnlyOfItsKind`). A regular file
+  (`TestLeftOutEntry_IsASyncedItemOnlyOfItsKind`). For both kinds of
+  `local_unsyncable_replacement` the scan did look: the item is known not to be at
+  its path, only where it went may be a guess. The look passes that on
+  (`Entry.Elsewhere`), so an item OneDrive has lost too is forgotten, and the
+  condition ends with the next scan
+  (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`). Under every
+  other issue here nothing is concluded until the path can be read
+  (`TestRunOnce_FilesInAnUnreadableFolderAreJudgedOnceItCanBeRead`). A regular file
   with other hard links is not evidence and is skipped, and neither is an entry
   whose synced path still leads to the same file or folder (the skipped name is
   then a followed symlink's second way to it);
