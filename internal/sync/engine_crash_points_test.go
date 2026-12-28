@@ -468,7 +468,7 @@ func TestCrashRecovery_DeleteBoundariesDeleteOnce(t *testing.T) {
 				if point == syncdomain.CrashPointRemoteDeleteDone {
 					assert.Zero(t, recoveredDeletes, "a delete that reached OneDrive is not sent again")
 				}
-				bl, err := recovered.eng.store.Load(t.Context())
+				bl, err := syncfixture.SyncedOf(t.Context(), recovered.eng.store)
 				require.NoError(t, err)
 				for _, p := range []string{crashDeletedRemotelyPath, crashDeletedLocallyPath} {
 					_, found := bl.GetByPath(p)

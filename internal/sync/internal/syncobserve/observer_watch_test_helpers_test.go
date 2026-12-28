@@ -19,7 +19,7 @@ import (
 )
 
 type watchObserverTestOptions struct {
-	Synced          syncdomain.SyncedState
+	Synced          SyncedState
 	WriteQuiet      time.Duration
 	HashFunc        func(ctx context.Context, path string) (string, error)
 	AfterFunc       func(time.Duration, func()) syncdomain.SyncTimer

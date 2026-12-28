@@ -81,10 +81,8 @@ func placeSharedFolders(t *testing.T, eng *testEngine) bool {
 
 	before, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	flow := newEngineFlow(eng.flowInputs())
-	_, gone, err := flow.refreshAndCommitLocalCurrentState(t.Context(), bl)
+	_, gone, err := flow.refreshAndCommitLocalCurrentState(t.Context())
 	require.NoError(t, err)
 	scan := placementScan{gone: gone}
 	deleted, _, err := flow.shortcuts.deletedHere(t.Context(), scan)

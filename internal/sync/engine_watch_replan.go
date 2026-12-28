@@ -25,10 +25,6 @@ func (rt *engineFlow) runSteadyStateReplan(
 	ctx context.Context,
 	p *runPipeline,
 ) (bool, error) {
-	if p.bl == nil {
-		return false, errors.New("sync: steady-state replan requires loaded synced state")
-	}
-
 	rt.deps.logger.Debug("processing watch steady-state replan",
 		slog.String("run_id", rt.runID),
 	)
@@ -39,7 +35,7 @@ func (rt *engineFlow) runSteadyStateReplan(
 
 	observeStart := rt.deps.now()
 	rt.emitRuntimeDebugEvent(engineDebugEventLocalTruthRefreshStarted, "", 0, replanStart)
-	localResult, gone, err := rt.refreshAndCommitLocalCurrentState(ctx, p.bl)
+	localResult, gone, err := rt.refreshAndCommitLocalCurrentState(ctx)
 	rt.loop.changes.scanned(rt.deps.since(observeStart), rt.deps.now())
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseLocalRefresh, observeStart, rt.totalWorkers())
 	if err != nil {

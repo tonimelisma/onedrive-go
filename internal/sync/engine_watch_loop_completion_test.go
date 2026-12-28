@@ -60,16 +60,13 @@ func TestStartObservers_RefusalDuringDrainClassifiesAsShutdown(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
-
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	rt := newEngineFlow(eng.flowInputs())
 	rt.enterDraining()
 
-	err = rt.startObservers(ctx, bl, WatchOptions{})
+	err := rt.startObservers(ctx, WatchOptions{})
 	require.Error(t, err)
 	assert.True(t, isWatchObserverStartupStopped(ctx, err),
 		"a refusal to start observers during drain must classify as clean shutdown")

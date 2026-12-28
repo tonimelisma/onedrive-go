@@ -64,8 +64,6 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
 
 	rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.UploadForTest(1),
@@ -73,9 +71,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 		DriveID: eng.driveID,
 	})
 
-	p := &runPipeline{
-		bl: bl,
-	}
+	p := &runPipeline{}
 	rt.resources.localScans = make(chan *syncobserve.ScanResult)
 	rt.resources.remoteBatches = make(chan syncobserve.RemoteObservationBatch)
 

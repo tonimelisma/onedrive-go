@@ -655,7 +655,7 @@ func TestRunOnce_RemoteMoveOverIdenticalFileConvergesInOnePass(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(syncRoot, "a.txt"))
 	assert.Equal(t, map[string]string{"b.txt": "same\n", "keep.txt": "keep\n"}, remote.tree())
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("b.txt")
 	require.True(t, ok)

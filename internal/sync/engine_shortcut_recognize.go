@@ -39,7 +39,7 @@ func (p *placement) recognize(ctx context.Context, i int) error {
 			return nil
 		}
 	} else {
-		online, _, err := p.roots.onlinePath(ctx, p.bl, record.Online)
+		online, _, err := p.roots.onlinePath(ctx, record.Online)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,8 @@ func (p *placement) wasSyncedAt(ctx context.Context, record *syncshortcut.Shortc
 		return false
 	}
 	asBefore := make(map[string]string) // the hash each file was synced with, by path
-	for _, entry := range synced {
+	for i := range synced {
+		entry := &synced[i]
 		at := path.Join(root, entry.Path)
 		here, err := p.syncTree.Lstat(p.shortcutRootOnDisk(at))
 		if err != nil || here.IsDir() != (entry.ItemType == syncdomain.ItemTypeFolder) {

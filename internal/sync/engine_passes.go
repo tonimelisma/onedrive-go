@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
@@ -128,9 +127,6 @@ func hasEnded(ctx context.Context) bool {
 func (rt *engineFlow) prepareAnotherPass(ctx context.Context, p *runPipeline, opts *RunOptions) error {
 	rt.loop.look.queued = true
 	var err error
-	if p.bl, err = rt.deps.store.Load(ctx); err != nil {
-		return fmt.Errorf("sync: loading the synced state for follow-up pass: %w", err)
-	}
 	if opts.FullReconcile, err = rt.shouldRunFullRemoteRefresh(ctx, false); err != nil {
 		return err
 	}
@@ -142,7 +138,7 @@ func (rt *engineFlow) prepareAnotherPass(ctx context.Context, p *runPipeline, op
 // runPass observes both sides, plans, and carries the plan out.
 func (rt *engineFlow) runPass(ctx context.Context, p *runPipeline, opts RunOptions, done *passes) error {
 	start := rt.deps.now()
-	runtime, err := rt.runCurrentPlan(ctx, p.bl, p.mode, opts)
+	runtime, err := rt.runCurrentPlan(ctx, p.mode, opts)
 	if err != nil {
 		return err
 	}

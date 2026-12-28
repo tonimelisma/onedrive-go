@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -34,7 +35,7 @@ import (
 //   - DB integrity: PRAGMA integrity_check and foreign_key_check pass,
 //     every synced row agrees with
 //     remote_state (same item at the same path) and with local_state, and
-//     the store's synced state cache equals the `synced` view, field for field;
+//     the synced state read folder by folder is that of the `synced` view;
 //   - nothing left waiting: retry_work and held_deletes are empty, no step
 //     is begun and no item has a temporary name;
 //   - no stray artifacts: no partial download or other .onedrive-go. file in
@@ -212,6 +213,35 @@ func assertNothingLost(t *testing.T, h *syncHarness, local map[string]string) bo
 	return ok
 }
 
+// assertSyncedByFolder checks that the synced state read a folder at a time, as a scan
+// reads it, is that of the whole view.
+func assertSyncedByFolder(t *testing.T, store *syncstore.SyncStore) bool {
+	t.Helper()
+
+	all, err := store.Synced(t.Context())
+	require.NoError(t, err)
+	folders, err := store.UnsyncedFolders(t.Context())
+	require.NoError(t, err)
+	var walked []syncdomain.SyncedEntry
+	visited := map[string]bool{} // a synced folder can be where one is that is not any more
+	for folders = append(folders, ""); len(folders) > 0; folders = folders[1:] {
+		if visited[folders[0]] {
+			continue
+		}
+		visited[folders[0]] = true
+		in, err := store.SyncedIn(t.Context(), folders[0])
+		require.NoError(t, err)
+		walked = append(walked, in...)
+		for i := range in {
+			if in[i].ItemType == syncdomain.ItemTypeFolder {
+				folders = append(folders, in[i].Path)
+			}
+		}
+	}
+
+	return assert.ElementsMatch(t, all, walked, "invariant: the synced state read by folder is the whole one")
+}
+
 func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 	t.Helper()
 
@@ -223,7 +253,7 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 	ok := assert.Equal(t, "ok", integrity, "invariant: PRAGMA integrity_check")
 
 	ok = assertForeignKeysClean(t, db) && ok
-	ok = assert.NoError(t, eng.store.CheckCacheConsistencyForTest(ctx), "invariant: the synced-state cache equals the database") && ok
+	ok = assertSyncedByFolder(t, eng.store) && ok
 
 	queries := []struct{ what, sql string }{
 		{"retry_work rows after convergence", `SELECT COUNT(*) FROM retry_work`},

@@ -253,9 +253,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 		},
 		"a scan": func(t *testing.T, eng *testEngine, rt *engineFlow, at func(string) string) {
 			t.Helper()
-			bl, err := eng.store.Load(t.Context())
-			require.NoError(t, err)
-			_, _, err = rt.scanAndCommitLocal(t.Context(), bl) // the rows are not what changes
+			_, _, err := rt.scanAndCommitLocal(t.Context()) // the rows are not what changes
 			require.NoError(t, err)
 			require.NoError(t, os.RemoveAll(at("docs")))
 			rows, err := eng.store.ListLocalState(t.Context())
@@ -263,7 +261,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 			require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(),
 				slices.DeleteFunc(rows, func(row syncdomain.LocalStateRow) bool { return row.Path == "docs" })))
 			require.NoError(t, os.Rename(at("Alpha"), at("docs")))
-			seen, err := rt.observeLocalCurrentState(t.Context(), bl, true)
+			seen, err := rt.observeLocalCurrentState(t.Context(), true)
 			require.NoError(t, err)
 			ask, err := rt.applyLocalScan(t.Context(), &syncobserve.ScanResult{Rows: seen.Rows, SharedFolders: seen.SharedFolders})
 			require.NoError(t, err)

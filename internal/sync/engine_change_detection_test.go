@@ -98,7 +98,7 @@ func TestRunOnce_TransfersRecordLocalCtimeAndIdentity(t *testing.T) {
 	require.Equal(t, 1, report.Downloads)
 	require.Equal(t, 1, report.Uploads)
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	for _, name := range []string{"down.txt", "up.txt"} {
 		entry, found := bl.GetByPath(name)
@@ -140,7 +140,7 @@ func TestRunOnce_FullRescanWithItemReplacedAtSamePath(t *testing.T) {
 	got, err := localpath.ReadFile(filepath.Join(syncRoot, "doc.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "new version", string(got))
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, found := bl.GetByPath("doc.txt")
 	require.True(t, found)

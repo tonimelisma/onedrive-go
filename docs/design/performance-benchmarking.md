@@ -731,15 +731,6 @@ A pass gives the decision only the part of the drive that is not settled
 upper bound for a drive of that size. Reading the look from the store is not in
 it.
 
-## Store Micro-Benchmarks
-
-`BenchmarkSyncedLookups` (`internal/sync/syncstore/synced_cache_bench_test.go`)
-times a drive-scale pass of baseline lookups: by path and by item ID for each
-of 100k entries, one full iteration and a case-variant lookup per folder.
-The baseline view returns entries by value, which copies 208 bytes a lookup:
-the pass took 84-103 ms in three runs, against 63-66 ms for one that hands out
-the cache's pointers.
-
 What this does and does not say about R-6.1.3 (a first sync of 10K files in
 under 10 minutes, still a `target`): deciding about a synced drive ten times that size takes under a second, and a
 first sync's decision is not measured, but the whole sync is dominated by hashing the

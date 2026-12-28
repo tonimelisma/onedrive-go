@@ -21,6 +21,7 @@ type hashJob struct {
 	fsPath string
 	row    syncdomain.LocalStateRow // the walk's row, still without its hash
 	isNew  bool                     // true for creates, false for modifies
+	synced string                   // the hash it was synced with, "" when that is not known
 }
 
 // hashPhase hashes the jobs on at most checkWorkers goroutines and returns a
@@ -109,7 +110,8 @@ func (o *LocalObserver) runHashWorkers(
 	var running stdsync.WaitGroup
 	var canceled atomic.Bool
 
-	for _, job := range jobs {
+	for i := range jobs {
+		job := &jobs[i]
 		// A slot freed by a worker that saw the cancel must not start the
 		// next job, so the cancel is checked again once a slot is taken.
 		select {
@@ -144,7 +146,7 @@ func (o *LocalObserver) runHashWorkers(
 				canceled.Store(true)
 				return
 			}
-			o.hashJobResult(ctx, &job, hashFn, results, recorder)
+			o.hashJobResult(ctx, job, hashFn, results, recorder)
 		})
 	}
 
@@ -198,13 +200,10 @@ func (o *LocalObserver) hashJobResult(
 	row := job.row
 	row.Hash = hash
 
-	// For modifies: check if hash matches the synced state (no real change).
-	if !job.isNew && hash != "" {
-		if existing, found := o.synced.GetByPath(job.row.Path); found && hash == existing.LocalHash {
-			results.keep(&row, false)
-			o.scanLog.sameContent.Add(1)
-			return
-		}
+	if hash != "" && hash == job.synced { // no real change
+		results.keep(&row, false)
+		o.scanLog.sameContent.Add(1)
+		return
 	}
 
 	recorder.addJob(ctx, job, hash)

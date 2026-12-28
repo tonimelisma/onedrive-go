@@ -1085,12 +1085,10 @@ func TestStoreItems_ARowThatCannotBeReadEndsTheLook(t *testing.T) {
 	}
 }
 
-// A watch holds the view of the synced items it loaded when it started. What
-// steps record since, a folder that moved with what is in it among them, is in
-// it at the next Load, and a value read before is not rewritten.
+// What is in a folder is where the folder is: one row says that it moved.
 //
-// Validates: R-2.17.2, R-6.3.4
-func TestStoreItems_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
+// Validates: R-2.17.2
+func TestStoreItems_WhatIsInAFolderFollowsItsMove(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	settle := func() {
@@ -1099,25 +1097,24 @@ func TestStoreItems_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
 	}
 	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "f"))
 	settle()
-	held, err := d.Load(t.Context())
+	before, err := d.SyncedByID(t.Context(), "f")
 	require.NoError(t, err)
-	before, found := held.GetByID("f")
-	require.True(t, found)
+	require.NotNil(t, before)
+	assert.Equal(t, "dir/f", before.Path)
 
 	d.observe(folderThere("dir", "", "moved"), folderThere("new", "", "new"))
 	settle()
-	now, err := d.Load(t.Context())
-	require.NoError(t, err)
 
-	assert.Same(t, held, now, "one view for everyone who holds it")
-	after, found := held.GetByID("f")
-	require.True(t, found)
-	assert.Equal(t, "dir/f", before.Path)
+	after, err := d.SyncedByID(t.Context(), "f")
+	require.NoError(t, err)
+	require.NotNil(t, after)
 	assert.Equal(t, "moved/f", after.Path)
-	_, old := held.GetByPath("dir/f")
-	assert.False(t, old)
-	_, made := held.GetByPath("new")
-	assert.True(t, made)
+	old, err := d.SyncedAt(t.Context(), "dir/f")
+	require.NoError(t, err)
+	assert.Nil(t, old)
+	made, err := d.SyncedAt(t.Context(), "new")
+	require.NoError(t, err)
+	assert.NotNil(t, made)
 }
 
 // Every field of an item has a value of its own, so one that is not written,
@@ -1170,7 +1167,7 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 	assert.Equal(t, saved, d.item(2))
 	assert.Equal(t, empty, d.item(3))
 
-	synced, err := d.Load(t.Context())
+	synced, err := syncfixture.SyncedOf(t.Context(), d.SyncStore)
 	require.NoError(t, err)
 	file, found := synced.GetByPath("d/agreed")
 	require.True(t, found, "it is synced where both sides agreed")
@@ -1184,12 +1181,11 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 	assert.Zero(t, none.LocalSize)
 }
 
-// A statement that fails, and a commit that fails, leave what the store reads
-// from memory and what it has written the same, without the change. The change
-// is made once the fault is gone.
+// A statement that fails, and a commit that fails, leave the store without the
+// change. The change is made once the fault is gone.
 //
 // Validates: R-6.5.1, R-6.5.2
-func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing.T) {
+func TestStoreItems_AFailedCommitChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	registerFaultDriver(t)
@@ -1229,7 +1225,7 @@ func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing
 			})
 		}, []string{"b"}},
 	} {
-		before, err := store.Load(ctx)
+		before, err := syncfixture.SyncedOf(ctx, store)
 		require.NoError(t, err)
 		was := syncedPaths(before)
 		rows := d.allItems()
@@ -1241,21 +1237,19 @@ func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing
 			fault.Arm(at, syncfixture.ErrInjectedFault)
 			require.ErrorIs(t, change.do(), syncfixture.ErrInjectedFault, "%s: %s", change.name, at)
 			assert.Equal(t, rows, d.allItems(), "%s: nothing is written after a failed %s", change.name, at)
-			still, loadErr := store.Load(ctx)
+			still, loadErr := syncfixture.SyncedOf(ctx, store)
 			require.NoError(t, loadErr)
 			assert.Equal(t, was, syncedPaths(still), "%s: %s", change.name, at)
-			require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
 		}
 		require.NoError(t, change.do(), change.name)
-		after, err := store.Load(ctx)
+		after, err := syncfixture.SyncedOf(ctx, store)
 		require.NoError(t, err)
 		assert.Equal(t, change.paths, syncedPaths(after), change.name)
 		assert.NotEqual(t, rows, d.allItems(), change.name)
-		require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
 	}
 }
 
-func syncedPaths(synced syncdomain.SyncedState) (paths []string) {
+func syncedPaths(synced *syncfixture.SyncedSnapshot) (paths []string) {
 	synced.ForEachPath(func(path string, _ syncdomain.SyncedEntry) { paths = append(paths, path) })
 	slices.Sort(paths)
 

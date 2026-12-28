@@ -10,7 +10,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -37,7 +36,7 @@ func dueTrialForTest(t *testing.T, rt *engineFlow) *syncexec.StepWork {
 func succeedForTest(t *testing.T, rt *engineFlow, work *syncexec.StepWork) []*syncexec.StepWork {
 	t.Helper()
 
-	released, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(work), syncfixture.EmptySyncedState())
+	released, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(work))
 	require.NoError(t, err)
 	for _, next := range released {
 		rt.sched.Running(next)
@@ -87,7 +86,7 @@ func TestEngineFlow_ASuccessFromAnEndedScopeOpensNoLaterOne(t *testing.T) {
 				StepWork: running[0], HTTPStatus: http.StatusTooManyRequests, RetryAfter: time.Hour,
 				Err: graph.ErrThrottled, ErrMsg: "rate limited",
 			})
-			_, err := rt.applyRuntimeCompletionStage(t.Context(), throttled, syncfixture.EmptySyncedState())
+			_, err := rt.applyRuntimeCompletionStage(t.Context(), throttled)
 			require.NoError(t, err)
 			holdBlockedUploadsForTest(t, eng, rt, key, 200, 10)
 			if tc.planBetween {

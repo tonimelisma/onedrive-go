@@ -30,7 +30,7 @@ import (
 func requireScenarioSyncedMoved(t *testing.T, eng *testEngine, oldPaths, newPaths []string) {
 	t.Helper()
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	for _, p := range oldPaths {
 		_, found := bl.GetByPath(p)
@@ -300,7 +300,7 @@ func TestRunOnce_TimestampOnlyLocalChangeRefreshesSyncedWithoutTransfer(t *testi
 	assert.Zero(t, report.Uploads+report.Downloads, "a timestamp-only change transfers nothing")
 	assert.Zero(t, remote.uploads)
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("touch.txt")
 	require.True(t, ok)

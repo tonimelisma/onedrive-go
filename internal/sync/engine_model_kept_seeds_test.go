@@ -101,9 +101,9 @@ func engineKeptSeeds() []keptSeeds {
 		{
 			// A delete on OneDrive worked and its answer was lost. The next
 			// sync read there that the item was gone and took it out of the
-			// store, while the run's copy of the synced state still had it
-			// (TestLoad_FollowsEveryWriteToTheItems).
-			why:   "a run's copy of the synced state had an item that was gone",
+			// store, and nothing may go on as if it were synced
+			// (TestSynced_SaysAtOnceWhatTheItemsSay).
+			why:   "a write in the middle of a run took a synced item out",
 			opts:  chaosRunOptions(),
 			seeds: []uint64{870013},
 		},

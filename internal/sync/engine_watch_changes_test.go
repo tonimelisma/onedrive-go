@@ -137,10 +137,8 @@ func TestLoop_ALocalChangeIsNotedByTheLoop(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	setWatchPhase(rt, runPhaseWatching)
 	noteChangesForTest(rt)
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 	changes := make(chan time.Time, 1)
-	obs, err := rt.buildWatchLocalObserver(t.Context(), bl, nil, changes)
+	obs, err := rt.buildWatchLocalObserver(t.Context(), nil, changes)
 	require.NoError(t, err)
 	rt.resources.localChanges = changes
 

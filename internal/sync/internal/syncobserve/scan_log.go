@@ -93,6 +93,8 @@ type scanLog struct {
 	// sameContent counts files that were hashed and held the synced content;
 	// unreadable the ones that could not be hashed.
 	sameContent atomic.Int64
+	// synced is how many items were synced when the scan started.
+	synced int
 	// found counts the changes no earlier scan of this observer had found.
 	found      atomic.Int64
 	unreadable atomic.Int64
@@ -108,10 +110,11 @@ func (o *LocalObserver) scanLevel() slog.Level {
 	return slog.LevelInfo
 }
 
-func (o *LocalObserver) logScanStart(ctx context.Context, syncRoot string) {
+func (o *LocalObserver) logScanStart(ctx context.Context, syncRoot string, synced int) {
 	l := &o.scanLog
 	l.started = o.clock.Now()
 	l.active = true
+	l.synced = synced
 	l.unchanged, l.cachedHashes = 0, 0
 	l.sameContent.Store(0)
 	l.found.Store(0)
@@ -120,7 +123,7 @@ func (o *LocalObserver) logScanStart(ctx context.Context, syncRoot string) {
 	l.changes.begin()
 	o.logger.Log(ctx, o.scanLevel(), "local observer starting full scan",
 		slog.String("sync_root", syncRoot),
-		slog.Int("synced_entries", o.synced.Len()),
+		slog.Int("synced_entries", synced),
 	)
 }
 
@@ -174,8 +177,8 @@ func (o *LocalObserver) logScanChange(msg, path, content string, attrs ...slog.A
 // logMissing records the synced items the scan did not come across: deleted,
 // moved away, or below something it could not read or skipped.
 func (o *LocalObserver) logMissing(scan *fullScan) {
-	for _, path := range scan.missing(o.synced) {
-		o.logScanChange("a synced item was not found on disk", path, "")
+	for i := range scan.missing {
+		o.logScanChange("a synced item was not found on disk", scan.missing[i].Path, "")
 	}
 }
 

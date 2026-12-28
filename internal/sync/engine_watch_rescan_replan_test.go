@@ -64,13 +64,13 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	// The local edit the plan is for.
 	syncfixture.WriteLocalFile(t, syncRoot, "edited.txt", "hello, edited")
 
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
-	pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
+	pipe := &runPipeline{mode: syncdomain.SyncBidirectional}
 
 	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
@@ -371,9 +371,7 @@ func TestLoop_VirtualTime_APlanThatCannotLookIsMadeLater(t *testing.T) {
 		rt := testEngineFlow(t, eng)
 		setWatchPhase(rt, runPhaseWatching)
 		noteChangesForTest(rt)
-		bl, err := eng.store.Load(t.Context())
-		require.NoError(t, err)
-		pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
+		pipe := &runPipeline{mode: syncdomain.SyncBidirectional}
 		// planned makes the next plan once it is due, and returns how long that took.
 		planned := func() time.Duration {
 			wait := time.Until(rt.nextWait().at)
@@ -393,7 +391,7 @@ func TestLoop_VirtualTime_APlanThatCannotLookIsMadeLater(t *testing.T) {
 		planned()
 		require.Len(t, rt.currentOutbox(), 1, "the upload is queued")
 		watching := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-			Synced: bl, Logger: eng.logger, RootIdentity: eng.syncRootIdentity,
+			Synced: eng.store, Logger: eng.logger, RootIdentity: eng.syncRootIdentity,
 		})
 		seen, err := watching.FullScan(t.Context(), eng.syncTree)
 		require.NoError(t, err)
@@ -432,14 +430,12 @@ func TestLoop_APlanForASyncFolderThatIsGoneEndsTheRun(t *testing.T) {
 			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
-			bl, err := eng.store.Load(t.Context())
-			require.NoError(t, err)
 			require.NoError(t, os.Rename(syncRoot, syncRoot+".old"))
 			if replaced {
 				require.NoError(t, os.Mkdir(syncRoot, 0o700))
 			}
 
-			_, err = rt.runSteadyStateReplan(t.Context(), &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+			_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 			require.ErrorIs(t, err, syncdomain.ErrSyncRootGone)
 		})
 	}

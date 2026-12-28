@@ -424,7 +424,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothing(t *testing.T) {
 		ErrMsg:     "folder is read-only",
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing")
@@ -465,7 +465,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 		ErrMsg:     "folder is read-only",
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.Zero(t, probes, "a stop asks OneDrive nothing for a trial")
@@ -514,7 +514,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -549,7 +549,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
 	})
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused, syncfixture.EmptySyncedState()))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &refused))
 	require.NoError(t, flow.endStopDrain())
 
 	rows := listRetryWorkForTest(t, eng.store, t.Context())
@@ -591,7 +591,7 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	held := flow.sched.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("held.txt")), Path: "held.txt"})
 	flow.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, flow.deps.now().Add(-time.Minute))
 
-	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncfixture.EmptySyncedState()))
+	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0]))
 	require.NoError(t, flow.endStopDrain())
 
 	assert.True(t, flow.sched.IsHeldForTest(held.Step.Task()), "the due action stays held")
@@ -625,9 +625,8 @@ func TestLoop_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	eng, rt, _ := stoppingRun(t)
 	rt.hooks.stopBound = time.Hour
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &runPipeline{bl: syncfixture.EmptySyncedState()}
 
-	require.NoError(t, rt.handleCompletion(runStoppedAt(t, rt), p, &completions[0]))
+	require.NoError(t, rt.handleCompletion(runStoppedAt(t, rt), &completions[0]))
 	require.NoError(t, rt.endStopDrain())
 
 	assert.Equal(t, []string{"report.txt"}, retryWorkPaths(t, eng.store), "the failure is recorded as retry work")
@@ -645,12 +644,11 @@ func TestLoop_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *t
 
 	eng, rt, logs := stoppingRun(t)
 	completions := failedUploads(rt.sched, "report.txt")
-	p := &runPipeline{bl: syncfixture.EmptySyncedState()}
 	stopped := runStoppedAt(t, rt)
 
 	release := holdStoreConnection(t, eng.store)
 	err := synctest.RunWithin(t, t.Context(), "the completion to end at the stop's deadline", func(context.Context) error {
-		return rt.handleCompletion(stopped, p, &completions[0])
+		return rt.handleCompletion(stopped, &completions[0])
 	})
 	release()
 
@@ -672,7 +670,7 @@ func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	runner := newEngineFlow(eng.flowInputs())
 	completions := failedUploads(runner.sched, "report.txt")
 
-	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0], syncfixture.EmptySyncedState())
+	_, err := runner.applyLiveCompletion(runStoppedAt(t, runner), &completions[0])
 	require.NoError(t, err)
 	require.NoError(t, runner.endStopDrain())
 

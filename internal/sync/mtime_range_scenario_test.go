@@ -102,7 +102,7 @@ func TestRunOnce_ARemoteFileDated1601DownloadsWithTheFirstStorableTime(t *testin
 	// would set.
 	assert.True(t, info.ModTime().Before(time.Unix(0, 0)), "the local copy is dated before 1970, not %s", info.ModTime())
 	assert.False(t, info.ModTime().Before(time.Unix(0, math.MinInt64)), "the local copy is not dated before 1677: %s", info.ModTime())
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("old.txt")
 	require.True(t, ok)

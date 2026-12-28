@@ -51,12 +51,9 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 	ctx, end := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
 	runner := newEngineFlow(eng.flowInputs())
 	require.NoError(t, runner.acceptHeldDeleteConfirmation(ctx, shown))
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
 	p := runner.startWorkers(ctx, syncdomain.SyncBidirectional)
-	p.bl = bl
 	pass := &passes{}
-	err = runner.runPass(ctx, p, RunOptions{}, pass)
+	err := runner.runPass(ctx, p, RunOptions{}, pass)
 	p.cleanup()
 	require.NoError(t, end(err))
 	require.NotNil(t, pass.report)
@@ -120,9 +117,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	assert.Equal(t, map[syncdecide.ItemDelete]bool{
 		{ID: "item-a", From: syncdecide.OneDrive}: true, {ID: "item-b", From: syncdecide.OneDrive}: true,
 	}, rt.approved, "exactly the confirmed set")
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-	planned, err := rt.runSteadyStateReplan(ctx, &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	planned, err := rt.runSteadyStateReplan(ctx, &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	require.True(t, planned)
 	assert.Empty(t, rt.approved, "these deletes are not wanted any more, as no such item is known")
@@ -154,9 +149,7 @@ func TestHeldDeleteConfirmation_StaysWithEachDeleteUntilItIsDoneOrNoLongerWanted
 	require.NoError(t, flow.acceptHeldDeleteConfirmation(ctx, syncdomain.ConfirmationOf(heldDeletesOf(t, eng))))
 	plan := func() (deletes, held int) {
 		t.Helper()
-		bl, err := eng.store.Load(ctx)
-		require.NoError(t, err)
-		runtime, err := flow.runCurrentPlan(ctx, bl, syncdomain.SyncBidirectional, RunOptions{})
+		runtime, err := flow.runCurrentPlan(ctx, syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
 
 		return runtime.Report.RemoteDeletes, runtime.Report.HeldRemoteDeletes

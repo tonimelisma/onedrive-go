@@ -43,9 +43,8 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
-	bl syncdomain.SyncedState,
 ) (bool, error) {
-	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
+	evidence, err := flow.permissionEvidenceForCompletion(ctx, r)
 	if err != nil {
 		return false, err
 	}
@@ -82,16 +81,12 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 func (flow *engineFlow) permissionEvidenceForCompletion(
 	ctx context.Context,
 	r *syncexec.Completion,
-	bl syncdomain.SyncedState,
 ) (permissionEvidence, error) {
 	switch {
 	case isStoppingRun(ctx):
 		return permissionEvidence{}, nil
 	case shouldHandleRemote403Permission(r):
-		if bl == nil {
-			return permissionEvidence{}, nil
-		}
-		return flow.perms.handle403(ctx, bl, r.Path)
+		return flow.perms.handle403(ctx, r.Path)
 	case shouldHandleLocalPermission(r):
 		evidence := flow.perms.handleLocalPermission(ctx, r)
 		flow.deps.logger.Debug("judged a local permission failure",

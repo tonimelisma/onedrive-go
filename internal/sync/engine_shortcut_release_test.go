@@ -110,7 +110,7 @@ func settleReleaseScenario(t *testing.T, eng *testEngine) {
 func releaseSyncedRow(t *testing.T, eng *testEngine, storedPath string) *syncdomain.SyncedEntry {
 	t.Helper()
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	row, ok := bl.GetByPath(storedPath)
 	require.True(t, ok, "synced row for %s", storedPath)
@@ -164,7 +164,7 @@ func runReleaseDrain(t *testing.T, eng *testEngine) *Report {
 func releaseSyncedPaths(t *testing.T, eng *testEngine) []string {
 	t.Helper()
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	var paths []string
 	bl.ForEachPath(func(p string, entry syncdomain.SyncedEntry) {

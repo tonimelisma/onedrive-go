@@ -316,7 +316,7 @@ func TestRunOnce_Bidirectional_FullRun(t *testing.T) {
 	assert.Equal(t, 0, report.Failed, "failed; errors: %v", report.Errors)
 
 	// Verify the synced state was updated: reload and check entries exist.
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err, "Load the synced state")
 
 	_, ok := bl.GetByPath("remote.txt")
@@ -431,7 +431,7 @@ func TestRunOnce_DryRun_NoExecution(t *testing.T) {
 	assert.Equal(t, 0, report.Failed, "failed")
 
 	// Verify the synced state is unchanged (no commit in dry-run).
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err, "Load the synced state")
 	assert.Equal(t, 0, bl.Len(), "dry-run should not commit")
 
@@ -476,10 +476,7 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 
 	syncfixture.WriteLocalFile(t, syncRoot, "fresh-local.txt", "fresh-local")
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
-	result, err := flow.loadDryRunCurrentObservation(ctx, bl, false)
+	result, err := flow.loadDryRunCurrentObservation(ctx, false)
 	require.NoError(t, err)
 
 	planned := plannedByObservation(t, flow, result)
@@ -536,10 +533,7 @@ func TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly(t *test
 		NextTrialAt:   time.Unix(160, 0),
 	}))
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
-	_, err = flow.loadDryRunCurrentObservation(ctx, bl, false)
+	_, err := flow.loadDryRunCurrentObservation(ctx, false)
 	require.NoError(t, err)
 
 	liveObservationIssues, err := eng.store.ListObservationIssues(ctx)
@@ -571,10 +565,7 @@ func TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly(t 
 	syncstoretest.SeedObservationIssueForTest(t, eng.store, "stale-invalid.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "reserved name")
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
-	result, err := flow.loadDryRunCurrentObservation(ctx, bl, false)
+	result, err := flow.loadDryRunCurrentObservation(ctx, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, plannedPaths{}, plannedByObservation(t, flow, result), "a name OneDrive refuses is left alone")
@@ -714,7 +705,7 @@ func TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken(t *testing.T) {
 	assert.Equal(t, 1, folderDeltaCalls)
 	assert.Equal(t, int32(0), mutationCalls.Load(), "dry-run should not invoke content mutators")
 
-	bl, err := eng.store.Load(t.Context())
+	bl, err := syncfixture.SyncedOf(t.Context(), eng.store)
 	require.NoError(t, err)
 	assert.Equal(t, 0, bl.Len())
 
@@ -866,7 +857,7 @@ func TestRunOnce_ExecutorPartialFailure(t *testing.T) {
 	assert.GreaterOrEqual(t, report.Failed, 1, "failed")
 
 	// Verify the successful file is in the synced state.
-	bl, loadErr := eng.store.Load(ctx)
+	bl, loadErr := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, loadErr, "Load")
 
 	_, ok := bl.GetByPath("good.txt")
@@ -942,7 +933,7 @@ func TestRunOnce_SyncedUpdatedAfterRun(t *testing.T) {
 	require.NoError(t, err, "RunOnce")
 
 	// Reload and verify.
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err, "Load")
 
 	entry, ok := bl.GetByPath("alpha.txt")
@@ -1319,7 +1310,7 @@ func TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, "recovered-download", string(data))
 
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("retry-download.txt")
 	require.True(t, ok)
@@ -1454,7 +1445,7 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 
 	require.NoFileExists(t, filepath.Join(syncRoot, "retry-download.txt"))
 
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("retry-download.txt")
 	require.True(t, ok)
@@ -1505,7 +1496,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 	_, err := os.Stat(filepath.Join(syncRoot, "retry-delete.txt"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 
-	bl, err := eng.store.Load(ctx)
+	bl, err := syncfixture.SyncedOf(ctx, eng.store)
 	require.NoError(t, err)
 	_, found := bl.GetByPath("retry-delete.txt")
 	assert.False(t, found)

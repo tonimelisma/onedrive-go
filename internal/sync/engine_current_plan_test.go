@@ -115,13 +115,11 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
 	refreshTestFlowInputs(eng)
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
 	fullReconcile, err := observationOf(eng.Engine).shouldRunFullRemoteRefresh(ctx, false)
 	require.NoError(t, err)
 	require.False(t, fullReconcile, "filter config changes must not force full remote refresh")
 
-	_, err = eng.flow.observeAndCommitCurrentState(ctx, bl, fullReconcile)
+	_, err = eng.flow.observeAndCommitCurrentState(ctx, fullReconcile)
 	require.NoError(t, err)
 	observation, err := eng.flow.readCurrentObservation(ctx, eng.store, localLook{})
 	require.NoError(t, err)
@@ -141,7 +139,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{}
 	refreshTestFlowInputs(eng)
-	_, err = eng.flow.observeAndCommitCurrentState(ctx, bl, false)
+	_, err = eng.flow.observeAndCommitCurrentState(ctx, false)
 	require.NoError(t, err)
 	observation, err = eng.flow.readCurrentObservation(ctx, eng.store, localLook{})
 	require.NoError(t, err)
@@ -171,14 +169,10 @@ func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) 
 		NextTrialAt:   watchEng.nowFunc(),
 	}))
 
-	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newEngineFlow(oneShotEng.flowInputs()))
-	require.NoError(t, err)
-	require.NotNil(t, oneShotSyncedState)
+	require.NoError(t, oneShotEng.runStartup(ctx, newEngineFlow(oneShotEng.flowInputs())))
 
 	setupWatchEngine(t, watchEng)
-	watchSyncedState, err := watchEng.runStartup(ctx, testEngineFlow(t, watchEng))
-	require.NoError(t, err)
-	require.NotNil(t, watchSyncedState)
+	require.NoError(t, watchEng.runStartup(ctx, testEngineFlow(t, watchEng)))
 
 	oneShotScopes, err := oneShotEng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -212,8 +206,6 @@ func TestRunLiveCurrentPlan_FailsClosedWhenRemoteObservationReconcileFails(t *te
 
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
 	var closeStore sync.Once
 	attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
 		if event.Type != engineDebugEventObservationFindingsReconcileStarted || event.Note != engineDebugNoteRemoteCurrent {
@@ -226,7 +218,7 @@ func TestRunLiveCurrentPlan_FailsClosedWhenRemoteObservationReconcileFails(t *te
 
 	fullReconcile, err := observationOf(eng.Engine).shouldRunFullRemoteRefresh(ctx, false)
 	require.NoError(t, err)
-	_, err = newEngineFlow(eng.flowInputs()).runCurrentPlan(ctx, bl, syncdomain.SyncDownloadOnly, RunOptions{
+	_, err = newEngineFlow(eng.flowInputs()).runCurrentPlan(ctx, syncdomain.SyncDownloadOnly, RunOptions{
 		FullReconcile: fullReconcile,
 	})
 	require.Error(t, err)
@@ -258,8 +250,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
-	bl, err := eng.runStartup(ctx, rt)
-	require.NoError(t, err)
+	require.NoError(t, eng.runStartup(ctx, rt))
 	var closeStore sync.Once
 	attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
 		if event.Type != engineDebugEventObservationFindingsReconcileStarted || event.Note != engineDebugNoteRemoteCurrent {
@@ -270,28 +261,13 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 		})
 	})
 
-	err = synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
 		return rt.bootstrapSync(runCtx, &runPipeline{
-			bl:          bl,
 			completions: make(chan syncexec.Completion),
 		})
 	})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "record skipped OneDrive items")
-}
-
-// Validates: R-2.10.5
-func TestBootstrapSync_RequiresStartupSyncedState(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	setupWatchEngine(t, eng)
-
-	err := testEngineFlow(t, eng).bootstrapSync(t.Context(), &runPipeline{
-		completions: make(chan syncexec.Completion),
-	})
-	require.Error(t, err)
-	require.ErrorContains(t, err, "bootstrap requires startup synced state")
 }
 
 // Validates: R-2.10.5
@@ -315,19 +291,14 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 	seedStaleRetryAndBlockScopeForCurrentPlanTest(t, ctx, dirtyEng)
 
 	setupWatchEngine(t, bootstrapEng)
-	bootstrapSyncedState, err := bootstrapEng.store.Load(ctx)
-	require.NoError(t, err)
-	bootstrapRuntime, err := testEngineFlow(t, bootstrapEng).runCurrentPlan(ctx, bootstrapSyncedState, syncdomain.SyncBidirectional, RunOptions{})
+	bootstrapRuntime, err := testEngineFlow(t, bootstrapEng).runCurrentPlan(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, bootstrapRuntime.RetryRows)
 	assert.Empty(t, bootstrapRuntime.BlockScopes)
 
 	setupWatchEngine(t, dirtyEng)
-	dirtySyncedState, err := dirtyEng.store.Load(ctx)
-	require.NoError(t, err)
 	rt := testEngineFlow(t, dirtyEng)
 	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
-		bl:   dirtySyncedState,
 		mode: syncdomain.SyncBidirectional,
 	})
 	require.NoError(t, err)
@@ -389,11 +360,8 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	ctx := t.Context()
 	seedStaleRetryAndBlockScopeForCurrentPlanTest(t, ctx, eng)
 
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-
 	runner := newEngineFlow(eng.flowInputs())
-	observed, err := runner.loadDryRunCurrentObservation(ctx, bl, false)
+	observed, err := runner.loadDryRunCurrentObservation(ctx, false)
 	require.NoError(t, err)
 
 	runtime, err := runner.buildPlan(ctx, syncdomain.SyncBidirectional, RunOptions{DryRun: true}, observed)
@@ -437,10 +405,8 @@ func TestObserveLocal_MeasuresTheRacilyCleanWindowOnTheRunsClock(t *testing.T) {
 		f.Hash, f.ModTime, f.ChangeTime = recorded, info.ModTime().UnixNano(), ctime
 	})
 	installManualClockForTestEngine(eng, syncfixture.NewManualClock(ahead.Add(time.Hour)))
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 
-	result, err := eng.flow.observeLocal(t.Context(), bl, false)
+	result, err := eng.flow.observeLocal(t.Context(), false)
 	require.NoError(t, err)
 
 	var scanned []string

@@ -28,6 +28,8 @@ type racedTree struct {
 	tree   *synctree.Root
 	onOpen func(folder string)
 	synced map[string]synctree.FileIdentity
+	// entries are what is synced, as the observer is told.
+	entries []*syncdomain.SyncedEntry
 }
 
 type racedHandle struct {
@@ -62,20 +64,26 @@ func newRacedTree(t *testing.T, files ...string) *racedTree {
 	first, err := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), r.tree)
 	require.NoError(t, err)
-	entries := make([]*syncdomain.SyncedEntry, 0, len(first.Rows))
 	for i := range first.Rows {
 		row := &first.Rows[i]
 		r.synced[row.Path], _ = row.FileIdentity()
-		entries = append(entries, &syncdomain.SyncedEntry{
+		r.entries = append(r.entries, &syncdomain.SyncedEntry{
 			Path: row.Path, ItemID: "id " + row.Path, ItemType: row.ItemType,
 			LocalHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
 			LocalDevice: row.LocalDevice, LocalInode: row.LocalInode, LocalBirthTime: row.LocalBirthTime, LocalHasIdentity: row.LocalHasIdentity,
 		})
 	}
-	r.obs = NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.NewSyncedSnapshot(entries), Logger: synctest.TestLogger(t)})
+	r.observeWithout("")
 	r.tree = r.tree.Interpose(func(h synctree.Handle) synctree.Handle { return racedHandle{Handle: h, r: r} })
 
 	return r
+}
+
+// observeWithout has the tree observed by one that knows what is synced, all but the item
+// at notSynced.
+func (r *racedTree) observeWithout(notSynced string) {
+	synced := slices.DeleteFunc(slices.Clone(r.entries), func(entry *syncdomain.SyncedEntry) bool { return entry.Path == notSynced })
+	r.obs = NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.NewSyncedSnapshot(synced), Logger: synctest.TestLogger(r.t)})
 }
 
 // scan returns where the scan has each synced file, by the path it was synced
@@ -179,6 +187,25 @@ func TestFullScan_WhatMovesBehindItsBackIsNotGone(t *testing.T) {
 			assert.Equal(t, []string{"m/f"}, r.scan()["z/f"])
 		})
 	}
+}
+
+// Validates: R-2.4.17
+//
+// OneDrive has deleted a folder, and a file is synced in it still: it had been moved out
+// of it there before. The folder is here, and moves behind the back of a scan. The file is
+// not gone, though nothing that is synced leads to it.
+func TestFullScan_WhatIsInAFolderThatIsNotSyncedAnyMoreIsNotGone(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "k/b", "l/n/f")
+	r.observeWithout("l/n")
+	r.onOpen = func(folder string) {
+		if folder == "l" {
+			r.onOpen = func(string) {}
+			r.move("l/n", "k/n") // k has been read by then, and l has not
+		}
+	}
+	assert.Equal(t, []string{"k/n/f"}, r.scan()["l/n/f"])
 }
 
 // Validates: R-2.4.17

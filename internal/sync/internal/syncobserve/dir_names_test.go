@@ -115,7 +115,7 @@ func TestLocalCollisions_ScanJudgesTheNamesOnDisk(t *testing.T) {
 
 // syncedScanRoot writes files, scans them once, and returns the sync root
 // and the synced state that records every scanned row as synced.
-func syncedScanRoot(t *testing.T, files map[string]string) (string, syncdomain.SyncedState) {
+func syncedScanRoot(t *testing.T, files map[string]string) (string, *syncfixture.SyncedSnapshot) {
 	t.Helper()
 
 	syncRoot := t.TempDir()

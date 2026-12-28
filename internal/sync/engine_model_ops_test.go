@@ -461,7 +461,7 @@ func (r *modelRun) filePathThere(id string) string {
 
 // syncedFileID is OneDrive's ID of the file last synced at name, "" for none.
 func (r *modelRun) syncedFileID(name string) string {
-	synced, err := r.eng.store.Load(r.t.Context())
+	synced, err := syncfixture.SyncedOf(r.t.Context(), r.eng.store)
 	require.NoError(r.t, err)
 	row, found := synced.GetByPath(name)
 	if !found || row.ItemType != syncdomain.ItemTypeFile {

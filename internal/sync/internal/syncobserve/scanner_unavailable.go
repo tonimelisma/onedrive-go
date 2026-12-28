@@ -1,12 +1,14 @@
 package syncobserve
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"path"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -43,19 +45,18 @@ func rootDeviceForScan(tree *synctree.Root) (uint64, error) {
 // recordSyncedPathReplaced keeps a synced path that now holds an entry sync
 // skips (a symlink it does not follow, a special file) unavailable instead
 // of deleted.
-func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, dbRelPath, what string) {
-	entry, ok := o.synced.GetByPath(dbRelPath)
-	if !ok {
+func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, at *walkedFolder, what string) {
+	if at.was == nil {
 		return
 	}
 	scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
-		Path:   dbRelPath,
+		Path:   at.dbRelPath,
 		Reason: syncdomain.IssueLocalUnsyncableReplacement,
 		Detail: fmt.Sprintf("this synced %s was replaced by %s, which sync does not sync; the OneDrive copy is kept",
-			itemNoun(entry.ItemType), what),
-		BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
+			itemNoun(at.was.ItemType), what),
+		BlocksReadBoundary: at.was.ItemType == syncdomain.ItemTypeFolder,
 	})
-	o.logSkip("a synced path holds something sync skips, keeping the OneDrive copy", dbRelPath, slog.String("holds", what))
+	o.logSkip("a synced path holds something sync skips, keeping the OneDrive copy", at.dbRelPath, slog.String("holds", what))
 }
 
 // recordSyncedItemMovedOutOfReach keeps a synced item that was renamed to
@@ -64,16 +65,22 @@ func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, dbRelPath, what
 // synced path that still leads to the same file or folder lost nothing: the
 // skipped name is then a second way to it, a followed symlink's.
 func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
+	ctx context.Context,
 	scan *fullScan,
 	dbRelPath string,
 	readInfo func() (fs.FileInfo, error),
-) {
+) error {
 	info, err := readInfo()
 	if err != nil {
-		return
+		return nil //nolint:nilerr // what cannot be read is no evidence of where an item went
 	}
 	identity, _ := synctree.IdentityFromFileInfo(info)
-	for _, entry := range scan.synced.syncedAs(o.synced, info) {
+	entries, err := o.syncedAs(ctx, info)
+	if err != nil {
+		return err
+	}
+	for i := range entries {
+		entry := &entries[i]
 		if entry.Path == dbRelPath || leadsTo(scan.root, entry.Path, identity) {
 			continue
 		}
@@ -91,6 +98,36 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 		o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
 			slog.String("now_at", dbRelPath))
 	}
+
+	return nil
+}
+
+// syncedAs returns the synced items that info, the entry at some path, may be:
+// more than one when a followed symlink is a second path to it. It is none of
+// another kind, whatever its number: a disk gives the number of a deleted
+// entry to the next new one. Without a birth time both sides know, nothing
+// tells that from a rename when the kind is the same. A file with other hard
+// links is none either: that is a second name for one that may still be at its
+// synced path, and no evidence that the synced name went away.
+func (o *LocalObserver) syncedAs(ctx context.Context, info fs.FileInfo) ([]syncdomain.SyncedEntry, error) {
+	identity, known := synctree.IdentityFromFileInfo(info)
+	if !known || hasOtherHardLinks(info) {
+		return nil, nil
+	}
+	entries, err := o.synced.SyncedWithInode(ctx, identity.Inode)
+	if err != nil {
+		return nil, fmt.Errorf("find the synced item an entry was: %w", err)
+	}
+
+	return slices.DeleteFunc(entries, func(entry syncdomain.SyncedEntry) bool {
+		isKind := info.Mode().IsRegular()
+		if entry.ItemType == syncdomain.ItemTypeFolder {
+			isKind = info.IsDir()
+		}
+		was, _ := entry.FileIdentity()
+
+		return !isKind || !synctree.SameIdentity(was, identity)
+	}), nil
 }
 
 // leadsTo reports whether relPath is, or through symlinks leads to, the file
@@ -110,7 +147,8 @@ func leadsTo(root, relPath string, identity synctree.FileIdentity) bool {
 // mount point crossed under cross_filesystems is remembered in the scan
 // result, so a later scan can tell its unmounted, empty folder from deleted
 // content.
-func (o *LocalObserver) admitScannedFolder(scan *fullScan, fsPath, dbRelPath string, info fs.FileInfo) bool {
+func (o *LocalObserver) admitScannedFolder(scan *fullScan, at *walkedFolder, info fs.FileInfo) bool {
+	dbRelPath := at.dbRelPath
 	verdict := o.judgeMount(dbRelPath, info, scan.dirDevices[parentRelPath(dbRelPath)], scan.mountBoundaryFlags)
 	if identity, known := synctree.IdentityFromFileInfo(info); known {
 		scan.dirDevices[dbRelPath] = identity.Device
@@ -125,7 +163,7 @@ func (o *LocalObserver) admitScannedFolder(scan *fullScan, fsPath, dbRelPath str
 		scan.skipped = append(scan.skipped, VanishedMountSkippedItem(dbRelPath))
 	}
 	if !verdict.isEntered() {
-		o.observeSetAside(scan, dbRelPath, fsPath)
+		o.observeSetAside(scan, at)
 	}
 
 	return verdict.isEntered()

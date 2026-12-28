@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"path"
@@ -45,8 +46,10 @@ type fullScan struct {
 	// chain is the sync folder's, the first of every walk of it.
 	chain *folderChain
 
-	// synced finds the synced item a skipped entry was.
-	synced identityIndex
+	// missing are the synced items the walk met nowhere, and unread the folders with
+	// synced items that it did not enter (findMissing).
+	missing []syncdomain.SyncedEntry
+	unread  []string
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
 	// of folder twins' subtrees, whose hash jobs the walk queued before the
 	// synced item's own entry claimed the row.
@@ -100,6 +103,8 @@ type scannedPath struct {
 	hasRow bool
 	// present reports that the path was found, set aside or not.
 	present bool
+	// entered reports that the walk read what is in the folder there, or tried to.
+	entered bool
 }
 
 // at returns the index of the stored path p, which it adds when it is new.
@@ -140,10 +145,21 @@ func (s *fullScan) markPresent(p string) {
 	}
 }
 
+// enter records that the walk goes into the folder at the stored path p.
+func (s *fullScan) enter(p string) {
+	s.paths[s.at(p)].entered = true
+}
+
 // isPresent reports whether the stored path p was found.
 func (s *fullScan) isPresent(p string) bool {
 	i, known := s.byPath[p]
 	return known && s.paths[i].present
+}
+
+// isEntered reports whether the walk went into the folder at the stored path p.
+func (s *fullScan) isEntered(p string) bool {
+	i, known := s.byPath[p]
+	return known && s.paths[i].entered
 }
 
 // syncedEntryAt returns the entry kept for the stored path p of a synced item.
@@ -239,54 +255,11 @@ func (s *fullScan) discardDroppedHashJobs() {
 	})
 }
 
-// deviceInode is the lookup key of an identityIndex.
+// deviceInode is the number of an entry on its disk, without the birth time, so
+// that a side without one still finds it; SameIdentity then confirms the match.
 type deviceInode struct {
 	device uint64
 	inode  uint64
-}
-
-// identityIndex finds synced rows by (device, inode), so a skipped entry
-// can be matched to the synced item it was. It is built on first use.
-// The key leaves the birth time out so a side without one still finds its
-// row; the match is then confirmed with SameIdentity.
-type identityIndex struct {
-	rows map[deviceInode][]*syncdomain.SyncedEntry
-}
-
-// syncedAs returns the synced items that info, the entry at some path, may be:
-// more than one when a followed symlink is a second path to it. It is none of
-// another kind, whatever its number: a disk gives the number of a deleted
-// entry to the next new one. Without a birth time both sides know, nothing
-// tells that from a rename when the kind is the same. A file with other hard
-// links is none either: that is a second name for one that may still be at its
-// synced path, and no evidence that the synced name went away.
-func (x *identityIndex) syncedAs(synced syncdomain.SyncedState, info fs.FileInfo) []*syncdomain.SyncedEntry {
-	identity, known := synctree.IdentityFromFileInfo(info)
-	if !known || hasOtherHardLinks(info) {
-		return nil
-	}
-	if x.rows == nil {
-		x.rows = make(map[deviceInode][]*syncdomain.SyncedEntry)
-		synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
-			if !entry.LocalHasIdentity {
-				return
-			}
-			key := deviceInode{device: entry.LocalDevice, inode: entry.LocalInode}
-			x.rows[key] = append(x.rows[key], &entry)
-		})
-	}
-	var entries []*syncdomain.SyncedEntry
-	for _, entry := range x.rows[deviceInode{device: identity.Device, inode: identity.Inode}] {
-		isKind := info.Mode().IsRegular()
-		if entry.ItemType == syncdomain.ItemTypeFolder {
-			isKind = info.IsDir()
-		}
-		if entryIdentity, _ := entry.FileIdentity(); isKind && synctree.SameIdentity(entryIdentity, identity) {
-			entries = append(entries, entry)
-		}
-	}
-
-	return entries
 }
 
 // readFolder is a folder on disk as it was before the scan read it.
@@ -319,26 +292,55 @@ func (s *fullScan) raced(tree *synctree.Root) bool {
 	})
 }
 
-// missing are the synced paths the scan did not come across, folders first.
-func (s *fullScan) missing(synced syncdomain.SyncedState) []string {
-	var paths []string
-	synced.ForEachPath(func(p string, _ syncdomain.SyncedEntry) {
-		if !s.isPresent(p) {
-			paths = append(paths, p)
+// noteUnmet keeps those of the synced items in a folder that the walk has not met, and the
+// folders among them that it did not enter: what is in these is still to be asked for.
+func (s *fullScan) noteUnmet(synced []syncdomain.SyncedEntry) {
+	for i := range synced {
+		entry := &synced[i]
+		if !s.isPresent(entry.Path) {
+			s.missing = append(s.missing, *entry)
 		}
-	})
-	slices.Sort(paths)
+		if entry.ItemType == syncdomain.ItemTypeFolder && !s.isEntered(entry.Path) {
+			s.unread = append(s.unread, entry.Path)
+		}
+	}
+}
 
-	return paths
+// findMissing finds the synced items the walk did not come across, folders first, once it
+// has ended: what it did not meet in one folder it can have met on a second way there.
+func (o *LocalObserver) findMissing(ctx context.Context, scan *fullScan) error {
+	unsynced, err := o.synced.UnsyncedFolders(ctx)
+	if err != nil {
+		return fmt.Errorf("find the folders that are not synced any more: %w", err)
+	}
+	scan.unread = append(scan.unread, unsynced...)
+	for len(scan.unread) > 0 {
+		last := len(scan.unread) - 1
+		folder := scan.unread[last]
+		scan.unread = scan.unread[:last]
+		if scan.isEntered(folder) {
+			continue
+		}
+		in, err := o.synced.SyncedIn(ctx, folder)
+		if err != nil {
+			return fmt.Errorf("find what is missing in %s: %w", folder, err)
+		}
+		scan.noteUnmet(in)
+	}
+	scan.missing = slices.DeleteFunc(scan.missing, func(entry syncdomain.SyncedEntry) bool { return scan.isPresent(entry.Path) })
+	slices.SortFunc(scan.missing, func(a, b syncdomain.SyncedEntry) int { return strings.Compare(a.Path, b.Path) })
+	scan.missing = slices.CompactFunc(scan.missing, func(a, b syncdomain.SyncedEntry) bool { return a.Path == b.Path })
+
+	return nil
 }
 
 // keepWhatMayHaveMoved gives the synced items that the scan before found and
 // this one lacks the row of the last sync, and returns how many. They may have
 // moved into a folder that had been read by then. An item found elsewhere has moved, and what is in a folder that is not there
 // is not either.
-func (s *fullScan) keepWhatMayHaveMoved(before *fullScan, synced syncdomain.SyncedState) (kept int) {
-	missing := slices.DeleteFunc(s.missing(synced), func(p string) bool { return !before.isPresent(p) })
-	if len(missing) == 0 {
+func (s *fullScan) keepWhatMayHaveMoved(before *fullScan) (kept int) {
+	mayHaveMoved := func(entry *syncdomain.SyncedEntry) bool { return before.isPresent(entry.Path) }
+	if !slices.ContainsFunc(s.missing, func(entry syncdomain.SyncedEntry) bool { return mayHaveMoved(&entry) }) {
 		return 0
 	}
 	found := map[deviceInode]synctree.FileIdentity{}
@@ -347,18 +349,22 @@ func (s *fullScan) keepWhatMayHaveMoved(before *fullScan, synced syncdomain.Sync
 			found[deviceInode{device: is.Device, inode: is.Inode}] = is
 		}
 	}
-	for _, p := range missing {
-		entry, _ := synced.GetByPath(p)
-		was, known := entry.FileIdentity()
-		is, taken := found[deviceInode{device: was.Device, inode: was.Inode}]
-		if up := path.Dir(p); known && taken && synctree.SameIdentity(is, was) || up != "." && !s.isPresent(up) {
+	for i := range s.missing {
+		entry := &s.missing[i]
+		if !mayHaveMoved(entry) {
 			continue
 		}
-		row := syncedLocalStateRow(&entry)
+		was, known := entry.FileIdentity()
+		is, taken := found[deviceInode{device: was.Device, inode: was.Inode}]
+		if up := path.Dir(entry.Path); known && taken && synctree.SameIdentity(is, was) || up != "." && !s.isPresent(up) {
+			continue
+		}
+		row := syncedLocalStateRow(entry)
 		s.setRow(&row)
-		s.markPresent(p)
+		s.markPresent(entry.Path)
 		kept++
 	}
+	s.missing = slices.DeleteFunc(s.missing, func(entry syncdomain.SyncedEntry) bool { return s.isPresent(entry.Path) })
 
 	return kept
 }

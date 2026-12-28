@@ -29,7 +29,6 @@ func (flow *engineFlow) failAfterControlStateError(r *syncexec.Completion, err e
 func (flow *engineFlow) applyRuntimeCompletionStage(
 	ctx context.Context,
 	r *syncexec.Completion,
-	bl syncdomain.SyncedState,
 ) ([]*syncexec.StepWork, error) {
 	decision := classifyResult(r)
 	if isLiveRunCancel(r) {
@@ -46,7 +45,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 	flow.deps.logger.Debug("action completed", fields...)
 	flow.deps.activity(r, &decision, flow.conditionStartsWith(&decision, r))
 
-	released, err := flow.applyCompletion(ctx, &decision, r, bl)
+	released, err := flow.applyCompletion(ctx, &decision, r)
 	if err != nil {
 		return released, err
 	}
@@ -64,7 +63,6 @@ func (flow *engineFlow) applyCompletion(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
 	r *syncexec.Completion,
-	bl syncdomain.SyncedState,
 ) ([]*syncexec.StepWork, error) {
 	switch decision.Class {
 	case errclass.ClassSuccess:
@@ -91,7 +89,7 @@ func (flow *engineFlow) applyCompletion(
 			return nil, flow.failAfterControlStateError(r, err)
 		}
 	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
-		handled, err := flow.maybeHandlePermissionFailure(ctx, decision, r, bl)
+		handled, err := flow.maybeHandlePermissionFailure(ctx, decision, r)
 		if err == nil && !handled {
 			err = flow.applyFailure(ctx, decision, r)
 		}

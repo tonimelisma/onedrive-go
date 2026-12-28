@@ -88,11 +88,15 @@ const (
 func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (ScanResult, error) {
 	syncRoot := tree.Path()
 	o.syncRootPath, o.atKept = syncRoot, nil
-	o.logScanStart(ctx, syncRoot)
+	synced, _, err := o.synced.CountSynced(ctx)
+	if err != nil {
+		return ScanResult{}, fmt.Errorf("syncobserve: counting the synced items: %w", err)
+	}
+	o.logScanStart(ctx, syncRoot, synced)
 	defer func() { o.scanLog.active = false }()
 
-	if err := o.validateFullScanRoot(tree, syncRoot); err != nil {
-		return ScanResult{}, err
+	if rootErr := o.validateFullScanRoot(tree, syncRoot); rootErr != nil {
+		return ScanResult{}, rootErr
 	}
 	scan, err := o.findEntries(ctx, tree)
 	if err != nil {
@@ -149,23 +153,27 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 // once more. What both walks lack is gone, however busy a folder is. What only
 // the second one lacks may have moved in the same way, and keeps its place until
 // the next scan.
+//
+// What is synced is asked folder by folder as the walk goes. So when a step of sync
+// renames a folder after the walk listed it, which only happens to a safety scan of a
+// watch, what is in the folder can have no row in that scan. No plan is made from such a
+// scan: each has one of its own, while no step runs.
 func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*fullScan, error) {
 	first, err := o.walk(ctx, tree)
 	if err != nil {
 		return nil, err
 	}
-	missing := len(first.missing(o.synced))
-	if missing == 0 || !first.raced(tree) {
+	if len(first.missing) == 0 || !first.raced(tree) {
 		return first, nil
 	}
 	o.logger.Debug("a folder changed while the sync folder was read, and synced items are missing: reading it again",
-		slog.Int("missing", missing))
+		slog.Int("missing", len(first.missing)))
 	o.scanLog.unchanged, o.scanLog.cachedHashes = 0, 0
 	second, err := o.walk(ctx, tree)
 	if err != nil {
 		return nil, err
 	}
-	if kept := second.keepWhatMayHaveMoved(first, o.synced); kept > 0 {
+	if kept := second.keepWhatMayHaveMoved(first); kept > 0 {
 		o.logger.Debug("synced items went missing while the sync folder was read again: the next scan says where they are",
 			slog.Int("kept", kept))
 	}
@@ -181,7 +189,7 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 	if err != nil {
 		return nil, err
 	}
-	scan := newFullScan(syncRoot, rootDevice, o.synced.Len())
+	scan := newFullScan(syncRoot, rootDevice, o.scanLog.synced)
 	scan.startNano = o.clock.Now().UnixNano()
 	if scan.chain, err = chainOf(syncRoot, syncRoot); err != nil {
 		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
@@ -200,6 +208,9 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 		}
 
 		return nil, fmt.Errorf("syncobserve: walking %s: %w", syncRoot, err)
+	}
+	if err := o.findMissing(ctx, scan); err != nil {
+		return nil, fmt.Errorf("syncobserve: %w", err)
 	}
 
 	return scan, nil
@@ -225,12 +236,13 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 // (invalid, too long, excluded) is still the synced item: its synced path is
 // kept unavailable instead of reading as deleted.
 func (o *LocalObserver) setAsideFilteredEntry(
+	ctx context.Context,
 	scan *fullScan,
 	dbRelPath string,
 	left *admission,
 	isRegular bool,
 	info func() (fs.FileInfo, error),
-) {
+) error {
 	if left.filtered.Reason != "" {
 		scan.skipped = append(scan.skipped, *left.filtered)
 	}
@@ -253,7 +265,8 @@ func (o *LocalObserver) setAsideFilteredEntry(
 		})
 		o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
 	}
-	o.recordSyncedItemMovedOutOfReach(scan, dbRelPath, info)
+
+	return o.recordSyncedItemMovedOutOfReach(ctx, scan, dbRelPath, info)
 }
 
 // admitSyncedEntry reports whether the walk classifies an entry as the entry
@@ -275,20 +288,18 @@ func (o *LocalObserver) setAsideFilteredEntry(
 // is not absent) and only the collision is reported. A followed symlink counts
 // as what it points to. A stored path with no synced item is the collision
 // check's case.
-func (o *LocalObserver) admitSyncedEntry(
-	fsPath, dbRelPath string, info fs.FileInfo, scan *fullScan,
-) bool {
+func (o *LocalObserver) admitSyncedEntry(at *walkedFolder, info fs.FileInfo, scan *fullScan) bool {
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return true
 	}
-	base, found := o.synced.GetByPath(dbRelPath)
-	if !found || (base.ItemType != syncdomain.ItemTypeFile && base.ItemType != syncdomain.ItemTypeFolder) {
+	base, dbRelPath := at.was, at.dbRelPath
+	if base == nil {
 		return true
 	}
 
 	current := foundEntry{
-		fsPath: fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, &base),
-		isSyncedInode: sameSyncedIdentity(info, &base),
+		fsPath: at.fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, base),
+		isSyncedInode: sameSyncedIdentity(info, base),
 	}
 	first, seen := scan.syncedEntryAt(dbRelPath)
 	if !seen {
@@ -317,7 +328,7 @@ func (o *LocalObserver) admitSyncedEntry(
 	default:
 		scan.dropEntry(first, dbRelPath)
 		scan.keepSyncedEntry(dbRelPath, first)
-		synced := syncedLocalStateRow(&base)
+		synced := syncedLocalStateRow(base)
 		scan.setRow(&synced)
 		return false
 	}
@@ -346,10 +357,10 @@ func (o *LocalObserver) reportSyncedTwin(first, current *foundEntry, dbRelPath s
 // the collision phase compares against: OneDrive still holds that item under
 // that spelling, so a new case or normalization variant beside it is a
 // collision, not a fresh name whose upload would land in the synced item.
-func (o *LocalObserver) observeSetAside(scan *fullScan, dbRelPath, fsPath string) {
-	scan.markPresent(dbRelPath)
-	if _, synced := o.synced.GetByPath(dbRelPath); synced {
-		scan.names.Add(dbRelPath, filepath.Base(fsPath))
+func (o *LocalObserver) observeSetAside(scan *fullScan, at *walkedFolder) {
+	scan.markPresent(at.dbRelPath)
+	if at.was != nil {
+		scan.names.Add(at.dbRelPath, filepath.Base(at.fsPath))
 	}
 }
 
@@ -382,21 +393,22 @@ func syncedLocalStateRow(base *syncdomain.SyncedEntry) syncdomain.LocalStateRow 
 // processObservedInfo records one entry the walk met, a followed symlink as
 // what it points to, and reports whether the walk goes into it.
 func (o *LocalObserver) processObservedInfo(
-	fsPath, dbRelPath string,
+	at *walkedFolder,
 	info fs.FileInfo,
 	kind syncdomain.ObservedKind,
 	scan *fullScan,
 ) (descend bool, err error) {
-	if !o.admitSyncedEntry(fsPath, dbRelPath, info, scan) {
+	fsPath, dbRelPath := at.fsPath, at.dbRelPath
+	if !o.admitSyncedEntry(at, info, scan) {
 		return false, nil
 	}
 
 	if admitted := admitInfo(info); admitted.verdict != entryAdmitted {
-		o.recordLeftOut(scan, fsPath, dbRelPath, info, &admitted)
+		o.recordLeftOut(scan, at, info, &admitted)
 		return false, nil
 	}
 
-	if kind == syncdomain.ObservedKindDir && !o.admitScannedFolder(scan, fsPath, dbRelPath, info) {
+	if kind == syncdomain.ObservedKindDir && !o.admitScannedFolder(scan, at, info) {
 		return false, nil
 	}
 
@@ -416,30 +428,31 @@ func (o *LocalObserver) processObservedInfo(
 		scan.folders = append(scan.folders, readFolder{path: fsPath, modified: info.ModTime()})
 	}
 
-	return kind == syncdomain.ObservedKindDir,
-		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, scan)
+	o.classifyObservedInfo(at, info, kind, scan)
+
+	return kind == syncdomain.ObservedKindDir, nil
 }
 
 // recordLeftOut records an entry admitInfo leaves out: what a synced item it
 // stands for needs so as not to read as deleted, and the finding of a file
 // OneDrive would refuse.
 func (o *LocalObserver) recordLeftOut(
-	scan *fullScan, fsPath, dbRelPath string, info fs.FileInfo, left *admission,
+	scan *fullScan, at *walkedFolder, info fs.FileInfo, left *admission,
 ) {
 	switch left.verdict {
 	case entryIsSpecialFile:
 		// A synced file that one replaced must not read as deleted here.
-		o.recordSyncedPathReplaced(scan, dbRelPath, "a FIFO, socket or device file")
-		o.observeSetAside(scan, dbRelPath, fsPath)
+		o.recordSyncedPathReplaced(scan, at, "a FIFO, socket or device file")
+		o.observeSetAside(scan, at)
 	case entryIsOversized:
 		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
-			Path:   dbRelPath,
+			Path:   at.dbRelPath,
 			Reason: syncdomain.IssueFileTooLarge,
 			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
 		})
 	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsProtectedRoot:
 	}
-	o.reportLeftOut(dbRelPath, left, info)
+	o.reportLeftOut(at.dbRelPath, left, info)
 }
 
 // classifyObservedInfo determines the change type for a single observed local
@@ -447,18 +460,14 @@ func (o *LocalObserver) recordLeftOut(
 // changed; files that need hashing are appended to jobs for the parallel hash
 // phase.
 func (o *LocalObserver) classifyObservedInfo(
-	fsPath, dbRelPath string,
+	at *walkedFolder,
 	info fs.FileInfo,
 	kind syncdomain.ObservedKind,
 	scan *fullScan,
-) error {
-	var existing *syncdomain.SyncedEntry
-	if syncedRow, found := o.synced.GetByPath(dbRelPath); found {
-		existing = &syncedRow
-	}
-
+) {
+	fsPath, dbRelPath := at.fsPath, at.dbRelPath
 	// No synced entry — this is a new item.
-	if existing == nil {
+	if at.was == nil {
 		row := scan.row(dbRelPath)
 		if kind == syncdomain.ObservedKindDir {
 			// A new folder is known as it is (no hashing needed).
@@ -478,16 +487,16 @@ func (o *LocalObserver) classifyObservedInfo(
 			scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row, isNew: true})
 		}
 
-		return nil
+		return
 	}
 
 	// Existing folder — OS-level mtime changes (e.g. adding a file) are noise;
 	// the contained files are found by themselves.
 	if kind == syncdomain.ObservedKindDir {
-		return nil
+		return
 	}
 
-	return o.detectFileContentChange(fsPath, dbRelPath, info, existing, scan)
+	o.detectFileContentChange(fsPath, dbRelPath, info, at.was, scan)
 }
 
 // detectFileContentChange compares a file against its synced entry to detect
@@ -500,7 +509,7 @@ func (o *LocalObserver) classifyObservedInfo(
 func (o *LocalObserver) detectFileContentChange(
 	fsPath, dbRelPath string, info fs.FileInfo, base *syncdomain.SyncedEntry,
 	scan *fullScan,
-) error {
+) {
 	row := scan.row(dbRelPath)
 
 	if CanReuseSyncedHash(info, base, scan.startNano) {
@@ -508,7 +517,7 @@ func (o *LocalObserver) detectFileContentChange(
 		row.Hash = base.LocalHash
 		scan.setRow(&row)
 
-		return nil
+		return
 	}
 
 	if base.LocalSizeKnown && row.Size == base.LocalSize && row.Mtime == base.LocalMtime {
@@ -516,9 +525,7 @@ func (o *LocalObserver) detectFileContentChange(
 	}
 
 	// Slow path: metadata differs (or racily clean) — queue for hash phase.
-	scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row})
-
-	return nil
+	scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row, synced: base.LocalHash})
 }
 
 func dirEntryKind(d fs.DirEntry) syncdomain.ObservedKind {

@@ -2,7 +2,7 @@
 // retry work, block-scope and observation cadence state, and its lifecycle.
 //
 // Contents:
-//   - SyncStore:    struct definition (db handle, synced-state cache, logger, clock)
+//   - SyncStore:    struct definition (db handle, logger, clock)
 //   - NewSyncStore: open database, apply canonical schema, return ready store
 //   - SqliteFileURI: the database's SQLite URI, path percent-encoded
 //   - Close:        WAL checkpoint + close database
@@ -77,12 +77,8 @@ const syncStoreDirPerm = 0o700
 // SyncStore is the sole writer to the sync database: every table the schema
 // defines is written through its methods.
 type SyncStore struct {
-	db       *sql.DB
-	synced   *syncedCache
-	syncedMu stdsync.Mutex // guards synced and syncedAt (Load is called from multiple workers)
-	// syncedAt is how often the items had changed when synced was read.
-	syncedAt int64
-	logger   *slog.Logger
+	db     *sql.DB
+	logger *slog.Logger
 	// nowFunc is the store's clock, given when the store is opened: the
 	// engine's run clock for the engine's store, the wall clock otherwise.
 	nowFunc func() time.Time

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -22,6 +24,31 @@ type walkedFolder struct {
 	// followed link on the way leads to.
 	tree  *synctree.Root
 	chain *folderChain
+	// was is the synced item at the stored path, nil when there is none, and synced those
+	// in the folder, read before the folder is: what sync adds meanwhile is not missed.
+	was    *syncdomain.SyncedEntry
+	synced []syncdomain.SyncedEntry
+}
+
+// syncedAt is the synced item at the stored path of an entry of f, nil when there is none.
+func (f *walkedFolder) syncedAt(dbRelPath string) *syncdomain.SyncedEntry {
+	i, found := slices.BinarySearchFunc(f.synced, dbRelPath, func(entry syncdomain.SyncedEntry, p string) int {
+		return strings.Compare(entry.Path, p)
+	})
+	if !found {
+		return nil
+	}
+
+	return &f.synced[i]
+}
+
+// storedPath is dbRelPath as the synced state has it, "" for the sync folder.
+func (f *walkedFolder) storedPath() string {
+	if f.dbRelPath == "." {
+		return ""
+	}
+
+	return f.dbRelPath
 }
 
 func (f *walkedFolder) entries() ([]fs.DirEntry, error) {
@@ -44,6 +71,11 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 	if err := o.watchScannedFolder(in.fsPath, in.dbRelPath); err != nil {
 		return err
 	}
+	var err error
+	if in.synced, err = o.synced.SyncedIn(ctx, in.storedPath()); err != nil {
+		return fmt.Errorf("read what is synced in %s: %w", in.dbRelPath, err)
+	}
+	defer func() { scan.noteUnmet(in.synced) }()
 	entries, err := in.entries()
 	if err != nil && in.dbRelPath == "." {
 		// A read boundary would be recorded at ".", which no path lies under, so
@@ -77,6 +109,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 	at := walkedFolder{
 		fsPath: filepath.Join(in.fsPath, entry.Name()), dbRelPath: joinObservedPath(in.dbRelPath, namekey.Stored(entry.Name())), tree: in.tree,
 	}
+	at.was = in.syncedAt(at.dbRelPath)
 	isSymlink := entry.Type()&fs.ModeSymlink != 0
 	kind, stat := dirEntryKind(entry), entry.Info
 	if isSymlink && o.followsSymlinks() {
@@ -96,7 +129,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 		}
 	}
 
-	if enters, err := o.recordEntry(scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
+	if enters, err := o.recordEntry(ctx, scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
 		return err
 	}
 	chain, enters, err := o.enterFolder(in.chain, at.fsPath, at.dbRelPath, isSymlink)
@@ -109,6 +142,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 		return nil
 	}
 	at.chain = chain
+	scan.enter(at.dbRelPath)
 
 	return o.walkFolder(ctx, scan, &at)
 }
@@ -116,29 +150,31 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 // recordEntry records the entry at at, and reports whether it is a folder that
 // the walk goes into. The rules on what it is and is called come first.
 func (o *LocalObserver) recordEntry(
-	scan *fullScan, at *walkedFolder, entry fs.DirEntry, isSymlink bool,
+	ctx context.Context, scan *fullScan, at *walkedFolder, entry fs.DirEntry, isSymlink bool,
 	kind syncdomain.ObservedKind, stat func() (fs.FileInfo, error),
 ) (enters bool, err error) {
 	named := o.admitName(at.fsPath, at.dbRelPath, isSymlink, kind, stat)
 	switch {
 	case named.verdict == entryIsSymlink:
-		o.recordSyncedPathReplaced(scan, at.dbRelPath, "a symbolic link")
-		o.observeSetAside(scan, at.dbRelPath, at.fsPath)
+		o.recordSyncedPathReplaced(scan, at, "a symbolic link")
+		o.observeSetAside(scan, at)
 		o.reportLeftOut(at.dbRelPath, &named, nil)
 
 		return false, nil
 	case named.verdict == entryIsFiltered:
-		o.setAsideFilteredEntry(scan, at.dbRelPath, &named, entry.Type().IsRegular(), stat)
+		if asideErr := o.setAsideFilteredEntry(ctx, scan, at.dbRelPath, &named, entry.Type().IsRegular(), stat); asideErr != nil {
+			return false, asideErr
+		}
 
 		return kind == syncdomain.ObservedKindDir && o.entersFolder(at.dbRelPath, &named), nil
 	case named.verdict == entryIsProtectedRoot && isSymlink:
 		// The link only leads to the folder, which is where it is.
-		o.observeSetAside(scan, at.dbRelPath, at.fsPath)
+		o.observeSetAside(scan, at)
 		o.reportLeftOut(at.dbRelPath, &named, nil)
 
 		return false, nil
 	case named.verdict == entryIsProtectedRoot:
-		o.sawSharedFolder(scan, at.dbRelPath, at.fsPath, &named)
+		o.sawSharedFolder(scan, at, &named)
 
 		return false, nil
 	}
@@ -150,7 +186,7 @@ func (o *LocalObserver) recordEntry(
 		return false, nil
 	}
 
-	return o.processObservedInfo(at.fsPath, at.dbRelPath, info, kind, scan)
+	return o.processObservedInfo(at, info, kind, scan)
 }
 
 // countWatchedEntries adds entries of folders the scan reads and watches, and

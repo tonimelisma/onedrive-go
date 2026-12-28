@@ -148,15 +148,15 @@ func TestAdmitScannedFolder_RecordsTheMountPoint(t *testing.T) {
 	})
 	scan := newFullScan("", identity.Device+1, 0)
 
-	assert.False(t, obs.admitScannedFolder(scan, "/nas", "nas", info))
+	assert.False(t, obs.admitScannedFolder(scan, &walkedFolder{fsPath: "/nas", dbRelPath: "nas"}, info))
 	require.Len(t, scan.skipped, 1)
 	assert.Equal(t, syncdomain.IssueLocalMountBoundary, scan.skipped[0].Reason)
 	assert.True(t, scan.skipped[0].BlocksReadBoundary)
 
 	obs.filterConfig.CrossFilesystems = true
-	assert.True(t, obs.admitScannedFolder(scan, "/usb", "usb", info))
+	assert.True(t, obs.admitScannedFolder(scan, &walkedFolder{fsPath: "/usb", dbRelPath: "usb"}, info))
 	assert.Equal(t, []string{"usb"}, scan.crossedMounts)
-	assert.True(t, obs.admitScannedFolder(scan, "/usb/below", "usb/below", info), "the filesystem crossed into is its parent's")
+	assert.True(t, obs.admitScannedFolder(scan, &walkedFolder{fsPath: "/usb/below", dbRelPath: "usb/below"}, info), "the filesystem crossed into is its parent's")
 	assert.Equal(t, []string{"usb"}, scan.crossedMounts)
 	assert.Len(t, scan.skipped, 1)
 }

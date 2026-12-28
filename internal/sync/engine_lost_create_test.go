@@ -145,9 +145,7 @@ func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testin
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	bl, err := eng.store.Load(ctx)
-	require.NoError(t, err)
-	pipe := &runPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
+	pipe := &runPipeline{mode: syncdomain.SyncBidirectional}
 	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)

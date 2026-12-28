@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 52
+	currentSyncStoreGeneration = 53
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -155,17 +155,10 @@ CREATE TABLE items (
     agreed_version INTEGER NOT NULL DEFAULT 0,
     ` + itemSideDDL + `
 );
-CREATE INDEX idx_items_agreed_parent ON items(agreed_parent) WHERE agreed = 1;
+CREATE INDEX idx_items_agreed_place ON items(agreed_parent, agreed_name) WHERE agreed = 1;
+CREATE INDEX idx_items_l_inode ON items(l_inode) WHERE l_has_identity = 1;
 CREATE UNIQUE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
 CREATE INDEX idx_items_r_parent ON items(r_parent) WHERE r_presence <> 0;
-
--- How often an item changed: whoever holds a copy of what the items say knows
--- by it when to read them again (SyncStore.Load).
-CREATE TABLE items_changed (times INTEGER NOT NULL);
-INSERT INTO items_changed VALUES (0);
-CREATE TRIGGER item_came AFTER INSERT ON items BEGIN UPDATE items_changed SET times = times + 1; END;
-CREATE TRIGGER item_changed AFTER UPDATE ON items BEGIN UPDATE items_changed SET times = times + 1; END;
-CREATE TRIGGER item_went AFTER DELETE ON items BEGIN UPDATE items_changed SET times = times + 1; END;
 
 CREATE TABLE remote_tree (
     item_id   TEXT NOT NULL PRIMARY KEY,
@@ -181,24 +174,29 @@ CREATE TABLE remote_tree (
 CREATE INDEX idx_remote_tree_left_alone ON remote_tree(left_alone) WHERE left_alone = 1;
 CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
 
+-- What both sides last agreed on of each item that both had, by the folder it
+-- was in: synced is the same with the path.
+CREATE VIEW synced_items AS
+    SELECT key, agreed_parent, agreed_name, r_id AS item_id, item_type,
+        l_version <> agreed_version AS local_changed, r_version <> agreed_version AS remote_changed,
+        CASE WHEN l_version = agreed_version THEN NULLIF(l_hash, '') END AS local_hash,
+        CASE WHEN r_version = agreed_version THEN NULLIF(r_hash, '') END AS remote_hash,
+        CASE WHEN l_size_unknown = 0 AND item_type = 'file' THEN l_size END AS local_size,
+        NULLIF(l_mtime, 0) AS local_mtime,
+        CASE WHEN l_version = agreed_version THEN l_ctime ELSE 0 END AS local_ctime,
+        l_device AS local_device, l_inode AS local_inode, l_birth AS local_birth_time,
+        l_has_identity AS local_has_identity
+    FROM items
+    WHERE agreed = 1 AND r_id <> '' AND l_presence <> 0 AND r_presence <> 0 AND (l_presence = 1 OR r_presence = 1);
+
 CREATE VIEW synced AS
     WITH RECURSIVE placed(key, path) AS (
         SELECT 0, ''
         UNION ALL
         SELECT i.key, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || i.agreed_name
-        FROM placed p JOIN items i INDEXED BY idx_items_agreed_parent ON i.agreed_parent = p.key AND i.agreed = 1
+        FROM placed p JOIN items i INDEXED BY idx_items_agreed_place ON i.agreed_parent = p.key AND i.agreed = 1
     )
-    SELECT i.r_id AS item_id, CAST(p.path AS TEXT) AS path, i.item_type AS item_type,
-        i.l_version <> i.agreed_version AS local_changed, i.r_version <> i.agreed_version AS remote_changed,
-        CASE WHEN i.l_version = i.agreed_version THEN NULLIF(i.l_hash, '') END AS local_hash,
-        CASE WHEN i.r_version = i.agreed_version THEN NULLIF(i.r_hash, '') END AS remote_hash,
-        CASE WHEN i.l_size_unknown = 0 AND i.item_type = 'file' THEN i.l_size END AS local_size,
-        NULLIF(i.l_mtime, 0) AS local_mtime,
-        CASE WHEN i.l_version = i.agreed_version THEN i.l_ctime ELSE 0 END AS local_ctime,
-        i.l_device AS local_device, i.l_inode AS local_inode, i.l_birth AS local_birth_time,
-        i.l_has_identity AS local_has_identity
-    FROM placed p JOIN items i ON i.key = p.key
-    WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0 AND (i.l_presence = 1 OR i.r_presence = 1);
+    SELECT CAST(p.path AS TEXT) AS path, s.* FROM placed p JOIN synced_items s ON s.key = p.key;
 
 CREATE VIEW remote_state AS
     WITH RECURSIVE placed(item_id, path) AS (
