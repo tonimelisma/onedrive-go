@@ -28,28 +28,18 @@ const (
 
 var errSocketIORefreshRequired = errors.New("syncobserve: socket.io endpoint refresh required")
 
-type socketIOLifecycleEventType string
-
+// The debug events of the wake source.
 const (
-	SocketIOLifecycleEventStarted           socketIOLifecycleEventType = "started"
-	SocketIOLifecycleEventEndpointFetchFail socketIOLifecycleEventType = "endpoint_fetch_failed"
-	SocketIOLifecycleEventConnectFail       socketIOLifecycleEventType = "connect_failed"
-	SocketIOLifecycleEventConnected         socketIOLifecycleEventType = "connected"
-	SocketIOLifecycleEventRefreshRequested  socketIOLifecycleEventType = "refresh_requested"
-	SocketIOLifecycleEventConnectionDropped socketIOLifecycleEventType = "connection_dropped"
-	SocketIOLifecycleEventNotificationWake  socketIOLifecycleEventType = "notification_wake"
-	SocketIOLifecycleEventWakeCoalesced     socketIOLifecycleEventType = "wake_coalesced"
-	SocketIOLifecycleEventStopped           socketIOLifecycleEventType = "stopped"
+	SocketIOEventStarted           syncdomain.EngineDebugEventType = "websocket_wake_source_started"
+	SocketIOEventEndpointFetchFail syncdomain.EngineDebugEventType = "websocket_endpoint_fetch_failed"
+	SocketIOEventConnectFail       syncdomain.EngineDebugEventType = "websocket_connect_failed"
+	SocketIOEventConnected         syncdomain.EngineDebugEventType = "websocket_connected"
+	SocketIOEventRefreshRequested  syncdomain.EngineDebugEventType = "websocket_refresh_requested"
+	SocketIOEventConnectionDropped syncdomain.EngineDebugEventType = "websocket_connection_dropped"
+	SocketIOEventNotificationWake  syncdomain.EngineDebugEventType = "websocket_notification_wake"
+	SocketIOEventWakeCoalesced     syncdomain.EngineDebugEventType = "websocket_wake_coalesced"
+	SocketIOEventStopped           syncdomain.EngineDebugEventType = "websocket_wake_source_stopped"
 )
-
-type SocketIOLifecycleEvent struct {
-	Type    socketIOLifecycleEventType
-	DriveID string
-	SID     string
-	Delay   time.Duration
-	Note    string
-	Error   string
-}
 
 type SocketIOWakeSourceOptions struct {
 	Logger   *slog.Logger
@@ -59,7 +49,7 @@ type SocketIOWakeSourceOptions struct {
 	// than separate now and sleep hooks, so a test cannot advance one while
 	// the refresh timer keeps running on the other.
 	Clock           syncdomain.SyncClock
-	LifecycleHook   func(SocketIOLifecycleEvent)
+	LifecycleHook   func(syncdomain.EngineDebugEvent)
 	RefreshLeadTime time.Duration
 	BackoffMax      time.Duration
 }
@@ -90,7 +80,7 @@ type socketIOWakeSource struct {
 	logger          *slog.Logger
 	dialFunc        func(context.Context, string, *websocket.DialOptions) (*websocket.Conn, *http.Response, error)
 	clock           syncdomain.SyncClock
-	lifecycleHook   func(SocketIOLifecycleEvent)
+	lifecycleHook   func(syncdomain.EngineDebugEvent)
 	refreshLeadTime time.Duration
 	backoffMax      time.Duration
 
@@ -150,8 +140,8 @@ func (s *socketIOWakeSource) Run(ctx context.Context, wakes chan<- struct{}) err
 	s.logger.Debug("socket.io wake source started", slog.String("drive_id", s.driveID.String()))
 	defer s.logger.Debug("socket.io wake source stopped", slog.String("drive_id", s.driveID.String()))
 
-	s.emitLifecycleEvent(SocketIOLifecycleEvent{Type: SocketIOLifecycleEventStarted})
-	defer s.emitLifecycleEvent(SocketIOLifecycleEvent{Type: SocketIOLifecycleEventStopped})
+	s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{Type: SocketIOEventStarted})
+	defer s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{Type: SocketIOEventStopped})
 
 	bo := retry.NewBackoff(retry.WatchRemotePolicy(), s.clock)
 	bo.SetMaxOverride(s.backoffMax)
@@ -183,19 +173,19 @@ func (s *socketIOWakeSource) runIteration(
 		return s.retryAfterError(
 			ctx,
 			bo,
-			SocketIOLifecycleEventEndpointFetchFail,
+			SocketIOEventEndpointFetchFail,
 			"socket.io endpoint fetch failed",
 			err,
 			"waiting to refetch endpoint",
 		)
 	}
 
-	conn, refreshAt, sid, err := s.connect(ctx, endpoint)
+	conn, refreshAt, err := s.connect(ctx, endpoint)
 	if err != nil {
 		return s.retryAfterError(
 			ctx,
 			bo,
-			SocketIOLifecycleEventConnectFail,
+			SocketIOEventConnectFail,
 			"socket.io connect failed",
 			err,
 			"waiting to reconnect",
@@ -206,11 +196,7 @@ func (s *socketIOWakeSource) runIteration(
 		s.retryReported = false
 		s.logger.Info("Instant change notifications from OneDrive are working again")
 	}
-	s.emitLifecycleEvent(SocketIOLifecycleEvent{
-		Type: SocketIOLifecycleEventConnected,
-		SID:  sid,
-		Note: "socket.io connected",
-	})
+	s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{Type: SocketIOEventConnected})
 
 	bo.Reset()
 	connectedAt := s.clock.Now()
@@ -243,8 +229,8 @@ func (s *socketIOWakeSource) runIteration(
 		s.logger.Info("socket.io endpoint refresh requested",
 			slog.String("drive_id", s.driveID.String()),
 		)
-		s.emitLifecycleEvent(SocketIOLifecycleEvent{
-			Type: SocketIOLifecycleEventRefreshRequested,
+		s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{
+			Type: SocketIOEventRefreshRequested,
 		})
 		return false, nil
 	}
@@ -252,7 +238,7 @@ func (s *socketIOWakeSource) runIteration(
 	return s.retryAfterError(
 		ctx,
 		bo,
-		SocketIOLifecycleEventConnectionDropped,
+		SocketIOEventConnectionDropped,
 		"socket.io connection dropped",
 		runErr,
 		"waiting to reconnect after drop",
@@ -262,13 +248,13 @@ func (s *socketIOWakeSource) runIteration(
 func (s *socketIOWakeSource) retryAfterError(
 	ctx context.Context,
 	bo *retry.Backoff,
-	eventType socketIOLifecycleEventType,
+	eventType syncdomain.EngineDebugEventType,
 	logMessage string,
 	cause error,
 	waitAction string,
 ) (bool, error) {
 	delay := bo.Next()
-	s.emitLifecycleEvent(SocketIOLifecycleEvent{
+	s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{
 		Type:  eventType,
 		Delay: delay,
 		Error: errorString(cause),
@@ -329,14 +315,14 @@ func (s *socketIOWakeSource) logRetry(message string, err error, delay time.Dura
 	s.logger.Debug(message, fields...)
 }
 
-func (s *socketIOWakeSource) emitLifecycleEvent(event SocketIOLifecycleEvent) {
+func (s *socketIOWakeSource) emitLifecycleEvent(event *syncdomain.EngineDebugEvent) {
 	if s.lifecycleHook == nil {
 		return
 	}
 	if event.DriveID == "" {
 		event.DriveID = s.driveID.String()
 	}
-	s.lifecycleHook(event)
+	s.lifecycleHook(*event)
 }
 
 func errorString(err error) string {

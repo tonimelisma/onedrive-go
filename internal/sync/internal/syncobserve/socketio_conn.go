@@ -23,14 +23,14 @@ type socketIOReadResult struct {
 func (s *socketIOWakeSource) connect(
 	ctx context.Context,
 	endpoint *graph.SocketIOEndpoint,
-) (*socketIOConn, time.Time, string, error) {
+) (*socketIOConn, time.Time, error) {
 	if endpoint == nil {
-		return nil, time.Time{}, "", errors.New("socket.io endpoint response is nil")
+		return nil, time.Time{}, errors.New("socket.io endpoint response is nil")
 	}
 
 	wsURL, err := socketIONotificationURLToWebsocketURL(endpoint.NotificationURL)
 	if err != nil {
-		return nil, time.Time{}, "", err
+		return nil, time.Time{}, err
 	}
 
 	conn, resp, err := s.dialFunc(ctx, wsURL, &websocket.DialOptions{
@@ -40,21 +40,20 @@ func (s *socketIOWakeSource) connect(
 		defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 	}
 	if err != nil {
-		return nil, time.Time{}, "", socketIODialError(err)
+		return nil, time.Time{}, socketIODialError(err)
 	}
 	conn.SetReadLimit(socketIOReadLimit)
 
-	sid, err := s.completeHandshake(ctx, conn)
-	if err != nil {
+	if err := s.completeHandshake(ctx, conn); err != nil {
 		if closeErr := conn.Close(websocket.StatusProtocolError, "handshake failed"); closeErr != nil {
-			return nil, time.Time{}, "", errors.Join(err, fmt.Errorf("socket.io closing failed handshake: %w", closeErr))
+			return nil, time.Time{}, errors.Join(err, fmt.Errorf("socket.io closing failed handshake: %w", closeErr))
 		}
 
-		return nil, time.Time{}, "", err
+		return nil, time.Time{}, err
 	}
 
 	refreshAt := s.refreshDeadline(endpoint)
-	return &socketIOConn{conn: conn}, refreshAt, sid, nil
+	return &socketIOConn{conn: conn}, refreshAt, nil
 }
 
 // socketIODialError returns a websocket dial failure without the URL that
@@ -77,22 +76,21 @@ func socketIODialError(err error) error {
 	return fmt.Errorf("socket.io dialing websocket %s: %s: %w", host, urlErr.Op, urlErr.Err)
 }
 
-func (s *socketIOWakeSource) completeHandshake(ctx context.Context, conn *websocket.Conn) (string, error) {
+func (s *socketIOWakeSource) completeHandshake(ctx context.Context, conn *websocket.Conn) error {
 	handshakeCtx, cancel := context.WithTimeout(ctx, socketIOHandshakeTimeout)
 	defer cancel()
 
-	open, err := readEngineOpenPacket(handshakeCtx, conn)
-	if err != nil {
-		return "", err
+	if err := readEngineOpenPacket(handshakeCtx, conn); err != nil {
+		return err
 	}
 
 	for _, frame := range []string{"40", "40/notifications"} {
 		if err := conn.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
-			return "", fmt.Errorf("socket.io sending connect frame: %w", err)
+			return fmt.Errorf("socket.io sending connect frame: %w", err)
 		}
 	}
 
-	return open.SID, nil
+	return nil
 }
 
 func (s *socketIOWakeSource) runConnection(
@@ -147,15 +145,15 @@ func (s *socketIOWakeSource) runConnection(
 			if action.notificationWake {
 				s.logger.Debug("socket.io notification wakes the remote check",
 					slog.String("drive_id", s.driveID.String()))
-				s.emitLifecycleEvent(SocketIOLifecycleEvent{
-					Type: SocketIOLifecycleEventNotificationWake,
+				s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{
+					Type: SocketIOEventNotificationWake,
 				})
 			}
 			if action.wakeCoalesced {
 				s.logger.Debug("socket.io notification joins a wake already waiting",
 					slog.String("drive_id", s.driveID.String()))
-				s.emitLifecycleEvent(SocketIOLifecycleEvent{
-					Type: SocketIOLifecycleEventWakeCoalesced,
+				s.emitLifecycleEvent(&syncdomain.EngineDebugEvent{
+					Type: SocketIOEventWakeCoalesced,
 				})
 			}
 		}

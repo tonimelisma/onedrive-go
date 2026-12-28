@@ -172,8 +172,8 @@ func serveSocketIOUntilTheClientGoes(conn *websocket.Conn, r *http.Request) erro
 // nextSocketIOEvent returns the next lifecycle event of type want, and fails
 // the test when the wake source stops first.
 func nextSocketIOEvent(
-	t *testing.T, events <-chan SocketIOLifecycleEvent, want socketIOLifecycleEventType,
-) SocketIOLifecycleEvent {
+	t *testing.T, events <-chan syncdomain.EngineDebugEvent, want syncdomain.EngineDebugEventType,
+) syncdomain.EngineDebugEvent {
 	t.Helper()
 
 	for {
@@ -181,7 +181,7 @@ func nextSocketIOEvent(
 		if event.Type == want {
 			return event
 		}
-		require.NotEqual(t, SocketIOLifecycleEventStopped, event.Type, "the wake source stopped before %s", want)
+		require.NotEqual(t, SocketIOEventStopped, event.Type, "the wake source stopped before %s", want)
 	}
 }
 
@@ -198,29 +198,29 @@ func TestSocketIOWakeSource_ReconnectsAfterAConnectionThatTimedOut(t *testing.T)
 		NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=test"),
 	}}}
 	clock := syncfixture.NewManualClock(time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC))
-	events := make(chan SocketIOLifecycleEvent, 32)
+	events := make(chan syncdomain.EngineDebugEvent, 32)
 	dialed := make(chan *expiringConn, 4)
 	source := NewSocketIOWakeSourceWithOptions(fetcher, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
 		Logger:        synctest.TestLogger(t),
 		DialFunc:      expiringSocketIODial(t, dialed), //nolint:bodyclose // the wake source's connect closes the dial's response body
 		Clock:         clock,
-		LifecycleHook: func(event SocketIOLifecycleEvent) { events <- event },
+		LifecycleHook: func(event syncdomain.EngineDebugEvent) { events <- event },
 		BackoffMax:    time.Second,
 	})
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return source.Run(ctx, make(chan struct{}, 1))
 	})
 
-	nextSocketIOEvent(t, events, SocketIOLifecycleEventConnected)
+	nextSocketIOEvent(t, events, SocketIOEventConnected)
 	require.NoError(t, synctest.ReceiveWithin(t, dialed, "the first connection").expire())
-	dropped := nextSocketIOEvent(t, events, SocketIOLifecycleEventConnectionDropped)
+	dropped := nextSocketIOEvent(t, events, SocketIOEventConnectionDropped)
 	assert.Contains(t, dropped.Error, context.DeadlineExceeded.Error())
 	retryAt := clock.Now().Add(dropped.Delay)
 	require.Eventually(t, func() bool { return clock.HasPendingTimerAt(retryAt) }, synctest.EventWait, time.Millisecond,
 		"the wake source waits out its backoff")
 	clock.Advance(dropped.Delay)
 
-	nextSocketIOEvent(t, events, SocketIOLifecycleEventConnected)
+	nextSocketIOEvent(t, events, SocketIOEventConnected)
 	assert.Equal(t, 2, fetcher.CallCount(), "the reconnect fetches the endpoint again")
 	synctest.StopWatch(t, cancel, done)
 }

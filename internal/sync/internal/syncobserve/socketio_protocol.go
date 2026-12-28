@@ -64,23 +64,25 @@ func describeSocketIOPacket(packet string) (kind, event string) {
 	}
 }
 
-func readEngineOpenPacket(ctx context.Context, conn *websocket.Conn) (*socketIOOpenPacket, error) {
+// readEngineOpenPacket waits for the packet that opens the session. The session ID in
+// it stays there: nothing needs it, and it authorizes the connection.
+func readEngineOpenPacket(ctx context.Context, conn *websocket.Conn) error {
 	for {
 		typ, payload, err := conn.Read(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("socket.io awaiting engine open: %w", err)
+			return fmt.Errorf("socket.io awaiting engine open: %w", err)
 		}
 		if typ != websocket.MessageText {
 			continue
 		}
 
 		packet := string(payload)
-		open, ok, err := parseEngineOpenPacket(packet)
+		_, ok, err := parseEngineOpenPacket(packet)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if ok {
-			return open, nil
+			return nil
 		}
 	}
 }

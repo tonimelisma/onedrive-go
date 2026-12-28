@@ -146,9 +146,9 @@ func TestLoop_ALocalChangeIsNotedByTheLoop(t *testing.T) {
 	said := make(chan struct{})
 	go func() {
 		defer close(said)
-		obs.MarkChanged()
+		obs.MarkChangedForTest()
 		clock.Advance(27 * time.Second)
-		obs.MarkChanged()
+		obs.MarkChangedForTest()
 	}()
 	<-said
 	_, err = rt.runLoopStep(t.Context(), &runPipeline{}, nil)

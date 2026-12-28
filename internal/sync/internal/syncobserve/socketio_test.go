@@ -143,12 +143,12 @@ func TestSocketIOWakeSource_NotificationTriggersWake(t *testing.T) {
 		}},
 	}
 
-	var lifecycleEvents []SocketIOLifecycleEvent
+	var lifecycleEvents []syncdomain.EngineDebugEvent
 	var lifecycleMu sync.Mutex
 	source := NewSocketIOWakeSourceWithOptions(fetcher, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
 		Logger:     synctest.TestLogger(t),
 		BackoffMax: 10 * time.Millisecond,
-		LifecycleHook: func(event SocketIOLifecycleEvent) {
+		LifecycleHook: func(event syncdomain.EngineDebugEvent) {
 			lifecycleMu.Lock()
 			defer lifecycleMu.Unlock()
 			lifecycleEvents = append(lifecycleEvents, event)
@@ -169,8 +169,8 @@ func TestSocketIOWakeSource_NotificationTriggersWake(t *testing.T) {
 	close(holdConn)
 	require.NoError(t, synctest.ReceiveWithin(t, done, "the wake source to stop"))
 	assert.Equal(t, 1, fetcher.CallCount())
-	assert.True(t, containsLifecycleEvent(lifecycleEvents, SocketIOLifecycleEventConnected))
-	assert.True(t, containsLifecycleEvent(lifecycleEvents, SocketIOLifecycleEventNotificationWake))
+	assert.True(t, containsLifecycleEvent(lifecycleEvents, SocketIOEventConnected))
+	assert.True(t, containsLifecycleEvent(lifecycleEvents, SocketIOEventNotificationWake))
 }
 
 // A connection ends in order: the close frame first, so the server sees a
@@ -205,7 +205,7 @@ func TestSocketIOWakeSource_ConnectionClosesNormallyAndLeavesNoReader(t *testing
 		Logger: synctest.TestLogger(t),
 		Clock:  syncdomain.RealClock{},
 	})
-	conn, _, _, err := source.connect(t.Context(), endpoint)
+	conn, _, err := source.connect(t.Context(), endpoint)
 	require.NoError(t, err)
 	// A refresh due at once ends the connection as an expiring endpoint does.
 	runErr := source.runConnection(t.Context(), conn, time.Now(), make(chan struct{}, 1))
@@ -365,14 +365,14 @@ func TestSocketIOWakeSource_EndpointFetchFailureEmitsLifecycleEvent(t *testing.T
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	var events []SocketIOLifecycleEvent
+	var events []syncdomain.EngineDebugEvent
 	source := NewSocketIOWakeSourceWithOptions(&syncfixture.MockSocketIOEndpointFetcher{}, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
 		Logger: synctest.TestLogger(t),
 		Clock: &syncfixture.ScriptedSleepClock{SyncClock: syncdomain.RealClock{}, SleepFunc: func(context.Context, time.Duration) error {
 			cancel()
 			return context.Canceled
 		}},
-		LifecycleHook: func(event SocketIOLifecycleEvent) {
+		LifecycleHook: func(event syncdomain.EngineDebugEvent) {
 			events = append(events, event)
 		},
 	})
@@ -381,8 +381,8 @@ func TestSocketIOWakeSource_EndpointFetchFailureEmitsLifecycleEvent(t *testing.T
 		return source.Run(runCtx, make(chan struct{}, 1))
 	})
 	require.NoError(t, err)
-	assert.True(t, containsLifecycleEvent(events, SocketIOLifecycleEventEndpointFetchFail))
-	assert.True(t, containsLifecycleEvent(events, SocketIOLifecycleEventStopped))
+	assert.True(t, containsLifecycleEvent(events, SocketIOEventEndpointFetchFail))
+	assert.True(t, containsLifecycleEvent(events, SocketIOEventStopped))
 }
 
 // Validates: R-2.8.5
@@ -398,7 +398,7 @@ func TestSocketIOWakeSource_ConnectFailureEmitsLifecycleEvent(t *testing.T) {
 		}},
 	}
 
-	var events []SocketIOLifecycleEvent
+	var events []syncdomain.EngineDebugEvent
 	source := NewSocketIOWakeSourceWithOptions(fetcher, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
 		Logger: synctest.TestLogger(t),
 		DialFunc: func(context.Context, string, *websocket.DialOptions) (*websocket.Conn, *http.Response, error) {
@@ -408,7 +408,7 @@ func TestSocketIOWakeSource_ConnectFailureEmitsLifecycleEvent(t *testing.T) {
 			cancel()
 			return context.Canceled
 		}},
-		LifecycleHook: func(event SocketIOLifecycleEvent) {
+		LifecycleHook: func(event syncdomain.EngineDebugEvent) {
 			events = append(events, event)
 		},
 	})
@@ -417,8 +417,8 @@ func TestSocketIOWakeSource_ConnectFailureEmitsLifecycleEvent(t *testing.T) {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	})
 	require.NoError(t, err)
-	assert.True(t, containsLifecycleEvent(events, SocketIOLifecycleEventConnectFail))
-	assert.True(t, containsLifecycleEvent(events, SocketIOLifecycleEventStopped))
+	assert.True(t, containsLifecycleEvent(events, SocketIOEventConnectFail))
+	assert.True(t, containsLifecycleEvent(events, SocketIOEventStopped))
 }
 
 // Validates: R-2.8.5
@@ -471,9 +471,9 @@ func TestSocketIOWakeSource_PingPongHandling(t *testing.T) {
 	require.NoError(t, synctest.ReceiveWithin(t, done, "the wake source to stop"))
 }
 
-func containsLifecycleEvent(events []SocketIOLifecycleEvent, target socketIOLifecycleEventType) bool {
-	for _, event := range events {
-		if event.Type == target {
+func containsLifecycleEvent(events []syncdomain.EngineDebugEvent, target syncdomain.EngineDebugEventType) bool {
+	for i := range events {
+		if events[i].Type == target {
 			return true
 		}
 	}
@@ -533,7 +533,7 @@ func TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL(t *testing.T)
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	var events []SocketIOLifecycleEvent
+	var events []syncdomain.EngineDebugEvent
 	source := NewSocketIOWakeSourceWithOptions(fetcher, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
 		Logger: logger,
 		DialFunc: func(_ context.Context, wsURL string, _ *websocket.DialOptions) (*websocket.Conn, *http.Response, error) {
@@ -544,7 +544,7 @@ func TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL(t *testing.T)
 			cancel()
 			return context.Canceled
 		}},
-		LifecycleHook: func(event SocketIOLifecycleEvent) {
+		LifecycleHook: func(event syncdomain.EngineDebugEvent) {
 			events = append(events, event)
 		},
 	})
@@ -553,10 +553,10 @@ func TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL(t *testing.T)
 		return source.Run(runCtx, make(chan struct{}, 1))
 	}))
 
-	var connectFail *SocketIOLifecycleEvent
+	var connectFail *syncdomain.EngineDebugEvent
 	for i := range events {
 		assert.NotContains(t, events[i].Error, secret, "lifecycle event %s", events[i].Type)
-		if events[i].Type == SocketIOLifecycleEventConnectFail {
+		if events[i].Type == SocketIOEventConnectFail {
 			connectFail = &events[i]
 		}
 	}

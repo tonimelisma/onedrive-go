@@ -758,6 +758,43 @@ func TestWatch_AFirstScanThatFailsRunsAgainSoon(t *testing.T) {
 	synctest.StopWatch(t, cancel, done)
 }
 
+// Validates: R-2.8.13, R-2.8.22
+//
+// So it is without a watcher: nothing else would look at those folders sooner.
+//
+//stress:repeat
+func TestScanInstead_AFirstScanThatFailsRunsAgainSoon(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	timers := make(chan capturedTimer, 4)
+	obs := newWatchTestObserver(t, newMockFsWatcher(), watchObserverTestOptions{
+		AfterFunc: func(delay time.Duration, fn func()) syncdomain.SyncTimer {
+			timers <- capturedTimer{delay: delay, fn: fn}
+			return noopSyncTimer{}
+		},
+	})
+	tree := syncfixture.MustOpenSyncTree(t, dir)
+	own, err := tree.RootIdentity()
+	require.NoError(t, err)
+	obs.expectedRoot = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &own}, "")
+	require.NoError(t, os.Chmod(dir, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, 0o700)) }) //nolint:gosec // the test's own folder
+	scans, marks := localScans(obs, 8), marksOf(obs)
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+		return obs.ScanInstead(ctx, syncdomain.RealClock{}, tree, time.Hour)
+	})
+	synctest.ReceiveWithin(t, marks.next, "a mark for the scan that failed")
+
+	require.NoError(t, os.Chmod(dir, 0o700)) //nolint:gosec // the test's own folder
+	timer := synctest.ReceiveWithin(t, timers, "the timer of the next scan")
+	assert.Equal(t, recoveryScanDelay, timer.delay)
+	timer.fn()
+
+	synctest.ReceiveWithin(t, scans, "the next scan's snapshot")
+	synctest.StopWatch(t, cancel, done)
+}
+
 // Validates: R-2.1.2
 //
 //stress:repeat

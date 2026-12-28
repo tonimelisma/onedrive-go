@@ -213,14 +213,13 @@ func TestLoop_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 	leftover := filepath.Join(syncRoot, leftoverName)
 	require.NoError(t, os.WriteFile(leftover, []byte("half-removed\n"), 0o600))
-	scanFailing := false
 
-	require.NoError(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
+	require.True(t, obs.RunSafetyScanForTest(ctx, tree))
 	applyScan(t, rt, sentScan(t, scans))
 	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 
 	require.NoError(t, os.Remove(leftover))
-	require.NoError(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
+	require.True(t, obs.RunSafetyScanForTest(ctx, tree))
 	applyScan(t, rt, sentScan(t, scans))
 	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store), "the scan that no longer finds it clears it")
 }
@@ -250,29 +249,30 @@ func TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
-			setupWatchEngine(t, eng)
-			rt := testEngineFlow(t, eng)
+			syncRoot := t.TempDir()
+			capture, logger := synctest.NewLogCapture()
 			marks, scans := 0, make(chan *syncobserve.ScanResult, 1)
 			obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 				Synced:       syncfixture.EmptySyncedState(),
-				Logger:       eng.logger,
+				Logger:       logger,
 				CheckWorkers: 1,
 				Changed:      func() { marks++ },
 				Scans:        scans,
 			})
 			tree := syncfixture.MustOpenSyncTree(t, syncRoot)
-			scanFailing := false
 
-			require.NoError(t, rt.runFallbackScan(t.Context(), obs, blind(t, tree), &scanFailing))
-			assert.True(t, scanFailing)
+			blinded := blind(t, tree)
+			obs.RunSafetyScanForTest(t.Context(), blinded)
 			assert.Equal(t, 1, marks)
 			assert.Empty(t, scans)
+			obs.RunSafetyScanForTest(t.Context(), blinded)
+			assert.Len(t, capture.AtLeast(slog.LevelWarn), 1, "one warning for a run of failures")
 
 			require.NoError(t, os.Chmod(syncRoot, 0o700)) //nolint:gosec // the test's own folder
-			require.NoError(t, rt.runFallbackScan(t.Context(), obs, tree, &scanFailing))
-			assert.False(t, scanFailing)
+			obs.RunSafetyScanForTest(t.Context(), tree)
 			sentScan(t, scans)
+			obs.RunSafetyScanForTest(t.Context(), blind(t, tree))
+			assert.Len(t, capture.AtLeast(slog.LevelWarn), 2, "a scan that worked ended that run")
 		})
 	}
 }

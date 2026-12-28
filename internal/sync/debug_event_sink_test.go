@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -21,9 +22,9 @@ func TestNewDebugEventFileHook_WritesNDJSON(t *testing.T) {
 	require.NoError(t, err)
 
 	hook(syncdomain.EngineDebugEvent{
-		Type:    engineDebugEventWebsocketConnected,
+		Type:    syncobserve.SocketIOEventConnected,
 		DriveID: "drive-123",
-		Note:    "sid=sid-1",
+		Note:    "a note",
 	})
 	require.NoError(t, closeFn())
 
@@ -32,7 +33,7 @@ func TestNewDebugEventFileHook_WritesNDJSON(t *testing.T) {
 	require.NoError(t, err)
 	var event syncdomain.EngineDebugEvent
 	require.NoError(t, json.Unmarshal(data, &event))
-	assert.Equal(t, engineDebugEventWebsocketConnected, event.Type)
+	assert.Equal(t, syncobserve.SocketIOEventConnected, event.Type)
 	assert.Equal(t, "drive-123", event.DriveID)
-	assert.Equal(t, "sid=sid-1", event.Note)
+	assert.Equal(t, "a note", event.Note)
 }
