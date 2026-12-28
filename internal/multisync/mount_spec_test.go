@@ -468,7 +468,7 @@ func TestBuildRuntimeWorkForParentSnapshot_ASharedFolderHasItsDrivesPosition(t *
 	require.NoError(t, err)
 	child := testChildRecord(t, parents[1].id(), "binding-docs", "Shortcuts/Docs")
 
-	work, err := orch.buildRuntimeWorkForParentSnapshot(parents[1], processSnapshot(parents[1].id().String(), child))
+	work, err := orch.buildRuntimeWorkForParentSnapshot(parents[1], processSnapshot(child))
 
 	require.NoError(t, err)
 	require.Len(t, work.Mounts, 2)

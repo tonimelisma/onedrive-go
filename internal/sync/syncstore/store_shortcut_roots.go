@@ -267,7 +267,7 @@ func (s *SyncStore) ShortcutChildWorkSnapshot(
 	parentContentFilter syncdomain.ContentFilterConfig,
 ) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 	if s == nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{NamespaceID: namespaceID}, nil
+		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 	}
 	records, err := s.ListShortcutRoots(ctx)
 	if err != nil {

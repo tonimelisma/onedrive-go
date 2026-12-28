@@ -33,7 +33,6 @@ func TestShortcutTopology_ForwardsEmptyCompleteBatch(t *testing.T) {
 	})
 
 	require.NotEmpty(t, got)
-	assert.Equal(t, syncfixture.ShortcutNamespaceTestID, got[len(got)-1].NamespaceID)
 	assert.Empty(t, got[len(got)-1].RunCommands)
 }
 
@@ -96,7 +95,6 @@ func TestRunOncePublishesEmptyCompleteChildChildWorkSnapshotBeforeCommittingCurs
 	require.NoError(t, err)
 
 	require.NotEmpty(t, got)
-	assert.Equal(t, syncfixture.ShortcutNamespaceTestID, got[len(got)-1].NamespaceID)
 	assert.Empty(t, got[len(got)-1].RunCommands)
 	assert.Equal(t, "cursor-empty-complete", syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
 }
