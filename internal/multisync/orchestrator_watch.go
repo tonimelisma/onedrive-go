@@ -51,30 +51,28 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 	// control server, the config file watcher). Buffered so the reporter
 	// never waits on the loop.
 	fatal := make(chan error, 1)
-	runnerEvents := make(chan watchRunnerEvent, watchRunnerEventBuffer)
-	childWork := newParentChildWorkSnapshots()
+	run := newWatchRun(mode, opts)
 
 	// The drain and the socket close are registered before anything starts,
 	// so whatever ends the watch, a failed or panicking startup included,
 	// stops the drives that started and then closes the socket. Closed after
 	// the drain, so the owner lock is held until every drive has stopped: an
 	// offline state change or another sync never sees a drive still writing
-	// its store as unowned. startWatchRuntime fills runners and control in
+	// its store as unowned. startWatchRuntime fills run.runners and control in
 	// place as it starts them.
-	runners := make(map[mountID]*watchRunner)
 	var control *controlSocketServer
 	watching := false
 	defer func() { o.closeControlSocket(ctx, control) }()
-	defer func() { err = errors.Join(err, o.drainWatch(ctx, runners, watching)) }()
+	defer func() { err = errors.Join(err, o.drainWatch(ctx, run.runners, watching)) }()
 
-	if err := o.startWatchRuntime(ctx, mode, opts, commands, fatal, runnerEvents, childWork, runners, &control); err != nil {
+	if err := o.startWatchRuntime(ctx, run, commands, fatal, &control); err != nil {
 		return err
 	}
 	watching = true
 	// Registered after the drain above so it runs first: the service manager
 	// hears "stopping" before the runners take time to settle.
 	defer o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchStopping})
-	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReady}, runners)
+	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReady}, run.runners)
 
 	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(max(opts.PollInterval, syncdomain.MinPollInterval))
 	defer stopReconcileTicks()
@@ -111,7 +109,7 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 		var stuckErr error
 		select {
 		case cmd := <-commands:
-			stopRequested, cmdErr := o.handleControlCommand(ctx, &cmd, mode, opts, runners, runnerEvents, childWork)
+			stopRequested, cmdErr := o.handleControlCommand(ctx, &cmd, run)
 			if stopRequested {
 				o.logger.Info("Stopping: a stop was requested")
 				return nil
@@ -119,26 +117,26 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 			stuckErr = cmdErr
 		case reason := <-reloadTriggers:
 			o.heartbeat.beatFor(reloadStep, watchLoopStepLimit)
-			stuckErr = o.reloadForReason(ctx, reason, mode, opts, runners, runnerEvents, childWork)
+			stuckErr = o.reloadForReason(ctx, reason, run)
 		case <-pauseExpiry.ch:
 			o.heartbeat.beatFor(reloadStep, watchLoopStepLimit)
 			pauseExpiry.fired()
 			// The reload clears the expired pause from the config and
 			// starts the drive, exactly as a `resume` would.
-			stuckErr = o.reloadForReason(ctx, "timed pause expired", mode, opts, runners, runnerEvents, childWork)
-		case event := <-runnerEvents:
+			stuckErr = o.reloadForReason(ctx, "timed pause expired", run)
+		case event := <-run.events:
 			o.heartbeat.beatFor("handling a drive's event", watchLoopStepLimit)
-			stuckErr = o.handleWatchRunnerEvent(ctx, event, mode, opts, runners, runnerEvents, childWork)
+			stuckErr = o.handleWatchRunnerEvent(ctx, run, event)
 		case <-reconcileTickCh:
 			o.heartbeat.beatFor("updating the drive set", watchLoopStepLimit)
 			o.reportUnsavedSignIns()
-			stuckErr = o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
-		case <-childWork.changed:
+			stuckErr = o.reconcileWatchRunners(ctx, run)
+		case <-run.childWork.changed:
 			o.heartbeat.beatFor("updating the drive set", watchLoopStepLimit)
-			stuckErr = o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
+			stuckErr = o.reconcileWatchRunners(ctx, run)
 		case <-restarts.ch:
 			o.heartbeat.beatFor("updating the drive set", watchLoopStepLimit)
-			stuckErr = o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
+			stuckErr = o.reconcileWatchRunners(ctx, run)
 		case <-heartbeatTickCh:
 			// The beat is at the top of the next iteration.
 		case fatalErr := <-fatal:
@@ -184,12 +182,9 @@ func (o *Orchestrator) drainWatch(ctx context.Context, runners map[mountID]*watc
 // that could not apply the config already warned and kept the previous
 // settings; with no client waiting there is nobody else to tell. A drive
 // that did not stop is returned, and ends the watch.
-func (o *Orchestrator) reloadForReason(
-	ctx context.Context, reason string, mode syncdomain.SyncMode, opts syncengine.WatchOptions,
-	runners map[mountID]*watchRunner, runnerEvents chan<- watchRunnerEvent, childWork *parentChildWorkSnapshots,
-) error {
+func (o *Orchestrator) reloadForReason(ctx context.Context, reason string, run *watchRun) error {
 	o.logger.Info("Reloading the config (" + reason + ")")
-	err := o.reload(ctx, mode, opts, runners, runnerEvents, childWork)
+	err := o.reload(ctx, run)
 	if errors.Is(err, ErrSyncStuck) {
 		return err
 	}
@@ -201,18 +196,14 @@ func (o *Orchestrator) reloadForReason(
 }
 
 // startWatchRuntime binds the control socket and starts the initial runners. It sets *control
-// once the socket is bound and adds each runner to runners as it starts, so
+// once the socket is bound and adds each runner to run.runners as it starts, so
 // the caller, which closes the one and drains the other on every exit, stops
 // exactly what started, also when the start fails or panics part way.
 func (o *Orchestrator) startWatchRuntime(
 	ctx context.Context,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
+	run *watchRun,
 	commands chan controlCommand,
 	fatal chan<- error,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-	runners map[mountID]*watchRunner,
 	control **controlSocketServer,
 ) error {
 	if len(o.cfg.StandaloneMounts) == 0 {
@@ -230,33 +221,33 @@ func (o *Orchestrator) startWatchRuntime(
 	}
 	*control = server
 
-	work, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
+	work, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, run.childWork)
 	if err != nil {
 		return err
 	}
 
 	o.logger.Info("Watching drives for changes",
 		slog.Int("drives", len(work.Mounts)),
-		slog.String("mode", mode.String()),
+		slog.String("mode", run.mode.String()),
 	)
 
 	o.removeUnreferencedChildState(ctx)
 
 	// The first start is a pass over the drive set that finds no runner. No
 	// drive has published yet, so it holds no shared folder.
-	_, _, startResults, err := o.applyWatchMountSet(ctx, runners, work, mode, opts, runnerEvents, childWork)
+	_, _, startResults, err := o.applyWatchMountSet(ctx, run, work)
 	if err != nil {
 		return err
 	}
 	startSummary := summarizeStartupResults(startResults)
-	if err := validateInitialWatchStart(runners, startSummary); err != nil {
+	if err := validateInitialWatchStart(run.runners, startSummary); err != nil {
 		return err
 	}
 	paused := startSummary.PausedResults()
 	for i := range paused {
 		o.logger.Info("Skipping paused drive", slog.String("drive", paused[i].DisplayName))
 	}
-	if len(runners) == 0 {
+	if len(run.runners) == 0 {
 		o.logger.Info("All selected drives are paused; waiting until one is resumed",
 			slog.Int("paused", len(paused)),
 		)
@@ -305,7 +296,7 @@ func (o *Orchestrator) configPath() string {
 func mountIDsForSpecs(mounts []*mountSpec) []string {
 	ids := make([]string, 0, len(mounts))
 	for i := range mounts {
-		ids = append(ids, mounts[i].id().String())
+		ids = append(ids, mounts[i].id.String())
 	}
 
 	return ids

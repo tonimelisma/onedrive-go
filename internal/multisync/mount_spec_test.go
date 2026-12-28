@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -80,50 +81,24 @@ func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, mounts, 2)
 
-	assert.Equal(t, mountID(first.CanonicalID.String()), mounts[0].id())
-	assert.Equal(t, 4, mounts[0].selectionIndex())
+	assert.Equal(t, mountID(first.CanonicalID.String()), mounts[0].id)
+	assert.Equal(t, 4, mounts[0].selectionIndex)
 	assert.Equal(t, MountKindStandalone, mounts[0].kind())
-	assert.Equal(t, first.CanonicalID, mounts[0].parentCanonicalID())
-	assert.Equal(t, first.DisplayName, mounts[0].displayName())
-	assert.Equal(t, first.SyncRoot, mounts[0].syncRoot())
-	assert.Equal(t, config.DriveStatePathForDataDir(dataDir, first.CanonicalID), mounts[0].statePath())
-	assert.Equal(t, first.RemoteDriveID, mounts[0].remoteDriveID())
-	assert.Equal(t, first.TokenOwnerCanonical, mounts[0].tokenOwnerCanonical())
-	assert.Equal(t, first.AccountEmail, mounts[0].accountEmail())
-	assert.False(t, mounts[0].paused())
-	assert.Equal(t, first.TransferWorkers, mounts[0].transferWorkers())
-	assert.Equal(t, first.CheckWorkers, mounts[0].checkWorkers())
-	assert.Equal(t, first.ContentFilter, mounts[0].contentFilter())
+	assert.Equal(t, first.CanonicalID, mounts[0].canonicalID)
+	assert.Equal(t, first.DisplayName, mounts[0].displayName)
+	assert.Equal(t, first.SyncRoot, mounts[0].syncRoot)
+	assert.Equal(t, config.DriveStatePathForDataDir(dataDir, first.CanonicalID), mounts[0].statePath)
+	assert.Equal(t, first.RemoteDriveID, mounts[0].remoteDriveID)
+	assert.Equal(t, first.TokenOwnerCanonical, mounts[0].tokenOwnerCanonical)
+	assert.Equal(t, first.AccountEmail, mounts[0].accountEmail)
+	assert.False(t, mounts[0].paused)
+	assert.Equal(t, first.TransferWorkers, mounts[0].transferWorkers)
+	assert.Equal(t, first.CheckWorkers, mounts[0].checkWorkers)
+	assert.Equal(t, first.ContentFilter, mounts[0].contentFilter)
 
-	assert.Equal(t, mountID(second.CanonicalID.String()), mounts[1].id())
-	assert.Equal(t, 9, mounts[1].selectionIndex())
-	assert.True(t, mounts[1].paused())
-}
-
-// Validates: R-2.8.5
-func TestMountSpecsEquivalentForWatchRestart_AChangedSettingIsNotEquivalent(t *testing.T) {
-	t.Parallel()
-
-	syncRoot, dataDir := t.TempDir(), t.TempDir()
-	spec := func(change func(*StandaloneMountConfig)) *mountSpec {
-		cfg := testStandaloneMount(t, "personal:filter-reload-example-com", "Filtered")
-		cfg.SyncRoot = syncRoot
-		if change != nil {
-			change(&cfg)
-		}
-		mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{cfg}, dataDir)
-		require.NoError(t, err)
-
-		return mounts[0]
-	}
-
-	assert.True(t, mountSpecsEquivalentForWatchRestart(spec(nil), spec(nil)))
-	assert.False(t, mountSpecsEquivalentForWatchRestart(spec(nil), spec(func(cfg *StandaloneMountConfig) {
-		cfg.ContentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"node_modules"}}
-	})), "the content filter")
-	assert.False(t, mountSpecsEquivalentForWatchRestart(spec(nil), spec(func(cfg *StandaloneMountConfig) {
-		cfg.DisplayName = "Renamed"
-	})), "the name its lines carry")
+	assert.Equal(t, mountID(second.CanonicalID.String()), mounts[1].id)
+	assert.Equal(t, 9, mounts[1].selectionIndex)
+	assert.True(t, mounts[1].paused)
 }
 
 // Validates: R-2.8.1
@@ -141,10 +116,10 @@ func TestBuildStandaloneMountSpecs_PreservesRootedMountFields(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, mounts, 1)
 
-	assert.Equal(t, testMountRemoteRootItemID, mounts[0].remoteRootItemID())
-	assert.Equal(t, driveid.New("remote-drive-id"), mounts[0].remoteDriveID())
-	assert.True(t, mounts[0].remoteRootDeltaCapable())
-	assert.True(t, mounts[0].enableWebsocket())
+	assert.Equal(t, testMountRemoteRootItemID, mounts[0].remoteRootItemID)
+	assert.Equal(t, driveid.New("remote-drive-id"), mounts[0].remoteDriveID)
+	assert.True(t, mounts[0].remoteRootDeltaCapable)
+	assert.True(t, mounts[0].enableWebsocket)
 }
 
 // Validates: R-2.8.1
@@ -157,8 +132,8 @@ func TestBuildStandaloneMountSpec_CarriesNoChildState(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, MountKindStandalone, mount.kind())
-	assert.Nil(t, mount.child)
-	assert.Empty(t, mount.childParentMountID())
+	assert.Nil(t, mount.command)
+	assert.Empty(t, mount.parentMountID)
 	assert.False(t, mount.isFinalDrainChild())
 }
 
@@ -208,17 +183,17 @@ func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	cfg, err := engineMountConfigForMount(mounts[0], dataDir)
 	require.NoError(t, err)
 
-	assert.Equal(t, mounts[0].statePath(), cfg.DBPath)
-	assert.Equal(t, mounts[0].syncRoot(), cfg.SyncRoot)
+	assert.Equal(t, mounts[0].statePath, cfg.DBPath)
+	assert.Equal(t, mounts[0].syncRoot, cfg.SyncRoot)
 	assert.Equal(t, dataDir, cfg.DataDir)
-	assert.Equal(t, mounts[0].remoteDriveID(), cfg.DriveID)
+	assert.Equal(t, mounts[0].remoteDriveID, cfg.DriveID)
 	assert.Equal(t, shared.CanonicalID.DriveType(), cfg.DriveType)
-	assert.Equal(t, mounts[0].accountEmail(), cfg.AccountEmail)
+	assert.Equal(t, mounts[0].accountEmail, cfg.AccountEmail)
 	assert.Equal(t, driveid.MustCanonicalID("business:owner-example-com"), cfg.AccountCanonicalID,
 		"the engine marks and clears the sign-in requirement of the token's owner")
-	assert.Equal(t, mounts[0].remoteRootItemID(), cfg.RemoteRootItemID)
-	assert.Equal(t, mounts[0].remoteRootDeltaCapable(), cfg.RemoteRootDeltaCapable)
-	assert.Equal(t, mounts[0].enableWebsocket(), cfg.EnableWebsocket)
+	assert.Equal(t, mounts[0].remoteRootItemID, cfg.RemoteRootItemID)
+	assert.Equal(t, mounts[0].remoteRootDeltaCapable, cfg.RemoteRootDeltaCapable)
+	assert.Equal(t, mounts[0].enableWebsocket, cfg.EnableWebsocket)
 	assert.True(t, cfg.LocalRules.RejectSharePointRootForms)
 	assert.Equal(t, 7, cfg.TransferWorkers)
 	assert.Equal(t, 8, cfg.CheckWorkers)
@@ -309,17 +284,17 @@ func TestBuildRuntimeWork_AddsASharedFolderAfterItsParent(t *testing.T) {
 
 	assert.Equal(t, MountKindStandalone, parentMount.kind())
 	assert.Equal(t, MountKindChild, childMount.kind())
-	assert.Equal(t, mountID(config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.id())
-	assert.Equal(t, parentMount.id(), childMount.childParentMountID())
-	assert.True(t, childMount.parentCanonicalID().IsZero())
-	assert.True(t, childMount.parentCanonicalID().IsZero())
-	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "Docs"), childMount.syncRoot())
-	assert.Equal(t, config.MountStatePathForDataDir(dataDir, config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.statePath())
-	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), childMount.tokenOwnerCanonical())
-	assert.Equal(t, testAccountEmail, childMount.accountEmail())
-	assert.Equal(t, 7, childMount.transferWorkers())
-	assert.Equal(t, 8, childMount.checkWorkers())
-	assert.Equal(t, int64(5*1024*1024), childMount.minFreeSpace())
+	assert.Equal(t, mountID(config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.id)
+	assert.Equal(t, parentMount.id, childMount.parentMountID)
+	assert.True(t, childMount.canonicalID.IsZero())
+	assert.True(t, childMount.canonicalID.IsZero())
+	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "Docs"), childMount.syncRoot)
+	assert.Equal(t, config.MountStatePathForDataDir(dataDir, config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.statePath)
+	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), childMount.tokenOwnerCanonical)
+	assert.Equal(t, testAccountEmail, childMount.accountEmail)
+	assert.Equal(t, 7, childMount.transferWorkers)
+	assert.Equal(t, 8, childMount.checkWorkers)
+	assert.Equal(t, int64(5*1024*1024), childMount.minFreeSpace)
 
 	engineDataDir := t.TempDir()
 	engineCfg, err := engineMountConfigForMount(childMount, engineDataDir)
@@ -352,13 +327,13 @@ func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, MountKindChild, mount.kind())
-	assert.True(t, mount.parentCanonicalID().IsZero())
-	assert.Equal(t, mountID(parentCfg.CanonicalID.String()), mount.childParentMountID())
+	assert.True(t, mount.canonicalID.IsZero())
+	assert.Equal(t, mountID(parentCfg.CanonicalID.String()), mount.parentMountID)
 	assert.True(t, mount.isFinalDrainChild())
-	assert.Equal(t, child.Engine.LocalRoot, mount.syncRoot())
-	assert.Equal(t, child.Engine.RemoteItemID, mount.remoteRootItemID())
-	assert.Equal(t, parentMount.transferWorkers(), mount.transferWorkers())
-	assert.Equal(t, parentMount.checkWorkers(), mount.checkWorkers())
+	assert.Equal(t, child.Engine.LocalRoot, mount.syncRoot)
+	assert.Equal(t, child.Engine.RemoteItemID, mount.remoteRootItemID)
+	assert.Equal(t, parentMount.transferWorkers, mount.transferWorkers)
+	assert.Equal(t, parentMount.checkWorkers, mount.checkWorkers)
 	require.NotNil(t, mount.expectedChildRootIdentity())
 	assert.Equal(t, uint64(7), mount.expectedChildRootIdentity().Device)
 }
@@ -379,7 +354,7 @@ func TestBuildRuntimeWork_ParentPausePausesChildWithoutParentReservationSynthesi
 	assert.Empty(t, decisions.Skipped)
 
 	childMount := decisions.Mounts[1]
-	assert.True(t, childMount.paused())
+	assert.True(t, childMount.paused)
 }
 
 // Validates: R-2.8.1
@@ -429,7 +404,7 @@ func TestBuildRuntimeWork_UsesParentPublishedChildLocalRoot(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Len(t, decisions.Mounts, 2)
-	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "New Docs"), decisions.Mounts[1].syncRoot())
+	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "New Docs"), decisions.Mounts[1].syncRoot)
 }
 
 // Validates: R-2.8.1
@@ -463,8 +438,8 @@ func TestBuildRuntimeWork_ChildDeltaCapabilityComesFromMountTokenOwner(t *testin
 	)
 	require.NoError(t, err)
 	require.Len(t, decisions.Mounts, 2)
-	assert.False(t, decisions.Mounts[1].remoteRootDeltaCapable())
-	assert.Equal(t, parent.TokenOwnerCanonical, decisions.Mounts[1].tokenOwnerCanonical())
+	assert.False(t, decisions.Mounts[1].remoteRootDeltaCapable)
+	assert.Equal(t, parent.TokenOwnerCanonical, decisions.Mounts[1].tokenOwnerCanonical)
 }
 
 func buildRuntimeWork(
@@ -484,10 +459,10 @@ func buildRuntimeWork(
 }
 
 func (m *mountSpec) expectedChildRootIdentity() *synctree.RootIdentity {
-	if m == nil || m.child == nil {
+	if m == nil || m.command == nil {
 		return nil
 	}
-	return m.child.engine.LocalRootIdentity
+	return m.command.Engine.LocalRootIdentity
 }
 
 // The shared folders of the second drive have the second drive's position,
@@ -501,12 +476,62 @@ func TestBuildRuntimeWorkForParentSnapshot_ASharedFolderHasItsDrivesPosition(t *
 	orch := NewOrchestrator(testOrchestratorConfig(t, first, second))
 	parents, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second}, t.TempDir())
 	require.NoError(t, err)
-	child := testChildRecord(t, parents[1].id(), "binding-docs", "Shortcuts/Docs")
+	child := testChildRecord(t, parents[1].id, "binding-docs", "Shortcuts/Docs")
 
 	work, err := orch.buildRuntimeWorkForParentSnapshot(parents[1], processSnapshot(child))
 
 	require.NoError(t, err)
 	require.Len(t, work.Mounts, 2)
-	assert.Equal(t, 1, work.Mounts[0].selectionIndex())
-	assert.Equal(t, 1, work.Mounts[1].selectionIndex())
+	assert.Equal(t, 1, work.Mounts[0].selectionIndex)
+	assert.Equal(t, 1, work.Mounts[1].selectionIndex)
+}
+
+// Every setting of a drive but its place in the selection and its pause, which decide
+// whether a runner runs and not how, ends the runner that was started with the old one.
+//
+// Validates: R-2.8.5
+func TestMountSpecsEquivalentForWatchRestart_KnowsEverySettingOfADrive(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	base := StandaloneMountConfig{
+		CanonicalID:         driveid.MustCanonicalID("personal:owner-example-com"),
+		TokenOwnerCanonical: driveid.MustCanonicalID("personal:owner-example-com"),
+	}
+	changes := map[string]func(cfg *StandaloneMountConfig){
+		"CanonicalID": func(cfg *StandaloneMountConfig) {
+			cfg.CanonicalID = driveid.MustCanonicalID("personal:other-example-com")
+		},
+		"DisplayName":      func(cfg *StandaloneMountConfig) { cfg.DisplayName = "Other" },
+		"SyncRoot":         func(cfg *StandaloneMountConfig) { cfg.SyncRoot = "/other" },
+		"RemoteDriveID":    func(cfg *StandaloneMountConfig) { cfg.RemoteDriveID = driveid.New("other") },
+		"RemoteRootItemID": func(cfg *StandaloneMountConfig) { cfg.RemoteRootItemID = "other" },
+		"TokenOwnerCanonical": func(cfg *StandaloneMountConfig) {
+			cfg.TokenOwnerCanonical = driveid.MustCanonicalID("personal:other-example-com")
+		},
+		"AccountEmail":           func(cfg *StandaloneMountConfig) { cfg.AccountEmail = "other@example.com" },
+		"EnableWebsocket":        func(cfg *StandaloneMountConfig) { cfg.EnableWebsocket = true },
+		"RemoteRootDeltaCapable": func(cfg *StandaloneMountConfig) { cfg.RemoteRootDeltaCapable = true },
+		"TransferWorkers":        func(cfg *StandaloneMountConfig) { cfg.TransferWorkers = 7 },
+		"CheckWorkers":           func(cfg *StandaloneMountConfig) { cfg.CheckWorkers = 7 },
+		"MinFreeSpaceBytes":      func(cfg *StandaloneMountConfig) { cfg.MinFreeSpaceBytes = 7 },
+		"ContentFilter":          func(cfg *StandaloneMountConfig) { cfg.ContentFilter.IgnoredPaths = []string{"*.tmp"} },
+		"SelectionIndex":         func(cfg *StandaloneMountConfig) { cfg.SelectionIndex = 7 },
+		"Paused":                 func(cfg *StandaloneMountConfig) { cfg.Paused = true },
+	}
+	spec := func(cfg StandaloneMountConfig) *mountSpec {
+		mount, err := buildStandaloneMountSpec(&cfg, dataDir)
+		require.NoError(t, err)
+
+		return mount
+	}
+	for field := range reflect.TypeFor[StandaloneMountConfig]().Fields() {
+		change := changes[field.Name]
+		if !assert.NotNil(t, change, "a new setting needs its line here: %s", field.Name) {
+			continue
+		}
+		changed := base
+		change(&changed)
+		goesOn := field.Name == "SelectionIndex" || field.Name == "Paused"
+		assert.Equal(t, goesOn, mountSpecsEquivalentForWatchRestart(spec(base), spec(changed)), field.Name)
+	}
 }

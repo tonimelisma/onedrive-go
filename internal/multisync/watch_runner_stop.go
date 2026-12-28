@@ -94,7 +94,7 @@ func (o *Orchestrator) requestWatchRunnerStop(wr *watchRunner) {
 	wr.stopRequestedAt = o.clockNow()
 	wr.cancel()
 	o.logger.Debug("asked watch runner to stop",
-		slog.String("mount_id", wr.mount.id().String()),
+		slog.String("mount_id", wr.mount.id.String()),
 		slog.Uint64("generation", wr.generation),
 	)
 }
@@ -138,20 +138,19 @@ func (o *Orchestrator) retireAllWatchRunners(ctx context.Context, runners map[mo
 
 func (o *Orchestrator) stopInactiveWatchRunners(
 	ctx context.Context,
-	runners map[mountID]*watchRunner,
+	run *watchRun,
 	runnable map[mountID]*mountSpec,
-	childWork *parentChildWorkSnapshots,
 	restartingParents map[mountID]struct{},
 	brokenParents map[mountID]error,
 ) (int, error) {
 	stopped := 0
-	for _, id := range stopOrderForWatchRunners(runners) {
-		wr := runners[id]
+	for _, id := range stopOrderForWatchRunners(run.runners) {
+		wr := run.runners[id]
 		parentRestarting := false
 		if wr.mount.kind() == MountKindChild {
-			_, parentRestarting = restartingParents[wr.mount.childParentMountID()]
+			_, parentRestarting = restartingParents[wr.mount.parentMountID]
 		}
-		if !parentRestarting && brokenParents[wr.mount.childParentMountID()] != nil {
+		if !parentRestarting && brokenParents[wr.mount.parentMountID] != nil {
 			continue // nothing says what became of the shortcut
 		}
 		next, ok := runnable[id]
@@ -162,7 +161,7 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 			}
 		}
 
-		if err := o.retireWatchRunner(ctx, runners, id); err != nil {
+		if err := o.retireWatchRunner(ctx, run.runners, id); err != nil {
 			return stopped, err
 		}
 		o.logger.Info("Stopped syncing drive",
@@ -173,7 +172,7 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 		)
 
 		if wr.mount.kind() == MountKindStandalone {
-			childWork.forget(id)
+			run.childWork.forget(id)
 		}
 		stopped++
 	}
@@ -209,7 +208,7 @@ func removeChildRunnablesForParents(
 		if mount.kind() != MountKindChild {
 			continue
 		}
-		if _, ok := parentIDs[mount.childParentMountID()]; ok {
+		if _, ok := parentIDs[mount.parentMountID]; ok {
 			delete(runnable, id)
 		}
 	}
@@ -241,7 +240,7 @@ func parentWatchRunnersNeedingStop(
 	parents := make(map[mountID]struct{})
 	for id, wr := range runners {
 		if wr.mount.kind() == MountKindChild {
-			id = wr.mount.childParentMountID()
+			id = wr.mount.parentMountID
 		}
 		parent, runs := runners[id]
 		next, ok := runnable[id]

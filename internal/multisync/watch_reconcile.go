@@ -5,39 +5,29 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-
-	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // reconcileWatchRunners brings the runner set in line with the configured
 // drives and the cached parent snapshots. It returns an error only when a
 // runner it had to stop missed its bound (ErrSyncStuck); a set it
 // could not compute is warned about and leaves the runners as they are.
-func (o *Orchestrator) reconcileWatchRunners(
-	ctx context.Context,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runners map[mountID]*watchRunner,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-) error {
-	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
+func (o *Orchestrator) reconcileWatchRunners(ctx context.Context, run *watchRun) error {
+	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, run.childWork)
 	if err != nil {
 		o.warnOnChange(driveSetWarningKey, "Couldn't update the drives and shortcuts being synced; those already syncing keep syncing", err)
-		o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchDrivesChanged}, runners)
+		o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchDrivesChanged}, run.runners)
 
 		return nil
 	}
 	o.clearWarnOnChange(driveSetWarningKey)
 
-	stopped, started, startResults, err := o.applyWatchMountSet(ctx, runners, decisions, mode, opts, runnerEvents, childWork)
+	stopped, started, startResults, err := o.applyWatchMountSet(ctx, run, decisions)
 	if err != nil {
 		return err
 	}
 	o.emitStartWarning(startResults)
-	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchDrivesChanged}, runners)
-	o.logReconcileOutcome(started, stopped, len(runners), startResults)
+	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchDrivesChanged}, run.runners)
+	o.logReconcileOutcome(started, stopped, len(run.runners), startResults)
 
 	return nil
 }
@@ -50,8 +40,8 @@ const driveSetWarningKey = "reconcile:"
 // shared folders decisions lacks.
 func (o *Orchestrator) reportBrokenSnapshots(decisions *runtimeWorkSet) {
 	for _, mount := range decisions.Mounts {
-		key := driveSetWarningKey + mount.id().String()
-		if err := decisions.Broken[mount.id()]; err != nil {
+		key := driveSetWarningKey + mount.id.String()
+		if err := decisions.Broken[mount.id]; err != nil {
 			o.warnOnChange(key, fmt.Sprintf("Couldn't update shared-folder shortcuts for %s; the shortcuts already syncing keep syncing",
 				mount.label()), err)
 		} else {
@@ -90,28 +80,24 @@ func (o *Orchestrator) logReconcileOutcome(
 // wrapping ErrSyncStuck.
 func (o *Orchestrator) applyWatchMountSet(
 	ctx context.Context,
-	runners map[mountID]*watchRunner,
+	run *watchRun,
 	decisions *runtimeWorkSet,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
 ) (int, int, []MountStartupResult, error) {
 	o.reportBrokenSnapshots(decisions)
 	runnable := runnableMountMap(decisions.Mounts)
 	o.forgetUnselectedRestarts(runnable)
-	restartingParents := parentWatchRunnersNeedingStop(runners, runnable)
+	restartingParents := parentWatchRunnersNeedingStop(run.runners, runnable)
 	removeChildRunnablesForParents(runnable, restartingParents)
 	removeCleanupWorkForParents(decisions, restartingParents)
-	stopped, err := o.stopInactiveWatchRunners(ctx, runners, runnable, childWork, restartingParents, decisions.Broken)
+	stopped, err := o.stopInactiveWatchRunners(ctx, run, runnable, restartingParents, decisions.Broken)
 	if err != nil {
-		o.setControlMountIDs(sortedRunnerMountIDs(runners))
+		o.setControlMountIDs(sortedRunnerMountIDs(run.runners))
 		return stopped, 0, nil, err
 	}
 	o.reportShortcutCleanup(o.purgeAndAcknowledgeShortcutChildArtifacts(
-		ctx, decisions.CleanupChildren, watchParentAckers(runners)))
-	started, startResults := o.startMissingWatchRunners(ctx, runners, runnable, decisions.Mounts, mode, opts, runnerEvents, childWork)
-	o.setControlMountIDs(sortedRunnerMountIDs(runners))
+		ctx, decisions.CleanupChildren, watchParentAckers(run.runners)))
+	started, startResults := o.startMissingWatchRunners(ctx, run, runnable, decisions.Mounts)
+	o.setControlMountIDs(sortedRunnerMountIDs(run.runners))
 
 	return stopped, started, slices.Concat(decisions.Skipped, startResults), nil
 }
@@ -131,34 +117,30 @@ func (o *Orchestrator) reportShortcutCleanup(err error) {
 func runnableMountMap(mounts []*mountSpec) map[mountID]*mountSpec {
 	active := make(map[mountID]*mountSpec)
 	for i := range mounts {
-		if mounts[i].paused() {
+		if mounts[i].paused {
 			continue
 		}
-		active[mounts[i].id()] = mounts[i]
+		active[mounts[i].id] = mounts[i]
 	}
 	return active
 }
 
 // startMissingWatchRunners starts a runner for every mount of runnable that has
-// none and adds it to runners at once, drive by drive in the selected order, each
+// none and adds it to run.runners at once, drive by drive in the selected order, each
 // before its shared folders. It returns how many started, and the start result of
 // every drive that is paused and of every mount it tried to start.
 func (o *Orchestrator) startMissingWatchRunners(
 	ctx context.Context,
-	runners map[mountID]*watchRunner,
+	run *watchRun,
 	runnable map[mountID]*mountSpec,
 	mounts []*mountSpec,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
 ) (started int, startResults []MountStartupResult) {
 	for _, mount := range mounts {
-		id := mount.id()
-		if mount.paused() && mount.kind() == MountKindStandalone {
+		id := mount.id
+		if mount.paused && mount.kind() == MountKindStandalone {
 			startResults = append(startResults, pausedMountStartupResult(mount))
 		}
-		if runnable[id] == nil || runners[id] != nil {
+		if runnable[id] == nil || run.runners[id] != nil {
 			continue
 		}
 		if o.runnerRestartPending(id) {
@@ -169,7 +151,7 @@ func (o *Orchestrator) startMissingWatchRunners(
 			continue
 		}
 
-		wr, err := o.startNextWatchRunner(ctx, mount, mode, opts, runnerEvents, childWork)
+		wr, err := o.startWatchRunner(ctx, mount, run)
 		startResults = append(startResults, mountStartupResultForMount(mount, err))
 		if err != nil {
 			// Reported through the startup result: by emitStartWarning, once
@@ -180,7 +162,7 @@ func (o *Orchestrator) startMissingWatchRunners(
 			)
 			continue
 		}
-		runners[id] = wr
+		run.runners[id] = wr
 		started++
 	}
 

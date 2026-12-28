@@ -9,8 +9,6 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // reload applies the config file to the running sync. It returns an error in
@@ -21,16 +19,11 @@ import (
 // the reload ends there, and the caller ends the watch; no WatchReloaded is
 // reported, WatchStopping follows. Drives that fail to start under the new
 // config are not a reload failure: they are reported as startup results.
-func (o *Orchestrator) reload(
-	ctx context.Context, mode syncdomain.SyncMode, opts syncengine.WatchOptions,
-	runners map[mountID]*watchRunner,
-	runnerEvents chan<- watchRunnerEvent,
-	childWork *parentChildWorkSnapshots,
-) error {
+func (o *Orchestrator) reload(ctx context.Context, run *watchRun) error {
 	startedAt := o.clockNow()
 	o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchReloading})
 
-	newCfg, newSelection, newMounts, err := o.prepareReload(ctx, childWork)
+	newCfg, newSelection, newMounts, err := o.prepareReload(ctx, run.childWork)
 	if err != nil {
 		o.logger.Warn("Couldn't reload the config; keeping the previous settings",
 			slog.Any("error", err),
@@ -51,25 +44,17 @@ func (o *Orchestrator) reload(
 	// The user asked for the config to be applied now, so drives waiting out
 	// a restart backoff get their next attempt immediately.
 	o.releaseRunnerRestartWaits()
-	stopped, started, startResults, err := o.applyWatchMountSet(
-		ctx,
-		runners,
-		newMounts,
-		mode,
-		opts,
-		runnerEvents,
-		childWork,
-	)
+	stopped, started, startResults, err := o.applyWatchMountSet(ctx, run, newMounts)
 	if err != nil {
 		return err
 	}
 	o.emitStartWarning(startResults)
-	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadApplied}, runners)
+	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadApplied}, run.runners)
 
 	o.logger.Info("Reloaded the config",
 		slog.Int("started", started),
 		slog.Int("stopped", stopped),
-		slog.Int("active", len(runners)),
+		slog.Int("active", len(run.runners)),
 		slog.Int("skipped", len(summarizeStartupResults(startResults).SkippedResults())),
 		slog.Duration("duration", o.clockNow().Sub(startedAt)),
 	)

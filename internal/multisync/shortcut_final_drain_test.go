@@ -17,13 +17,10 @@ func testFinalDrainMount(t *testing.T, childID string, bindingID string) *mountS
 	t.Helper()
 
 	return &mountSpec{
-		child: &childMountRuntime{
-			common: mountRuntimeCommon{
-				mountID: mountID(childID),
-			},
-			parentMountID: "parent",
-			mode:          syncshortcut.ShortcutChildRunModeFinalDrain,
-			ackRef:        testShortcutChildAckRef(t, bindingID),
+		mountSettings: mountSettings{id: mountID(childID), parentMountID: "parent"},
+		command: &syncshortcut.ShortcutChildRunCommand{
+			Mode:   syncshortcut.ShortcutChildRunModeFinalDrain,
+			AckRef: testShortcutChildAckRef(t, bindingID),
 		},
 	}
 }
