@@ -44,6 +44,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 			ChildMountID: config.ChildMountID(namespaceID, root.ID()),
 			DisplayName:  path.Base(root.LocalPath),
 			Engine: ShortcutChildEngineSpec{
+				DriveRoot:         parentSyncRoot,
 				LocalRoot:         shortcutLocalRoot(parentSyncRoot, root.LocalPath),
 				RemoteDriveID:     root.RemoteDriveID.String(),
 				RemoteItemID:      root.RemoteItemID,
