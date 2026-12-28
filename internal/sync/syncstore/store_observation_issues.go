@@ -39,8 +39,8 @@ func (s *SyncStore) ReconcileObservationFindings(
 
 	if plan.changesIssues {
 		s.logger.Debug("observation issues reconciled",
-			slog.Int("reported", len(plan.issueUpserts)),
-			slog.Int("cleared", len(plan.issueDeletes)),
+			slog.Int("reported", len(batch.Issues)),
+			slog.Int("cleared", len(plan.cleared)),
 		)
 	}
 
@@ -54,49 +54,19 @@ func (s *SyncStore) reconcileObservationFindingsTx(
 	tx sqlTxRunner,
 	batch *syncdomain.ObservationFindingsBatch,
 ) (observationReconcilePlan, error) {
-	state, err := loadObservationReconcileStoreStateTx(ctx, tx)
+	stored, err := queryObservationIssueRowsWithRunner(ctx, tx)
+	if err != nil {
+		return observationReconcilePlan{}, fmt.Errorf("syncstore: listing observation issues for observation reconcile: %w", err)
+	}
+	plan, err := buildObservationReconcilePlan(batch, stored)
 	if err != nil {
 		return observationReconcilePlan{}, err
 	}
-	plan, err := buildObservationReconcilePlan(batch, state)
-	if err != nil {
+	if err := s.upsertObservationIssuesTx(ctx, tx, batch.Issues); err != nil {
 		return observationReconcilePlan{}, err
 	}
 
-	if applyErr := s.applyObservationFindingsReconcilePlanTx(ctx, tx, plan); applyErr != nil {
-		return observationReconcilePlan{}, applyErr
-	}
-
-	return plan, nil
-}
-
-func (s *SyncStore) applyObservationFindingsReconcilePlanTx(
-	ctx context.Context,
-	tx sqlTxRunner,
-	plan observationReconcilePlan,
-) error {
-	if err := s.upsertObservationIssuesTx(ctx, tx, plan.issueUpserts); err != nil {
-		return err
-	}
-	if err := deleteObservationIssuesTx(ctx, tx, plan.issueDeletes); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func loadObservationReconcileStoreStateTx(
-	ctx context.Context,
-	tx sqlTxRunner,
-) (observationReconcileStoreState, error) {
-	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
-	if err != nil {
-		return observationReconcileStoreState{}, fmt.Errorf("syncstore: listing observation issues for observation reconcile: %w", err)
-	}
-
-	return observationReconcileStoreState{
-		issues: issues,
-	}, nil
+	return plan, deleteObservationIssuesTx(ctx, tx, plan.cleared)
 }
 
 func queryObservationIssueRowsWithRunner(
@@ -184,26 +154,10 @@ func (s *SyncStore) upsertObservationIssuesTx(
 	return nil
 }
 
-func deleteObservationIssuesTx(
-	ctx context.Context,
-	tx sqlTxRunner,
-	deletes []managedObservationIssueKey,
-) error {
-	if len(deletes) == 0 {
-		return nil
-	}
-
-	stmt, err := tx.PrepareContext(ctx,
-		`DELETE FROM observation_issues WHERE path = ? AND issue_type = ?`)
-	if err != nil {
-		return fmt.Errorf("syncstore: prepare observation issue delete: %w", err)
-	}
-	defer stmt.Close() //nolint:errcheck // statement handle release; the write itself is checked at Exec
-
-	for i := range deletes {
-		deletePlan := deletes[i]
-		if _, execErr := stmt.ExecContext(ctx, deletePlan.path, string(deletePlan.issueType)); execErr != nil {
-			return fmt.Errorf("syncstore: deleting observation issue %s (%s): %w", deletePlan.path, deletePlan.issueType, execErr)
+func deleteObservationIssuesTx(ctx context.Context, tx sqlTxRunner, paths []string) error {
+	for _, path := range paths {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM observation_issues WHERE path = ?`, path); err != nil {
+			return fmt.Errorf("syncstore: deleting the observation issue at %s: %w", path, err)
 		}
 	}
 

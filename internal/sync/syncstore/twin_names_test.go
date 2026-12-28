@@ -87,6 +87,29 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 	assert.Empty(t, twinIssuePaths(t, mgr))
 }
 
+// A path has one issue, the one found last: a twin takes the place of another
+// issue there.
+//
+// Validates: R-2.12.6
+func TestCommitObservation_ATwinReplacesAnotherIssueAtItsPath(t *testing.T) {
+	t.Parallel()
+
+	mgr := newTestStore(t)
+	seedObservationIssueForTest(t, mgr, syncfixture.RemoteTwinPath, syncdomain.IssueLocalReadDenied, syncdomain.ScopeKey{})
+	seedObservationIssueForTest(t, mgr, "other.txt", syncdomain.IssueLocalReadDenied, syncdomain.ScopeKey{})
+	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+		{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
+		{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
+	}, "t1", driveid.New(syncfixture.TestDriveID)))
+
+	rows, err := mgr.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []syncdomain.ObservationIssueRow{
+		{Path: "other.txt", IssueType: syncdomain.IssueLocalReadDenied},
+		{Path: syncfixture.RemoteTwinPath, IssueType: syncdomain.IssueRemoteNameTwin},
+	}, rows)
+}
+
 // Validates: R-2.12.6
 func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testing.T) {
 	t.Parallel()
