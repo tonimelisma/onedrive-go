@@ -18,7 +18,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -41,7 +40,7 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	installManualClockForTestEngine(eng, clock)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	install := func(unanswered ...string) {
 		gaps := lookGaps{missed: map[syncdecide.Read]bool{}}
@@ -55,7 +54,7 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 		for { // as the loop does between two events
 			if did, err := rt.doOrWait(t.Context(), time.Time{}); !did {
 				require.NoError(t, err)
-				return rt.resources.dirtyBuf.FlushImmediate() != nil
+				return planAskedForTest(rt)
 			}
 		}
 	}

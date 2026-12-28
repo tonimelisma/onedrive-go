@@ -2,7 +2,7 @@
 
 GOVERNS: internal/cli/sync_flow.go, internal/cli/sync_runtime.go, internal/sync/api_types.go, internal/sync/debug_event_sink.go, internal/sync/doc.go, internal/sync/engine*.go, internal/sync/engine_config.go, internal/sync/engine_debug_events.go, internal/sync/engine_runtime*.go, internal/sync/engine_watch*.go, internal/sync/observation_findings.go, internal/sync/permission_evidence.go, internal/sync/permission_handler.go, internal/sync/permission_probe_local.go, internal/sync/permission_probe_remote.go, internal/sync/permissions.go, internal/sync/permissions_rdonly_bsd.go, internal/sync/permissions_rdonly_linux.go, internal/sync/report_left_work.go, internal/sync/syncshortcut/shortcut_root_publication.go, internal/sync/watch_condition_log.go, internal/sync/watch_summary.go, internal/sync/unfinished_creates.go
 
-Implements: R-6.2.17, R-2.1, R-2.1.7, R-2.8.21, R-2.15.3, R-2.15.6, R-2.8.3, R-2.8.5, R-2.8.6, R-2.8.7, R-2.8.8, R-2.8.10, R-2.8.11, R-2.10, R-2.14, R-2.16.2, R-2.16.3, R-6.3.4, R-6.3.5, R-6.6.17, R-6.6.30, R-6.8.24, R-6.8.25, R-6.3.8, R-6.3.9, R-6.3.10, R-6.10.29, R-2.4.18, R-6.10.31
+Implements: R-6.2.17, R-2.1, R-2.1.7, R-2.8.21, R-2.15.3, R-2.15.6, R-2.8.3, R-2.8.5, R-2.8.6, R-2.8.7, R-2.8.8, R-2.8.10, R-2.8.11, R-2.10, R-2.14, R-2.16.2, R-2.16.3, R-6.3.4, R-6.3.5, R-6.6.17, R-6.6.30, R-6.8.24, R-6.8.25, R-6.3.8, R-6.3.9, R-6.3.10, R-6.10.29, R-2.4.18, R-6.10.31, R-2.8.20, R-2.8.23
 
 ## Overview
 
@@ -103,7 +103,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | A store failure while clearing `retry_work` after a successful action is returned from the completion path, and a store failure reading the persisted remote block scopes is returned from the 403 probe, and fails the completion, a scope trial's included, instead of answering "no blocked boundaries" or recording the 403 as ordinary retry work. | `TestClearRetryWorkOnSuccess_StoreFailureIsReturned`, `TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow`, `TestPermHandler_Handle403_BlockScopeReadFailureIsReturned`, `TestEngineFlow_ProcessCompletion_BoundaryReadFailureFailsTheCompletion`, `TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion` |
 | An action that keeps being superseded waits and is visible (R-2.8.10). A supersede is one more try in vain in the action's `retry_work` row, as a failure is, so there is one count, a later run goes on with it, a success resolves it and a plan without the action prunes it. The first two tries are due again at once; from the third on a supersede has the action wait on the durable curve (30 s doubling to 1 h, `staleRetryDelay`), so a wedge is a slow retry that status lists instead of a hot replan loop in a watch. The count belongs to what holds the action up: a condition only the user can clear that starts or ends starts another count (`RecordRetryWorkFailure`), so a stale try after it is due at once. Each supersede is logged at Debug, and the first of a run that has the action wait is warned about (`startsToWaitAsStale`), whether failures or stale tries came before. A run that leaves the action says so in its summary and exit status. A condition is said when it starts (`startsCondition`), whatever the count. | `TestApplySupersededCompletion_WarnsOnceWhenTheSameActionKeepsGoingStale`, `TestApplySupersededCompletion_TheThirdTimeTheActionWaits`, `TestRecordRetryWork_AnotherConditionStartsAnotherCount`, `TestApplySupersededCompletion_WarnsWhenFailuresCameBefore`, `TestReconcileRuntimeState_APlanWithoutTheStepForgetsItsStaleTries`, `TestRunOnce_AStepThatStaysStaleIsLeftWorkAndShownAsRetrying`, `TestRunOnce_AStepThatIsStaleAndFailsInTurnIsShownAsRetrying`, `TestStaleRetryDelay_IsNoneAndThenDoublesToACap`, `TestRecordRetryWork_AConditionAfterAStaleTryIsSaid`, `TestRunOnce_RandomizedBidirectionalEditsConverge` |
 | Every ready frontier leaves through one engine-owned dispatch order (`engineHooks.dispatchOrder`, nil in production), and a test can serialize the worker pool to one worker (`engineHooks.serializeWorkers`), so a test pins the execution order forward, reversed or seeded-shuffled (R-6.10.31). A second hook (`engineHooks.recordFrontier`, nil in production) is told every action a frontier dispatches, after the dispatch order and also for a frontier of one action; it receives copies, so it records without being able to reorder, and the model test keeps it in its transcript. Every TestRunOnce_ scenario also passes with the frontier reversed, and one model-test seed replays the same actions and trees, as twenty runs of each of the chaos seeds 1, 2, 50 and 79 do (`TestModel_ChaosSameSeedReplaysIdentically`, R-6.10.34). `ONEDRIVE_GO_DISPATCH_ORDER=forward|reverse|shuffle:<seed>` runs the package's test engines under one order. The reversed re-run and the replay are exhaustive tests: `go test -short` (the per-PR `verify quick` lane) skips them (`SkipInShort`), and the full profiles and nightly CI run them. | `TestReverseDispatch_RunOnceScenariosPass`, `TestRunOnceScenarios_AreThePackagesOwnTests`, `TestModel_SameSeedReplaysIdentically`, `TestRecordFrontier_OneActionPassLeavesItsRecord`, `TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn` |
-| Timing-dependent watch behavior is tested on a virtual clock (`InVirtualTime`, a `testing/synctest` bubble): the real timers run and the tests state exact durations -- one quiet period after the last signal, the max wait under sustained churn, the safety scan at its interval -- without real waiting. | `TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal`, `TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait`, `TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval` |
+| Timing-dependent watch behavior is tested on a virtual clock (`InVirtualTime`, a `testing/synctest` bubble): the real timers run and the tests state exact durations -- a plan one quiet time after the last change and at its latest time while changes keep coming, the safety scan at its interval -- without real waiting. | `TestLoop_VirtualTime_ChangesArePlannedOnceItIsQuietAndAtTheLatestInTime`, `TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval` |
 | One invariant assertion (`assertSyncInvariants`) checks a converged sync for the model test and key scenarios: a further pass changes nothing; the trees agree; every content either side held is still on a side, or in the fake OneDrive's recycle bin or versions; integrity and foreign-key checks pass; the synced state agrees with remote_state and local_state; retry_work and held deletes are empty, no step is begun and no item has a temporary name; no partials or upload sessions remain, and no empty file on either side outside an explicit allowance: the paths a scenario that syncs zero-byte files on purpose declares (`syncHarness.emptyFilesAllowed`) and the lost-WAL crash variant's placeholders, by item, with the hard links and renamed copies the user makes of them, by the file's identity (`syncHarness.allowCopiedPlaceholders`), so a lost claim's empty file at an ordinary name fails as one at a conflict-copy name does. | `TestStrayEmptyFiles_EveryEmptyFileNeedsAnAllowance`, `TestRunOnce_RandomizedBidirectionalEditsConverge`, `TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`, `TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`, `TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth` |
 | The model test's operations cover the shapes that found most sync bugs: beyond create, edit, delete, move, mkdir and type change, a remote swap, a remote delete and re-create at the same path, the same rename on both sides, divergent renames, a local move with a remote edit and the reverse, a hard link, a move then re-create, a folder rebuilt with new inodes, case-only renames (on a case-sensitive filesystem), cross-side case-variant creates, percent and plus names, and wiping a side, whose first pass must hold the deletes. The model plays the user who renames a name collision the engine reports, and advances the engine clock past retry backoff between passes. The model test, its replay, chaos and crash variants and the reconcile matrix are the exhaustive tier: skipped under `go test -short` (the per-PR lane), run by `verify public` and nightly CI; the named TestRunOnce_ scenarios they generalize stay in the short lane. | `TestRunOnce_RandomizedBidirectionalEditsConverge` |
 | A process killed at a commit boundary recovers: crash points after OneDrive moved an item, after a local rename, after a new file's empty item exists but before its record (only the intent knows it is ours), after an upload reached OneDrive, after a download was renamed into place, after a local delete removed the file, after OneDrive deleted an item, after a replacing local move deleted the file at its destination and before it renamed, and before an observation window or an action outcome commits (`crash_points.go`; the `CrashAt` hook of `syncexec.Hooks` and of `syncstore.Hooks`, nil in production). A fresh engine on a snapshot taken at each point (committed database, local tree with its file identities, OneDrive as it is) converges with nothing lost, and so does one whose database lost every commit since the last checkpoint. At the replacing move's point a test of its own also holds the state the crash leaves: with the database as committed, the next plan finishes the move and deletes nothing on OneDrive (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`). At the two delete boundaries the file deleted on OneDrive is gone here and in OneDrive's recycle bin, the file deleted locally is deleted on OneDrive exactly once and neither re-uploaded nor downloaded again, and both synced rows are gone. The model test also crashes every batch of a few seeds at a seeded point and continues on the recovered engine. The per-crash-point test runs in every lane; the seeded model variant is exhaustive and skipped under `-short`. | `TestCrashRecovery_EveryCrashPointConverges`, `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestModel_CrashAtSeededPointsRecovers` |
@@ -113,9 +113,9 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Every request that did not reach OneDrive is one family with the timeouts (R-2.10.3): `syncexec.IsServiceUnreached` is `IsRequestTimeout` and `retry.IsUnreached` (a name the resolver does not find, a connection refused, a host or network that cannot be reached, a connection reset, each read off the `*net.OpError` or `*net.DNSError` net/http returns, never off a chain that holds a local `*fs.PathError`). The server-answer table reads every member as `ServerAnswerServiceOutage`, and `classifyResult` makes each retry work with `SKService` evidence in the service window while the run goes on, and retry work with no evidence once it has ended. A timeout's condition stays `request_timeout`; the others carry `service_outage`, so none is an issue that names the file. A cause that is plainly local (no route, network unreachable) gets the same scope and the same line, "OneDrive is temporarily unavailable": the remedy is the same and the scope's trial finds the network back either way. Until 2026-11-23 these were a per-file `unexpected_condition` a user was asked to act on, so a dead link or a laptop waking from sleep split one outage into a scope and a list of files with nothing wrong. | `TestIsUnreached_Table`, `TestClassifyResult_EveryUnreachedRequestIsOutageEvidenceLikeA504`, `TestRunOnce_RefusedConnectionsOpenOneOutageScopeAndNoFileIssue`, `TestRunOnce_OneRefusedConnectionOpensNoOutageScope` |
 | A stale precondition is classified before any server answer its error chain also carries (only shutdown, a request that timed out, a durable name collision and a cancel with a live run come first), so a create's 409 resolved as stale, a conditional overwrite's 412 or any other status is superseded and replanned in the same run, not held as retry work; and a superseded completion never reaches the permission probes. (R-2.8.7, R-5.6.2). | `TestClassifyResult_StalePreconditionIsSupersededWhateverStatusItCarries`, `TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermissions`, `TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun` |
 | The run records aggregate stale-work perf counters without exposing paths or IDs. | `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters` |
-| Watch shutdown enters drain before accepting cancellation-closed intake channels as terminal, and non-canceled scheduler closure is fatal instead of a clean stop, so the loop's timer stops at the observable shutdown boundary. | `TestLoop_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain`, `TestLoop_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn`, `TestLoop_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase`, `TestLoop_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors`, `TestRunWatch_ShutdownStopsRetryAndTrialTimers` |
+| Watch shutdown enters drain before it takes in anything else, a due plan and closed intake channels included, so the loop's timer stops at the observable shutdown boundary. | `TestLoop_RunNonDrainingWatchStep_ACancelComesBeforeADuePlan`, `TestLoop_RunWatchLoop_CanceledWithADuePlanDrainsBeforeReturn`, `TestLoop_RunWatchLoop_CanceledWithADuePlanDrainsFromBootstrapPhase`, `TestRunWatch_ShutdownStopsRetryAndTrialTimers` |
 | The observer-backed watch loop starts through an explicit phase boundary after the start has settled, so a stale syncing phase cannot make a running watch exit cleanly without observer intake. | `TestLoop_BeginObserverBackedRunningStartsFromASettledBootstrap`, `TestLoop_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers`, `TestLoop_RunWatchLoop_BootstrapPhaseQuiescesToReady`, `TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError`, `TestRunUntilSettled_BootstrapCompletionStaysClean`, `TestStartObservers_RefusalDuringDrainClassifiesAsShutdown` |
-| A panic inside a watch observer, the full-refresh goroutine or the debounce loop fails its mount instead of terminating the process, a panic in the socket.io wake source leaves watch polling on its interval, a worker's panic fails that action, and each is logged once at Error with its stack (`panicguard.Recovered`) so the failure stays diagnosable after the goroutine is gone (R-6.3.8, R-6.3.10). | `TestRecoverObserverPanic_DeliversPanicAsObserverError`, `TestRecoverObserverPanic_CleanExitReportsNothing`, `TestRecoverObserverPanic_FullChannelDoesNotBlock`, `TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing`, `TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing`, `TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning`, `TestDirtyBuffer_DebounceLoopPanicClosesTheBatchChannel`, `TestWorkerPool_PanicRecovery`, `TestEveryGoroutineHasAPanicBoundary` |
+| A panic inside a watch observer or the full-refresh goroutine fails its mount instead of terminating the process, a panic in the socket.io wake source leaves watch polling on its interval, a worker's panic fails that action, and each is logged once at Error with its stack (`panicguard.Recovered`) so the failure stays diagnosable after the goroutine is gone (R-6.3.8, R-6.3.10). | `TestRecoverObserverPanic_DeliversPanicAsObserverError`, `TestRecoverObserverPanic_CleanExitReportsNothing`, `TestRecoverObserverPanic_FullChannelDoesNotBlock`, `TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing`, `TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing`, `TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning`, `TestWorkerPool_PanicRecovery`, `TestEveryGoroutineHasAPanicBoundary` |
 | A timer callback's panic ends the run `RunOnce` or `RunWatch` bound with an error wrapping `panicguard.ErrPanic`, its actions in flight ending as at a stop; a panic while no run is bound is only logged; every observer the engine builds runs on its one real clock (R-6.3.10). | `TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRunWatch_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown`, `TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged`, `TestEngineBuildsOneRealClockAndEveryObserverRunsOnIt` |
 | The protected roots are the one `Engine` field rewritten while a run is live; the lock keeps the loop's observer construction and the off-loop refreshes race-free (R-6.3.4). | `TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree` (run under `-race`), `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots` |
 | Housekeeping's transfer-artifact cleanup reads the protected roots through the lock, so a parent's final-drain acknowledgement, which rederives them on the multisync orchestrator's goroutine, cannot race it (R-6.3.4). | `TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock` (run under `-race`) |
@@ -124,7 +124,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Console reporting states each fact once: sign-in and observer-exit failures are returned, not logged; persistent conditions (skipped files, block scopes, poll outages, socket.io retries, condition summaries, blocked shortcut cleanup) are reported when they start; shutdown bookkeeping stays below WARN. | `TestEngineFlow_FatalAuth_ReturnedOnceNotLogged`, `TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal`, `TestPollOutageLog_WarnsOncePerOutage`, `TestEngineFlow_SkippedFindings_WarnOnlyWhenNew`, `TestEngineFlow_BlockScope_ReportedOnceWhenItStarts`, `TestSocketIOWakeSource_RetriesNeverWarn`, `TestLoop_AnObserverThatEndsEndsTheRun`, `TestWatchConditionSummary_WarnsOnlyForNewActionableKinds`, `TestEngineFlow_LogFailureSummary_AggregatesRetryWorkBelowWarn`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestLoop_BootstrapWaitLogsOnlyWhenCountsChange`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestFullScan_UnreadableFileIsSkippedItemNotWarning` |
 | The local findings batch manages every issue type a local scan reports, held to the scanner's source by a test, so a full scan clears a finding it no longer reports (an interrupted removal's leftover the user deleted) and keeps one it reports again; while watching is unavailable the periodic fallback scan (`runFallbackScan`) hands its finding set over like a safety scan, the empty set included (R-6.4.9, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLoop_FallbackScanRecordsAndClearsFindings` |
 | A rescan that changes no committed truth schedules no replan and leaves the admitted plan dispatchable. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange` |
-| Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running action ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds`, `TestLoop_PendingReplanLocalObservationFailureReschedulesDirtySignal` |
+| Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running action ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds`, `TestLoop_PendingReplanLocalObservationFailureAsksForThePlanAgain` |
 | `RunOnce`, `RunWatch` and `Close` put the engine's own perf collector on their context (`withOwnCollector`), so what the transports, the store and the transfers record counts on the mount's collector without its owner wrapping the context; a context that already carries it is left as it is (R-6.6.15). | `TestRunOnce_CountsOnTheEngineCollectorWithoutAnOwnerWrap`, `TestRunWatch_CountsOnTheEngineCollectorWithoutAnOwnerWrap`, `TestEngine_WithOwnCollectorWrapsOnceAndReplacesAnother` |
 | A startup proof that cannot clear a stored sign-in requirement because another process holds the catalog (by flock, or by the lock file a filesystem without flock uses), logs one Warn, keeps the requirement and starts; nothing is written without the lock, since the clear is a best-effort mark; the next start that can lock clears it (R-2.10.46). | `TestEngineStartup_LockedCatalogWarnsAndStarts` |
 | A planning-state load error reads the same in a one-shot pass, the watch bootstrap and a watch replan, and names the failed query once (R-6.2.16). | `TestPlanningLoadError_SameTextInOneShotAndWatch` |
@@ -162,7 +162,7 @@ production behavior.
 
 The clock is the sync tree's scheduler too: every goroutine its product code
 starts (the watch's observers, full refresh and socket.io wake source, the
-worker pool, the debounce loop, the socket.io reader) is started by
+worker pool, the socket.io reader) is started by
 `SyncClock.Go`, and the real clock's `Go` is the one `go` statement
 (`TestSyncTree_StartsGoroutinesOnlyThroughTheClock`). `Go`, `AfterFunc` and
 `Now` together are the seam a model owns: the watch model
@@ -971,7 +971,7 @@ side has the folder at.
 `RunWatch()` is the long-lived runtime. It owns:
 
 - observer startup and shutdown
-- dirty-signal intake and debounce
+- when to plan for what changed
 - snapshot refresh and decisions
 - action admission and dispatch
 - action completion drain
@@ -983,9 +983,9 @@ Its stop is the loop's (One Loop, above).
 
 ### What The Loop Waits For
 
-Four things wait for a time and nothing else: a parked member of a release
-batch, held work (a retry or a scope's trial), another look, and the next full
-check of OneDrive. Each owner keeps only when that is. Before a step blocks, the
+Five things wait for a time and nothing else: a parked member of a release
+batch, held work (a retry or a scope's trial), a plan for what changed, another look, and
+the next full check of OneDrive. Each owner keeps only when that is. Before a step blocks, the
 loop asks `nextWait` for the soonest: when its time has come the step does it, and
 otherwise sets the one timer to it (`doOrWait`, `setWake`). So no code that
 changes such a time has to think of a timer, and the drain stops one. Stopping a timer
@@ -994,8 +994,8 @@ the loop, which owns the debug events, says that it woke (`woken`,
 `TestRunWatch_ATimerThatFiresAsTheWatchStopsTouchesNoEngine`).
 
 What is due but cannot be done yet is not counted, or the loop would come back
-to it at once and without end: held work while a new plan is coming, which
-decides it again, and a full check while one runs or before the observers do.
+to it at once and without end: held work and what changed while a new plan is coming,
+which sees both, and a full check while one runs or before the observers do.
 The event that ends each of these wakes the loop
 (`TestLoop_NextWaitIsTheSoonestThingThatCanBeDone`,
 `TestLoop_SetWakeKeepsOneTimer`,
@@ -1009,7 +1009,7 @@ That startup boundary owns persisted-scope normalization, account-auth
 normalization, and the single startup synced-state load. `bootstrapSync`, which
 is `runPasses`, consumes that startup synced state; it is not allowed to lazily
 reload or recreate startup state, though each further pass loads the state the
-one before left. The dirty buffer, the wake for replans, exists once
+one before left. The loop takes note of changes once
 the start has settled (`startReplans`): until then the passes themselves look
 again.
 
@@ -1067,13 +1067,10 @@ before the report let the watch return while the report still read the
 debug hook a returning test then reset, a race the push run of #1018 caught. The bound plus the drain's one
 detached store write (`OutcomeCommitTimeout`, 30 s) stays under the multisync
 runner stop bound (45 s), so the engine names its own slow goroutine first.
-Cancellation wins over non-draining intake, including a dirty-buffer
-`replanReady` channel that closes because its context was canceled. The watch
+Cancellation wins over non-draining intake, a plan that is due included. The watch
 loop must enter drain and emit `shutdown_started` before it accepts any
 closed-input shortcut as terminal, otherwise its timer can outlive the
-observable shutdown boundary. If the dirty scheduler closes without
-cancellation, the watch loop reports it as an unexpected scheduler stop rather
-than treating the closed channel as a clean watch-mode exit.
+observable shutdown boundary.
 Engine debug events expose those lifecycle points for tests and diagnostics
 only; they do not own or redirect control flow. The run hands its
 sink (`runtimeDeps.emit`) to the watch observers it starts, which report the
@@ -1095,18 +1092,40 @@ mid-shutdown, so asynchronous senders never race the single-owner runtime over
 which signal channel is authoritative.
 
 The full scan a replan runs is local truth. An event of the local watch only
-marks the dirty scheduler; a safety scan is sent to the watch loop, which
-applies it to `local_state` before it marks the scheduler. Remote
+tells the watch loop when something changed; a safety scan is sent to the loop, which
+applies it to `local_state` before it takes note of a change. Remote
 delta batches and full remote refresh results similarly arrive as loop-applied
-durable observation batches. Websocket wakes remain scheduler hints only. After
-debounce or wake, watch mode refreshes local truth as a recovery/full-snapshot
+durable observation batches. Websocket wakes only have the next poll come sooner. Once
+a plan is due, watch mode refreshes local truth as a recovery/full-snapshot
 step, reads a look from the store, decides, reconciles durable retry/blocker
 state, and then admits runnable actions. There
 is one steady-state replan entry for that work: refresh local truth, build the
 current plan from the committed state, reconcile runtime state, then append the
-frontier through the watch-owned frontier helpers. DirtyBuffer emits only a coarse
-signal that carries nothing, and that signal feeds only this
-steady-state replan path.
+frontier through the watch-owned frontier helpers.
+
+What changed is noted by two instants on the loop, of the first and of the last change
+that no plan has seen (`unplannedChanges`, `engine_watch_changes.go`). A plan is due one
+quiet time (5 seconds, unless configured) after the last, and at the latest 30 seconds,
+or six quiet times, after the first (R-2.8.20): without that bound a log written every two
+seconds would put off every plan, and with it each change on OneDrive that a poll has
+saved. The local observer's goroutine and timers say so on a channel that holds one instant: the
+first the loop has not taken stands for those after it. A plan sees all that
+was noted before it began, so taking up the plan clears both
+(`TestUnplannedChanges_AreDueOnceItIsQuietAndAtTheLatestInTime`,
+`TestLoop_ALocalChangeIsNotedByTheLoop`).
+
+Every plan begins with a full scan, so what changes all the time must not have one scan
+follow the other: after a plan's scan the next plan waits at least as long as that scan
+took (`scanned`, R-2.8.23). There is no difference between a change here and one on
+OneDrive, nor between a change and an event that stands for none, such as a program that
+writes the same bytes again. Where a scan takes less than the quiet time no change notices
+it. Where it takes a minute, plans scan for half of the time at the most, and a change is
+synced after the scan that runs, the wait and the next scan. The wait ends after five
+minutes, the interval of the safety scans, so one scan that hashed a huge new file holds
+back nothing for longer
+(`TestUnplannedChanges_WaitAsLongAsTheLastScanTook`,
+`TestWatch_VirtualTime_SlowScansDoNotFollowEachOther`,
+`TestWatch_VirtualTime_ASingleSaveIsUploadedOnceItIsQuiet`).
 
 A file create whose answer was lost may have landed on OneDrive without a
 listing showing it yet, so its note stays until a listing that began after the
@@ -1166,21 +1185,22 @@ settled, the line that names what they wait for every 30 seconds, and the
 fact that a watch's observers do not start until its start has settled.
 
 Watch runtime replacement is linear: one current runtime graph at a time.
-Dirty observation while work is still queued or a side is being changed sets a pending replan
+A due plan while work is still queued or a side is being changed sets a pending replan
 flag instead of appending a second graph into the current runtime, and an idle
 loop does the same: the plan is made at the head of the first step that finds
 nothing queued and no side being changed (`runPendingWatchReplan`), the one place that makes
 it. Setting the flag retires not-yet-dispatched old outbox actions as superseded runtime work:
 the engine removes them from queued state, does not mark them successful,
 takes up no step that waited for them, and does not create ordinary retry rows for them. A
-replan signal that is already ready is consumed before the watch loop enables
-old-outbox dispatch for that step, so ready replacement pressure wins over
-handing more old work to idle workers. That pressure exists only when committed
+plan that is due is asked for before the watch loop takes a finished action or enables
+old-outbox dispatch for that step, so it wins over
+handing more old work to idle workers, and actions that keep finishing do not put it
+off (`TestLoop_ADuePlanComesBeforeFinishedActions`). That pressure exists only when committed
 truth changed: a safety or recovery scan whose snapshot changes no
-`local_state` row and whose findings change nothing persisted marks nothing
-dirty, so the admitted plan keeps dispatching (R-2.8.21). During a
-backlog a scan finds again every change the plan already covers; treating that as
-dirty would retire every plan at every
+`local_state` row and whose findings change nothing persisted is no
+change, so the admitted plan keeps dispatching (R-2.8.21). During a backlog a scan
+finds again every change the plan already covers; treating that as a change would
+retire every plan at every
 safety scan, and where a replan takes longer than the safety interval nothing
 would ever be dispatched.
 Already-running or already-submitted worker actions are not automatically
@@ -1191,12 +1211,8 @@ outbox. Once the steps that change a side have ended, the
 loop rebuilds from current committed truth plus durable `retry_work` /
 `block_scopes`. If local observation fails before that replacement runtime is
 installed, the retired work stays retired and the same replan
-is rescheduled through `DirtyBuffer` instead of being dropped. The same
-reschedule rule applies when an idle runtime consumes a ready dirty signal
-directly and local observation fails before a replacement runtime is installed.
-The idle watch-step owner still receives debounced coarse dirty hints directly;
-an empty outbox does not mean steady-state replans can be deferred until some
-other watch event arrives.
+is asked for again, a quiet time later, instead of being dropped. The same
+goes for the plan of an idle runtime.
 
 Watch replans on observed changes, but no event need come for what a look
 missed, nor for the move that frees a shared folder's place. The loop keeps
@@ -1247,7 +1263,7 @@ while `reduceReadyFrontierStage` owns the frontier reduction. If an action
 completion is classified as `superseded`, that boundary ends the exact action
 without incrementing success or failure counts,
 counts one more try in vain in the action's `retry_work` row (`recordStaleTry`),
-avoids blocker mutation, and marks watch mode dirty so replacement work is produced
+avoids blocker mutation, and asks for a plan so replacement work is produced
 only by a later plan from current truth. That row is the only place that counts, so
 a precondition that can never hold makes the action wait, and `status` lists it,
 instead of stalling it silently.
@@ -1259,7 +1275,7 @@ about truth.
 Watch replan failure policy is also explicit. Pre-authority local observation
 failure is recoverable and reports that no replacement runtime was applied; the
 loop asks for the same replan again
-through `DirtyBuffer` rather than restoring retired work or dropping the
+rather than restoring retired work or dropping the
 trigger. Once the engine starts depending on authoritative current-truth writes
 or runtime state, failure is fatal to the current watch session: remote
 observation apply, observation findings reconciliation, local snapshot commit,
@@ -1695,10 +1711,6 @@ each delivers the panic through the error path it already had:
   in order: the close frame first, so the server sees a normal closure, then
   the reader's cancel and a wait for the reader, so no reader outlives its
   connection (`TestSocketIOWakeSource_ConnectionClosesNormallyAndLeavesNoReader`).
-- The debounce loop (`DirtyBuffer.debounceLoop`) ends like any early exit:
-  its batch channel closes outside shutdown, and the loop fails the mount
-  ("dirty scheduler stopped unexpectedly")
-  (`TestDirtyBuffer_DebounceLoopPanicClosesTheBatchChannel`).
 - A worker recovers per action (`safeExecuteAction`): the action fails with
   the panic as its error and the engine decides, as for any failed action
   (`TestWorkerPool_PanicRecovery`). A hash worker of a scan records the file
@@ -2264,8 +2276,7 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   record of a new file's created item is written the same way (R-5.6.15,
   `TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled`).
 - Shutdown is quiet: cancellation and repeat-fatal errors in shutdown
-  bookkeeping, a canceled safety scan or full-refresh commit, the final
-  dirty-buffer drain, the post-sync housekeeping of a pass whose context was
+  bookkeeping, a canceled safety scan or full-refresh commit, the post-sync housekeeping of a pass whose context was
   canceled (it skips the transfer-leftover cleanup without starting a failure
   streak, `TestPostSyncHousekeeping_CanceledContextIsQuiet`), and a canceled
   create attempt that did not succeed, which keeps its pending-create intent

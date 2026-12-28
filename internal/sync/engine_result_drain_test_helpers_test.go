@@ -9,13 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // newDrainLoop creates a real engine with watch-mode scope state,
-// dispatchCh, dirty scheduler, and the held work's timer. The returned start
+// dispatchCh, the note of changes, and the held work's timer. The returned start
 // runs its loop and returns the stop, which cancels the loop and waits for it to
 // return. Only the loop's goroutine owns the scheduler while it runs, so a test
 // sets it up before start and reads it after stop. Calling stop again does nothing.
@@ -25,7 +24,7 @@ func newDrainLoop(t *testing.T) (chan syncexec.Completion, func() (stop func()),
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
 	rt.sched.ResetWindows()
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	results := make(chan syncexec.Completion, 16)
 

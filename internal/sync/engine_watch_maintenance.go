@@ -95,7 +95,7 @@ func (rt *engineFlow) retryFullRefresh() {
 // runFullRemoteRefreshAsync spawns a goroutine for a full enumeration.
 // Non-blocking — the watch loop continues processing events
 // while refresh work runs. The goroutine sends one loop-owned remote batch back
-// to the watch loop; the loop owns durable apply and dirty marking.
+// to the watch loop; the loop saves it and takes note of what changed.
 func (rt *engineFlow) runFullRemoteRefreshAsync(ctx context.Context) error {
 	rt.resources.refreshActive, rt.resources.refreshAt = true, time.Time{}
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshStarted})

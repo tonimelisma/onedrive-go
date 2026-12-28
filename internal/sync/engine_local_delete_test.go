@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -19,7 +18,7 @@ import (
 func rowsAfterTheEvents(t *testing.T, rt *engineFlow) []syncdomain.LocalStateRow {
 	t.Helper()
 
-	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the events ask for a plan")
+	require.True(t, planAskedForTest(rt), "the events ask for a plan")
 	bl, err := rt.deps.store.Load(t.Context())
 	require.NoError(t, err)
 	_, _, err = rt.scanAndCommitLocal(t.Context(), bl)
@@ -72,7 +71,7 @@ func TestWatch_ADeletesRowsGoWithThePlansScan(t *testing.T) {
 			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 			setupWatchEngine(t, eng)
 			rt := testEngineFlow(t, eng)
-			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+			noteChangesForTest(rt)
 			for i := range tc.rows {
 				if tc.rows[i].ItemType == syncdomain.ItemTypeFolder {
 					require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, tc.rows[i].Path), 0o700))

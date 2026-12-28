@@ -658,7 +658,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 
 	ready := setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	require.NoError(t, rt.runFullRemoteRefreshAsync(ctx))
 	waitForRefreshDone(t, t.Context(), eng)
@@ -669,6 +669,5 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 	default:
 	}
 
-	batch := rt.resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch)
+	require.True(t, planAskedForTest(rt))
 }

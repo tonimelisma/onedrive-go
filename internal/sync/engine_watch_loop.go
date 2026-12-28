@@ -214,13 +214,10 @@ func (rt *engineFlow) runLiveStep(
 		return false, nil
 	}
 
-	select {
-	case _, ok := <-p.replanReady:
-		if rt.beginDrainIfContextCanceled(ctx) {
-			return false, nil
-		}
-		return rt.handleWatchReplanSignal(ctx, ok)
-	default:
+	// Before the completions, which could otherwise put off the plan without end.
+	if rt.isDue(rt.changesDue()) {
+		rt.planChanges()
+		return false, nil
 	}
 
 	// A finished outcome may change what the next dispatch is allowed to be
@@ -251,13 +248,11 @@ func (rt *engineFlow) runLiveStep(
 	case dispatchCh <- rt.outboxEntry(next):
 		rt.handleDispatch(next)
 		return false, nil
-	case _, ok := <-p.replanReady:
-		if rt.beginDrainIfContextCanceled(ctx) {
-			return false, nil
-		}
-		return rt.handleWatchReplanSignal(ctx, ok)
 	case completion, ok := <-p.completions:
 		return rt.handleCompletionSignal(ctx, p, &completion, ok)
+	case at := <-recvIf(observe, rt.resources.localChanges):
+		rt.loop.changes.note(at, rt.deps.now())
+		return false, nil
 	case scan, ok := <-recvIf(observe, rt.resources.localScans):
 		return rt.handleLocalScanSignal(ctx, scan, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.remoteBatches):
@@ -294,22 +289,6 @@ func (rt *engineFlow) handleDispatch(next int) {
 	if postReplanDispatch {
 		rt.emitRuntimeDebugEvent(engineDebugEventFirstPostReplanDispatch, "", 0, time.Time{})
 	}
-}
-
-// handleWatchReplanSignal takes the wish for a new plan. The next step makes the
-// plan, or the first one that finds no action running.
-func (rt *engineFlow) handleWatchReplanSignal(ctx context.Context, ok bool) (bool, error) {
-	if !ok {
-		if rt.beginDrainIfContextCanceled(ctx) {
-			return false, nil
-		}
-
-		return false, errors.New("sync: dirty scheduler stopped unexpectedly")
-	}
-
-	rt.queuePendingReplan()
-
-	return false, nil
 }
 
 func (rt *engineFlow) handleCompletionSignal(

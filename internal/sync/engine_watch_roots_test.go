@@ -55,7 +55,7 @@ func watchedRootForTest(t *testing.T, r *listedRoot, sharedFolder bool) (*testEn
 	eng, _ := oneShotRootForTest(t, r, sharedFolder, "")
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	noteChangesForTest(rt)
 
 	return eng, rt
 }
