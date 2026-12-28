@@ -660,10 +660,9 @@ func buildChildStatusDrive(
 		autoRetry := true
 		status.AutoRetry = &autoRetry
 	}
-	// A shortcut root's store holds only its own subtree, so its whole store is
-	// in scope, and its root is the shared folder's.
 	status.SyncState = syncQ.QuerySyncState(
-		ctx, config.MountStatePath(root.MountID), statusStoreRootSharedFolder, syncdomain.ContentFilterConfig{},
+		ctx, config.MountStatePath(root.MountID), statusStoreRootSharedFolder,
+		contentFilterConfigFor(&parentDrive.DriveFilterConfig).In(root.LocalPath),
 	)
 	finalizeStatusDriveState(&status)
 

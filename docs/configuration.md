@@ -177,6 +177,10 @@ root: use `/` between folders, with no leading or trailing `/`, and no `.` or
 - Ignoring wins over including: a folder listed in `included_dirs` is still
   skipped if an ignore rule matches it.
 
+The same holds in a shared folder: its path from the drive root starts with where the
+folder is in your sync folder, so `"Team/*.iso"` skips the ISO files directly inside the
+shared folder `Team`. If you move the folder, patterns with `/` apply to its new path.
+
 Filters apply to both sides. A filtered file is neither uploaded nor
 downloaded, and filtering it later does not delete it on either side. When a
 filter is removed, the files it hid are synced on the next run.

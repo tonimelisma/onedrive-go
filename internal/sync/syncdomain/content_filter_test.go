@@ -130,3 +130,47 @@ func TestContentFilter_JunkFilesDefaultVisible(t *testing.T) {
 	assert.False(t, filter.Visible(".onedrive-go.download.partial", ItemTypeFile))
 	assert.False(t, filter.Visible("Docs/.onedrive-go.0123456789abcdef.probe", ItemTypeFile), "a rename probe a crash left")
 }
+
+// Validates: R-2.4.8
+//
+// The filter of a folder says of each path in it what the drive's says of the same file,
+// whichever rule decides.
+func TestContentFilter_InAFolderAnswersAsTheDrives(t *testing.T) {
+	const folder = "Team/Red"
+	paths := []string{"tmp", "a/tmp", "x.iso", "a/x.iso", ".git", "a/.git/config", "a/x.tmp", "cache", "a/cache", "Docs", "Docs/b", "Red/tmp"}
+	for name, drives := range map[string]ContentFilterConfig{
+		"nothing hidden":            {},
+		"a path":                    {IgnoredPaths: []string{"Team/Red/tmp"}},
+		"a wildcard in a path":      {IgnoredPaths: []string{"Team/Red/*.iso"}},
+		"a wildcard for the folder": {IgnoredPaths: []string{"*/*/tmp"}},
+		"another folder's path":     {IgnoredPaths: []string{"Red/tmp"}},
+		"a name":                    {IgnoredPaths: []string{"tmp"}},
+		"an ignored folder":         {IgnoredDirs: []string{"Team/Red/cache"}},
+		"an included folder":        {IncludedDirs: []string{"Team/Red/Docs"}},
+		"the folder included":       {IncludedDirs: []string{"Team"}},
+		"dotfiles and junk":         {IgnoreDotfiles: true, IgnoreJunkFiles: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inFolder := NewContentFilter(drives.In(folder))
+			for _, path := range paths {
+				for _, itemType := range []ItemType{ItemTypeFile, ItemTypeFolder} {
+					assert.Equal(t, NewContentFilter(drives).Visible(folder+"/"+path, itemType), inFolder.Visible(path, itemType),
+						"%s, %s", path, itemType)
+				}
+			}
+			assert.True(t, inFolder.Visible("", ItemTypeFolder), "the folder itself")
+		})
+	}
+}
+
+// Validates: R-2.4.8
+//
+// Another place in the drive is another filter, so an engine whose folder moved starts anew,
+// and a copy keeps the place.
+func TestContentFilterConfig_TellsFoldersApart(t *testing.T) {
+	drives := ContentFilterConfig{IgnoredPaths: []string{"Team/tmp"}}
+
+	assert.False(t, ContentFilterConfigsEqual(drives, drives.In("Team")))
+	assert.False(t, ContentFilterConfigsEqual(drives.In("Team"), drives.In("docs/Team")))
+	assert.True(t, ContentFilterConfigsEqual(drives.In("Team"), CloneContentFilterConfig(drives.In("Team"))))
+}

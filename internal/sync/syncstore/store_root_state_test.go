@@ -285,7 +285,7 @@ func TestSyncStore_RemoteUpsertRestoresCleanupPendingRoot(t *testing.T) {
 
 // The child work a store's shortcut roots declare is projected through the
 // parent's content filter the caller hands it: a filter that hides part of a
-// child's tree reaches the child's run command below the shortcut, and one
+// child's tree reaches the child's run command as it is, with the shortcut's path, and one
 // that hides the shortcut leaves no run command at all.
 //
 // Validates: R-2.4.18, R-2.4.8
@@ -308,12 +308,12 @@ func TestSyncStore_ShortcutChildWorkSnapshotFollowsTheParentsFilter(t *testing.T
 		State:          syncshortcut.ShortcutRootStateActive,
 	}}))
 
-	partly, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(),
-		syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared/Docs/Private"}, IgnoredPaths: []string{"Shared/Docs/*.tmp"}})
+	filter := syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared/Docs/Private"}, IgnoredPaths: []string{"Shared/Docs/*.tmp"}}
+	partly, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(), filter)
 	require.NoError(t, err)
 	require.Len(t, partly.RunCommands, 1)
-	assert.Equal(t, []string{"Private"}, partly.RunCommands[0].Engine.ContentFilter.IgnoredDirs)
-	assert.Equal(t, []string{"*.tmp"}, partly.RunCommands[0].Engine.ContentFilter.IgnoredPaths)
+	filter.Below = "Shared/Docs"
+	assert.Equal(t, filter, partly.RunCommands[0].Engine.ContentFilter)
 
 	excluded, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(),
 		syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared"}})
