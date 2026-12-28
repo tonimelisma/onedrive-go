@@ -21,20 +21,6 @@ func (o *Orchestrator) receiveParentChildWorkSnapshotFromParent(
 	parent *mountSpec,
 	snapshot syncshortcut.ShortcutChildWorkSnapshot,
 ) (syncshortcut.ShortcutChildWorkSnapshot, bool) {
-	if snapshot.NamespaceID == "" {
-		snapshot.NamespaceID = parent.id().String()
-	}
-	if snapshot.NamespaceID != parent.id().String() {
-		// An internal invariant the user can do nothing about, and it would
-		// repeat on every publish from this parent; the snapshot is
-		// dropped, so no wrong child work can start from it.
-		o.logger.Debug("ignoring parent child work snapshot from mismatched namespace",
-			"namespace_id", snapshot.NamespaceID,
-			"parent_id", parent.id().String(),
-		)
-		return syncshortcut.ShortcutChildWorkSnapshot{}, false
-	}
-
 	normalized, changed := cache.receive(parent.id(), snapshot)
 	if changed {
 		o.logger.Info("received parent child work snapshot",

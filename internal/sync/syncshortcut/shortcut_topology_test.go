@@ -159,7 +159,7 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 	t.Parallel()
 
 	identity := &synctree.RootIdentity{Device: 1, Inode: 2}
-	first := NormalizeShortcutChildWorkSnapshot(syncfixture.ShortcutNamespaceTestID, ShortcutChildWorkSnapshot{
+	first := NormalizeShortcutChildWorkSnapshot(ShortcutChildWorkSnapshot{
 		RunCommands: []ShortcutChildRunCommand{{
 			ChildMountID: "personal:owner-example-com|binding:binding-b",
 			DisplayName:  "B",
@@ -181,8 +181,7 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 		}},
 	})
 	identity.Device = 99
-	second := NormalizeShortcutChildWorkSnapshot(syncfixture.ShortcutNamespaceTestID, ShortcutChildWorkSnapshot{
-		NamespaceID: syncfixture.ShortcutNamespaceTestID,
+	second := NormalizeShortcutChildWorkSnapshot(ShortcutChildWorkSnapshot{
 		RunCommands: []ShortcutChildRunCommand{{
 			ChildMountID: "personal:owner-example-com|binding:binding-a",
 			DisplayName:  "A",

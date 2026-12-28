@@ -64,7 +64,6 @@ const (
 // inside internal/sync; multisync sees only child engine commands plus artifact
 // cleanup requests.
 type ShortcutChildWorkSnapshot struct {
-	NamespaceID     string
 	RunCommands     []ShortcutChildRunCommand
 	CleanupCommands []ShortcutChildCleanupCommand
 }
@@ -168,13 +167,7 @@ type ShortcutChildArtifactCleanupAck struct {
 	Failure string
 }
 
-func NormalizeShortcutChildWorkSnapshot(
-	namespaceID string,
-	snapshot ShortcutChildWorkSnapshot,
-) ShortcutChildWorkSnapshot {
-	if snapshot.NamespaceID == "" {
-		snapshot.NamespaceID = namespaceID
-	}
+func NormalizeShortcutChildWorkSnapshot(snapshot ShortcutChildWorkSnapshot) ShortcutChildWorkSnapshot {
 	snapshot.RunCommands = cloneShortcutChildRunCommands(snapshot.RunCommands)
 	snapshot.CleanupCommands = append([]ShortcutChildCleanupCommand(nil), snapshot.CleanupCommands...)
 	if len(snapshot.RunCommands) == 0 {
@@ -199,8 +192,7 @@ func ShortcutChildWorkSnapshotsEqual(
 	a ShortcutChildWorkSnapshot,
 	b ShortcutChildWorkSnapshot,
 ) bool {
-	if a.NamespaceID != b.NamespaceID ||
-		len(a.RunCommands) != len(b.RunCommands) ||
+	if len(a.RunCommands) != len(b.RunCommands) ||
 		len(a.CleanupCommands) != len(b.CleanupCommands) {
 		return false
 	}

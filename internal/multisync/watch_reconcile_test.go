@@ -49,15 +49,15 @@ func TestReconcileWatchRunners_ADriveWithABrokenSnapshotHoldsUpNoOther(t *testin
 		require.NoError(t, orch.reconcileWatchRunners(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
 			runners, events, childWork))
 	}
-	childWork.receive(brokenID, processSnapshot(brokenID.String(), kept))
+	childWork.receive(brokenID, processSnapshot(kept))
 	reconcile()
 	before := runners[mountID(kept.ChildMountID)]
 	require.NotNil(t, before)
 
 	unusable := kept
 	unusable.Engine.RemoteItemID = ""
-	childWork.receive(brokenID, processSnapshot(brokenID.String(), unusable))
-	childWork.receive(soundID, processSnapshot(soundID.String(), added))
+	childWork.receive(brokenID, processSnapshot(unusable))
+	childWork.receive(soundID, processSnapshot(added))
 	for range 2 {
 		reconcile()
 	}
@@ -119,7 +119,7 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 		publish := req.Mount.shortcutChildWorkSink()
 		return &mockEngine{
 			runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
-				publish(cleanupRequestSnapshot(namespaceID, commands...))
+				publish(cleanupRequestSnapshot(commands...))
 				<-ctx.Done()
 				return ctx.Err()
 			},
@@ -127,7 +127,7 @@ func TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass(t *testing.T) {
 				ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck,
 			) error {
 				acknowledged++
-				left := cleanupRequestSnapshot(namespaceID, commands[acknowledged:]...)
+				left := cleanupRequestSnapshot(commands[acknowledged:]...)
 				if acknowledged == removed {
 					close(allAcknowledged)
 				}
@@ -171,7 +171,7 @@ func TestReconcileWatchRunners_AFailedCleanupWarnsOncePerCause(t *testing.T) {
 	runners := make(map[mountID]*watchRunner)
 	t.Cleanup(func() { stopTestRunners(t, runners) })
 	childWork := newParentChildWorkSnapshots()
-	asked := cleanupRequestSnapshot(parentID.String(), syncshortcut.ShortcutChildCleanupCommand{
+	asked := cleanupRequestSnapshot(syncshortcut.ShortcutChildCleanupCommand{
 		ChildMountID: config.ChildMountID(parentID.String(), "binding"), DisplayName: "Team", AckRef: testShortcutChildAckRef(t, "binding"),
 	})
 	pass := func(cause error) int {
@@ -202,7 +202,7 @@ func TestRunWatch_SyncsASharedFolderPublishedDuringACleanup(t *testing.T) {
 	setupXDGIsolation(t, parent.CanonicalID)
 	namespaceID := parent.CanonicalID.String()
 	added := testChildRecord(t, mountID(namespaceID), "binding-new", "Shortcuts/New")
-	asked := cleanupRequestSnapshot(namespaceID, syncshortcut.ShortcutChildCleanupCommand{
+	asked := cleanupRequestSnapshot(syncshortcut.ShortcutChildCleanupCommand{
 		ChildMountID: config.ChildMountID(namespaceID, "binding-old"), DisplayName: "Old", AckRef: testShortcutChildAckRef(t, "binding-old"),
 	})
 	cfg := testOrchestratorConfig(t, parent)
@@ -225,8 +225,8 @@ func TestRunWatch_SyncsASharedFolderPublishedDuringACleanup(t *testing.T) {
 				return ctx.Err()
 			},
 			ackCleanupFn: func(ctx context.Context, _ syncshortcut.ShortcutChildArtifactCleanupAck) error {
-				publish(cleanupRequestSnapshot(namespaceID))
-				publish(processSnapshot(namespaceID, added))
+				publish(cleanupRequestSnapshot())
+				publish(processSnapshot(added))
 				return nil
 			},
 		}, nil

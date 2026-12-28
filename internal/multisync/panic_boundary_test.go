@@ -421,7 +421,7 @@ func TestRunOnce_AShortcutPanicIsThatShortcutsErrorAndThePassFinishes(t *testing
 		}
 		return &mockEngine{
 			runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-				req.Mount.shortcutChildWorkSink()(processSnapshot(parent.CanonicalID.String(), child))
+				req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 				return &syncengine.Report{}, nil
 			},
 		}, nil
@@ -523,7 +523,7 @@ func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *t
 	orch := NewOrchestrator(cfg)
 	mounts, work := oneDriveWork(t, cfg, logger)
 	coordinator := newOneShotChildRuns(orch, syncdomain.SyncBidirectional, syncengine.RunOptions{}, mounts)
-	coordinator.cache.receive(mounts[0].id(), processSnapshot(parent.CanonicalID.String(), child))
+	coordinator.cache.receive(mounts[0].id(), processSnapshot(child))
 	// Marking the shortcuts started is the locked step; with no map to mark
 	// them in it panics while it holds the lock.
 	coordinator.started = nil
@@ -612,7 +612,7 @@ func TestRunOnce_APanicAroundADrivesShortcutsIsThatDrivesReport(t *testing.T) {
 		default:
 			return &mockEngine{
 				runOnceFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.RunOptions) (*syncengine.Report, error) {
-					req.Mount.shortcutChildWorkSink()(processSnapshot(withShortcuts.CanonicalID.String(), child))
+					req.Mount.shortcutChildWorkSink()(processSnapshot(child))
 					return &syncengine.Report{}, nil
 				},
 			}, nil

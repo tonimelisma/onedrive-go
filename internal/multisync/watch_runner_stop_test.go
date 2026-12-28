@@ -404,7 +404,7 @@ func (f *stuckStopFixture) applyConfiguredSet(ctx context.Context, runners map[m
 // applyEmptyParentSnapshot applies a snapshot of the fixture drive that
 // lists no shortcut, as its runner publishes once the shortcut is gone.
 func (f *stuckStopFixture) applyEmptyParentSnapshot(ctx context.Context, runners map[mountID]*watchRunner) error {
-	f.childWork.receive(f.parent.id(), processSnapshot(f.parent.id().String()))
+	f.childWork.receive(f.parent.id(), processSnapshot())
 
 	return f.applyConfiguredSet(ctx, runners)
 }
