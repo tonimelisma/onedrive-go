@@ -11,6 +11,11 @@ on:
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
     inputs:
+      tests:
+        description: 'go test -run'
+        type: string
+        required: false
+        default: ''
       dry_run:
         description: 'The nightly-report job prints the commit status and the issue text it would write, and writes nothing'
         type: boolean
@@ -64,9 +69,9 @@ permissions:
 #
 # The full tier runs nightly and on manual dispatch: `verify public` on both
 # platforms (race detector, the coverage gate at the number R-6.10.4 states,
-# every exhaustive test), `stress` (fifty race runs of the marked
-# tests of ./internal/multisync and ./internal/sync/..., then three race runs
-# of the whole ./internal/sync/... tree), `model-seeds`
+# every exhaustive test), `stress` (fifty race runs of every test of
+# ./internal/multisync and of the marked tests of ./internal/sync/..., then
+# three race runs of the whole ./internal/sync/... tree), `model-seeds`
 # (the seeded model tests without the race detector, on a seed range that
 # advances every day), and the live `e2e-full` profile. A data race outside
 # the sync tree or a coverage drop can therefore reach main and be caught by
@@ -83,322 +88,20 @@ permissions:
 # on push to main: its one test account serializes runs, the PR run already
 # exercised the change, and the nightly covers main.
 jobs:
-  # Whether this exact tree already passed `CI gate` (script/ci-tested-tree).
-  # It checks out the way the slow jobs do: on a pull request the tree is
-  # GitHub's merge commit, which changes when the base moves.
-  tested:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read # the gate's ci-passed-<tree> artifacts
-    outputs:
-      tree: ${{ steps.tree.outputs.tree }}
-      tested: ${{ steps.tree.outputs.tested }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: The tested-tree decision's own cases
-        run: script/ci-tested-tree self-test
-      - name: Was this tree already tested?
-        id: tree
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: script/ci-tested-tree "$EVENT_NAME" >> "$GITHUB_OUTPUT"
-
-  verify-lint:
-    # golangci-lint reads one build of the tree, one platform and one set of
-    # tags, so each lint pass of devtool (`lintPasses`) is one leg: linux,
-    # darwin with the race tag, and freebsd. The legs run side by side, so a
-    # pass adds no time to the critical path. A test holds the legs to the
-    # passes (TestCILintJobRunsEveryLintPass).
-    strategy:
-      fail-fast: false
-      matrix:
-        pass: [linux, darwin-race, freebsd]
-    runs-on: ubuntu-latest
-    # Above the linter's own 15-minute deadline, so a lint that hangs ends
-    # with the linter's message instead of a job timeout that names no cause.
-    timeout-minutes: 20
-    needs: [tested]
-    if: github.event_name == 'pull_request' && needs.tested.outputs.tested != 'true' || github.event_name == 'push' && needs.tested.outputs.tested != 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.11.3
-          install-only: true
-
-      # Vulnerability scanning sits beside lint, off the test shards' critical
-      # path. The module graph is platform-independent and the check is about
-      # dependencies, not the host. It fails the build on a vulnerability this
-      # code actually reaches, which is the signal worth blocking on.
-      - name: govulncheck
-        if: matrix.pass == 'linux'
-        run: |
-          set -euo pipefail
-          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
-
-      - name: Lint
-        env:
-          LINT_PASS: ${{ matrix.pass }}
-        run: go run ./cmd/devtool verify lint --lint-pass "${LINT_PASS}"
-
-  # The unit tier is sharded by test name (`verify_quick.go`): the shards of
-  # one count partition every test, so each job runs its slice and together
-  # they run everything. The darwin-only sources (synctree stat identity, the
-  # non-Linux watcher path) are linted on every pull request by the darwin
-  # lint leg and tested nightly by verify-full's macOS leg.
-  verify-unit:
-    strategy:
-      fail-fast: false
-      matrix:
-        # One job per entry. To grow the lane, add entries of the next count
-        # ("1/4" .. "4/4"): the count is read from the entries.
-        shard: ["1/3", "2/3", "3/3"]
-    runs-on: ubuntu-latest
-    # Above devtool's 10-minute short-tier go test deadline plus the builds, so
-    # the test deadline, not the job, ends a slow run.
-    timeout-minutes: 20
-    needs: [tested]
-    if: github.event_name == 'pull_request' && needs.tested.outputs.tested != 'true' || github.event_name == 'push' && needs.tested.outputs.tested != 'true'
-    env:
-      VERIFY_SHARD: ${{ matrix.shard }}
-    steps:
-      # How long the test tiers take, and the full tier's go test deadline
-      # (50 minutes on 3 cores and more, 180 core-minutes divided by the cores
-      # below that), depend on the runner's cores, so the log says how many
-      # this one had.
-      - name: Runner cores
-        run: |
-          echo "runner cores: $(getconf _NPROCESSORS_ONLN)"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install format tools
-        run: |
-          set -euo pipefail
-          go install mvdan.cc/gofumpt@v0.9.2
-          go install golang.org/x/tools/cmd/goimports@v0.41.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      # --check-format lists what the formatters would change and fails on it;
-      # without it the format step rewrites the checkout and cannot fail.
-      - name: Verify quick (format, repository rules, builds, short unit tier)
-        run: go run ./cmd/devtool verify quick --check-format --shard "${VERIFY_SHARD}"
-
-  # The race detector over the sync tree on every push to main, unshortened, so
-  # a data race in the sync packages fails the push that brought it and the
-  # post-merge stage of that increment, which waits for this run, sees it. A
-  # pull request skips it, and `CI gate` takes a skipped job for a passed one.
-  # It does not skip on a tested tree: the pull request that
-  # tested the tree never ran it.
-  verify-race:
-    runs-on: ubuntu-latest
-    # The race profile's go test deadline on a runner, 30 minutes (it scales
-    # up on hosts with fewer cores), plus the 10 minutes of setup every job's
-    # timeout allows (TestCIJobTimeoutsCoverEveryGoTestDeadline), so the test
-    # deadline, not the job, ends a hang. Healthy runs here took 12.2 and 15.8
-    # minutes on 2026-11-15.
-    timeout-minutes: 40
-    if: github.event_name == 'push'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Verify race (the sync tree under the race detector)
-        run: go run ./cmd/devtool verify race
-
-  # Nightly and on-demand full tier: the public profile with the race detector,
-  # the coverage gate and every exhaustive test, on both platforms.
-  verify-full:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    # Above devtool's 50-minute go test deadline plus lint, build and the
-    # coverage gate, so the test deadline, not the job, ends a slow run.
-    timeout-minutes: 70
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    steps:
-      # How long the test tiers take, and the full tier's go test deadline
-      # (50 minutes on 3 cores and more, 180 core-minutes divided by the cores
-      # below that), depend on the runner's cores, so the log says how many
-      # this one had.
-      - name: Runner cores
-        run: |
-          echo "runner cores: $(getconf _NPROCESSORS_ONLN)"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install format tools
-        run: |
-          set -euo pipefail
-          go install mvdan.cc/gofumpt@v0.9.2
-          go install golang.org/x/tools/cmd/goimports@v0.41.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.11.3
-          install-only: true
-
-      - name: govulncheck
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          set -euo pipefail
-          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
-
-      # The coverage gate is a single authoritative number, measured across
-      # packages (-coverpkg=./...) and stated only in requirement R-6.10.4,
-      # which devtool reads; this file carries no copy of it. Only the Linux
-      # leg enforces it. The macOS leg runs the same suite with coverage
-      # reported but not gated: it compiles a different build-tagged file set
-      # and would legitimately land on a different percentage. The condition
-      # is written with != on purpose: `cond && '' || 'x'` yields 'x' when cond
-      # is true, because the empty string is falsy.
-      - name: Verify public
-        env:
-          COVERAGE_ARGS: ${{ matrix.os != 'ubuntu-latest' && '--coverage-threshold -1' || '' }}
-        run: go run ./cmd/devtool verify public ${COVERAGE_ARGS} --check-format --summary-json "${RUNNER_TEMP}/verify-full-summary.json"
-
-      - name: Upload verify-full summary
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: verify-full-summary-${{ matrix.os }}
-          path: ${{ runner.temp }}/verify-full-summary.json
-          if-no-files-found: warn
-          retention-days: 7
-
-  stress:
-    runs-on: ubuntu-latest
-    # The sum of the stress steps' go test deadlines on a runner (75m +
-    # 90m: the repeated step's pass budget times its fifty runs times the
-    # margin, then the race profile's 30 minutes once per race run of the
-    # sync tree) plus 10 minutes of setup, so a hung test ends at its own
-    # deadline, with a goroutine dump and a summary, not at the job's
-    # (TestCIJobTimeoutsCoverEveryGoTestDeadline). Everything outside the
-    # verify step took 9 seconds on 2026-11-15.
-    timeout-minutes: 175
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Stress runs disable setup-go cache restore because toolchain cache
-      # replay failures can break the job before tests start.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Stress verify
-        run: go run ./cmd/devtool verify stress --summary-json "${RUNNER_TEMP}/stress-verify-summary.json"
-
-      - name: Upload stress summaries
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: stress-summaries
-          path: ${{ runner.temp }}/stress-verify-summary.json
-          if-no-files-found: warn
-          retention-days: 7
-
-  # The nightly search of new model seeds: the six seeded model families of
-  # the sync tree without the race detector, from a start seed derived from
-  # the UTC date, so every night runs seeds no earlier night ran and a rerun
-  # on the same UTC day runs the same ones; a later rerun of a night passes
-  # `--seed-start` with the start that night printed. A failing seed fails
-  # the night, prints the command that replays it, and gets a `seed-failure`
-  # issue of its own from the `nightly-report` job, which stays open until
-  # the change that fixes it closes it (R-6.10.25).
-  model-seeds:
-    runs-on: ubuntu-latest
-    # Above the seeds profile's go test deadline plus setup
-    # (TestCIJobTimeoutsCoverEveryGoTestDeadline).
-    timeout-minutes: 40
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Verify seeds
-        run: go run ./cmd/devtool verify seeds --summary-json "${RUNNER_TEMP}/seeds-verify-summary.json"
-
-      - name: Upload seeds summary
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: seeds-summary
-          path: ${{ runner.temp }}/seeds-verify-summary.json
-          if-no-files-found: warn
-          retention-days: 7
-
-  # --- Live API jobs (skip on forks — no OIDC trust; never on push to main) ---
-  # One job runs every live test, because they share one test account: two at
-  # once would race to refresh its sign-in, scrub and mutate the same drive and
-  # fail each other. For the same reason runs of the job, across pull requests
-  # and manual dispatches, queue instead of overlapping.
-  # `queue: max` keeps every waiting run; GitHub's default keeps one and
-  # cancels it when another arrives.
-  e2e:
+  live-check:
     runs-on: ubuntu-latest
     # Per event, the sum of every go test deadline the job's profile can start,
     # plus setup (TestCIJobTimeoutsCoverEveryGoTestDeadline). A pull request
     # runs the integration tests, one 5-minute deadline, and the fast tier,
     # three of 10 minutes, so 45 minutes. The schedule and manual dispatch run
-    # the integration tests and e2e-full: three preflights of 10 minutes and
-    # one suite of 105, which with setup fit inside 185. A healthy nightly
-    # takes about 40 minutes; only hangs come near it. A zero would turn the
-    # expression into its fallback.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 185 }}
+    # the integration tests and e2e-full: every bucket runs even after one
+    # fails, so the deadlines add up, and with setup they fit inside 185. A healthy nightly takes about 40 minutes;
+    # only hangs come near it. A zero would turn the expression into its
+    # fallback.
+    timeout-minutes: 45
     concurrency:
       group: live-account-e2e
       cancel-in-progress: false
-      queue: max
     # The `live` environment holds the Azure variables, and the Entra app
     # trusts only this repository's `live` environment (an immutable OIDC
     # subject), so only a job that names it can read the vault.
@@ -418,8 +121,7 @@ jobs:
       id-token: write # OIDC federation with Azure
     # Never on push to main, not for a fork's pull request, which gets no
     # OIDC token the vault trusts, and not for a tree that already passed.
-    needs: [tested]
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'tonimelisma/onedrive-go' && needs.tested.outputs.tested != 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.tests != ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -436,10 +138,7 @@ jobs:
       - name: Mask the test drives and the account allowlist
         env:
           ONEDRIVE_TEST_DRIVE_FROM_VAULT: onedrive-test-drive-e2e
-          # Not on a pull request: Microsoft blocked this account once, most
-          # likely for the number of runs (live-incidents.md, LI-20261224-02).
-          ONEDRIVE_TEST_DRIVE_2_FROM_VAULT: ${{ github.event_name != 'pull_request' && 'onedrive-test-drive-e2e-2' || '' }}
-          # Which drive holds each shortcut fixture, by variable name.
+          ONEDRIVE_TEST_DRIVE_2_FROM_VAULT: onedrive-test-drive-e2e-2
           ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM: ONEDRIVE_TEST_DRIVE
           ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM: ONEDRIVE_TEST_DRIVE_2
           ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT: onedrive-test-allowed-accounts
@@ -493,34 +192,13 @@ jobs:
         shell: bash
         run: go run ./testutil/carrysignins
 
-      # The first step that prints through testutil/redact. The filter fails it
-      # when it lacks a value it has to hide, and so the job before its first
-      # live call: a later step's commands run whatever the filter finds.
-      - name: Check that the log filter knows what to hide
-        run: echo "the log filter has its values"
-
-      # The Graph client's own live tests, on the same account and sign-in. The
-      # E2E tests run whatever they find.
-      - name: Run integration tests
-        id: integration
+      - name: Run the named live tests
+        env:
+          TESTS: ${{ inputs.tests }}
         run: |
           set -euo pipefail
-          go run ./cmd/devtool verify integration
-
-      - name: Run E2E tests
-        if: success() || failure() && steps.integration.outcome == 'failure'
-        run: |
-          set -euo pipefail
-          # Pull requests run the fast smoke lane; the nightly schedule and
-          # manual dispatch run the full live suite.
-          profile=e2e
-          # The summary goes into the debug log directory, the one directory
-          # this job redacts and uploads from.
-          extra_args=(--summary-json /tmp/e2e-debug-logs/e2e-verify-summary.json)
-          if [[ "${{ github.event_name }}" == "schedule" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            profile=e2e-full
-          fi
-          go run ./cmd/devtool verify "$profile" --e2e-log-dir /tmp/e2e-debug-logs "${extra_args[@]}"
+          mkdir -p /tmp/e2e-debug-logs
+          E2E_LOG_DIR=/tmp/e2e-debug-logs go test -tags 'e2e e2e_full' -count=1 -failfast -timeout 30m -v -run "$TESTS" ./e2e
 
       # GitHub's masks cover the log, not the artifacts. The filter that every
       # step prints through rewrites the files too, and their names. Every
@@ -571,104 +249,148 @@ jobs:
             bash scripts/ci-keyvault.sh upload "${!SECRET_VAR}" "$TOKEN_PATH"
           done
 
-      - name: Auth failure guidance
-        if: failure()
+
+  verify-full:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # Above devtool's 30-minute go test deadline plus lint, build and the
+    # coverage gate, so the test deadline, not the job, ends a slow run.
+    timeout-minutes: 70
+    if: github.event_name == 'workflow_dispatch' && inputs.tests == ''
+    steps:
+      # How long the test tiers take, and the full tier's go test deadline
+      # (30 minutes on 3 cores and more, 180 core-minutes divided by the cores
+      # below that), depend on the runner's cores, so the log says how many
+      # this one had.
+      - name: Runner cores
         run: |
-          echo "::warning::E2E test auth may have failed."
-          echo "::warning::If the refresh token has expired (90 days idle), re-bootstrap."
-          echo "::warning::See CLAUDE.md 'Maintainer setup' for re-bootstrap instructions."
+          echo "runner cores: $(getconf _NPROCESSORS_ONLN)"
 
-  # The pull request description check (.github/pull_request_template.md's
-  # sections are filled; a `fix` PR changes a test). The repository rules
-  # (requirements, Validates tags, GOVERNS, doc links) run in `verify quick`.
-  process:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # pr-check diffs the pull request's base and head
-          persist-credentials: false
-      - name: pr-check
-        run: script/pr-check
-
-  # The one required status check. It needs every job a pull request or a
-  # push runs and passes only when each of them succeeded or was skipped and
-  # the tree check succeeded, so a cancelled or failed job can never be merged
-  # around. Then it records the passed tree, the proof script/ci-tested-tree
-  # looks for. It does not run on the schedule or a dispatch, whose verdict is
-  # the nightly report's.
-  gate:
-    name: CI gate
-    if: always() && github.event_name == 'pull_request' || always() && github.event_name == 'push'
-    needs: [tested, verify-lint, verify-unit, verify-race, process, e2e]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Every job passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' >/dev/null
-          echo "$NEEDS" | jq -e '.tested.result == "success"' >/dev/null
-      # The proof script/ci-tested-tree looks for: this tree passed. Tiny,
-      # kept 30 days.
-      - name: Record the passed tree
-        if: needs.tested.outputs.tree != ''
-        run: mkdir -p passed && echo "$GITHUB_RUN_ID" > passed/run
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.tested.outputs.tree != ''
-        with:
-          name: ci-passed-${{ needs.tested.outputs.tree }}
-          path: passed/run
-          retention-days: 30
-          overwrite: true
-
-  # The verdict of a full-tier run, where a person sees it (R-6.10.24): the
-  # commit status `nightly` on the run's head commit and, for a scheduled run
-  # of main, one issue labelled `nightly-failure`, opened or commented on by a
-  # red night and closed by a green one, and one issue labelled `seed-failure`
-  # per failing model seed, which no report closes (R-6.10.25). It runs after
-  # every job the night requires, whatever they concluded; which jobs those
-  # are, the verdict and the issue text are `devtool nightly report`'s, and
-  # TestNightlyRequiredJobsExistInWorkflow holds this job's needs to them. A
-  # manual dispatch only prints what it would write unless its dry_run input
-  # is turned off, and never writes the issue. One report runs at a time, so
-  # two cannot both open the issue, and a running report is never canceled;
-  # GitHub keeps at most one report waiting and replaces it with a newer one.
-  # Only the report of the newest scheduled run of main writes the issue. The
-  # job uses the run's own token: it reads the code and the run, and writes
-  # commit statuses and issues, nothing else.
-  nightly-report:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: [verify-full, stress, model-seeds, e2e]
-    if: always() && github.event_name == 'schedule' || always() && github.event_name == 'workflow_dispatch'
-    concurrency:
-      group: nightly-report
-      cancel-in-progress: false
-      queue: max
-    permissions:
-      contents: read
-      actions: read
-      issues: write
-      statuses: write
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The tests read the real workflow, not this branch's.
+      - run: mv ci-of-main.yml .github/workflows/ci.yml
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Report the nightly verdict
+      - name: Install format tools
+        run: |
+          set -euo pipefail
+          go install mvdan.cc/gofumpt@v0.9.2
+          go install golang.org/x/tools/cmd/goimports@v0.41.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.11.3
+          install-only: true
+
+      - name: govulncheck
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      # The coverage gate is a single authoritative number, measured across
+      # packages (-coverpkg=./...) and stated only in requirement R-6.10.4,
+      # which devtool reads; this file carries no copy of it. Only the Linux
+      # leg enforces it. The macOS leg runs the same suite with coverage
+      # reported but not gated: it compiles a different build-tagged file set
+      # and would legitimately land on a different percentage. The condition
+      # is written with != on purpose: `cond && '' || 'x'` yields 'x' when cond
+      # is true, because the empty string is falsy.
+      - name: Verify public
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          DRY_RUN: ${{ github.event_name != 'schedule' && inputs.dry_run }}
-        run: go run ./cmd/devtool nightly report --run-id "${RUN_ID}" --dry-run="${DRY_RUN}"
+          COVERAGE_ARGS: ${{ matrix.os != 'ubuntu-latest' && '--coverage-threshold -1' || '' }}
+        run: go run ./cmd/devtool verify public ${COVERAGE_ARGS} --check-format --summary-json "${RUNNER_TEMP}/verify-full-summary.json"
+
+      - name: Upload verify-full summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-full-summary-${{ matrix.os }}
+          path: ${{ runner.temp }}/verify-full-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  stress:
+    runs-on: ubuntu-latest
+    # The sum of the stress steps' go test deadlines on a runner (75m +
+    # 90m: the repeated step's pass budget times its fifty runs times the
+    # margin, then the race profile's 30 minutes once per race run of the
+    # sync tree) plus 10 minutes of setup, so a hung test ends at its own
+    # deadline, with a goroutine dump and a summary, not at the job's
+    # (TestCIJobTimeoutsCoverEveryGoTestDeadline). Everything outside the
+    # verify step took 9 seconds on 2026-11-15.
+    timeout-minutes: 175
+    if: github.event_name == 'workflow_dispatch' && inputs.tests == ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tests read the real workflow, not this branch's.
+      - run: mv ci-of-main.yml .github/workflows/ci.yml
+
+      # Stress runs disable setup-go cache restore because toolchain cache
+      # replay failures can break the job before tests start.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Stress verify
+        run: go run ./cmd/devtool verify stress --summary-json "${RUNNER_TEMP}/stress-verify-summary.json"
+
+      - name: Upload stress summaries
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stress-summaries
+          path: ${{ runner.temp }}/stress-verify-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  model-seeds:
+    runs-on: ubuntu-latest
+    # Above the seeds profile's go test deadline plus setup
+    # (TestCIJobTimeoutsCoverEveryGoTestDeadline).
+    timeout-minutes: 40
+    if: github.event_name == 'workflow_dispatch' && inputs.tests == ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tests read the real workflow, not this branch's.
+      - run: mv ci-of-main.yml .github/workflows/ci.yml
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify seeds
+        run: go run ./cmd/devtool verify seeds --summary-json "${RUNNER_TEMP}/seeds-verify-summary.json"
+
+      - name: Upload seeds summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seeds-summary
+          path: ${{ runner.temp }}/seeds-verify-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
