@@ -22,9 +22,27 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
+// seenFolder is where a shared folder's folder was met.
+type seenFolder struct {
+	syncshortcut.FolderSighting
+
+	behindLink bool
+}
+
+// isBetterThan reports whether s says more than had of where the folder is. One path is
+// its own, and those behind a followed link only lead to it: the client puts nothing
+// there and the shortcut cannot follow. Of two alike, as a second mount of a folder
+// makes them, it is at the one it was last seen at.
+func (s *seenFolder) isBetterThan(had *seenFolder) bool {
+	if s.behindLink != had.behindLink {
+		return had.behindLink
+	}
+
+	return s.Path == s.Was
+}
+
 // sawSharedFolder notes where the walk met a shared folder's own folder and
-// sets it aside. The path it was last seen at wins over one a followed link
-// makes.
+// sets it aside.
 func (o *LocalObserver) sawSharedFolder(scan *fullScan, at *walkedFolder, seen *admission) {
 	dbRelPath := at.dbRelPath
 	o.observeSetAside(scan, at)
@@ -33,16 +51,20 @@ func (o *LocalObserver) sawSharedFolder(scan *fullScan, at *walkedFolder, seen *
 	if root.BindingID == "" || !seen.shared.Proven {
 		scan.sharedFoldersAt = append(scan.sharedFoldersAt, dbRelPath)
 	}
-	if _, known := scan.sharedFoldersSeen[root.ID()]; !seen.shared.Proven || known && dbRelPath != root.LocalPath {
+	if !seen.shared.Proven {
+		return
+	}
+	found := seenFolder{behindLink: at.chain.behindLink, FolderSighting: syncshortcut.FolderSighting{
+		ID: root.ID(), Was: root.LocalPath,
+		Folder: syncshortcut.FolderThere, Path: dbRelPath, Identity: seen.shared.Identity,
+	}}
+	if had, known := scan.sharedFoldersSeen[root.ID()]; known && !found.isBetterThan(&had) {
 		return
 	}
 	if scan.sharedFoldersSeen == nil {
-		scan.sharedFoldersSeen = make(map[string]syncshortcut.FolderSighting)
+		scan.sharedFoldersSeen = make(map[string]seenFolder)
 	}
-	scan.sharedFoldersSeen[root.ID()] = syncshortcut.FolderSighting{
-		ID: root.ID(), Was: root.LocalPath,
-		Folder: syncshortcut.FolderThere, Path: dbRelPath, Identity: seen.shared.Identity,
-	}
+	scan.sharedFoldersSeen[root.ID()] = found
 }
 
 // sharedFolderSightings is what the scan says of each shared folder's folder.
@@ -50,7 +72,7 @@ func (o *LocalObserver) sawSharedFolder(scan *fullScan, at *walkedFolder, seen *
 // meet is looked for once more, everywhere.
 func (o *LocalObserver) sharedFolderSightings(ctx context.Context, scan *fullScan) ([]syncshortcut.FolderSighting, error) {
 	var sightings []syncshortcut.FolderSighting
-	look := folderLook{o: o, scan: scan, missing: map[string]*syncshortcut.FolderSighting{}}
+	look := folderLook{o: o, scan: scan, missing: map[string]*seenFolder{}}
 	for i := range scan.sharedFolders {
 		root := &scan.sharedFolders[i]
 		// One without a binding is another drive's engine's to follow.
@@ -58,7 +80,7 @@ func (o *LocalObserver) sharedFolderSightings(ctx context.Context, scan *fullSca
 			continue
 		}
 		if seen, ok := scan.sharedFoldersSeen[root.ID()]; ok {
-			sightings = append(sightings, seen)
+			sightings = append(sightings, seen.FolderSighting)
 			continue
 		}
 		look.roots = append(look.roots, *root)
@@ -89,7 +111,7 @@ type folderLook struct {
 	scan  *fullScan
 	roots []syncshortcut.ProtectedRoot
 	// missing is what was found of each of roots, by record ID.
-	missing map[string]*syncshortcut.FolderSighting
+	missing map[string]*seenFolder
 	// unread is the first folder it could not look into.
 	unread string
 	// read is each folder it read, with its change time before that.
@@ -165,7 +187,7 @@ func (l *folderLook) folder(
 ) error {
 	named := l.o.admitName(fsPath, dbRelPath, isLink, syncdomain.ObservedKindDir, knownInfo(info))
 	if found, ok := syncshortcut.ProtectedRootOfDirectory(dbRelPath, fsPath, info, l.roots); ok && !isLink {
-		l.found(&found, dbRelPath, leftOut)
+		l.found(&found, dbRelPath, leftOut, above.behindLink)
 	}
 	if verdict := l.o.judgeMount(dbRelPath, info, device, l.scan.mountBoundaryFlags); !verdict.isEntered() {
 		l.unread = cmp.Or(l.unread, dbRelPath)
@@ -188,8 +210,10 @@ func (l *folderLook) folder(
 }
 
 // found notes that a shared folder's folder, or what may be it, is at dbRelPath.
-func (l *folderLook) found(found *syncshortcut.FoundRoot, dbRelPath string, leftOut bool) {
-	seen := &syncshortcut.FolderSighting{Path: dbRelPath}
+func (l *folderLook) found(found *syncshortcut.FoundRoot, dbRelPath string, leftOut, behindLink bool) {
+	seen := &seenFolder{
+		behindLink: behindLink, FolderSighting: syncshortcut.FolderSighting{Path: dbRelPath, Was: found.Root.LocalPath},
+	}
 	switch {
 	case !found.Proven:
 		seen.Unsure = syncshortcut.FolderMaybeAt
@@ -198,7 +222,8 @@ func (l *folderLook) found(found *syncshortcut.FoundRoot, dbRelPath string, left
 	default:
 		seen.Folder, seen.Identity = syncshortcut.FolderThere, found.Identity
 	}
-	if had := l.missing[found.Root.ID()]; had == nil || seen.Folder == syncshortcut.FolderThere {
+	had := l.missing[found.Root.ID()]
+	if had == nil || seen.Folder == syncshortcut.FolderThere && (had.Folder != syncshortcut.FolderThere || seen.isBetterThan(had)) {
 		l.missing[found.Root.ID()] = seen
 	}
 }
@@ -215,7 +240,7 @@ func (l *folderLook) couldNotRead(dbRelPath string, err error) {
 func (l *folderLook) answer(root *syncshortcut.ProtectedRoot) syncshortcut.FolderSighting {
 	answer := syncshortcut.FolderSighting{Folder: syncshortcut.FolderUnknown}
 	if found := l.missing[root.ID()]; found != nil {
-		answer = *found
+		answer = found.FolderSighting
 	} else if at := l.standingAt(root.LocalPath); at != "" {
 		answer.Path, answer.Unsure = at, syncshortcut.FolderReplaced
 	} else if l.unread != "" {

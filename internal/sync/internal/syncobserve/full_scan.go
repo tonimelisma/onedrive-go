@@ -74,7 +74,7 @@ type fullScan struct {
 	sharedFolders []syncshortcut.ProtectedRoot
 	// sharedFoldersAt is ScanResult.SharedFoldersAt.
 	sharedFoldersAt   []string
-	sharedFoldersSeen map[string]syncshortcut.FolderSighting
+	sharedFoldersSeen map[string]seenFolder
 }
 
 // newFullScan starts a scan of root, which held about expected entries when it

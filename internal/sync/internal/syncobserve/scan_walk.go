@@ -22,7 +22,8 @@ type walkedFolder struct {
 	// tree is what it is read through, so that no folder exchanged for a link
 	// meanwhile leads the walk elsewhere: the sync folder, or what the last
 	// followed link on the way leads to.
-	tree  *synctree.Root
+	tree *synctree.Root
+	// chain is that of the folder it is in until the walk goes into it.
 	chain *folderChain
 	// was is the synced item at the stored path, nil when there is none, and synced those
 	// in the folder, read before the folder is: what sync adds meanwhile is not missed.
@@ -107,7 +108,8 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 // to, and walks the folder it is when sync goes into it.
 func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walkedFolder, entry fs.DirEntry) error {
 	at := walkedFolder{
-		fsPath: filepath.Join(in.fsPath, entry.Name()), dbRelPath: joinObservedPath(in.dbRelPath, namekey.Stored(entry.Name())), tree: in.tree,
+		fsPath: filepath.Join(in.fsPath, entry.Name()), dbRelPath: joinObservedPath(in.dbRelPath, namekey.Stored(entry.Name())),
+		tree: in.tree, chain: in.chain,
 	}
 	at.was = in.syncedAt(at.dbRelPath)
 	isSymlink := entry.Type()&fs.ModeSymlink != 0
