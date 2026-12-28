@@ -14,7 +14,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // The items: what syncdecide remembers of every file and folder in one row
@@ -23,8 +22,8 @@ import (
 // the synced state and remote_state are views over the two (schema.go): what reads the
 // synced state by path (status, the observers) reads them.
 
-const itemSideColumns = `@presence, @missed, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
-	@mtime, @ctime, @device, @inode, @birth, @has_identity, @begun, @wrote`
+const itemSideColumns = `@presence, @missed, @out_of_sight, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
+	@mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @begun, @wrote`
 
 // itemColumns are the columns of items in the order itemArgs binds and
 // scanItem reads them.
@@ -34,7 +33,7 @@ func itemColumns() string {
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 6 + 2*19
+const itemColumnCount = 6 + 2*21
 
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
@@ -44,7 +43,11 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a decision") }()
-	hidden, _, changed, err := outOfSightTx(ctx, tx)
+	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
+	if err != nil {
+		return err
+	}
+	hidden, _, changed, err := outOfSightTx(ctx, tx, issues)
 	if err != nil {
 		return err
 	}
@@ -94,11 +97,9 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 // a path does may be there, until every such path has been read; what goes
 // missing later is not, or one folder nobody can read would keep every delete
 // back for good. changed says that they are others than at the last look.
-func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden map[string]int64, look int64, changed bool, err error) {
-	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
-	if err != nil {
-		return nil, 0, false, err
-	}
+func outOfSightTx(
+	ctx context.Context, tx sqlTxRunner, issues []syncdomain.ObservationIssueRow,
+) (hidden map[string]int64, look int64, changed bool, err error) {
 	before := map[string]int64{}
 	look = 1
 	if err := forEachRow(ctx, tx, `SELECT path, since FROM out_of_sight`, nil, func(rows *sql.Rows) error {
@@ -218,11 +219,11 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 			return nil, err
 		}
 		f := &held.Facts
-		args = append(args, held.Presence, held.Missed,
+		args = append(args, held.Presence, held.Missed, boolInt(held.OutOfSight),
 			held.Place.Parent, held.Place.Name, held.Version, held.Aside,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
-			begun, held.Wrote)
+			boolInt(f.Identity.MountTop), begun, held.Wrote)
 	}
 
 	return args, nil
@@ -257,9 +258,9 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 	}
 	for i := range item.Sides {
 		held, f := &item.Sides[i], &item.Sides[i].Facts
-		into = append(into, &held.Presence, &held.Missed, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
+		into = append(into, &held.Presence, &held.Missed, &held.OutOfSight, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
-			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &begun[i], &held.Wrote)
+			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &begun[i], &held.Wrote)
 	}
 	if err := row.Scan(into...); err != nil {
 		return item, fmt.Errorf("syncstore: reading an item: %w", err)
@@ -344,9 +345,10 @@ func scanOne[T any](rows *sql.Rows) (one T, err error) {
 
 // localFacts are what a local row tells of an entry here.
 func localFacts(row *syncdomain.LocalStateRow) syncdecide.Facts {
+	identity, known := row.FileIdentity()
+
 	return syncdecide.Facts{
 		Hash: row.Hash, Size: row.Size, ModTime: row.Mtime, ChangeTime: row.Ctime,
-		Identity:    synctree.FileIdentity{Device: row.LocalDevice, Inode: row.LocalInode, BirthTime: row.LocalBirthTime},
-		HasIdentity: row.LocalHasIdentity,
+		Identity: identity, HasIdentity: known,
 	}
 }

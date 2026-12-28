@@ -51,7 +51,7 @@ func (d *decider) nameApart() {
 			case d.givesWay(holder, x):
 				holder = x
 			default:
-				d.rename(x)
+				holder = d.renameOne(holder, x)
 			}
 		}
 		d.names[at] = holder
@@ -177,10 +177,16 @@ func (d *decider) carryTaken(from, to Key) {
 	}
 }
 
+// hasDisk reports whether a disk is mounted on the folder here: the system neither renames nor
+// removes that.
+func (x *row) hasDisk() bool {
+	return x.Sides[Here].Presence == Has && x.Sides[Here].Facts.Identity.MountTop
+}
+
 // givesWay lets x go when it is a folder with nothing in it and another folder
 // has its name. Neither may be frozen: x would go, and to not come in its place.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || to.frozen || d.inUse(x.Key, belongsIn) {
+	if x.isFile() || to.isFile() || x.frozen || to.frozen || x.hasDisk() || d.inUse(x.Key, belongsIn) {
 		return false
 	}
 	lacks := OneDrive
@@ -196,6 +202,17 @@ func (d *decider) givesWay(x, to *row) bool {
 	d.note(x.Key, "gave way: a folder with nothing in it")
 
 	return true
+}
+
+// renameOne gives x a conflict name, or the holder of its name if x is the folder of a disk, and
+// returns who has the name then.
+func (d *decider) renameOne(holder, x *row) *row {
+	if x.hasDisk() {
+		holder, x = x, holder
+	}
+	d.rename(x)
+
+	return holder
 }
 
 // rename gives x the first conflict name no living item belongs at. What

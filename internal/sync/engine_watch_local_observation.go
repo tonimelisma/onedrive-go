@@ -27,11 +27,10 @@ func (rt *engineFlow) handleLocalScan(ctx context.Context, scan *syncobserve.Sca
 }
 
 // applyLocalScan commits a watch-mode full scan exactly as the replan
-// commits its own (commitLocalScan): rows, findings and crossed mounts in one
+// commits its own (commitLocalScan): rows and findings in one
 // transaction. It replans when the rows (R-2.8.17) or the persisted finding set
 // changed, and a persistent finding every safety scan re-reports does not
-// (R-2.8.21). The observer's mount flags are then set from what the store holds,
-// so a disk mounted during the watch is recognized when it is unmounted.
+// (R-2.8.21).
 func (rt *engineFlow) applyLocalScan(ctx context.Context, scan *syncobserve.ScanResult) (bool, error) {
 	// A scan observed before a shutdown is still committed, on the run's store
 	// context. A commit that the stop's time cuts short is said once and costs nothing
@@ -57,9 +56,6 @@ func (rt *engineFlow) applyLocalScan(ctx context.Context, scan *syncobserve.Scan
 		slog.Bool("rows_changed", result.RowsChanged),
 		slog.Bool("issues_changed", result.FindingsChanged),
 	)
-	if rt.resources.localObs != nil {
-		rt.resources.localObs.ReplaceMountBoundaryFlags(result.MountBoundaries)
-	}
 
 	var shared placed
 	if result.SharedFolders.ToPlace {

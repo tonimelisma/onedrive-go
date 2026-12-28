@@ -14,9 +14,8 @@ import (
 // commitLocalScan commits one full local scan, a watch snapshot or the
 // replan's own, through the one snapshot commit (localSource.commitSnapshot):
 // its finding set as the whole set of local findings (clearing earlier ones
-// the set lacks), its rows, the mounts it crossed and where it saw the shared
-// folders' folders, in one transaction. A
-// newly skipped file is reported first. It reports what the commit changed.
+// the set lacks), its rows and where it saw the shared folders' folders, in one
+// transaction. A newly skipped file is reported first. It reports what the commit changed.
 func (flow *engineFlow) commitLocalScan(
 	ctx context.Context,
 	scan *syncobserve.ScanResult,
@@ -29,7 +28,7 @@ func (flow *engineFlow) commitLocalScan(
 	})
 
 	return flow.local.commitSnapshot(ctx, syncstore.LocalSnapshotCommit{
-		Rows: scan.Rows, Findings: &findings, CrossedMounts: scan.CrossedMounts, SharedFolders: scan.SharedFolders,
+		Rows: scan.Rows, Findings: &findings, SharedFolders: scan.SharedFolders,
 	})
 }
 

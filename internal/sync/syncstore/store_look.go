@@ -32,6 +32,10 @@ type LookOptions struct {
 	Shortcuts []LookShortcut
 	// Unsure are the synced items that the scan can say nothing of, by their IDs.
 	Unsure map[string]bool
+	// OutOfSight are the folders here that this look found another folder in front
+	// of so far (Seen.OutOfSight), by path. What the last look found so says nothing
+	// of this one.
+	OutOfSight []string
 }
 
 // ProtectedPath is what a name here is kept for.
@@ -76,7 +80,7 @@ const (
 			  AND i.l_parent = i.agreed_parent AND i.r_parent = i.agreed_parent
 			  AND i.l_name = i.agreed_name AND i.r_name = i.agreed_name AND r.name = i.agreed_name
 			  AND i.l_version = i.agreed_version AND i.r_version = i.agreed_version
-			  AND i.l_missed = 0 AND i.r_missed = 0
+			  AND i.l_missed = 0 AND i.r_missed = 0 AND i.l_out_of_sight = 0
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
 			  AND r.item_type = i.item_type AND l.item_type = i.item_type AND r.left_alone = 0
@@ -86,6 +90,7 @@ const (
 			    AND i.l_size = COALESCE(l.size, 0) AND i.l_mtime = COALESCE(l.mtime, 0) AND i.l_ctime = l.ctime)
 			  AND i.l_has_identity = l.local_has_identity
 			  AND i.l_device = l.local_device AND i.l_inode = l.local_inode AND i.l_birth = l.local_birth_time
+			  AND i.l_mount_top = l.local_mount_top
 		)
 		SELECT key, parent, path, rid, item_type FROM s`
 	sqlUnsettle = `WITH RECURSIVE gone(key) AS (
@@ -123,7 +128,8 @@ const (
 		SELECT item_id FROM remote_tree WHERE left_alone = 1 AND parent_id IN (SELECT rid FROM settled)
 			AND item_id NOT IN (SELECT rid FROM needed)`
 	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag, r.left_alone`
-	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity`
+	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
+		local_mount_top`
 )
 
 // ReadLook reads what the sides hold and what is remembered of it, leaving
@@ -139,6 +145,14 @@ func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	if err != nil {
 		return known, nil, err
+	}
+	issues = slices.DeleteFunc(issues, func(issue syncdomain.ObservationIssueRow) bool {
+		return issue.IssueType == syncdomain.IssueLocalMountMissing
+	})
+	for _, path := range o.OutOfSight {
+		issues = append(issues, syncdomain.ObservationIssueRow{
+			Path: path, IssueType: syncdomain.IssueLocalMountMissing, ScopeKey: syncdomain.SKPermLocalRead(path),
+		})
 	}
 	l := &lookReader{
 		tx: tx, options: o, issues: issues, truth: syncdomain.NewTruthAvailabilityIndex(issues).StatusForPath,
@@ -439,6 +453,7 @@ func (l *lookReader) leaveAlone() {
 				refs[paths[entries[i].Ref]] = entries[i].Ref
 			}
 		}
+		l.hideFolders(side, byRef, refs)
 		l.addUnseen(side, byRef, refs, alone)
 		if side == syncdecide.OneDrive {
 			l.addShortcuts(paths, refs, alone)
@@ -447,6 +462,16 @@ func (l *lookReader) leaveAlone() {
 	there := &l.look[syncdecide.OneDrive]
 	there.Answers = maps.Clone(there.Answers)
 	markAnswers(there)
+}
+
+// hideFolders takes away what the folders say that only stand in front of a synced
+// one here: that one has other facts.
+func (l *lookReader) hideFolders(side syncdecide.Side, byRef map[string]int, refs map[string]string) {
+	for _, path := range l.options.OutOfSight {
+		if i, listed := byRef[refs[path]]; listed && side == syncdecide.Here {
+			l.look[side].Entries[i].Facts, l.look[side].Entries[i].InFront = syncdecide.Facts{}, true
+		}
+	}
 }
 
 // markAnswers marks the direct answers about entries that are left alone.
@@ -505,7 +530,9 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 			e.Ref = "unseen:" + path
 		}
 		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
-		e.Elsewhere = l.truth(path).Local == syncdomain.IssueLocalUnsyncableReplacement
+		here := l.truth(path).Local
+		e.Elsewhere = here == syncdomain.IssueLocalUnsyncableReplacement
+		e.InFront = side == syncdecide.Here && here == syncdomain.IssueLocalMountBoundary
 		refs[path], alone[e.Ref] = e.Ref, true
 		l.look[side].Entries = append(l.look[side].Entries, e)
 	}
@@ -610,7 +637,7 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 // cannot say anything of.
 func (l *lookReader) dateHere(ctx context.Context) error {
 	here := &l.look[syncdecide.Here]
-	hidden, look, _, err := outOfSightTx(ctx, l.tx)
+	hidden, look, _, err := outOfSightTx(ctx, l.tx, l.issues)
 	if err != nil {
 		return err
 	}

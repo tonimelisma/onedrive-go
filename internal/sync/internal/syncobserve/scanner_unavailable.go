@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"path"
 	"path/filepath"
 	"slices"
 	"syscall"
@@ -26,21 +25,9 @@ import (
 //   - a synced item renamed to a name OneDrive refuses or a path too long, or
 //     into an excluded name such as a dotfile (R-6.2.14), recognized by its
 //     filesystem identity reappearing under the skipped name;
-//   - a folder that is a mount point for another filesystem, which sync does
-//     not cross by default (R-6.2.15). The boundary is a read boundary, so
-//     whatever the synced state holds beneath it stays unavailable, and an
-//     unmounted disk leaves an empty folder that never held synced content.
-
-// rootDeviceForScan is the device of the sync folder itself. Without it no
-// mount boundary below the root can be recognized, so a failure stops the
-// scan rather than letting it cross into other filesystems unnoticed.
-func rootDeviceForScan(tree *synctree.Root) (uint64, error) {
-	identity, err := tree.RootIdentity()
-	if err != nil {
-		return 0, fmt.Errorf("%w: reading the sync folder's device: %w", syncdomain.ErrMountRootUnavailable, err)
-	}
-	return identity.Device, nil
-}
+//   - a folder that is the top of a mount, which sync does not go into by
+//     default (R-6.2.15). The boundary is a read boundary, so whatever the synced
+//     state holds beneath it stays unavailable.
 
 // recordSyncedPathReplaced keeps a synced path that now holds an entry sync
 // skips (a symlink it does not follow, a special file) unavailable instead
@@ -142,48 +129,33 @@ func leadsTo(root, relPath string, identity synctree.FileIdentity) bool {
 	return ok && current.Device == identity.Device && current.Inode == identity.Inode
 }
 
-// admitScannedFolder applies judgeMount to a folder of the scan, whose device
-// it keeps for the folders in it, and records why one is not gone into. A
-// mount point crossed under cross_filesystems is remembered in the scan
-// result, so a later scan can tell its unmounted, empty folder from deleted
-// content.
+// admitScannedFolder reports whether the scan goes into a folder, and records why
+// it does not go into a mount.
 func (o *LocalObserver) admitScannedFolder(scan *fullScan, at *walkedFolder, info fs.FileInfo) bool {
-	dbRelPath := at.dbRelPath
-	verdict := o.judgeMount(dbRelPath, info, scan.dirDevices[parentRelPath(dbRelPath)], scan.mountBoundaryFlags)
-	if identity, known := synctree.IdentityFromFileInfo(info); known {
-		scan.dirDevices[dbRelPath] = identity.Device
+	at.mountTop = o.isMountTop(info, at.fsPath)
+	if o.entersMount(at.dbRelPath, at.mountTop) {
+		return true
 	}
-	switch verdict {
-	case folderIsNoMount:
-	case folderIsCrossedMount:
-		scan.crossedMounts = append(scan.crossedMounts, dbRelPath)
-	case folderIsForeignMount:
-		scan.skipped = append(scan.skipped, MountBoundarySkippedItem(dbRelPath))
-	case folderLostItsMount:
-		scan.skipped = append(scan.skipped, VanishedMountSkippedItem(dbRelPath))
-	}
-	if !verdict.isEntered() {
-		o.observeSetAside(scan, at)
-	}
+	scan.skipped = append(scan.skipped, MountBoundarySkippedItem(at.dbRelPath))
+	o.observeSetAside(scan, at)
 
-	return verdict.isEntered()
+	return false
 }
 
-func parentRelPath(dbRelPath string) string {
-	parent := path.Dir(dbRelPath)
-	if parent == "." {
-		return ""
-	}
-	return parent
+// recordFolder completes the row of a folder the scan goes into.
+func (o *LocalObserver) recordFolder(scan *fullScan, at *walkedFolder, row *syncdomain.LocalStateRow) {
+	row.LocalMountTop = at.mountTop
+	scan.folders = append(scan.folders, at.fsPath)
 }
 
-func VanishedMountSkippedItem(dbRelPath string) syncdomain.SkippedItem {
+// MountMissingSkippedItem is the finding of a folder that stands in front of the one
+// that was synced there (syncdecide.Seen.OutOfSight).
+func MountMissingSkippedItem(dbRelPath string) syncdomain.SkippedItem {
 	return syncdomain.SkippedItem{
 		Path:   dbRelPath,
 		Reason: syncdomain.IssueLocalMountMissing,
-		Detail: "this folder was a mount point for another filesystem that is no longer mounted; " +
-			"its synced content is kept until the disk is back, and 'onedrive-go drive rebind-root' keeps it " +
-			"(if the disk is gone for good, remove this empty folder: sync then deletes its content on OneDrive)",
+		Detail: "another folder is here, or behind the link here, than the one that was synced; " +
+			"nothing in it is synced until that folder is back",
 		BlocksReadBoundary: true,
 	}
 }

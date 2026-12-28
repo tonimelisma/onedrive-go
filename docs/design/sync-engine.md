@@ -929,7 +929,9 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
 - **A look** (`readItemLook`). Observation runs as always. The store gives the
   part of the drive that changed, `Recognize` names the items it needs OneDrive
   to answer about directly, and those are read one by one until nothing is
-  open. What a read by name finds is the answer about that item's ID too, so an
+  open. A look with a folder that stands in front of the synced one
+  (`Seen.OutOfSight`, sync-decision.md) is read again with those folders left alone, until
+  none is new, and `saveOutOfSight` makes them what `status` says. What a read by name finds is the answer about that item's ID too, so an
   item has one answer in a look and is not asked for twice
   (`TestSteps_WhatWasFoundByNameIsNotAskedForByID`). `remoteBegan` is when the
   last listing in the store began, a watch's

@@ -1,8 +1,8 @@
 # Sync Decision
 
-GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go, internal/sync/internal/syncdecide/leaving.go, internal/sync/internal/syncdecide/standing.go
+GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go, internal/sync/internal/syncdecide/leaving.go, internal/sync/internal/syncdecide/out_of_sight.go, internal/sync/internal/syncdecide/standing.go
 
-Implements: R-2.1.3, R-2.1.4, R-2.1.7, R-2.2, R-2.3.1, R-2.12.9, R-2.14.2, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.17.12, R-2.17.13, R-6.2.1, R-6.2.5, R-6.2.11, R-6.2.16, R-6.4.2
+Implements: R-2.1.3, R-2.1.4, R-2.1.7, R-2.2, R-2.3.1, R-2.12.9, R-2.14.2, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.17.12, R-2.17.13, R-6.2.1, R-6.2.5, R-6.2.11, R-6.2.15, R-6.2.16, R-6.4.2
 
 ## Overview
 
@@ -158,7 +158,7 @@ out.
    (`reading.hides`). Everything needed to tell has a date:
    - Here, a part can be out of sight: a folder without permission or with an
      I/O error, a disk that is not mounted, a name OneDrive refuses, a file that
-     is too large, a mount point sync does not cross. `Listing.Unread` is the look at which the newest part that
+     is too large, a mount sync does not go into. `Listing.Unread` is the look at which the newest part that
      still is went out of sight, and `Held.Missed` the first look that lacked
      the item. Both count from the scan that first shows them so: an item known
      in a folder that cannot be read is not missing while that folder is there,
@@ -198,6 +198,41 @@ out.
      store ends the time of the item (`sqlOutdateWrites`,
      `TestStoreItems_AReportedDeleteEndsTheTimeOfAWrite`,
      `TestSteps_ADeleteOneDriveReportsIsBelievedAtOnce`).
+
+   - Here, another folder can stand in front of the synced one, because a disk was
+     mounted or unmounted there, or around the folder that a followed link leads to: the folder at the item's place is another one
+     (`synctree.FileIdentity.MayHide`: the inode, and the birth time where both have
+     one; a disk may have a new device number each time), and one of the two is the top
+     of a mount (or a link into one, sync-observation.md). Whether the item's was, its identity says (`MountTop`). `outOfSight` is the
+     one place that knows it, by those rules:
+     - An item found elsewhere has moved. For the top of a mount that takes a birth time
+       on both sides, since the tops of many filesystems have one inode number and a device
+       number is given to the next disk (`mayBeOne`); without that proof it is known by its
+       place alone.
+     - A disk that came where nothing was synced, and no shared folder is, hides nothing, and is taken. An item that is
+       gone here counts as synced until its delete on OneDrive is done: such deletes are held
+       when the mount point itself was removed, and it can be made again meanwhile. When a disk
+       went, nobody knows what was put on it last.
+       What is in the folder is not compared: a folder with all the files that were
+       synced can still lack one that was moved into the other before a sync ran.
+     - Any other is out of sight: `Seen.OutOfSight` names it, and `Decide` refuses the look
+       (`TestDecide_RefusesALookWithAFolderInFrontOfASyncedOne`). The caller reads it again
+       with the folder left alone and without its facts, since the folder of the disk that
+       stands there may itself be synced elsewhere, and has not moved here.
+
+     An item that was so found out of sight keeps that (`Held.OutOfSight`), and so does each item
+     seen in the folder in front or in a mount that sync does not go into (`Entry.InFront`,
+     `takeIn`). It is no part of its identity: the item was no top of a mount. Until the synced
+     folder is found, any other folder at its place only stands in front of it, also after the
+     disk has gone. That is one rule, `synctree.IsOutOfSight`, and the record of a shared folder
+     goes by it too (sync-shortcut.md). Only the topmost folder is judged and named so
+     (`isInOneOutOfSight`): what is in it is what it is once that one is back, and `status` has
+     one line for a disk with many folders. Should an item be missing at a later look, its delete
+     waits (The folder of a mount is missing, below). The look that finds the item clears it
+     (`TestRecognize_TheFolderOfADiskThatCameOrWent`,
+     `TestModel_DisksThatComeAndGoLoseNothing`). It ends when the synced folder is back, or when
+     the user resets the drive's sync state, which plans no delete whatever disks are where
+     (R-6.2.18, `TestRunOnce_AResetWithDisksAtEachOthersPlacesDeletesNothing`).
 
    What holds for a folder holds for what is in it. `status` names the part that
    cannot be read and says how many items wait
@@ -307,12 +342,16 @@ out.
    shared folder cannot follow a new name, unless something left alone could not
    come along (`goesInto`). A folder with nothing in it gives
    way to another folder. Otherwise the one that has the name on OneDrive keeps
-   it and the other gets a conflict name (R-2.3.1). An item left alone on
+   it and the other gets a conflict name (R-2.3.1). The folder of a disk that is mounted here
+   keeps it before that one and never gives way, since the system neither renames nor removes the folder of a
+   mounted disk (`hasDisk`): one that was synced elsewhere can be mounted on a folder that was
+   synced empty and has something new on OneDrive
+   (`TestRunOnce_RealMountsThatComeAndGoLoseNothing`). An item left alone on
    OneDrive, as in the vault, has its old name there no more: what is new at that
    name keeps it, gives way to nothing, and comes here once the name is free here
    (`TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive`).
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
-   there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
+   there are too many (R-6.2.5), or when the folder of a mount is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
    What takes the name of an item whose delete is held waits with it, and gets
    no other name.
@@ -459,10 +498,15 @@ restored without its contents, a wrong but complete answer of OneDrive
   (`Policy.RecentDeletes`, from the delete ledger) count too. A process that
   removes a few files at a time, such as a failing disk, would otherwise empty
   the drive and never be held.
-- **A mount point is missing.** The delete on OneDrive of a recorded mount
-  point (`Policy.MountPoints`, R-6.2.15) whose folder is gone here, and of
-  everything in it, waits. A disk that is not mounted leaves an empty folder,
-  which is a read boundary and deletes nothing. A missing folder is either a
+- **The folder of a mount is missing.** The delete on OneDrive of an item that is gone and was
+  the top of a mount here (R-6.2.15), or was out of sight behind one or seen only in front of the
+  synced folder, and of
+  everything in it, waits (`belowMissingMountPoint`). An ordinary folder behind a link that a disk
+  covers goes out of sight without having been a top itself, and the link can be renamed then
+  (`TestRunOnce_DisksThatComeAndGoLoseNothing`). That an item was out of sight does not
+  cover the top itself: its folder can vanish with the disk between two looks, as an automounter
+  removes it, and no look sees anything in front of it. A disk that is not mounted leaves an empty folder,
+  which stands in front of the synced one and deletes nothing. A missing folder is either a
   disk the user let go of or a sync folder restored without it, and only the
   user can say which
   (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).

@@ -2,6 +2,7 @@ package syncdecide
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -15,8 +16,6 @@ type Policy struct {
 	// RecentDeletes counts the unconfirmed deletes sync ran on each side
 	// within the delete-safety window.
 	RecentDeletes [sides]int
-	// MountPoints are the folders here that were mount points.
-	MountPoints map[Key]bool
 	// Shortcuts are those of the shared folders whose folder the user deleted
 	// here. Another part of the engine deletes them, once the hold lets them go.
 	Shortcuts []Shortcut
@@ -31,8 +30,6 @@ type Shortcut struct {
 	// ID is OneDrive's of the shortcut, and In that of the folder it is in, ""
 	// for the synced folder.
 	ID, In string
-	// MountPoint says that its folder here was a mount point.
-	MountPoint bool
 }
 
 // ItemSide is one item on one side.
@@ -60,6 +57,9 @@ type Decision struct {
 // Decide works out where every item belongs. When the result does not hold
 // together it returns an error and nothing may be saved or run.
 func Decide(seen *Seen, policy *Policy) (*Decision, error) {
+	if len(seen.OutOfSight) > 0 {
+		return nil, fmt.Errorf("a folder stands in front of a synced one at %q: %w", seen.OutOfSight, ErrPart)
+	}
 	d := &decider{Seen: seen, Decision: Decision{seen: seen, Approved: map[ItemDelete]bool{}}, policy: policy}
 	for _, x := range slices.Clone(d.rows) {
 		d.agree(x)

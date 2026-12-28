@@ -46,6 +46,10 @@ type RootIdentity struct {
 	FileSystemID uint64
 	BirthTime    int64
 	Token        string
+	// Mount is the top of the innermost mount that a folder in the sync folder is in, itself
+	// or a folder above it, and zero when that is the sync folder's own (InMount). While
+	// another one is there, or none, the folder is out of sight and not gone (MayHide).
+	Mount FileIdentity
 }
 
 // RootMarkAttribute is the extended attribute that carries a sync folder's
@@ -135,7 +139,7 @@ func (r *Root) FolderIdentity(rel string) (RootIdentity, error) {
 		return RootIdentity{}, err
 	}
 
-	return identity.OnFileSystemOf(filepath.Join(r.dir, rel)), nil
+	return identity.OnFileSystemOf(filepath.Join(r.dir, rel), rel), nil
 }
 
 // FolderAt is the fingerprint of the folder at the stored path, however the disk
@@ -154,10 +158,11 @@ func (r *Root) FolderAt(stored string) (RootIdentity, bool) {
 	return identity, err == nil
 }
 
-// OnFileSystemOf is the fingerprint of the entry with this identity at absPath.
-// A filesystem that cannot be asked is left zero, and the device decides.
-func (i FileIdentity) OnFileSystemOf(absPath string) RootIdentity {
-	identity := RootIdentity{Device: i.Device, Inode: i.Inode, BirthTime: i.BirthTime}
+// OnFileSystemOf is the fingerprint of the entry with this identity at absPath, which is
+// rel in the sync folder. A filesystem that cannot be asked is left zero, and the device
+// decides.
+func (i FileIdentity) OnFileSystemOf(absPath, rel string) RootIdentity {
+	identity := RootIdentity{Device: i.Device, Inode: i.Inode, BirthTime: i.BirthTime, Mount: InMount(absPath, rel)}
 	var fsStat unix.Statfs_t
 	if err := unix.Statfs(absPath, &fsStat); err == nil {
 		identity.FileSystemID = fileSystemIDFromStatfs(&fsStat)

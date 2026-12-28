@@ -32,6 +32,8 @@ type walkedFolder struct {
 	synced []syncdomain.SyncedEntry
 	// seen is the folder the walk met there, zero when its disk numbers none or no one looked.
 	seen synctree.FileIdentity
+	// mountTop says that it is the top of a mount (isMountTop).
+	mountTop bool
 }
 
 // syncedAt is the synced item at the stored path of an entry of f, nil when there is none.

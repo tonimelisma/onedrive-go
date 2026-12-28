@@ -125,8 +125,11 @@ func TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports(t *t
 
 	// keptUnmanaged names each type a local scan reports that the local
 	// findings batch leaves unmanaged on purpose, with the reason it must
-	// outlive the scan that stops reporting it. None does today.
-	keptUnmanaged := map[syncdomain.IssueType]string{}
+	// outlive the scan that stops reporting it.
+	keptUnmanaged := map[syncdomain.IssueType]string{
+		syncdomain.IssueLocalMountMissing: "a scan cannot tell which folder was synced at a place; the decision does, and " +
+			"saveOutOfSight replaces what the one before found (TestRunOnce_MountMissingClearsWhenTheSyncedFolderIsThere)",
+	}
 	// clearedOnly names each type the local findings batch manages though no
 	// scan reports it, with the reason a scan must clear it.
 	clearedOnly := map[syncdomain.IssueType]string{

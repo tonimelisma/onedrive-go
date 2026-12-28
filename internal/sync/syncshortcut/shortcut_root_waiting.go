@@ -150,6 +150,8 @@ const (
 	FolderMaybeAt
 	// FolderPathUnread: it may be where the scan could not look.
 	FolderPathUnread
+	// FolderOutOfSight: a disk that was mounted or unmounted since it was last seen hides it.
+	FolderOutOfSight
 	// FolderPathChanging: a folder changed while it was looked for.
 	FolderPathChanging
 	// FolderNameUnusable: its path is one that OneDrive has no name for.
@@ -171,6 +173,9 @@ func (u FolderUnsure) Sentence(at string, removed bool) string {
 		fact = at + " may be its folder here or one of your own, and this disk keeps no creation times to tell"
 		remedy = "if it is the shared folder, give it its earlier name back, and everyone it is shared with sees what is in it; " +
 			"if it is your own, move it out of the sync folder and put it back after the next sync"
+	case FolderOutOfSight:
+		fact = "Its folder here was last seen at " + at + ", and a disk that was mounted or unmounted since may hide it"
+		remedy = "mount or unmount that disk again, so that the folder is there"
 	case FolderPathUnread:
 		fact = "Its folder here was not found, and " + at + " could not be looked into"
 		remedy = "make that readable"

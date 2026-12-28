@@ -64,7 +64,7 @@ func ProtectedRootOfDirectory(
 		if root.Identity == nil || root.Identity.Inode != file.Inode {
 			continue
 		}
-		identity := file.OnFileSystemOf(absPath)
+		identity := file.OnFileSystemOf(absPath, observedPath)
 		if !synctree.MayBeFolder(*root.Identity, identity) {
 			continue
 		}
