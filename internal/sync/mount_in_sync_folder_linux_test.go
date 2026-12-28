@@ -209,6 +209,34 @@ func TestRunOnce_AnotherFolderBehindALinkToAnotherDiskIsSyncedAfterAReset(t *tes
 	}
 }
 
+// Validates: R-6.2.15
+//
+// TestRunOnce_ADiskThatComesOrGoesBeforeAStepIsNotWrittenTo with real mounts. During a
+// download the disk is in use and cannot be unmounted, and a file does not move from one
+// disk to another.
+func TestRunOnce_ARealMountThatComesOrGoesBeforeAStepIsNotWrittenTo(t *testing.T) {
+	if !synctest.RunWithMounts(t) {
+		return
+	}
+	for kind, ownDisks := range kindsOfDisk() {
+		for n, c := range disksBeforeAStep() {
+			for change, comes := range map[string]bool{"goes": false, "comes": true} {
+				if testing.Short() && ownDisks != ((n%2 == 0) != comes) { // one kind for each
+					continue
+				}
+				for _, at := range c.whens() {
+					if at == duringTheDownload || c.fromOutside {
+						continue
+					}
+					t.Run(kind+" "+change+"/"+string(at)+"/"+c.name, func(t *testing.T) {
+						c.runs(newMountedDrive(t, ownDisks, syncdomain.ContentFilterConfig{CrossFilesystems: true}), comes, at)
+					})
+				}
+			}
+		}
+	}
+}
+
 // comingAndGoing has a disk mounted or unmounted just before a scan opens a folder.
 type comingAndGoing struct {
 	synctree.Handle

@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -98,8 +100,13 @@ type diskDrive struct {
 	filter    syncdomain.ContentFilterConfig
 	events    chan fsnotify.Event
 	sync      func() // syncs what there is
+	once      func() // does the same in one sync, in which something can fail
 	newDisk   func() string
 	namespace string // set when the drive has shared folders (ShortcutNamespaceID)
+	// beforeStep is called before each step, downloaded when the content of a file has come.
+	beforeStep, downloaded func()
+	// called is called with each folder that is made or opened, before it is (calledHandle).
+	called func(call string)
 }
 
 // newDiskDrive is a drive in a system without mounts, synced once at each sync.
@@ -120,6 +127,10 @@ func unopenedDrive(t *testing.T, filter syncdomain.ContentFilterConfig) *diskDri
 	}
 	d.remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
 	d.sync = func() { runScenarioPassTwice(t, d.eng) }
+	d.once = func() {
+		_, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
 
 	return d
 }
@@ -127,10 +138,28 @@ func unopenedDrive(t *testing.T, filter syncdomain.ContentFilterConfig) *diskDri
 // open opens the engine on the store it had, if any.
 func (d *diskDrive) open() {
 	d.t.Helper()
-	d.eng, d.root = newTestEngineInDirWith(d.t, d.t.Context(), d.remote.client(d.t), d.dir, func(in *engineInputs) {
+	client := d.remote.client(d.t)
+	download := client.DownloadFn
+	client.DownloadFn = func(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error) {
+		n, err := download(ctx, driveID, itemID, w)
+		if d.downloaded != nil {
+			d.downloaded()
+		}
+
+		return n, err
+	}
+	d.eng, d.root = newTestEngineInDirWith(d.t, d.t.Context(), client, d.dir, func(in *engineInputs) {
+		in.hooks.recordFrontier = func(*syncexec.StepWork) {
+			if d.beforeStep != nil {
+				d.beforeStep()
+			}
+		}
 		in.ContentFilter, in.ShortcutNamespaceID = d.filter, d.namespace
 		in.hooks.observe.MountTop = d.isTop
 		in.hooks.interposeSyncTree = d.interpose
+		if d.interpose == nil {
+			in.hooks.interposeSyncTree = func(h synctree.Handle) synctree.Handle { return calledHandle{Handle: h, drive: d} }
+		}
 		in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 			return &syncfixture.MockFsWatcher{EventsCh: d.events, Errs: make(chan error)}, nil
 		}

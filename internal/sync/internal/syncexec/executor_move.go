@@ -51,11 +51,8 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
-	// The parent must already exist. Planning orders a move after whatever
-	// creates or moves its target parent; fabricating a missing parent
-	// here would hide an ordering bug and leave a stray folder for the next
-	// pass to upload.
-	if err := e.validateLocalMoveParentExists(dest); err != nil {
+	into, err := e.validateFolderPutInto(work, dest)
+	if err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
@@ -63,15 +60,16 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 	// the checks, so another link the user has at the new name is not taken for
 	// the move's.
 	note := work.expected()
-	if err := e.note(ctx, work, note); err != nil {
+	if err = e.note(ctx, work, note); err != nil {
 		return e.failed(work, fmt.Errorf("recording the move of %s: %w", work.OldPath, err), syncdomain.PermissionCapabilityUnknown)
 	}
 	asKnown := e.isAsKnown(work, source)
-	renamed, err := e.renameLocal(ctx, work, source, dest, isLocalSpellingOnlyMove(work.OldPath, work.Path))
+	renamed, err := e.renameLocal(ctx, work, source, dest, into)
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
-			// The rename found the destination taken: an entry took it after
-			// the precondition checked it. It is kept, and the move is
+			// The rename found the destination taken, or its folder another one:
+			// an entry took it, or a disk came or went, after the precondition
+			// checked it. That is kept, and the move is
 			// replanned from what is there now. Nothing moved, so the note of the
 			// move goes: it would take that entry, another link of the file, for
 			// the move's. After any other failure the note stays, since the entry
@@ -88,7 +86,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 		)
 	}
 
-	if err := e.reachCrashPoint(syncdomain.CrashPointLocalMoveDone); err != nil {
+	if err = e.reachCrashPoint(syncdomain.CrashPointLocalMoveDone); err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
 	}
 
@@ -148,7 +146,9 @@ func movedHere(work *StepWork, renamed os.FileInfo) Outcome {
 // A rename that placed the entry but could not remove its old name
 // (synctree.ErrSourceNotRemoved) is a move that happened and is logged.
 //
-// A spelling-only rename (spellingOnly: the stored paths differ only under
+// The folder that gets the entry must be into (synctree.Root.PuttingInto).
+//
+// A spelling-only rename (the stored paths differ only under
 // OneDrive's name equivalence) whose no-replace rename finds newPath taken by
 // the source itself, as on a volume that folds case, where both spellings
 // name one entry, is then a plain rename. On a volume that tells the
@@ -163,9 +163,10 @@ func movedHere(work *StepWork, renamed os.FileInfo) Outcome {
 // known leftover and never uploaded as a new file (R-2.12.9). It returns the
 // entry as the rename left it, nil when that is not known.
 func (e *Executor) renameLocal(
-	ctx context.Context, work *StepWork, oldPath, newPath string, spellingOnly bool,
+	ctx context.Context, work *StepWork, oldPath, newPath string, into synctree.FileIdentity,
 ) (os.FileInfo, error) {
-	renamed, err := e.syncTree.RenameNoReplace(oldPath, newPath)
+	spellingOnly := isLocalSpellingOnlyMove(work.OldPath, work.Path)
+	renamed, err := e.syncTree.PuttingInto(into).RenameNoReplace(oldPath, newPath)
 	if spellingOnly && errors.Is(err, synctree.ErrTargetExists) && e.namesOneLocalEntry(oldPath, newPath) {
 		e.logger.Debug("both spellings name one local entry, renaming it in place",
 			slog.String("from", oldPath), slog.String("to", newPath))
@@ -183,6 +184,8 @@ func (e *Executor) renameLocal(
 	case errors.Is(err, synctree.ErrTargetExists):
 		return nil, fmt.Errorf("%w: local move destination %s was taken before the move: %w",
 			syncdomain.ErrActionPreconditionChanged, newPath, err)
+	case errors.Is(err, synctree.ErrFolderReplaced):
+		return nil, fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, err)
 	case err != nil:
 		return nil, err //nolint:wrapcheck // synctree names both paths
 	case !spellingOnly:

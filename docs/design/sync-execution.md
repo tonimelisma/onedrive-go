@@ -2,7 +2,7 @@
 
 GOVERNS: internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/change_gate.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
-Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.8, R-2.12.9, R-2.12.10
+Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.2.12, R-6.2.15, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.8, R-2.12.9, R-2.12.10
 
 ## Overview
 
@@ -613,6 +613,25 @@ than `ErrDatabaseInUse`, because the download cannot prove the database closed
 
 ## File And Folder Mutation
 
+### The folder that something is put into
+
+A download, a folder create and a move here put something into a folder, and each
+first asks whether that is still the folder the look saw, by its identity
+(`validateFolderPutInto`, `StepWork.PutInto`; for the sync folder itself, its own
+identity). A download asks again right before its file gets its name, which it
+cannot get in another folder than the one its partial file is in. A move asks on
+the opened folder that the rename then goes to (`synctree.Root.PuttingInto`). A
+folder create asks again after the create: a disk that came or went in between
+leaves an empty folder there, which is not taken for the item's and gets nothing.
+A disk that
+is mounted or unmounted after the look leaves another folder at the path. A file
+that came into that one would be missing once the synced folder is back, and be
+deleted on OneDrive (R-6.2.15). Another folder, or none, is a stale precondition,
+and the next look decides
+(`TestRunOnce_ADiskThatComesOrGoesBeforeAStepIsNotWrittenTo`,
+`TestRunOnce_ASyncFolderThatGoesBeforeAStepIsNotWrittenTo`,
+`TestRoot_PuttingInto_MovesOnlyIntoThatFolder`).
+
 ### Uploads and downloads
 
 Execution delegates transfer mechanics to `driveops.TransferManager`.
@@ -632,8 +651,9 @@ Execution delegates transfer mechanics to `driveops.TransferManager`.
 
 ### Local folder creates
 
-A local folder create (`createLocalFolder`) makes the folder, and any parent
-it is missing, through the rooted sync tree, which takes no mode from it:
+A local folder create (`createLocalFolder`) makes the folder, in a parent that
+is there already (`TestExecutor_CreateLocalFolder_MissingParentIsStaleAndNotCreated`),
+through the rooted sync tree, which takes no mode from it:
 `synctree.Root.MkdirExact` asks for `localpath.UserTreeDirPerm`, 0777, and the
 umask applies, as for every folder the client creates in a user's tree and
 for the files downloaded into it (R-5.10.2).  The sync folder itself is not created here, and an

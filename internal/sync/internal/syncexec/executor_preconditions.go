@@ -289,6 +289,9 @@ func (e *Executor) statAsObserved(path string) (os.FileInfo, error) {
 // file is renamed over the target, after the step's note is written; a save that
 // lands between that check and the rename is the one the rename can still replace.
 func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, work *StepWork, target string) error {
+	if _, err := e.validateFolderPutInto(work, target); err != nil {
+		return err
+	}
 	info, err := e.syncTree.Lstat(target)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -393,12 +396,19 @@ func (w *StepWork) differsHere(live os.FileInfo) string {
 
 // otherFile is "identity" when live is not the entry the step was decided from.
 func (w *StepWork) otherFile(live os.FileInfo) string {
-	identity, known := synctree.IdentityFromFileInfo(live)
-	if facts := &w.here().Facts; known && facts.HasIdentity && !synctree.SameIdentity(identity, facts.Identity) {
+	if isAnother(live, &w.here().Facts) {
 		return "identity"
 	}
 
 	return ""
+}
+
+// isAnother reports whether live is another entry than the look saw. A disk that
+// numbers no files cannot tell.
+func isAnother(live os.FileInfo, seen *syncdecide.Facts) bool {
+	identity, known := synctree.IdentityFromFileInfo(live)
+
+	return known && seen.HasIdentity && !synctree.SameIdentity(identity, seen.Identity)
 }
 
 // existingTargetVerifier checks, through the open descriptor, that the file a
@@ -444,25 +454,31 @@ func (e *Executor) validateLocalMovePrecondition(ctx context.Context, work *Step
 	return e.validateLocalMoveSource(ctx, source, info, work)
 }
 
-// validateLocalMoveParentExists requires the parent directory of dest (rooted,
-// spelled as on disk) to exist already.
-func (e *Executor) validateLocalMoveParentExists(dest string) error {
-	parent := filepath.Dir(dest)
-	if parent == "." || parent == "" {
-		return nil
+// validateFolderPutInto requires the folder that is to have target (rooted,
+// spelled as on disk) to be the one the look saw (R-6.2.15). A disk that went or
+// came since leaves another folder there: what is put into that is missing once
+// the synced folder is back, and would be deleted on OneDrive. No step makes the
+// folder it puts something into, which would hide a wrong order of the steps. is is the
+// folder that was looked at, zero on a disk that numbers none, for what must not get into
+// another one after that (synctree.Root.PuttingInto).
+func (e *Executor) validateFolderPutInto(work *StepWork, target string) (is synctree.FileIdentity, err error) {
+	folder := filepath.Dir(target)
+	info, err := e.syncTree.Lstat(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return is, stalePreconditionError("the folder %s for %s is missing", folder, work.Path)
 	}
-	info, err := e.syncTree.Lstat(parent)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return stalePreconditionError("local move destination parent %s is missing", parent)
-		}
-		return normalizeSyncTreePathError(err)
+		return is, normalizeSyncTreePathError(err)
 	}
-	if !info.IsDir() {
-		return stalePreconditionError("local move destination parent %s is not a directory", parent)
+	is, _ = synctree.IdentityFromFileInfo(info)
+	switch {
+	case folder == ".":
+		return is, e.syncRootIdentity.Validate(e.syncTree)
+	case work.PutInto != nil && isAnother(info, work.PutInto):
+		return is, stalePreconditionError("the folder %s for %s is another one now", folder, work.Path)
 	}
 
-	return nil
+	return is, nil
 }
 
 // validateLocalDeleteFolderPrecondition requires the folder at relPath to be

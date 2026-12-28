@@ -92,6 +92,15 @@ func (r *Root) moveNoReplaceThen(srcRel, dstRel string, moved func(parents ...*o
 		return fmt.Errorf("renaming %s to %s: %w", srcClean, dstClean, err)
 	}
 	defer closeDirectory(dstParent)
+	if r.into != (FileIdentity{}) {
+		is, identifyErr := isFolder(dstParent, r.into)
+		if identifyErr == nil && !is {
+			identifyErr = ErrFolderReplaced
+		}
+		if identifyErr != nil {
+			return fmt.Errorf("renaming %s to %s: %w", srcClean, dstClean, identifyErr)
+		}
+	}
 
 	err = r.renameNoReplaceAt(srcParent, filepath.Base(srcClean), dstParent, filepath.Base(dstClean))
 	if err == nil || errors.Is(err, ErrSourceNotRemoved) {

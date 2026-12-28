@@ -111,7 +111,7 @@ func TestExecutor_RenameLocal_SpellingRenameOntoAnotherFileKeepsBoth(t *testing.
 	syncfixture.WriteExecTestFile(t, syncRoot, "Plan.txt", "moving\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "plan.txt", "another file\n")
 
-	_, err := e.renameLocal(t.Context(), spellingMove("Plan.txt", "plan.txt"), "Plan.txt", "plan.txt", true)
+	_, err := e.renameLocal(t.Context(), spellingMove("Plan.txt", "plan.txt"), "Plan.txt", "plan.txt", synctree.FileIdentity{})
 
 	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
 	require.ErrorIs(t, err, synctree.ErrTargetExists)
