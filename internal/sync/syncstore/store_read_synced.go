@@ -164,7 +164,7 @@ func folderNames(path string) (string, error) {
 }
 
 func (s *SyncStore) readSynced(ctx context.Context, query string, args ...any) ([]syncdomain.SyncedEntry, error) {
-	contentDriveID, err := s.contentDriveIDForRead(ctx, driveid.ID{})
+	contentDriveID, err := s.contentDriveIDForRead(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: reading the content drive of the synced state: %w", err)
 	}

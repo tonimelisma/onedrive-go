@@ -29,6 +29,9 @@ const (
 	nightlyTestE2ELog  = "1"
 	nightlyTestTest    = "TestE2E_Edge_RapidFileChurn"
 	nightlyTestKey     = "e2e." + nightlyTestTest
+
+	// checkConclusionFailure is how GitHub calls a job or run that failed.
+	checkConclusionFailure = "failure"
 )
 
 // nightlyTestJobIDs are the job ids of a scheduled run in the fixtures: one

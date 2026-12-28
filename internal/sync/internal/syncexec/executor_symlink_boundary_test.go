@@ -351,6 +351,6 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 
 	o := f.exec.ExecuteUpload(t.Context(), action.Work())
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, errPathEscapesSyncRoot)
+	require.ErrorContains(t, o.Err, "path leaves the sync folder")
 	require.ErrorIs(t, o.Err, synctree.ErrUnsafePath)
 }

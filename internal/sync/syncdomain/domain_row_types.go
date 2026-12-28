@@ -55,18 +55,12 @@ type ObservedItem struct {
 	ParentUnknown, TypeUnknown bool
 }
 
-// RemoteStateRow represents a row of the remote_state view.
+// RemoteStateRow is where an item is that sync sees on OneDrive, by the
+// remote_state view. What a look compares of it is read from remote_tree.
 type RemoteStateRow struct {
 	ItemID   string
 	Path     string
 	ItemType ItemType
-	Hash     string
-	Size     int64
-	// SizeKnown is false only when the stored size is NULL: a file item
-	// from delta always carries its size, zero included.
-	SizeKnown bool
-	Mtime     int64
-	ETag      string
 }
 
 // LocalStateRow represents a row from the local_state table.

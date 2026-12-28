@@ -70,14 +70,13 @@ func debugEventsSummary(events []syncdomain.EngineDebugEvent) string {
 	return summary.String()
 }
 
-// debugEventSummary is one event's line: its type, observer, note, path and
+// debugEventSummary is one event's line: its type, observer, note and
 // the end of its error.
 func debugEventSummary(event *syncdomain.EngineDebugEvent) string {
 	line := string(event.Type)
 	for _, field := range []struct{ name, value string }{
 		{name: "observer", value: event.Observer},
 		{name: "note", value: event.Note},
-		{name: "path", value: event.Path},
 	} {
 		if field.value != "" {
 			line += " " + field.name + "=" + field.value
@@ -113,13 +112,13 @@ func TestDebugEventsSummary_ShowsTheLastEvents(t *testing.T) {
 
 	events := make([]syncdomain.EngineDebugEvent, debugEventsSummaryLimit+2, debugEventsSummaryLimit+3)
 	events = append(events, syncdomain.EngineDebugEvent{
-		Type: "websocket_connect_failed", Observer: "remote", Note: "mount_root", Path: "e2e-folder", Error: "graph: HTTP 503",
+		Type: "websocket_connect_failed", Observer: "remote", Note: "mount_root", Error: "graph: HTTP 503",
 	})
 
 	summary := debugEventsSummary(events)
 	assert.True(t, strings.HasPrefix(summary, "13 events, the last 10:"), "summary: %s", summary)
 	assert.True(t, strings.HasSuffix(summary,
-		"\n  websocket_connect_failed observer=remote note=mount_root path=e2e-folder error=graph: HTTP 503"), "summary: %s", summary)
+		"\n  websocket_connect_failed observer=remote note=mount_root error=graph: HTTP 503"), "summary: %s", summary)
 	assert.Equal(t, debugEventsSummaryLimit, strings.Count(summary, "\n  "), "one line for each of the last events")
 	assert.Equal(t, "no events", debugEventsSummary(nil))
 }

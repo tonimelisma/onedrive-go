@@ -5,21 +5,21 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// ReadRemoteStateRow is the remote_state row of itemID, nil when the store
-// has none. It reads through the store's own lookup (GetRemoteStateByID),
-// so a test sees the row as the store returns it.
-func ReadRemoteStateRow(t *testing.T, store *syncstore.SyncStore, itemID string) *syncdomain.RemoteStateRow {
+// ReadRemoteStateRow is what the store has of an item on OneDrive, nil when it
+// has none.
+func ReadRemoteStateRow(t *testing.T, store *syncstore.SyncStore, itemID string) *syncstore.RemoteItemForTest {
 	t.Helper()
 
-	row, found, err := store.GetRemoteStateByID(t.Context(), itemID)
+	rows, err := store.ListRemoteStateForTest(t.Context())
 	require.NoError(t, err)
-	if !found {
-		return nil
+	for i := range rows {
+		if rows[i].ItemID == itemID {
+			return &rows[i]
+		}
 	}
 
-	return row
+	return nil
 }

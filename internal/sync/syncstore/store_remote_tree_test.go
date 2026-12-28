@@ -87,7 +87,7 @@ func TestCommitObservation_ASparseReportKeepsWhatItLeavesOut(t *testing.T) {
 	}
 	commitWindow(t, mgr, syncdomain.ContentFilterConfig{}, sparse("sub"), sparse("a"), sparse("book"), sparse("new"))
 	assert.Equal(t, map[string]string{"docs": "docs", "sub": "docs/sub", "a": "docs/a.txt"}, remoteStatePathsByID(t, mgr))
-	sub, a := readRemoteStateRow(t, mgr.db, "sub"), readRemoteStateRow(t, mgr.db, "a")
+	sub, a := readRemoteStateRow(t, mgr, "sub"), readRemoteStateRow(t, mgr, "a")
 	assert.Equal(t, syncdomain.ItemTypeFolder, sub.ItemType)
 	assert.Equal(t, "h-a", a.Hash)
 	assert.Equal(t, int64(1), a.Size)
@@ -108,7 +108,7 @@ func TestCommitObservation_ASparseReportKeepsWhatItLeavesOut(t *testing.T) {
 
 	// The report that has it all puts it in its place.
 	commitWindow(t, mgr, syncdomain.ContentFilterConfig{}, obsFile("new", "docs/new.txt"))
-	assert.Equal(t, "docs/new.txt", readRemoteStateRow(t, mgr.db, "new").Path)
+	assert.Equal(t, "docs/new.txt", readRemoteStateRow(t, mgr, "new").Path)
 }
 
 // Validates: R-2.4.7, R-2.4.8

@@ -74,12 +74,6 @@ func (flow *engineFlow) nextDispatchable(outbox []*syncexec.StepWork) int {
 func (flow *engineFlow) markDispatched(outbox []*syncexec.StepWork, i int) []*syncexec.StepWork {
 	work := outbox[i]
 	flow.sched.Running(work)
-	flow.deps.emit(syncdomain.EngineDebugEvent{
-		Type: engineDebugEventActionDispatched,
-		Path: work.Path,
-		Note: work.ThrottleTarget(),
-	})
-
 	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(work),
 		slog.String("target", work.ThrottleTarget()),
 		slog.Int("running", flow.sched.RunningCount()),
@@ -168,14 +162,13 @@ func (flow *engineFlow) releaseOpened(scope *syncdomain.ActiveScope) []*syncexec
 		work.Trial, work.TrialGeneration = key, scope.Generation
 	}
 
-	event := engineDebugEventScopePartReleased
 	if flow.sched.WaitingUnder(key) == 0 {
-		event = engineDebugEventScopeReleased
 		flow.sched.DropScope(key)
 		flow.deps.logger.Info("Resumed syncing: "+key.Humanize(),
 			slog.String("scope_key", key.String()),
 			slog.Int("released", len(released)),
 		)
+		flow.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventScopeReleased, ScopeKey: key, Count: len(released)})
 	} else {
 		// What stalls (every released step superseded, or long ones that leave
 		// no room) goes on one interval out.
@@ -188,7 +181,6 @@ func (flow *engineFlow) releaseOpened(scope *syncdomain.ActiveScope) []*syncexec
 			slog.Int("still_held", flow.sched.HeldUnderScope(key)),
 		)
 	}
-	flow.deps.emit(syncdomain.EngineDebugEvent{Type: event, ScopeKey: key, Count: len(released)})
 
 	return released
 }

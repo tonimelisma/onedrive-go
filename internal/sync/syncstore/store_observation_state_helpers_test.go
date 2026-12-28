@@ -22,24 +22,21 @@ func TestRemoteRefreshIntervalForMode_CoversDegradedAndDefault(t *testing.T) {
 	assert.Equal(t, syncdomain.FullRemoteRefreshInterval, remoteRefreshIntervalForMode("unexpected"))
 }
 
-func TestContentDriveIDForRead_UsesFallbackAndCache(t *testing.T) {
+func TestContentDriveIDForRead_IsNoneUntilADriveIsKnown(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	got, err := store.contentDriveIDForRead(ctx, driveid.ID{})
+	got, err := store.contentDriveIDForRead(ctx)
 	require.NoError(t, err)
 	assert.True(t, got.IsZero())
 
-	fallback := driveid.New(syncfixture.TestDriveID)
-	got, err = store.contentDriveIDForRead(ctx, fallback)
+	driveID := driveid.New(syncfixture.TestDriveID)
+	store.rememberContentDriveID(driveID)
+	got, err = store.contentDriveIDForRead(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, fallback, got)
-
-	got, err = store.contentDriveIDForRead(ctx, driveid.ID{})
-	require.NoError(t, err)
-	assert.Equal(t, fallback, got)
+	assert.Equal(t, driveID, got)
 }
 
 func TestContentDriveIDForRead_ReadsPersistedValueFromDB(t *testing.T) {
@@ -58,7 +55,7 @@ func TestContentDriveIDForRead_ReadsPersistedValueFromDB(t *testing.T) {
 		assert.NoError(t, reopened.Close(context.Background()))
 	})
 
-	got, err := reopened.contentDriveIDForRead(ctx, driveid.ID{})
+	got, err := reopened.contentDriveIDForRead(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, driveID, got)
 	assert.Equal(t, driveID, reopened.contentDriveID())
