@@ -21,7 +21,7 @@ func commitNewShortcutForTest(ctx context.Context, eng *testEngine, binding, nam
 	_, err := eng.store.ApplyShortcutTopology(ctx, &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts:     []syncshortcut.ShortcutBindingUpsert{sharedFolderNamed(binding, name)},
+		Facts:       saidThere(sharedFolderNamed(binding, name)),
 	})
 
 	return err

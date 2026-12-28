@@ -240,7 +240,7 @@ func TestSyncStore_ARecordThatIsLostIsNoEmptyOne(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 	_, err = store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID, Kind: syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts: []syncshortcut.ShortcutBindingUpsert{{BindingItemID: "link", Online: syncshortcut.Place{Name: "Team"}}},
+		Facts: map[string]syncshortcut.ShortcutFact{"link": {There: &syncshortcut.ShortcutBinding{BindingItemID: "link", Online: syncshortcut.Place{Name: "Team"}}}},
 	})
 	require.ErrorIs(t, err, os.ErrNotExist)
 	assert.NoFileExists(t, store.sharedFoldersPath, "a record of some of them would say that there are no others")

@@ -277,9 +277,7 @@ func (flow *engineFlow) recordShortcutTopology(ctx context.Context, batch *synco
 	}
 	flow.deps.logger.Debug("shared-folder shortcuts observed",
 		slog.String("run_id", flow.runID),
-		slog.Int("upserts", len(topology.Upserts)),
-		slog.Int("deletes", len(topology.Deletes)),
-		slog.Int("unavailable", len(topology.Unavailable)),
+		slog.Int("shortcuts", len(topology.Facts)),
 	)
 
 	return true, nil

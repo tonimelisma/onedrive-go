@@ -145,25 +145,35 @@ func bindTwoSharedFolders(t *testing.T, eng *testEngine, syncRoot string) map[st
 }
 
 // renameSharedFoldersOnline applies one change of OneDrive that renames the
-// shortcuts, each a binding and its new name, in the order given.
+// shortcuts, each a binding and its new name.
 func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]string) {
 	t.Helper()
 
-	upserts := make([]syncshortcut.ShortcutBindingUpsert, 0, len(renames))
-	for _, renamed := range renames {
-		upserts = append(upserts, sharedFolderNamed(renamed[0], renamed[1]))
+	renamed := make([]syncshortcut.ShortcutBinding, 0, len(renames))
+	for _, rename := range renames {
+		renamed = append(renamed, sharedFolderNamed(rename[0], rename[1]))
 	}
 	_, err := eng.store.ApplyShortcutTopology(t.Context(), &syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
-		Upserts:     upserts,
+		Facts:       saidThere(renamed...),
 	})
 	require.NoError(t, err)
 }
 
+// saidThere is what a look at OneDrive says that finds these shortcuts.
+func saidThere(shortcuts ...syncshortcut.ShortcutBinding) map[string]syncshortcut.ShortcutFact {
+	var batch syncshortcut.ShortcutTopologyBatch
+	for i := range shortcuts {
+		batch.SayThere(shortcuts[i])
+	}
+
+	return batch.Facts
+}
+
 // sharedFolderNamed is what OneDrive reports of the shortcut binding under name.
-func sharedFolderNamed(binding, name string) syncshortcut.ShortcutBindingUpsert {
-	return syncshortcut.ShortcutBindingUpsert{
+func sharedFolderNamed(binding, name string) syncshortcut.ShortcutBinding {
+	return syncshortcut.ShortcutBinding{
 		BindingItemID: binding, Online: syncshortcut.Place{Name: name},
 		RemoteDriveID: "drive-" + binding, RemoteItemID: "target-" + binding, RemoteIsFolder: true,
 	}
