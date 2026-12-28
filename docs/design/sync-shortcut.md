@@ -90,6 +90,11 @@ A folder is read as changed by its modification time, compared after the look.
 Linux before 6.13 stamps those by the clock tick, so there a move within the
 same few milliseconds as another change of the folder can be missed.
 
+A folder has one path of its own, and with `follow_symlinks` others behind a link that
+leads to it. The sighting names its own path, whichever the scan meets first: nothing is
+put behind a link (R-2.4.6), so a shortcut could never follow there. Only a folder that
+is nowhere else, as when the link leads out of the sync folder, is at a path behind one.
+
 `placement` goes over the records, removed ones first since they free names,
 until none of them moves any more, before the plan and again after its actions:
 what one leaves, another may wait for. When what is in the way at a place is
@@ -124,6 +129,11 @@ decides, which a listing or a watch's scan then asks for. One after which nothin
 changed and nothing is undecided asks for none
 (`TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan`,
 `TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan`).
+
+The decision says too which folder on OneDrive a containing folder here is
+(`syncedFolderAt`), when it is not where the store has it: a followed link has the
+identity of the folder it leads to, and by that alone the shortcut could go to the
+link's folder. The placement asks and does not match by itself.
 
 A containing folder that is not at its place here yet, or not on OneDrive
 yet, is the drive's own sync to make, and nothing is done until then. When
@@ -452,7 +462,7 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | Every state has its changes, its words and its run mode, and a change outside the table is refused. | `TestShortcutRootStates_EachHasItsChangesItsWordsAndItsRunMode`, `TestValidateShortcutRootChange_RefusesWhatTheTableDoesNotHave` |
 | A record says where the folder was last seen, a scan's word is taken only when the folder was not moved meanwhile, and a rename on OneDrive says nothing of the folder here. | `TestSyncStore_ASharedFoldersFolderIsWhereItWasLastSeen`, `TestPlanFolderSightings`, `TestSyncStore_ARenameOnOneDriveSaysNothingOfTheFolderHere` |
 | A scan finds the folder by identity wherever it went, also inside a folder at the shortcut's place, and calls it gone only when nothing it left out could hold it and nothing but another shared folder's folder stands where it was. | `TestFullScan_SeesWhereASharedFoldersFolderIs` |
-| A shared folder follows a renamed folder above it, takes its shortcut along into another folder here, and keeps the folder it went into (R-2.4.26). | `TestRunOnce_ARecordThatDidNotFollowAMovedFolderIsPutRight`, `TestRunOnce_WhatChangesBetweenTheTwoScansOfASyncCounts`, `TestRunOnce_ASharedFolderGoesAlongWithItsFolderRenamedHere`, `TestRunOnce_ASharedFolderMovedIntoAnotherFolderTakesItsShortcutAlong`, `TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong`, `TestRunOnce_AFolderDeletedHereThatGotASharedFolderComesBackWithIt`, `TestRunOnce_ASharedFolderMovedIntoAFolderDeletedOnOneDriveKeepsThatFolder`, `TestEngine_AShortcutMovedToAnotherFolderOnlineTakesItsLocalFolderAlong` |
+| A shared folder follows a renamed folder above it, takes its shortcut along into another folder here, and keeps the folder it went into (R-2.4.26). | `TestRunOnce_ARecordThatDidNotFollowAMovedFolderIsPutRight`, `TestRunOnce_WhatChangesBetweenTheTwoScansOfASyncCounts`, `TestRunOnce_ASharedFolderGoesAlongWithItsFolderRenamedHere`, `TestRunOnce_ASharedFolderMovedIntoAnotherFolderTakesItsShortcutAlong`, `TestRunOnce_ASharedFolderGoesWithTheFolderItIsInAndNotWithALinkToIt`, `TestE2E_Shortcut_FolderMovedHereTakesTheShortcutAlong`, `TestRunOnce_AFolderDeletedHereThatGotASharedFolderComesBackWithIt`, `TestRunOnce_ASharedFolderMovedIntoAFolderDeletedOnOneDriveKeepsThatFolder`, `TestEngine_AShortcutMovedToAnotherFolderOnlineTakesItsLocalFolderAlong` |
 | While OneDrive refuses to move the shortcut, or answers with an item that did not move, the shared folder syncs where it is and `status` says so. | `TestRunOnce_ASharedFolderWaitsWhileOneDriveRefusesToMoveItsShortcut`, `TestRunOnce_AMoveOfAShortcutThatIsNotMadeIsSaid`, `TestRunOnce_AMoveAnsweredWithAnotherItemIsNotMade` |
 | A running watch's observers know a shared folder added or renamed while they run (R-2.4.27). | `TestWatchRuntime_TheObserversKnowASharedFolderAddedWhileTheyRun`, `TestWatchRuntime_ARenamedSharedFolderIsNotMadeAsTheDrivesOwn` |
 | Each shared folder keeps its own folder when shortcuts swap or take each other's names, whenever the sync is interrupted (R-2.4.19). | `TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders`, `TestEngine_ASwapOfSharedFoldersInterruptedAnywhereIsFinishedNextTime`, `TestEngine_ARenameReportedAgainAfterACrashIsNotUndoneOnOneDrive`, `TestEngine_ASharedFolderTakesTheNameOfOneRemovedInTheSameChange`, `TestEngine_ANewSharedFolderWaitsForTheRemovedOneOfItsName`, `TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs`, `TestSyncStore_AShortcutAtARemovedOnesPlaceTakesNothingFromIt`, `TestRunOnce_AShortcutPutInAFolderOfItsOwnOldName`, `TestRunOnce_ThreeSharedFoldersRenamedInARingHereAreFollowed`, `TestRunOnce_ASharedFolderAndTheDrivesOwnSwapNamesHere`, `TestRunOnce_ARingThroughTheUsersOwnFolderComesApart`, `TestRunOnce_AShortcutAddedWhereASharedFolderGoesKeepsItsName`, `TestRunOnce_ASharedFolderWaitsForOneThatGoesIntoANewFolder`, `TestRunOnce_ASharedFolderGivesWayToAFolderRenamedOnOneDrive` |

@@ -382,34 +382,38 @@ func isSyncedFolder(entry *syncdomain.SyncedEntry, found synctree.RootIdentity) 
 		synctree.RootIdentity{Device: own.Device, Inode: own.Inode, BirthTime: own.BirthTime}, found)
 }
 
-// syncedFolderAt is the drive's own synced folder that is at the stored path
-// dir now, nil when that is none. It is known by its identity: the drive's own
-// sync may not have recorded its new path yet.
-func (p *placement) syncedFolderAt(ctx context.Context, dir string) (*syncdomain.SyncedEntry, error) {
+// syncedFolderAt is the ID on OneDrive of the drive's own synced folder that is at the
+// stored path dir now, empty when that is none. The drive's own sync may not have
+// recorded its new path yet, and a followed link has the identity of the folder it leads
+// to. So when it is not where it was synced, the decision says which item it is, as it
+// does for the plan.
+func (p *placement) syncedFolderAt(ctx context.Context, dir string) (itemID string, err error) {
 	found, ok := p.syncTree.FolderAt(dir)
 	if !ok {
-		return nil, nil //nolint:nilnil // no folder is an answer
+		return "", nil
 	}
 	entry, err := p.store.SyncedAt(ctx, dir)
 	if err != nil {
-		return nil, fmt.Errorf("sync: read the synced folder at %s: %w", dir, err)
+		return "", fmt.Errorf("sync: read the synced folder at %s: %w", dir, err)
 	}
 	if entry != nil {
 		if _, known := entry.FileIdentity(); !known || isSyncedFolder(entry, found) {
-			return entry, nil
+			return entry.ItemID, nil
 		}
 	}
 	entries, err := p.store.SyncedWithInode(ctx, found.Inode)
 	if err != nil {
-		return nil, fmt.Errorf("sync: find the synced folder that is at %s now: %w", dir, err)
+		return "", fmt.Errorf("sync: find the synced folder that is at %s now: %w", dir, err)
 	}
-	for i := range entries {
-		if isSyncedFolder(&entries[i], found) {
-			return &entries[i], nil
-		}
+	if !slices.ContainsFunc(entries, func(entry syncdomain.SyncedEntry) bool { return isSyncedFolder(&entry, found) }) {
+		return "", nil // it never synced
+	}
+	decided, err := p.decided(ctx)
+	if err != nil {
+		return "", err
 	}
 
-	return nil, nil //nolint:nilnil // as above
+	return decided.FolderIDAt(dir), nil
 }
 
 // placeHere is the place of the folder at localPath, nil while OneDrive does
@@ -421,11 +425,11 @@ func (p *placement) placeHere(ctx context.Context, localPath string) (*syncshort
 	}
 	place := &syncshortcut.Place{Name: path.Base(localPath)}
 	if dir := path.Dir(localPath); dir != "." {
-		entry, err := p.syncedFolderAt(ctx, dir)
-		if err != nil || entry == nil {
+		above, err := p.syncedFolderAt(ctx, dir)
+		if err != nil || above == "" {
 			return nil, err
 		}
-		place.ParentItemID = entry.ItemID
+		place.ParentItemID = above
 	}
 
 	return place, nil
@@ -464,7 +468,7 @@ func (p *placement) folderPathFor(ctx context.Context, place syncshortcut.Place)
 	}
 	above, err := p.syncedFolderAt(ctx, path.Dir(localPath))
 
-	return localPath, above != nil && above.ItemID == place.ParentItemID, err
+	return localPath, above == place.ParentItemID, err
 }
 
 // otherFolderAt is another shared folder whose folder is at localPath, or -1.
