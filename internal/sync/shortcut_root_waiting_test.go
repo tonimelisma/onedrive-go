@@ -126,6 +126,63 @@ func TestRunOnce_AShortcutOneDriveCannotRemoveIsRemovedNextTime(t *testing.T) {
 
 // Validates: R-2.4.19, R-2.4.26
 //
+// The user deleted the shared folder's folder here, and before its shortcut is removed on
+// OneDrive the shortcut comes to lead to another shared folder, which nobody deleted.
+func TestRunOnce_AShortcutThatLeadsElsewhereByNowIsNotRemoved(t *testing.T) {
+	t.Parallel()
+
+	leadElsewhere := func(remote *moveScenarioRemote) {
+		remote.mu.Lock()
+		defer remote.mu.Unlock()
+		item := remote.items["binding-1"]
+		item.RemoteDriveID, item.RemoteItemID, item.ETag = "drive-3", "target-3", remote.nextETag()
+		remote.touch("binding-1")
+	}
+	for _, when := range []string{"before it is read again", "between that and the delete"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+
+			var client *syncfixture.EngineMockClient
+			remote, eng, syncRoot := syncedSharedFolder(t, "root", func(inputs *engineInputs) {
+				mock, ok := inputs.Items.(*syncfixture.EngineMockClient)
+				require.True(t, ok)
+				client = mock
+			})
+			require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Team")))
+			list, remove, asked := client.ListChildrenFn, client.DeleteItemIfMatchFn, false
+			if when == "before it is read again" {
+				client.ListChildrenFn = func(ctx context.Context, drive driveid.ID, folder string) ([]graph.Item, error) {
+					if !asked {
+						asked = true
+						leadElsewhere(remote)
+					}
+
+					return list(ctx, drive, folder)
+				}
+			}
+			client.DeleteItemIfMatchFn = func(ctx context.Context, drive driveid.ID, item, eTag string) error {
+				if !asked {
+					asked = true
+					leadElsewhere(remote)
+				}
+
+				return remove(ctx, drive, item, eTag)
+			}
+
+			runScenarioPass(t, eng)
+			require.True(t, asked)
+			require.Contains(t, remote.items, "binding-1", "the shortcut to the other shared folder stays")
+
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+			assert.Contains(t, remote.items, "binding-1")
+			assert.DirExists(t, filepath.Join(syncRoot, "Team"), "the other shared folder has its folder here")
+		})
+	}
+}
+
+// Validates: R-2.4.19, R-2.4.26
+//
 // A swap of names was cut off with the shortcut under its temporary name, and
 // OneDrive gave the name it had to a folder of the drive. A temporary name is no
 // place: the shortcut does not stay there, and its folder here never gets it.

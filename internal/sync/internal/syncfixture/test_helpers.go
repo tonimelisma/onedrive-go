@@ -186,17 +186,6 @@ func (m *EngineMockClient) MoveItemIfMatch(
 	return &graph.Item{ID: itemID}, nil
 }
 
-func (m *EngineMockClient) DeleteItem(ctx context.Context, driveID driveid.ID, itemID string) error {
-	if m.DeleteItemIfMatchFn != nil {
-		return m.DeleteItemIfMatchFn(ctx, driveID, itemID, "")
-	}
-	if m.DeleteItemFn != nil {
-		return m.DeleteItemFn(ctx, driveID, itemID)
-	}
-
-	return nil
-}
-
 func (m *EngineMockClient) DeleteItemIfMatch(ctx context.Context, driveID driveid.ID, itemID, ifMatch string) error {
 	if m.DeleteItemIfMatchFn != nil {
 		return m.DeleteItemIfMatchFn(ctx, driveID, itemID, ifMatch)

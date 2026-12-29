@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -161,11 +162,14 @@ func (c *sharedFolderClient) client(t *testing.T) *syncfixture.EngineMockClient 
 			return &graph.Item{ID: itemID, Name: name, ParentID: cmp.Or(parentID, "root")}, nil
 		},
 		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			if itemID != syncexec.GraphRootID {
+			switch {
+			case itemID == syncexec.GraphRootID:
+				return &graph.Item{ID: "root", IsRoot: true}, nil
+			case strings.HasPrefix(itemID, "binding-"):
+				return &graph.Item{ID: itemID}, nil
+			default:
 				return nil, graph.ErrNotFound
 			}
-
-			return &graph.Item{ID: "root", IsRoot: true}, nil
 		},
 		DeleteItemFn: func(_ context.Context, driveID driveid.ID, itemID string) error {
 			assert.Equal(t, testThrottleDriveID(), driveID)

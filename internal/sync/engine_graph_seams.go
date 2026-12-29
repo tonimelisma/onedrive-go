@@ -49,7 +49,7 @@ type SocketIOEndpointFetcher interface {
 }
 
 // ItemClient is the item calls of the engine's placement of shared folders
-// (MoveItem, DeleteItem), of the executor (syncexec.ItemClient) and of the
+// (MoveItem, DeleteItemIfMatch), of the executor (syncexec.ItemClient) and of the
 // direct reads a look asks for (directReader).
 type ItemClient interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
@@ -64,6 +64,5 @@ type ItemClient interface {
 	MoveItemIfMatch(
 		ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
 	) (*graph.Item, error)
-	DeleteItem(ctx context.Context, driveID driveid.ID, itemID string) error
 	DeleteItemIfMatch(ctx context.Context, driveID driveid.ID, itemID, ifMatch string) error
 }
