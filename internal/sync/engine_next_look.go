@@ -11,7 +11,8 @@ import (
 // nothing need change for the next look to.
 type lookGaps struct {
 	// missed are the reads OneDrive did not answer, or answered without an item
-	// that sync wrote so late that it need not be shown yet.
+	// that sync wrote so late that it need not be shown yet, and the items that
+	// the scan here cannot say anything of (syncdecide.Seen.Lacks).
 	missed map[syncdecide.Read]bool
 	// covered: OneDrive has an item of this drive's own where a shared folder
 	// stands here. The pass moves the folder, and the next look finds the place

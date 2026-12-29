@@ -68,7 +68,7 @@ func TestSeedRun_AppliesOneRuleToEveryFamily(t *testing.T) {
 // With none of their variables set, each family runs its own default seeds,
 // with and without the race detector. The chaos run's plain seeds add its
 // race seed, which a plain run affords since it runs in virtual time; the
-// decision model, which plays without a file system, takes 300 seeds.
+// decision model, which plays without a file system, takes 300 seeds, 260 under -short.
 func TestSeededFamilies_DefaultRunsAreTheFamiliesOwnDefaults(t *testing.T) {
 	for _, vars := range []syncfixture.SeedVars{modelSeedVars(), syncfixture.DecideSeedVars(), chaosSeedVars()} {
 		t.Setenv(vars.Single, "")
@@ -89,6 +89,9 @@ func TestSeededFamilies_DefaultRunsAreTheFamiliesOwnDefaults(t *testing.T) {
 		"crash":  {1, 2, 3, 4},
 		"decide": first(300),
 		"chaos":  {1, 2, chaosRaceSeed},
+	}
+	if testing.Short() {
+		want["decide"] = first(260)
 	}
 	if syncfixture.RaceDetectorEnabled {
 		want = map[string][]uint64{"engine": {1, 2}, "crash": {1}, "decide": first(20), "chaos": {chaosRaceSeed}}

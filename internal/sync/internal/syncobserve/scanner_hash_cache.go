@@ -68,7 +68,7 @@ func newHashCacheRecorder(cache syncdomain.LocalHashCache, logger *slog.Logger) 
 // know; a modify of a known file, or a read that produced no hash, is not
 // cache material.
 func (r *hashCacheRecorder) addJob(ctx context.Context, job *hashJob, hash string) {
-	if r.cache == nil || !job.isNew || hash == "" {
+	if r.cache == nil || job.was != nil || hash == "" {
 		return
 	}
 	r.add(ctx, syncdomain.LocalHashCacheEntry{

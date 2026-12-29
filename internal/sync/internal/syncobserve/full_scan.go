@@ -94,6 +94,7 @@ func newFullScan(root string, expected int) *fullScan {
 		droppedHashJobs: map[string]struct{}{},
 		spelled:         map[string]string{},
 		replaced:        map[string]bool{},
+		unsure:          map[string]bool{},
 	}
 }
 
@@ -401,7 +402,6 @@ func (s *fullScan) noteUnsure(before *fullScan) {
 			}
 		}
 	}
-	s.unsure = map[string]bool{}
 	unsure := maps.Clone(s.replaced) // by path
 	lost := slices.Concat(s.missing, s.displaced)
 	slices.SortFunc(lost, func(a, b syncdomain.SyncedEntry) int { return strings.Compare(a.Path, b.Path) })
@@ -414,6 +414,28 @@ func (s *fullScan) noteUnsure(before *fullScan) {
 		}
 		if !isIn(placed) && (isIn(met) || before.metAtItsPath(at) || unsure[path.Dir(at.Path)]) {
 			unsure[at.Path], s.unsure[at.ItemID] = true, true
+		}
+	}
+}
+
+// lose takes the rows of files that were not there any more when they were to be hashed. What is
+// synced at their paths, or was one of them before it moved there, is not known until the next
+// scan.
+func (s *fullScan) lose(gone []*hashJob) {
+	lost := map[deviceInode]synctree.FileIdentity{}
+	for _, job := range gone {
+		s.paths[s.byPath[job.row.Path]].hasRow = false
+		is, _ := job.row.FileIdentity()
+		lost[numberOf(is)] = is
+		if job.was != nil {
+			s.unsure[job.was.ItemID] = true
+		}
+	}
+	away := slices.Concat(s.missing, s.displaced)
+	for i := range away {
+		was, _ := away[i].FileIdentity()
+		if is, found := lost[numberOf(was)]; found && synctree.SameIdentity(is, was) {
+			s.unsure[away[i].ItemID] = true
 		}
 	}
 }

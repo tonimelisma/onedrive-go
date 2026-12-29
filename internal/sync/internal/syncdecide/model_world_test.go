@@ -282,6 +282,17 @@ func (s *fakeSide) pathOf(id string) string {
 	return path.Join(s.pathOf(t.parent), t.name)
 }
 
+// aside is the ID of something that stands under a temporary name, empty when nothing does.
+func (s *fakeSide) aside() string {
+	for _, id := range slices.Sorted(maps.Keys(s.things)) {
+		if strings.HasPrefix(s.things[id].name, asidePrefix) {
+			return id
+		}
+	}
+
+	return ""
+}
+
 func (s *fakeSide) find(p string) *thing {
 	t := &thing{}
 	for name := range strings.SplitSeq(p, "/") {

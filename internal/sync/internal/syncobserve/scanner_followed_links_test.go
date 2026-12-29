@@ -1,6 +1,8 @@
 package syncobserve
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -141,4 +143,34 @@ func TestFullScan_AFollowedLinkBackUpEndsThere(t *testing.T) {
 		paths = append(paths, result.Rows[i].Path)
 	}
 	assert.Equal(t, []string{"docs", "docs/a.txt", "docs/self", "up", "up/sync"}, paths)
+}
+
+// Validates: R-2.4.12
+//
+// A file behind a followed link goes, and the link leads to another folder with a file of that
+// name by the time the content is read. That one is not what the scan met.
+func TestFullScan_AFileInAnotherFolderOfTheLinkIsNotTheOneMet(t *testing.T) {
+	t.Parallel()
+
+	dir, one, other := t.TempDir(), t.TempDir(), t.TempDir()
+	syncfixture.WriteTestFile(t, one, "in", "in")
+	syncfixture.WriteTestFile(t, other, "in", "of the other")
+	link := filepath.Join(dir, "alias")
+	require.NoError(t, os.Symlink(one, link))
+	obs := NewLocalObserver(&LocalObserverInputs{
+		Synced: syncfixture.SyncedStateWith(
+			syncedEntryAt(t, dir, "alias", syncdomain.ItemTypeFolder),
+			syncedEntryAt(t, dir, "alias/in", syncdomain.ItemTypeFile),
+		),
+		Logger:        synctest.TestLogger(t),
+		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
+		Hooks: Hooks{HashFile: func(context.Context, string) (string, error) {
+			return "h", errors.Join(os.Remove(filepath.Join(one, "in")), os.Remove(link), os.Symlink(other, link))
+		}},
+	})
+
+	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
+	require.NoError(t, err)
+	assert.Nil(t, findRow(result.Rows, "alias/in"))
+	assert.True(t, result.Unsure["item-alias/in"])
 }
