@@ -65,6 +65,35 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261229-02: The tests' wait in virtual time returned before what was due had been done
+
+First seen: 2026-12-29
+Last seen: 2026-12-29
+Area: `internal/sync/internal/syncfixture/virtual_clock.go`
+Suite / test: a manual full run (52574653591) on macOS,
+`TestRunWatch_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain/a_full_disk_after_503`
+Classification: test harness
+Status: fixed
+Recurring: no
+Summary: the race detector reported the test's write of what its OneDrive answers
+against a download's read of it a minute of virtual time earlier. Everything else in
+the run passed.
+
+Evidence:
+- The write is the first statement of the test after `VirtualWait`; the read is in
+  the worker, in the watch's first sync, which had ended.
+- `VirtualWait` only received from `time.After`. The passing of virtual time puts
+  no order between two goroutines, and one that is due at the same moment may
+  still have to run when the wait returns.
+
+Resolution:
+- `VirtualWait` then calls `synctest.Wait`, which returns when all else is idle and
+  is what orders the two for the race detector. The two tests that used it to
+  have something take time in the program receive from `time.After` instead, since
+  only one goroutine may wait like that.
+- `TestVirtualWait_ReturnsWhenWhatWasDueIsDone` fails without it, with and without
+  the race detector.
+
 ## LI-20261229-01: The multisync tests' OneDrive answered nothing while it waited for the content of an upload
 
 First seen: 2026-12-29

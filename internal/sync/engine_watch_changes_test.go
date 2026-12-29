@@ -193,7 +193,7 @@ func TestLoop_VirtualTime_ChangesArePlannedOnceItIsQuietAndAtTheLatestInTime(t *
 				go func() {
 					for range tt.changes {
 						changes <- time.Now()
-						syncfixture.VirtualWait(4 * time.Second)
+						<-time.After(4 * time.Second)
 					}
 				}()
 
