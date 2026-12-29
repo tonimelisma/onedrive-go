@@ -51,15 +51,16 @@ func (x *row) hasIdentityOf(n *node) bool {
 type folderMatch struct {
 	*reading
 
-	items map[*node][]*row  // that an entry may be
-	nodes map[*row][]*node  // that an item may be, those above first
-	in    map[*node][]*node // the folders in each, those at the root under nil
+	items map[*node][]*row  // the items that a folder may be, by its file identity
+	nodes map[*row][]*node  // and the other way around
+	in    map[*node][]*node // what is in a folder, or at the root
 	at    map[slot][]*row   // reading.places
 	tried map[*row]bool
-	above map[*node]bool // the folders that matchAbove was at
-	// late says that it is the turn of the items too that this side had lost when it was
-	// last seen.
-	late bool
+	// trying are the items that matchElsewhere is looking for an entry for.
+	trying map[*row]bool
+	above  map[*node]bool // the folders that matchAbove was at
+	// turn is the least likely pair to be made for now.
+	turn likeness
 }
 
 // matchFolderIdentity matches the folders here with the items that have their file
@@ -67,13 +68,12 @@ type folderMatch struct {
 // folders with one identity are told apart by where they stand. So first come, from the
 // top down, those that stand where the item did, or where sync was moving it, and then
 // what has gone from its place, each after the folder it was in and the one it is in now,
-// and last what sync had seen deleted here.
+// in the order of likeness.
 // How many items or folders have an identity counts for nothing: a part of the drive can
 // have fewer of them than the whole.
 func (r *reading) matchFolderIdentity(nodes []*node, at map[slot][]*row) {
 	m := &folderMatch{
 		reading: r, at: at, items: map[*node][]*row{}, nodes: map[*row][]*node{}, in: map[*node][]*node{},
-		tried: map[*row]bool{}, above: map[*node]bool{},
 	}
 	known := r.byIdentity()
 	for _, n := range nodes {
@@ -84,17 +84,54 @@ func (r *reading) matchFolderIdentity(nodes []*node, at map[slot][]*row) {
 		}
 	}
 	for _, n := range nodes {
+		for _, up := range m.items[n.up] {
+			r.noteUnsure(n, Place{Parent: up.Key, Name: n.Name}, at)
+		}
+	}
+	for _, n := range nodes {
 		m.matchAtItsPlace(n)
 	}
 	if r.letsGo() {
 		return
 	}
-	for _, m.late = range []bool{false, true} {
-		clear(m.above)
+	for _, m.turn = range []likeness{inItsFolder, elsewhere, elsewhereAtLast} {
+		m.tried, m.trying, m.above = map[*row]bool{}, map[*row]bool{}, map[*node]bool{}
 		for _, x := range r.rows {
 			m.matchElsewhere(x)
 		}
 	}
+}
+
+// noteUnsure notes the items that stood at a place where n is or may be, when sync cannot tell
+// what n is: a link that leads nowhere, or what cannot be read. They may not have gone.
+// Of a folder it is noted before any is matched, by the folders that n may be in, so that
+// no such item takes an entry from one that has surely gone from its place, and once more
+// when the folder it is in is matched, which can have a new identity.
+func (r *reading) noteUnsure(n *node, place Place, at map[slot][]*row) {
+	if !n.LeftAlone {
+		return
+	}
+	for _, x := range at[slotOf(place)] {
+		r.unsure[x] = true
+	}
+}
+
+// hasGone reports whether the item, which is not at its place, has surely left it: this
+// side had it when it was last seen, and nothing sync cannot tell stands there, or where
+// a folder stood that it was in.
+func (r *reading) hasGone(x *row) bool {
+	if x.Sides[Here].Presence != Has {
+		return false
+	}
+	for n := 0; x != nil && n < maxFolders; n++ {
+		if r.unsure[x] {
+			return false
+		}
+		stood, _ := x.Sides[Here].Stood()
+		x = r.by[stood.Parent]
+	}
+
+	return true
 }
 
 // matchAtItsPlace gives n the item with its identity that stood where it is. A folder
@@ -106,6 +143,7 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 		return
 	}
 	if len(m.items[n]) == 0 {
+		m.noteUnsure(n, place, m.at)
 		for _, x := range m.at[slotOf(place)] {
 			if len(m.nodes[x]) == 0 && m.isItemAt(x, n) {
 				m.pair(x, n)
@@ -114,9 +152,9 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 
 		return
 	}
-	best, rank := (*row)(nil), elsewhere
+	best, rank := (*row)(nil), inItsFolder
 	for _, x := range m.items[n] {
-		if is := x.likeness(n); m.of[x.Key] == nil && is < rank {
+		if is := m.likeness(x, n); m.of[x.Key] == nil && is < rank {
 			best, rank = x, is
 		}
 	}
@@ -125,34 +163,58 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 	}
 }
 
-// matchElsewhere gives x, once the folder it was in has its entry, the first entry with
-// its identity that no other item has. The folder that entry is in is matched before, as
-// another item may stand there. What is in the entry then has a known place.
+// matchElsewhere gives x, once the folder it was in has its entry (unless that waits for
+// one that is being tried, which can be matched only after x), the first entry with
+// its identity that no other item has and whose turn it is, one in the folder it was in
+// before any other. Before one elsewhere its folder is matched, as another item may stand
+// there. That waits for the turn of such entries: a link to x in x shows it there too, and
+// the link's item would take the folder before x had its turn. What is in the entry then
+// has a known place.
 func (m *folderMatch) matchElsewhere(x *row) {
-	if m.tried[x] || x.isFile() || x.Sides[Here].Presence != Has && !m.late {
+	if m.tried[x] || x.isFile() {
 		return
 	}
 	m.tried[x] = true
 	stood, _ := x.Sides[Here].Stood()
-	if up := m.by[stood.Parent]; up != nil {
+	if up := m.by[stood.Parent]; up != nil && !m.isInOneTried(up) {
 		m.matchElsewhere(up)
 	}
-	for _, n := range m.nodes[x] {
-		if n.row == nil {
-			m.matchAbove(n)
-		}
-		if m.pair(x, n) {
-			m.matchBelow(n)
+	m.trying[x] = true
+	defer delete(m.trying, x)
+	for turn := inItsFolder; turn <= m.turn; turn++ {
+		for _, n := range m.nodes[x] {
+			if turn > inItsFolder {
+				m.matchAbove(n)
+			}
+			if m.likeness(x, n) <= turn && m.pair(x, n) {
+				m.matchBelow(n)
 
-			return
+				return
+			}
 		}
 	}
 }
 
+// isInOneTried reports whether the item, or a folder it was in, is being given an entry:
+// where it stands is known only after that.
+func (m *folderMatch) isInOneTried(x *row) bool {
+	for n := 0; x != nil && n < maxFolders; n++ {
+		if m.trying[x] {
+			return true
+		}
+		stood, _ := x.Sides[Here].Stood()
+		x = m.by[stood.Parent]
+	}
+
+	return false
+}
+
 // matchAbove matches the folders that n is in, the outermost first, and what stands in
-// them where it stood. It goes up from each once.
+// them where it stood. It goes up from each once, and not from one that may be an item
+// being tried: that one has the first choice.
 func (m *folderMatch) matchAbove(n *node) {
-	if n.up == nil || n.up.row != nil || m.above[n.up] {
+	if n.up == nil || n.up.row != nil || m.above[n.up] ||
+		slices.ContainsFunc(m.items[n.up], func(x *row) bool { return m.trying[x] }) {
 		return
 	}
 	m.above[n.up] = true
@@ -180,7 +242,12 @@ func (m *folderMatch) matchBelow(folder *node) {
 // the second name of a file whose move was cut between giving it the new name
 // and taking the old one away (R-2.12.9). A file that stands where OneDrive has one,
 // with that content, is that one, whoever wrote it.
-func (r *reading) matchFileIdentity(nodes []*node) {
+func (r *reading) matchFileIdentity(nodes []*node, at map[slot][]*row) {
+	for _, n := range nodes {
+		if place, known := n.place(); known {
+			r.noteUnsure(n, place, at)
+		}
+	}
 	items := r.byIdentity()
 	pairs := r.byContent(nodes)
 	for _, n := range nodes {
@@ -189,7 +256,7 @@ func (r *reading) matchFileIdentity(nodes []*node) {
 			if !x.hasIdentityOf(n) {
 				continue // the birth times differ
 			}
-			if rank := x.likeness(n); rank <= atItsMove || !r.letsGo() && x.provenBy(n) {
+			if rank := r.likeness(x, n); rank <= atItsMove || !r.letsGo() && x.provenBy(n) {
 				pairs = append(pairs, pair{x: x, n: n, rank: rank})
 			}
 		}
@@ -260,14 +327,16 @@ const (
 	atItsLostName          // the side had lost the item, or was being given it
 	atItsMove              // sync was moving it there
 	asOnOneDrive           // it stands where OneDrive has it, with that content
-	// From here on the identity alone does not prove it (provenBy, R-2.17.1).
-	elsewhere
-	elsewhereAfterLoss
+	// From here on the identity alone does not prove that a file is the item (provenBy,
+	// R-2.17.1).
+	inItsFolder     // renamed there
+	elsewhere       // moved
+	elsewhereAtLast // either, of an item that may not have gone from its place (hasGone)
 )
 
-func (x *row) likeness(n *node) likeness {
+func (r *reading) likeness(x *row, n *node) likeness {
 	held := &x.Sides[Here]
-	place, _ := n.place()
+	place, known := n.place()
 	stood, _ := held.Stood()
 	switch b := held.Begun; {
 	case samePlace(stood, place) && held.Presence == Has:
@@ -276,10 +345,12 @@ func (x *row) likeness(n *node) likeness {
 		return atItsLostName
 	case b.moves() && samePlace(b.To, place):
 		return atItsMove
-	case held.Presence == Has:
-		return elsewhere
+	case !r.hasGone(x):
+		return elsewhereAtLast
+	case known && stood.Parent == place.Parent:
+		return inItsFolder
 	default:
-		return elsewhereAfterLoss
+		return elsewhere
 	}
 }
 
