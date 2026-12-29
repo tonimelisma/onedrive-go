@@ -1568,6 +1568,14 @@ folder deleted on OneDrive and nothing else:
   (`EndRelease`): that sync gets back what is missing, and a delete here is a
   delete again after it
   (`TestSync_ASharedFolderSharedAgainAfterItsReleaseBeganGetsItsFilesBack`);
+- what a swap of names left under a temporary name (`Held.Aside`) gets its own back
+  before a row is taken (`putNamesBack`), or a conflict name where the other of the
+  two has it: with the row goes all that says whose such a name is. The drain does
+  that itself, but for a shared folder that cannot be read any more
+  (`TestRunOnce_WhatWasSetAsideIsLetGoUnderItsOwnName`). What still has a temporary
+  name after that keeps its row, with all that is in it (`withoutSetAside`), is named as
+  not removed, and the next drain tries again
+  (`TestRunOnce_WhatKeepsItsTemporaryNameIsNotLetGo`);
 - while the shared folder can be read, a survey of the tree comes first and
   what it can see blocks the whole release: it files everything the rule
   would not remove (by kind, and a synced file by the stat facts the scan's

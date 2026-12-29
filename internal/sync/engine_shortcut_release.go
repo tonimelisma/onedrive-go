@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -81,7 +82,11 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		}
 	}
 
-	released, refused, err := e.releaseSyncedRows(ctx, !unreachable)
+	aside, err := e.putNamesBack(ctx)
+	if err != nil {
+		return err
+	}
+	released, refused, err := e.releaseSyncedRows(ctx, aside, !unreachable)
 	if err != nil {
 		return err
 	}
@@ -104,6 +109,65 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 	}
 
 	return e.recordReleaseKept(ctx, report, survey, issues, unreachable)
+}
+
+// putNamesBack gives what has a temporary name here the one the user knows, or a conflict
+// name where that is taken. Only sync knows whose such a name is, and it forgets that as
+// it lets the tree go: what stays would have a name that says nothing, and be uploaded
+// under it once the folder is shared again. While the shared folder can be read, the
+// drain has done that. It returns what has a temporary name all the same, which could not
+// be renamed: that is kept with its record, and the next drain tries again.
+func (e *Engine) putNamesBack(ctx context.Context) ([]syncstore.SetAside, error) {
+	aside, err := e.store.SetAsideHere(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sync: reading what has a temporary name before releasing the local tree: %w", err)
+	}
+	// What is in a folder comes before the folder, whose name is in its path.
+	slices.SortFunc(aside, func(a, b syncstore.SetAside) int {
+		return cmp.Or(cmp.Compare(strings.Count(b.Path, "/"), strings.Count(a.Path, "/")), cmp.Compare(a.Path, b.Path))
+	})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
+		Config: e.execCfg, Logger: e.logger, Records: &stepRecords{SyncStore: e.store},
+	})
+	for i := range aside {
+		if err = ctx.Err(); err != nil {
+			return nil, fmt.Errorf("sync: giving entries their names back: %w", err)
+		}
+		if err = e.putNameBack(ctx, pool, &aside[i]); err != nil {
+			e.logger.Warn("Could not give "+aside[i].Path+" its name "+aside[i].Name+" back",
+				slog.String("path", aside[i].Path), slog.String("name", aside[i].Name), slog.Any("error", err))
+		}
+	}
+	if aside, err = e.store.SetAsideHere(ctx); err != nil {
+		return nil, fmt.Errorf("sync: reading what still has a temporary name before releasing the local tree: %w", err)
+	}
+
+	return aside, nil
+}
+
+func (e *Engine) putNameBack(ctx context.Context, pool *syncexec.WorkerPool, aside *syncstore.SetAside) error {
+	name, now := aside.Name, e.nowFunc()
+	stem, ext := name, ""
+	if aside.Type == syncdomain.ItemTypeFile {
+		stem, ext = syncdomain.ConflictStemExt(name)
+	}
+	for n := 1; ; n++ {
+		path := slashpath.Join(slashpath.Dir(aside.Path), name)
+		_, err := e.syncTree.Lstat(e.syncTree.Spelling(path))
+		if errors.Is(err, os.ErrNotExist) {
+			return pool.RunStep(ctx, &syncexec.StepWork{
+				Step: syncdecide.Step{
+					Kind: syncdecide.Move, Side: syncdecide.Here, Item: aside.Key, Type: aside.Type, Before: aside.Held,
+					To: syncdecide.Place{Parent: aside.Held.Place.Parent, Name: name}, Version: aside.Held.Version,
+				},
+				Path: path, OldPath: aside.Path,
+			})
+		}
+		if err != nil {
+			return fmt.Errorf("looking whether %s is free: %w", path, err)
+		}
+		name = syncdomain.ConflictName(stem, ext, now, n)
+	}
 }
 
 // forgetSharedFolderReadFailure ends the report of a removed shared folder
@@ -161,7 +225,7 @@ func sharedFolderUnreadable(issues []syncdomain.ObservationIssueRow) bool {
 // synced folder, or the sync folder itself (""), that cannot be written to,
 // so nothing in it can leave, and notRemoved is a synced entry the local
 // delete refused for a reason no drain cures by itself (the file is
-// immutable).
+// immutable), or one that kept a temporary name (putNamesBack).
 type releaseSurvey struct {
 	notOnOneDrive []string
 	unsynced      []string
@@ -266,6 +330,14 @@ func (e *Engine) surveyReleaseTree(ctx context.Context) (releaseSurvey, error) {
 		engine: e,
 		exec:   syncexec.NewExecution(e.execCfg),
 		filter: syncdomain.NewContentFilter(e.contentFilter),
+		aside:  map[string]bool{},
+	}
+	aside, err := e.store.SetAsideHere(ctx)
+	if err != nil {
+		return releaseSurvey{}, fmt.Errorf("sync: reading what has a temporary name before releasing the local tree: %w", err)
+	}
+	for i := range aside {
+		walk.aside[aside[i].Path] = true
 	}
 	if err := walk.dir(ctx, "", ""); err != nil {
 		return releaseSurvey{}, err
@@ -279,6 +351,7 @@ type releaseSurveyWalk struct {
 	exec   *syncexec.Executor
 	filter syncdomain.ContentFilter
 	survey releaseSurvey
+	aside  map[string]bool // where what has a temporary name stands
 }
 
 // dir files the entries of the folder stored at stored, spelled onDisk. A
@@ -326,6 +399,8 @@ func (w *releaseSurveyWalk) entry(ctx context.Context, storedPath, diskPath stri
 		return fmt.Errorf("sync: reading %s before releasing the local tree: %w", storedPath, err)
 	}
 	switch {
+	case w.aside[storedPath]:
+		w.survey.notRemoved = append(w.survey.notRemoved, storedPath)
 	case info.Mode()&os.ModeSymlink != 0:
 		// Never removed, followed or not: the release would remove only the
 		// link, and a link to a folder holds rows it could not verify.
@@ -422,12 +497,14 @@ func displayReleasePath(stored string) string {
 // stays gone: the next drain creates nothing new locally.
 func (e *Engine) releaseSyncedRows(
 	ctx context.Context,
+	aside []syncstore.SetAside,
 	stopAtFirstRefusal bool,
 ) (int, []releaseRefusal, error) {
 	rows, err := e.store.Synced(ctx)
 	if err != nil {
 		return 0, nil, fmt.Errorf("sync: reading the synced state before releasing the local tree: %w", err)
 	}
+	rows = withoutSetAside(rows, aside)
 	sortDeepestFirst(rows)
 	if len(rows) == 0 {
 		return 0, nil, nil
@@ -455,6 +532,24 @@ func (e *Engine) releaseSyncedRows(
 	}
 
 	return run.released, run.refused, nil
+}
+
+// withoutSetAside is rows, each after the folder it is in, but for what has a temporary name
+// here and what is in it: at the path of such a row nothing of it can be found.
+func withoutSetAside(rows []syncdomain.SyncedEntry, aside []syncstore.SetAside) []syncdomain.SyncedEntry {
+	ids, below := map[string]bool{}, map[string]bool{}
+	for i := range aside {
+		ids[aside[i].ID] = true
+	}
+
+	return slices.DeleteFunc(rows, func(row syncdomain.SyncedEntry) bool {
+		if !ids[row.ItemID] && !below[slashpath.Dir(row.Path)] {
+			return false
+		}
+		below[row.Path] = true
+
+		return true
+	})
 }
 
 // releaseRun is one release's removal phase: what it removed, which synced

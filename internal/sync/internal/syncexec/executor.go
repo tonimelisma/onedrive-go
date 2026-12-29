@@ -66,7 +66,7 @@ type ExecutorConfig struct {
 	isSharedFolder func(relPath string, info fs.FileInfo) bool
 
 	// records is where steps are written down (NewWorkerPool). An operation of
-	// no step, a release of a tree, makes and moves nothing.
+	// no step, a local delete of a release, writes nothing down.
 	records StepRecords
 	// gate keeps the steps and the looks apart (NewWorkerPool); nil where no look
 	// is made beside a step.

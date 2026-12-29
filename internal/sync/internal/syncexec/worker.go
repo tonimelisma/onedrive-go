@@ -241,6 +241,11 @@ func (wp *WorkerPool) executeAction(ctx context.Context, work *StepWork) actionR
 	return result
 }
 
+// RunStep runs and records one step without a worker, for who has no plan to run.
+func (wp *WorkerPool) RunStep(ctx context.Context, work *StepWork) error {
+	return wp.executeAction(ctx, work).err
+}
+
 // logActionStarted records an action as a worker takes it: what it is asked
 // to do and which sides the plan saw it on.
 func (wp *WorkerPool) logActionStarted(ctx context.Context, work *StepWork) {
