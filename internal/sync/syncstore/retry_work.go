@@ -31,6 +31,8 @@ type RetryWorkRow struct {
 	AttemptCount int
 	// NextRetryAt is when the work is next due, as StoredTimeNano encodes it.
 	NextRetryAt int64
+	// LastTry is when it was last tried. The store sets it, with NextRetryAt.
+	LastTry time.Time
 	// ConditionType names the condition only the user can clear that refused
 	// this work (an invalid name on OneDrive, a path too long, a local write
 	// denied); empty for a transient failure. Status lists the row under it.
@@ -49,4 +51,6 @@ type WaitingWork struct {
 	RetryWork
 	// ScopeKey is the scope it waits for.
 	ScopeKey syncdomain.ScopeKey
+	// LastTry is when it was last tried, zero for never.
+	LastTry time.Time
 }

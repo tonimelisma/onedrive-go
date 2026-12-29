@@ -41,7 +41,8 @@ const (
 		WHERE w.item = retry_work.item AND w.side = retry_work.side AND w.kind = retry_work.kind)`
 )
 
-// upsertRetryWorkTx replaces the row of the same work.
+// upsertRetryWorkTx replaces the row of the same work, whose last try was now, and
+// says so in row.
 func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *RetryWorkRow, now time.Time) error {
 	if row == nil {
 		return errors.New("syncstore: upserting retry_work: nil row")
@@ -64,6 +65,7 @@ func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *RetryWorkRo
 	); err != nil {
 		return fmt.Errorf("syncstore: upserting retry_work for %s: %w", row.Path, err)
 	}
+	row.LastTry = storedTry(last)
 
 	return nil
 }
@@ -349,7 +351,7 @@ func scanRetryWorkRow(scanner retryWorkScanner, row *RetryWorkRow) error {
 		return fmt.Errorf("syncstore: scanning retry_work row: %w", err)
 	}
 
-	row.NextRetryAt = last + wait
+	row.NextRetryAt, row.LastTry = last+wait, storedTry(last)
 	// An empty condition_type is a transient failure; any other value must be
 	// a member (ParseIssueType).
 	if conditionType != "" {

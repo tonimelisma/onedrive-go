@@ -43,9 +43,18 @@ func (w *writtenFolder) tell() {
 func newWrittenFolder(t *testing.T) *writtenFolder {
 	t.Helper()
 
+	return newWrittenFolderWith(t, func(*syncfixture.EngineMockClient) {})
+}
+
+// newWrittenFolderWith has change say what OneDrive answers.
+func newWrittenFolderWith(t *testing.T, change func(*syncfixture.EngineMockClient)) *writtenFolder {
+	t.Helper()
+
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFile(t, "item-state", "root", "state.json", "v")
-	h := newSyncHarnessWithClient(t, remote, remote.client(t))
+	client := remote.client(t)
+	change(client)
+	h := newSyncHarnessWithClient(t, remote, client)
 	w := &writtenFolder{
 		remote: remote, eng: h.eng, root: h.syncRoot,
 		events: make(chan fsnotify.Event, 1000), changed: make(chan struct{}, 1),

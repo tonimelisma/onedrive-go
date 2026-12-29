@@ -1,12 +1,17 @@
 package sync
 
 import (
+	"context"
+	"io"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
@@ -185,4 +190,47 @@ func TestClearRetryWorkOnSuccess_StoreFailureIsReturned(t *testing.T) {
 
 	err = flow.clearRetryWorkOnSuccess(t.Context(), retryWorkOf(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("done.txt")), Path: "done.txt"}))
 	require.Error(t, err)
+}
+
+// Validates: R-2.10.5
+//
+// OneDrive is out for a while. The step that is planned first fails for a reason of its own
+// each time after that, which says nothing about OneDrive: another step is the next trial, and
+// what waits is not held up by that one.
+func TestRunOnce_ATrialThatSaysNothingIsNotTheNextOneAgain(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	for _, name := range []string{"a", "b", "c", "d"} {
+		remote.addFile(t, "item-"+name, "root", name, name+"\n")
+	}
+	client := remote.client(t)
+	download, isOut := client.DownloadFn, true
+	client.DownloadFn = func(ctx context.Context, drive driveid.ID, item string, w io.Writer) (int64, error) {
+		switch {
+		case isOut:
+			return 0, &graph.GraphError{StatusCode: http.StatusServiceUnavailable, RetryAfter: time.Minute, Err: graph.ErrServerError}
+		case item == "item-a" || item == "item-b":
+			return 0, &graph.GraphError{StatusCode: http.StatusLocked, Err: graph.ErrLocked}
+		default:
+			return download(ctx, drive, item, w)
+		}
+	}
+	eng, root := newTestEngine(t, client)
+	eng.hooks.serializeWorkers = true
+	clock := syncfixture.NewManualClock(time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC))
+	installManualClockForTestEngine(eng, clock)
+	sync := func() {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+		clock.Advance(2 * time.Hour) // every retry is due again
+	}
+	sync()
+	require.Empty(t, harnessLocalTree(t, root))
+
+	isOut = false
+	for range 3 { // a, then b, then c, which opens the scope
+		sync()
+	}
+	require.Equal(t, map[string]string{"c": "c\n", "d": "d\n"}, harnessLocalTree(t, root))
 }
