@@ -121,7 +121,7 @@ func isLiveRunCancel(r *syncexec.Completion) bool {
 
 func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool) {
 	answer := r.ServerAnswer
-	scopeEvidence := deriveScopeKey(r)
+	scopeKey := deriveScopeKey(r)
 	conditionType := issueTypeForResult(r)
 
 	switch answer {
@@ -136,8 +136,7 @@ func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool
 	case syncdomain.ServerAnswerThrottled, syncdomain.ServerAnswerQuota:
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:             resultBlockScope,
-			ScopeKey:          scopeEvidence,
-			ScopeEvidence:     scopeEvidence,
+			ScopeKey:          scopeKey,
 			Persistence:       syncdomain.PersistRetryWork,
 			RunScopeDetection: true,
 			ConditionType:     conditionType,
@@ -148,7 +147,7 @@ func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool
 		syncdomain.ServerAnswerTransientNotFound,
 		syncdomain.ServerAnswerLocked,
 		syncdomain.ServerAnswerTransferURLRejected:
-		return retryWithScopeEvidence(scopeEvidence, conditionType), true
+		return retryWithScopeEvidence(scopeKey, conditionType), true
 	case syncdomain.ServerAnswerForbidden,
 		syncdomain.ServerAnswerUnsupported,
 		syncdomain.ServerAnswerPathTooLong,
@@ -167,12 +166,12 @@ func classifyHTTPResult(r *syncexec.Completion) (syncdomain.ResultDecision, bool
 }
 
 // retryWithScopeEvidence is the decision for a transient failure that is
-// timed retry work and the evidence of scopeEvidence (zero for none): scope
+// timed retry work and the evidence of scopeKey (zero for none): scope
 // detection counts it, and a trial that fails with it keeps that scope.
-func retryWithScopeEvidence(scopeEvidence syncdomain.ScopeKey, conditionType syncdomain.IssueType) syncdomain.ResultDecision {
+func retryWithScopeEvidence(scopeKey syncdomain.ScopeKey, conditionType syncdomain.IssueType) syncdomain.ResultDecision {
 	return withRuntimeSummary(&syncdomain.ResultDecision{
 		Class:             resultRequeue,
-		ScopeEvidence:     scopeEvidence,
+		ScopeKey:          scopeKey,
 		Persistence:       syncdomain.PersistRetryWork,
 		RunScopeDetection: true,
 		ConditionType:     conditionType,
@@ -190,7 +189,6 @@ func classifyLocalResult(r *syncexec.Completion) syncdomain.ResultDecision {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:         resultBlockScope,
 			ScopeKey:      syncdomain.SKDiskLocal(),
-			ScopeEvidence: syncdomain.SKDiskLocal(),
 			Persistence:   syncdomain.PersistRetryWork,
 			ConditionType: conditionType,
 		})
@@ -235,11 +233,13 @@ func withRuntimeSummary(decision *syncdomain.ResultDecision) syncdomain.ResultDe
 }
 
 // deriveScopeKey maps an action completion to its typed scope key. Delegates to
-// ScopeKeyForResult, the single source of truth for server answer -> scope
+// ScopesProvenBy, the single source of truth for server answer -> scope
 // key. Returns the zero-value ScopeKey for answers that are not scope
 // evidence.
 func deriveScopeKey(r *syncexec.Completion) syncdomain.ScopeKey {
-	return syncdomain.ScopeKeyForResult(r.ServerAnswer, r.DriveID)
+	closed, _ := syncdomain.ScopesProvenBy(r.ServerAnswer, r.DriveID)
+
+	return closed
 }
 
 func issueTypeForResult(r *syncexec.Completion) syncdomain.IssueType {

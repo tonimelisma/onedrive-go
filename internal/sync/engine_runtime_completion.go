@@ -54,11 +54,10 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 }
 
 // applyCompletion applies what became of a step, a scope's trial or not, and
-// returns the steps that a trial's success released. A failure is recorded and
-// closes scopes the same way whoever met it; what a trial adds is what its end
-// does to its scope: a success opens it (openScope), a failure that is
-// evidence of it closes it again, and anything else says nothing about it
-// (rearmAfterTrial).
+// returns the steps that a trial released. A failure is recorded and closes
+// scopes the same way whoever met it; what a trial adds is what its end does to
+// its scope: it opens it (provesOpen, openScope), a failure that is evidence of
+// it closes it again, and anything else says nothing about it (rearmAfterTrial).
 func (flow *engineFlow) applyCompletion(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
@@ -69,7 +68,6 @@ func (flow *engineFlow) applyCompletion(
 		if err := flow.applyCompletionSuccess(ctx, r); err != nil {
 			return nil, flow.failAfterControlStateError(r, err)
 		}
-		return flow.openScope(ctx, r.Trial, r.TrialGeneration), nil
 	case errclass.ClassShutdown:
 		flow.endAction(r.StepWork, "shutdown action completion")
 		return nil, nil
@@ -105,9 +103,21 @@ func (flow *engineFlow) applyCompletion(
 			flow.markReplanNeeded()
 		}
 	}
+	if provesOpen(r) {
+		return flow.openScope(ctx, r.Trial, r.TrialGeneration), nil
+	}
 	flow.rearmAfterTrial(r)
 
 	return nil, nil
+}
+
+// provesOpen reports whether the end of a trial shows its scope to be open: a success
+// does, and for a pause any answer that shows OneDrive to be up. Only for a pause: that
+// OneDrive is up says nothing of a full drive or disk, or of a folder that is read-only.
+func provesOpen(r *syncexec.Completion) bool {
+	_, up := syncdomain.ScopesProvenBy(r.ServerAnswer, r.DriveID)
+
+	return r.Success || up && r.Trial.IsPause()
 }
 
 func (flow *engineFlow) applySupersededCompletion(ctx context.Context, r *syncexec.Completion) error {
@@ -206,12 +216,10 @@ func (flow *engineFlow) applyFailure(
 	r *syncexec.Completion,
 ) error {
 	closes := flow.scopeClosedBy(decision, r)
-	scope := decision.RetryWorkScope()
 	if closes.Block {
-		scope = closes.ScopeKey
 		flow.closeScope(&closes)
 	}
-	if !flow.sched.HoldFailed(r.StepWork, scope) {
+	if !flow.sched.HoldFailed(r.StepWork, decision.ScopeKey) {
 		row, err := flow.recordRetryWork(ctx, decision, r)
 		if err != nil {
 			return err
@@ -242,17 +250,13 @@ func (flow *engineFlow) scopeClosedBy(
 			return detected
 		}
 	}
-	closes := syncdomain.ScopeUpdateResult{Block: true, ConditionType: decision.ConditionType, RetryAfter: r.RetryAfter}
-	switch {
-	case !decision.RunScopeDetection && !decision.ScopeKey.IsZero():
-		closes.ScopeKey = decision.ScopeKey
-	case decision.ScopeEvidence == r.Trial && flow.sched.HasScope(r.Trial):
-		closes.ScopeKey = r.Trial
-	default:
-		return syncdomain.ScopeUpdateResult{}
-	}
+	closesByItself := !decision.RunScopeDetection && !decision.ScopeKey.IsZero()
+	closesAgain := decision.ScopeKey == r.Trial && flow.sched.HasScope(r.Trial)
 
-	return closes
+	return syncdomain.ScopeUpdateResult{
+		Block: closesByItself || closesAgain, ScopeKey: decision.ScopeKey,
+		ConditionType: decision.ConditionType, RetryAfter: r.RetryAfter,
+	}
 }
 
 // fatalCompletionError is the run-ending error for an action that failed
@@ -363,7 +367,6 @@ func (flow *engineFlow) recordRetryWork(
 	flow.deps.logger.Debug("retry_work recorded", append(flow.resultLogFields(decision, r),
 		slog.String("condition_type", string(decision.ConditionType)),
 		slog.String("error", r.ErrMsg),
-		slog.String("scope_evidence", decision.RetryWorkScope().String()),
 		slog.Int("attempt_count", row.AttemptCount),
 		slog.Time("next_retry_at", row.Due()),
 	)...)

@@ -262,7 +262,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				Class:             resultBlockScope,
 				ConditionKey:      syncdomain.ConditionRateLimited,
 				ScopeKey:          syncdomain.SKThrottleDrive(driveID),
-				ScopeEvidence:     syncdomain.SKThrottleDrive(driveID),
 				Persistence:       syncdomain.PersistRetryWork,
 				RunScopeDetection: true,
 				ConditionType:     syncdomain.IssueRateLimited,
@@ -278,7 +277,6 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 				Class:             resultBlockScope,
 				ConditionKey:      syncdomain.ConditionQuotaExceeded,
 				ScopeKey:          syncdomain.SKQuotaOwn(),
-				ScopeEvidence:     syncdomain.SKQuotaOwn(),
 				Persistence:       syncdomain.PersistRetryWork,
 				RunScopeDetection: true,
 				ConditionType:     syncdomain.IssueQuotaExceeded,
@@ -293,7 +291,7 @@ func TestClassifyResult_HTTPPersistenceAndScopeRouting(t *testing.T) {
 			want: syncdomain.ResultDecision{
 				Class:             resultRequeue,
 				ConditionKey:      syncdomain.ConditionServiceOutage,
-				ScopeEvidence:     syncdomain.SKService(),
+				ScopeKey:          syncdomain.SKService(),
 				Persistence:       syncdomain.PersistRetryWork,
 				RunScopeDetection: true,
 				ConditionType:     syncdomain.IssueServiceOutage,
@@ -329,7 +327,6 @@ func TestClassifyResult_LocalPersistenceAndScopeRouting(t *testing.T) {
 				Class:         resultBlockScope,
 				ConditionKey:  syncdomain.ConditionDiskFull,
 				ScopeKey:      syncdomain.SKDiskLocal(),
-				ScopeEvidence: syncdomain.SKDiskLocal(),
 				Persistence:   syncdomain.PersistRetryWork,
 				ConditionType: syncdomain.IssueDiskFull,
 			},
@@ -559,13 +556,12 @@ func TestClassifyResult_AStallOfTheLocalSideIsRetriedAsBusyAndIsNoServiceEvidenc
 	local := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "docs/report.pdf"}, Err: localStall}))
 	assert.Equal(t, resultRequeue, local.Class)
 	assert.Equal(t, syncdomain.IssueLocalBusy, local.ConditionType)
-	assert.True(t, local.ScopeEvidence.IsZero(), "a hung local disk is no evidence of a service outage")
-	assert.True(t, local.ScopeKey.IsZero())
+	assert.True(t, local.ScopeKey.IsZero(), "a hung local disk is no evidence of a service outage")
 
 	networkStall := fmt.Errorf("upload report.pdf: %w: no data moved for 2m0s (context canceled)", graph.ErrTransferStalled)
 	network := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "docs/report.pdf"}, Err: networkStall}))
 	assert.Equal(t, syncdomain.IssueRequestTimeout, network.ConditionType)
-	assert.False(t, network.ScopeEvidence.IsZero(), "a silent service is evidence for the service scope")
+	assert.False(t, network.ScopeKey.IsZero(), "a silent service is evidence for the service scope")
 }
 
 // Validates: R-6.8.20, R-6.8.32
@@ -586,7 +582,7 @@ func TestClassifyResult_ALocalCallLeftBehindIsItsOwnRetriedCondition(t *testing.
 		assert.Equal(t, syncdomain.PersistRetryWork, decision.Persistence, step.String())
 		assert.Equal(t, syncdomain.IssueLocalCallAbandoned, decision.ConditionType, step.String())
 		assert.Equal(t, syncdomain.ConditionLocalCallAbandoned, decision.ConditionKey, step.String())
-		assert.True(t, decision.ScopeEvidence.IsZero(), "a hung local disk is no evidence of a service outage")
+		assert.True(t, decision.ScopeKey.IsZero(), "a hung local disk is no evidence of a service outage")
 	}
 }
 
@@ -611,7 +607,6 @@ func TestClassifyResult_ServerAnswerTable(t *testing.T) {
 		status    int
 		err       error
 		class     errclass.Class
-		scopeKey  syncdomain.ScopeKey
 		evidence  syncdomain.ScopeKey
 		issueType syncdomain.IssueType
 	}{
@@ -633,7 +628,7 @@ func TestClassifyResult_ServerAnswerTable(t *testing.T) {
 			err: &graph.GraphError{
 				StatusCode: http.StatusInternalServerError, Message: "Insufficient Space Available", Err: graph.ErrServerError,
 			},
-			class: resultBlockScope, scopeKey: syncdomain.SKQuotaOwn(), evidence: syncdomain.SKQuotaOwn(), issueType: syncdomain.IssueQuotaExceeded,
+			class: resultBlockScope, evidence: syncdomain.SKQuotaOwn(), issueType: syncdomain.IssueQuotaExceeded,
 		},
 		{
 			name:   "409 resourceModified is retried",
@@ -661,8 +656,7 @@ func TestClassifyResult_ServerAnswerTable(t *testing.T) {
 
 			got := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "a.txt"}, HTTPStatus: tc.status, Err: tc.err}))
 			assert.Equal(t, tc.class, got.Class)
-			assert.Equal(t, tc.scopeKey, got.ScopeKey)
-			assert.Equal(t, tc.evidence, got.ScopeEvidence)
+			assert.Equal(t, tc.evidence, got.ScopeKey)
 			assert.Equal(t, tc.issueType, got.ConditionType)
 		})
 	}
@@ -680,7 +674,7 @@ func TestClassifyResult_Only401ErrUnauthorizedIsFatal(t *testing.T) {
 		},
 	}))
 	assert.Equal(t, resultRequeue, rps.Class, "a server-side auth fault must not end the watch session")
-	assert.Equal(t, syncdomain.SKService(), rps.ScopeEvidence)
+	assert.Equal(t, syncdomain.SKService(), rps.ScopeKey)
 	assert.Equal(t, syncdomain.IssueServiceOutage, rps.ConditionType)
 
 	preAuth := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{
@@ -689,7 +683,7 @@ func TestClassifyResult_Only401ErrUnauthorizedIsFatal(t *testing.T) {
 		Err:        &graph.GraphError{StatusCode: http.StatusUnauthorized, Err: graph.ErrPreAuthURLRejected},
 	}))
 	assert.Equal(t, resultRequeue, preAuth.Class, "an expired transfer URL is one file's problem")
-	assert.True(t, preAuth.ScopeEvidence.IsZero())
+	assert.True(t, preAuth.ScopeKey.IsZero())
 	assert.Equal(t, syncdomain.IssueTransferURLRejected, preAuth.ConditionType)
 
 	signIn := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{
@@ -720,7 +714,7 @@ func TestClassifyResult_MalwareIsPerFileNotReadDenied(t *testing.T) {
 			got := classifyResult(completion)
 			assert.Equal(t, resultSkip, got.Class)
 			assert.Equal(t, syncdomain.IssueMalwareDetected, got.ConditionType, "not remote_read_denied")
-			assert.True(t, got.ScopeEvidence.IsZero())
+			assert.True(t, got.ScopeKey.IsZero())
 			assert.False(t, shouldHandleRemote403Permission(completion), "no permission probe for blocked content")
 		})
 	}
