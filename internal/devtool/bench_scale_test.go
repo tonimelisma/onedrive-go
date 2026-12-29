@@ -22,7 +22,8 @@ func TestBenchScaleScenario_MeasuresThroughTheEnginesTest(t *testing.T) {
 	sample := prepared.run(t.Context(), preparedBenchSubject{}, benchSamplePhaseMeasured, 1)
 	require.Equal(t, BenchSampleSuccess, sample.Status, sample.FailureExcerpt)
 	assert.Positive(t, sample.ElapsedMicros)
-	assert.Positive(t, sample.UserCPUMicros)
+	// The kernel shares a run this short out between the two by its ticks, so one alone can be 0.
+	assert.Positive(t, sample.UserCPUMicros+sample.SystemCPUMicros)
 	assert.Positive(t, sample.PeakRSSBytes)
 	require.NotNil(t, sample.PerfSummary)
 	assert.Equal(t, 1, sample.PerfSummary.PlanRunCount)
