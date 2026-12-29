@@ -76,6 +76,9 @@ type LocalStateRow struct {
 	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
 	LocalHasIdentity bool
 	LocalMountTop    bool // synctree.FileIdentity.MountTop
+	// LeadsBack says that it is a followed link to a folder it is in, which no scan goes
+	// into (synctree.ErrLeadsBack).
+	LeadsBack bool
 }
 
 // FileIdentity is the row's filesystem identity, compared only through

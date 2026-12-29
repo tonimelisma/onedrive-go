@@ -792,7 +792,8 @@ Built-in local observation policy remains:
   mounted folder: the alias alone is left out, never the entries beside it
   (`TestFullScan_AFollowedLinkToAnotherDiskHidesNothingBesideIt`). A link, or
   a folder reached through one, that leads back to a folder the walk is
-  already in is kept as an empty folder and walked no further: walked on, the
+  already in is kept as an empty folder, noted as one that leads back
+  (`LocalStateRow.LeadsBack`), and walked no further: walked on, the
   same files would be found, and uploaded, a second time at a longer path
   (`TestFullScan_AFollowedLinkBackUpEndsThere`). `synctree.Folder` is the one
   place that says so: a full scan, the walk that watches a new folder and the

@@ -139,10 +139,15 @@ func TestFullScan_AFollowedLinkBackUpEndsThere(t *testing.T) {
 	result := scanFollowingLinks(t, dir, syncfixture.EmptySyncedState())
 
 	paths := make([]string, 0, len(result.Rows))
+	var leadBack []string
 	for i := range result.Rows {
 		paths = append(paths, result.Rows[i].Path)
+		if result.Rows[i].LeadsBack {
+			leadBack = append(leadBack, result.Rows[i].Path)
+		}
 	}
 	assert.Equal(t, []string{"docs", "docs/a.txt", "docs/self", "up", "up/sync"}, paths)
+	assert.Equal(t, []string{"docs/self", "up/sync"}, leadBack)
 }
 
 // Validates: R-2.4.12

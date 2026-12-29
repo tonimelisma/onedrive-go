@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -382,8 +383,8 @@ func (r *randomRun) passesFor(b *body, was sighting) bool {
 // folder is the folder's own, so the link's item can be taken for either, and the link
 // can get the item of another place that showed what it led to. It then takes the place of
 // no other: each thing with that identity still has the item it had, at one of its places.
-func (r *randomRun) brokenLinksKeepTheirItems(had map[string]map[string]sighting) error {
-	here, has := r.w.sides[Here], r.onOneDriveOf()
+func (r *randomRun) brokenLinksKeepTheirItems(had, has map[string]map[string]sighting) error {
+	here := r.w.sides[Here]
 	shows := map[string]*body{} // what is here now where each item stands
 	for id, t := range here.things {
 		shows[has[id][""].item] = t.body
@@ -460,22 +461,50 @@ func (r *randomRun) mended() error {
 	return r.sameTrees(nil)
 }
 
+// linksBackKeepWhatIsInThem checks what OneDrive has in each link here that leads back to a
+// folder it is in, and to the one it led to before. No scan goes into it, so none of that is
+// known to be gone, at any depth: it is in there as it was, or somewhere else. Or it went
+// from a folder that is somewhere else.
+func (r *randomRun) linksBackKeepWhatIsInThem(had, has map[string]map[string]sighting) error {
+	here, there := r.w.sides[Here], r.w.sides[OneDrive]
+	for id, t := range here.things {
+		if !here.leadsBack(id) || had[id][""].body != t.body {
+			continue
+		}
+		for in, was := range had[id] {
+			if is := has[id][in]; is.item == was.item && is.content == was.content || is.item != was.item && there.things[was.item] != nil {
+				continue
+			}
+			up := in
+			for up != "" && there.things[had[id][up].item] == nil {
+				up, _ = path.Split(strings.TrimSuffix(up, "/"))
+			}
+			if has[id][up].item == had[id][up].item {
+				return fmt.Errorf("the link %s leads back, and %q in it is %+v on OneDrive, and was %+v", here.pathOf(id), in, has[id][in], was)
+			}
+		}
+	}
+
+	return nil
+}
+
 // sameTrees fails when the sides differ in anything but the links that lead nowhere here,
+// what is in those that lead back to a folder they are in,
 // and the items of before where OneDrive takes their name for such a link's, in another
 // case too. Nothing new may be there.
 func (r *randomRun) sameTrees(before map[string]bool) error {
 	here, there := r.w.sides[Here].tree(), r.w.sides[OneDrive].tree()
 	for id, t := range r.w.sides[Here].things {
-		if !t.broken {
+		link := r.w.sides[Here].pathOf(id)
+		if t.broken {
+			delete(here, namekey.StoredPath(link))
+		} else if !r.w.sides[Here].leadsBack(id) {
 			continue
 		}
-		link := r.w.sides[Here].pathOf(id)
-		delete(here, namekey.StoredPath(link))
-		for item := range before {
-			if r.w.sides[OneDrive].things[item] == nil {
-				continue
-			}
-			if at := r.w.sides[OneDrive].pathOf(item); namekey.OfPath(at).HasPrefix(namekey.OfPath(link)) {
+		for item := range r.w.sides[OneDrive].things {
+			at := r.w.sides[OneDrive].pathOf(item)
+			isIt := before[item] && t.broken || !t.broken && (before == nil || before[item]) && namekey.OfPath(at) != namekey.OfPath(link)
+			if isIt && namekey.OfPath(at).HasPrefix(namekey.OfPath(link)) {
 				delete(there, namekey.StoredPath(at))
 			}
 		}
@@ -521,7 +550,11 @@ func (r *randomRun) oneSideRound() error {
 	if err != nil {
 		return r.mended()
 	}
-	if err := r.brokenLinksKeepTheirItems(had); err != nil {
+	has := r.onOneDriveOf()
+	if err := r.brokenLinksKeepTheirItems(had, has); err != nil {
+		return err
+	}
+	if err := r.linksBackKeepWhatIsInThem(had, has); err != nil {
 		return err
 	}
 	if err := r.sameTrees(items); err != nil {

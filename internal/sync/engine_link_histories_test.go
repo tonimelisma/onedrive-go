@@ -43,6 +43,12 @@ const (
 // conflictName is what the name of a conflict copy has more than the name before.
 var conflictName = regexp.MustCompile(`\.conflict-\d{8}-\d{6}`)
 
+// shownFolder is a folder that a link leads to, and the paths in it.
+type shownFolder struct {
+	is  synctree.FileIdentity
+	has map[string]bool
+}
+
 // linkHistory is a random history of a synced drive whose followed links lead into the
 // sync folder and out of it. Things change between two syncs, and between the look of a
 // sync and its deletes on OneDrive, which OneDrive does not answer in some syncs.
@@ -61,6 +67,9 @@ type linkHistory struct {
 	gone []removed
 	// looked is what the running sync could know to stand here when it began, by path.
 	looked map[string]synctree.FileIdentity
+	// shows is what each link showed at the last look that found it leading to a folder it is
+	// not in, by linksTo: a link that another link shows too can lead back in one place only.
+	shows map[string]shownFolder
 	// led are the folders that each link was seen to lead to when a sync began, by path.
 	led map[string][]synctree.FileIdentity
 	// steps are where the items to delete on OneDrive would be here, by their IDs, and
@@ -83,7 +92,8 @@ func newLinkHistory(t *testing.T, seed uint64) *linkHistory {
 		t: t, rnd: rand.New(rand.NewPCG(seed, 1)), //nolint:gosec // a seeded history
 		remote:  newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)),
 		outside: t.TempDir(), trash: t.TempDir(), away: map[string]string{}, steps: map[string]string{},
-		led: map[string][]synctree.FileIdentity{},
+		led:   map[string][]synctree.FileIdentity{},
+		shows: map[string]shownFolder{},
 	}
 	client := h.remote.client(t)
 	getItem, deleteItem := client.GetItemFn, client.DeleteItemIfMatchFn
@@ -401,6 +411,18 @@ func (h *linkHistory) look() {
 	h.looked, _ = h.seen()
 	for p, is := range h.looked {
 		h.led[p] = append(h.led[p], is)
+		itself, err := os.Lstat(filepath.Join(h.root, p))
+		h.must(err)
+		if itself.Mode()&fs.ModeSymlink == 0 || h.leadsBack(p) {
+			continue
+		}
+		folder := shownFolder{is: is, has: map[string]bool{}}
+		for in := range h.looked {
+			if rest, isIn := strings.CutPrefix(in, p+"/"); isIn {
+				folder.has[rest] = true
+			}
+		}
+		h.shows[h.linksTo(p)] = folder
 	}
 	for p, was := range before {
 		for at := p; at != "."; at = slashpath.Dir(at) {
@@ -478,12 +500,23 @@ func (h *linkHistory) whyNotGone(at string, isFile bool) string {
 		if resolved, err = filepath.EvalSymlinks(p); err != nil || slices.Contains(in, resolved) {
 			h.must(err)
 
-			return "" // it leads back, where no scan goes
+			return h.whyUntoldIn(down, slashpath.Join(names[i+1:]...), is)
 		}
 		in = append(in, resolved)
 	}
 
 	return ""
+}
+
+// whyUntoldIn says of a folder that leads back, where no scan goes, whether the last look into
+// it saw the path in it: then that is not known to be gone.
+func (h *linkHistory) whyUntoldIn(link, in string, folder synctree.FileIdentity) string {
+	shown := h.shows[h.linksTo(link)]
+	if !shown.has[in] || !synctree.SameIdentity(shown.is, folder) {
+		return ""
+	}
+
+	return "the link " + link + " leads back to the folder that it showed"
 }
 
 // hasLedTo reports whether a sync that began saw the link lead to this folder, also before
@@ -548,12 +581,62 @@ func (h *linkHistory) settle() {
 	for range linkHistoryQuiet {
 		left := h.sync(false)
 		_, here = h.seen()
-		there = h.remote.tree()
+		there = h.withoutUntold(h.remote.tree())
 		if maps.Equal(here, there) || left && hasAllOf(there, here) {
 			return
 		}
 	}
 	h.wrong = append(h.wrong, fmt.Sprintf("the sides differ: here %v, on OneDrive %v", here, there))
+}
+
+// linksTo names the link at a path by the links on the way to it and by itself, which is the
+// same after it, or a folder on the way, was moved.
+func (h *linkHistory) linksTo(at string) string {
+	links, p := "", h.root
+	for name := range strings.SplitSeq(at, "/") {
+		p = filepath.Join(p, name)
+		itself, err := os.Lstat(p)
+		h.must(err)
+		if itself.Mode()&fs.ModeSymlink != 0 {
+			is, _ := synctree.IdentityFromFileInfo(itself)
+			links += fmt.Sprint(is.Device, is.Inode, is.BirthTime, "/")
+		}
+	}
+
+	return links
+}
+
+// withoutUntold is what OneDrive has, but for what it has in links that lead back to a folder
+// they are in: no scan goes into those, so that stays as it was.
+func (h *linkHistory) withoutUntold(there map[string]string) map[string]string {
+	maps.DeleteFunc(there, func(at, _ string) bool {
+		for link := slashpath.Dir(at); link != "."; link = slashpath.Dir(link) {
+			if h.leadsBack(link) {
+				return true
+			}
+		}
+
+		return false
+	})
+
+	return there
+}
+
+func (h *linkHistory) leadsBack(link string) bool {
+	leadsTo, err := filepath.EvalSymlinks(filepath.Join(h.root, link))
+	if err != nil {
+		return false
+	}
+	for in := slashpath.Dir(link); ; in = slashpath.Dir(in) {
+		is, err := filepath.EvalSymlinks(filepath.Join(h.root, in))
+		h.must(err)
+		if is == leadsTo {
+			return true
+		}
+		if in == "." {
+			return false
+		}
+	}
 }
 
 // hasAllOf says that each content of files in the tree one is in the other too.
@@ -589,7 +672,8 @@ func (h *linkHistory) play() {
 // Random histories of a drive with followed links: nothing is deleted on OneDrive that
 // is here, or that a link broken or led elsewhere since the look hides, no sync takes
 // away anything here, and once every link leads somewhere both sides are alike but for
-// what sync would have to change through a link.
+// what sync would have to change through a link, and what OneDrive has in a link that
+// leads back to a folder it is in.
 func TestFollowSymlinks_RandomHistories(t *testing.T) {
 	t.Parallel()
 
@@ -597,8 +681,10 @@ func TestFollowSymlinks_RandomHistories(t *testing.T) {
 		Single: "ONEDRIVE_GO_LINK_SEED", Count: "ONEDRIVE_GO_LINK_SEEDS", Start: "ONEDRIVE_GO_LINK_SEED_START",
 	}
 	seeds := syncfixture.SeedsFromEnv(t, vars, 8)
-	if !vars.SetIn(os.Getenv) { // in these a link leads again to what an earlier sync saw it lead to
-		seeds = append(seeds, 3003092, 2000002022)
+	if !vars.SetIn(os.Getenv) {
+		// In the first two a link leads again to what an earlier sync saw it lead to, and in
+		// the third one comes to lead back to a folder it is in.
+		seeds = append(seeds, 3003092, 2000002022, 61)
 	}
 	for _, seed := range seeds {
 		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {

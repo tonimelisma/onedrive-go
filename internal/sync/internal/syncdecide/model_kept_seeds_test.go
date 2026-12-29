@@ -509,3 +509,13 @@ func TestModel_Seed792001193_AFilePutWhereAnotherWasDeletedDoesNotBringThatBack(
 
 	playSeed(t, "one-way crashes", 792001193)
 }
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// A followed link is moved into the folder it leads to. No scan goes into it any more, so what
+// OneDrive has in it stays.
+func TestModel_Seed139_ALinkThatLeadsBackKeepsWhatWasInIt(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "nested followed links", 139)
+}
