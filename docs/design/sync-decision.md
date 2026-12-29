@@ -174,7 +174,18 @@ out.
      while the scan read the tree is neither there nor gone either (`Listing.Unsure`, from
      `ScanResult.Unsure`), whatever else is missing. That is for this look alone and has no
      date: the next one is the first that can say since when the item is missing
-     (`TestReadLook_WhatAScanCannotSayIsNotGone`). A file that
+     (`TestReadLook_WhatAScanCannotSayIsNotGone`). Until then the item takes no part in names
+     and keeps no folder (`row.later`). So what has the name it was synced at waits, and gets no
+     conflict name (`TestRunOnce_WhatIsWhereAnUnknownFileWasGetsNoConflictName`). A file at that
+     name is the item saved anew, as an app saves by a rename
+     (`TestRunOnce_AFileSavedByARenameBetweenTwoReadingsIsTheSameFile`). The folder it was in is neither
+     deleted nor made again (`TestRunOnce_TheDeletedFolderOfAnUnknownFileIsNotMadeAgain`), while
+     the rest of that goes on, and what belongs in an unknown folder waits with it
+     (`TestRunOnce_WhatIsInAnUnknownFolderWaitsWithIt`,
+     `TestWatch_VirtualTime_WhatIsInAnUnknownFolderWaitsWithIt`). An item in a part that is
+     out of sight, which can last for weeks, has no such claim to its old name. A delete that sync
+     noted and that a look did not prove is not taken as done then, since the scan met the item
+     (`TestRecognize_ABegunDeleteThatWasDone`). A file that
      cannot be read is there under its name and hides nothing
      (`TestSteps_AnUnreadableFileKeepsNoDeleteBack`). A file moved into a
      folder that had been unreadable for long is deleted on OneDrive and loses
@@ -302,6 +313,20 @@ out.
    note of a step that gives another one replaces the one known before only when
    the item is called so: a run can end between the note and the rename
    (`TestModel_Seed310076292_ANoteNeverCarriedOutKeepsTheNameKnownBefore`).
+   What stands under such a name is the item it was given to, and never a new one.
+   So the item is not forgotten, nor another file taken for it, at the first look here that
+   lacks it (`reading.isAwaited`): what moves while a scan reads the folders can slip past it,
+   and of an item that OneDrive never had the scan cannot say so. That look counts the
+   item as missed and leaves alone what it would else have taken for the item: a file where sync was
+   moving it to or from, or a new one with its content (`reading.pair`). When the next look lacks the
+   name too, the item is what stands there, whether saved anew or put back as it was, and keeps its
+   ID on OneDrive; with nothing there it is gone
+   (`TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs`,
+   `TestModel_SeedsOfTemporaryNamesThatAScanMisses`). Nothing need change here for that
+   look, so this one asks for it (`Seen.Lacks`): a watch takes it by itself
+   (`TestWatch_VirtualTime_WhatALookLacksUnderATemporaryNameIsLookedForAgain`), and a sync
+   that runs once leaves the item to the next one and says so
+   (`TestRunOnce_WhatALookLacksUnderATemporaryNameIsLeftForTheNextSync`).
 6. **A new ID is a new item.** What OneDrive has under another ID at an item's
    name is the item only while this side still has the old one just there: the
    same file put back. When this side deleted or moved it, that was the one that
@@ -359,7 +384,7 @@ out.
    deleted nor made again, though something may belong further down
    (`TestRunOnce_AFileMovedOnlineIntoADiskWhoseFoldersAreGoneStopsNoSync`).
 8. **Check.** Every folder something belongs in lives and is known, none is in
-   itself, no two items share a name unless they wait for a held delete, and
+   itself, no two items share a name unless they wait for a held delete or the next look, and
    some side holds each wanted content.
    Otherwise `ErrBroken`: nothing is saved and no step runs.
 
@@ -462,7 +487,7 @@ in the words of `Work.Left`:
 | none | the item is gone from the name at the end, and needed nobody for that |
 | `Running` | a transfer that runs is what it waits for, or uses the name: it can be bringing a new file, where nothing stands yet. So also for items that swap names beside any transfer: a ring comes apart only once nothing runs |
 | `HeldBack`, `Vanished` | a delete, or everything on a side, waits for the user |
-| `NotSeen` | it, a folder around it or what it waits for could not be read |
+| `NotSeen` | it, a folder around it or what it waits for could not be read, or is not known in this look |
 | `Stays`, or any other | the item is where it belongs, or cannot leave; nothing has the name, or OneDrive has no such folder |
 
 What an item waits for can wait itself: `Work.Causes` follows each wait to its end, whose
@@ -681,6 +706,9 @@ behind.
   alike once the links are mended.
   OneDrive also loses things of its own, and the tree here is let go and synced again; after
   every decision and step the path to each item's place on each side must be known.
+  A look can lack what moves meanwhile, and one that lacks an item for no known cause must ask
+  for another. In one mix sync often dies while something stands under a temporary name, and a
+  look lacks just that.
   `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
   `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`
   one mix. A failing seed logs the command that replays it.

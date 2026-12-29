@@ -40,6 +40,11 @@ type modelSync struct {
 	confirm bool // the user confirms every held delete
 	gone    bool // the disk does not show anything
 	stale   bool // OneDrive answers with old listings
+	slips   bool // a look here can lack what moves meanwhile (Listing.Unsure)
+	slipped bool // the last look here did, by a change that has another one follow
+	// cuts has such a look lack what stands under a temporary name, and not say so. The next one,
+	// after silent, lacks nothing: of what two lack in a row sync knows no more.
+	cuts, silent bool
 	// releasing says that the tree here was let go, until sync has decided again.
 	releasing bool
 	lastSeen  int64
@@ -154,8 +159,13 @@ func (m *modelSync) look() Look {
 	for _, since := range m.unread() {
 		look[Here].Unread = max(look[Here].Unread, since)
 	}
+	slipped := m.slip(&look[Here])
+	m.slipped = len(slipped) > 0 && !m.cuts
 	m.notMissed = nil
 	for id, t := range m.w.sides[Here].things {
+		if slipped[id] {
+			continue
+		}
 		if !m.w.sides[Here].isDark(id) {
 			m.knownIn[t] = t.parent
 		}
@@ -181,6 +191,91 @@ func (m *modelSync) look() Look {
 	m.lastSeen = look[OneDrive].Began - 1
 
 	return look
+}
+
+// whatSlips is what the look will lack, empty when it lacks nothing.
+func (m *modelSync) whatSlips(look *Listing) string {
+	switch {
+	case !m.slips || m.w.rnd.Intn(2) != 0:
+		m.silent = false
+
+		return ""
+	case m.cuts:
+		aside := m.w.sides[Here].aside()
+		m.silent = !m.silent && aside != ""
+		if !m.silent {
+			return ""
+		}
+
+		return aside
+	case len(look.Entries) == 0:
+		return ""
+	default:
+		return look.Entries[m.w.rnd.Intn(len(look.Entries))].Ref
+	}
+}
+
+// slip has a look here lack one thing and all in it, as when it moves behind the back of the
+// scan, and returns their IDs. The items it may be, and what was in them, are Unsure.
+func (m *modelSync) slip(look *Listing) map[string]bool {
+	ref := m.whatSlips(look)
+	if ref == "" {
+		return nil
+	}
+	slipped := map[string]bool{ref: true}
+	for n := 0; n < len(slipped); {
+		n = len(slipped)
+		for i := range look.Entries {
+			if slipped[look.Entries[i].Parent] {
+				slipped[look.Entries[i].Ref] = true
+			}
+		}
+	}
+	for id, t := range m.w.sides[Here].things {
+		for other, twin := range m.w.sides[Here].things {
+			if slipped[id] && !slipped[other] && twin.body == t.body { // seen at its other name
+				return nil
+			}
+		}
+	}
+	if !m.cuts {
+		look.Unsure = m.unsure(look.Entries, slipped)
+	}
+	look.Entries = slices.DeleteFunc(look.Entries, func(e Entry) bool { return slipped[e.Ref] })
+
+	return slipped
+}
+
+// unsure are the IDs of the items that one of the entries that slipped may be, and of what was in
+// those.
+func (m *modelSync) unsure(entries []Entry, slipped map[string]bool) map[string]bool {
+	items, unsure, ids := m.known().Items, map[Key]bool{}, map[string]bool{}
+	is := func(x *Item, e *Entry, parent string) bool {
+		held := &x.Sides[Here]
+		return held.Facts.HasIdentity && e.Facts.HasIdentity && synctree.SameIdentity(held.Facts.Identity, e.Facts.Identity) ||
+			held.Place.Name == e.Name && parent == e.Parent
+	}
+	refs := map[Key]string{Root: ""}
+	for range items { // a folder can come after what is in it
+		for i := range items {
+			x := &items[i]
+			parent, known := refs[x.Sides[Here].Place.Parent]
+			if !known {
+				parent = "nowhere"
+			}
+			for j := range entries {
+				if e := &entries[j]; x.Sides[Here].Presence == Has && is(x, e, parent) {
+					refs[x.Key] = e.Ref
+					unsure[x.Key] = unsure[x.Key] || slipped[e.Ref]
+				}
+			}
+			if unsure[x.Key] = unsure[x.Key] || unsure[x.Sides[Here].Place.Parent]; unsure[x.Key] && x.Agreed != nil {
+				ids[x.Sides[OneDrive].Facts.ID] = true
+			}
+		}
+	}
+
+	return ids
 }
 
 // isMissed reports whether a look here lacks the thing: neither it nor the folder
@@ -275,6 +370,7 @@ func (m *modelSync) shown() map[Key]*taken {
 				it.common = plain(held.Facts.Hash)
 			}
 		}
+		it.alike = x.Sides[Here].Version == x.Sides[OneDrive].Version
 		it.together = it.has[OneDrive] && it.has[Here] && x.Sides[Here].Facts.ChangeTime <= m.lastSeen
 		shown[x.Key] = it
 	}
@@ -305,6 +401,7 @@ func (m *modelSync) workOut() (*Decision, error) {
 			look[OneDrive].Answers[read] = m.w.sides[OneDrive].answer(read)
 		}
 	}
+	m.checkAsksAgain(seen, &look[Here])
 	policy := &Policy{Now: modelNow(), Approved: map[ItemDelete]bool{}}
 	if m.confirm {
 		for _, x := range seen.rows {
@@ -479,6 +576,17 @@ func (m *modelSync) checkFolders() {
 		}
 		if up := m.decision.seen.by[place.Parent]; up == nil || up.Sides[Here].Place.Name == "" {
 			m.breachf("item %d has a place here in %d, which has none", x.Key, place.Parent)
+		}
+	}
+}
+
+// checkAsksAgain checks that the next look is asked for when this one left open what became of an
+// item here, and nothing that could not be read says so.
+func (m *modelSync) checkAsksAgain(seen *Seen, here *Listing) {
+	lacks := seen.Lacks()
+	for _, x := range seen.rows {
+		if x.Sides[Here].Missed == here.Began && here.Unread == 0 && !lacks[Read{Here: x.Key}] {
+			m.breachf("nothing asks what became of item %d here", x.Key)
 		}
 	}
 }

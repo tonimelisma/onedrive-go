@@ -6,29 +6,45 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	stdsync "sync"
 	"sync/atomic"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // hashJob describes a file that needs hashing during FullScan phase 2.
 type hashJob struct {
 	fsPath string
+	folder *synctree.Folder         // the one the walk met the file in
 	row    syncdomain.LocalStateRow // the walk's row, still without its hash
-	isNew  bool                     // true for creates, false for modifies
-	synced string                   // the hash it was synced with, "" when that is not known
+	was    *syncdomain.SyncedEntry  // what is synced at the path, nil when nothing is
+}
+
+// isFileThere reports whether a file is where the walk met this one: not when it moved, was
+// deleted, or a folder or a link that sync does not follow took its place meanwhile. A look
+// that fails says nothing. Another file there is this one, as an app saves by a rename.
+func (o *LocalObserver) isFileThere(job *hashJob) bool {
+	info, _, err := job.folder.Entry(filepath.Base(job.fsPath), o.followsSymlinks())
+	if err != nil {
+		return !saysGone(err)
+	}
+
+	return info.Mode().IsRegular()
 }
 
 // hashPhase hashes the jobs on at most checkWorkers goroutines and returns a
 // row for every hashed file, the ones whose content differs from the
-// synced state, and the skipped items of files that could not be read or
-// whose hashing panicked: one corrupted file cannot end the scan. It fails
-// only when ctx is canceled before every job has started.
+// synced state, the skipped items of files that could not be read or
+// whose hashing panicked, and the files that are gone: one corrupted file
+// cannot end the scan. It fails only when ctx is canceled before every job has
+// started.
 func (o *LocalObserver) hashPhase(
 	ctx context.Context, jobs []hashJob,
 ) (*hashPhaseResults, error) {
@@ -65,15 +81,22 @@ func (o *LocalObserver) hashPhase(
 	return results, nil
 }
 
-// hashPhaseResults collects what the hash workers find. mu guards the three
-// slices; skip and keep are its only holders and release it with defer: a
+// hashPhaseResults collects what the hash workers find. mu guards the
+// slices; skip, keep and lose are its only holders and release it with defer: a
 // worker's panic boundary records the file through skip, and would wait
 // forever on a lock a panic left held.
 type hashPhaseResults struct {
-	mu      stdsync.Mutex // guards changed, rows and skipped
+	mu      stdsync.Mutex // guards what follows
 	changed []syncdomain.LocalStateRow
 	rows    []syncdomain.LocalStateRow
 	skipped []syncdomain.SkippedItem
+	gone    []*hashJob // of files that are not there any more
+}
+
+func (r *hashPhaseResults) lose(job *hashJob) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gone = append(r.gone, job)
 }
 
 func (r *hashPhaseResults) skip(item syncdomain.SkippedItem) {
@@ -160,8 +183,8 @@ func (o *LocalObserver) runHashWorkers(
 
 // hashJobResult hashes one job's file and records its row, also as a
 // change when the content is new or differs from the synced state. A file it cannot read
-// keeps an empty hash; a read failure other than "not found" is also a
-// skipped item, so the empty hash does not read as a content change.
+// keeps an empty hash and is a skipped item, so the empty hash does not read as a content
+// change. One that was not there any more has no row, also when a file is there again by now.
 func (o *LocalObserver) hashJobResult(
 	ctx context.Context,
 	job *hashJob,
@@ -170,20 +193,31 @@ func (o *LocalObserver) hashJobResult(
 	recorder *hashCacheRecorder,
 ) {
 	hash, err := hashFn(ctx, job.fsPath)
+	if err == nil && job.was != nil && hash == job.was.LocalHash { // no real change
+		row := job.row
+		row.Hash = hash
+		results.keep(&row, false)
+		o.scanLog.sameContent.Add(1)
+		return
+	}
+	if errors.Is(err, fs.ErrNotExist) || !o.isFileThere(job) {
+		o.logSkip("a file moved or went before it was hashed: the next scan says where it is", job.row.Path, slog.Any("error", err))
+		results.lose(job)
+		return
+	}
 	if err != nil {
 		// Debug: this repeats on every safety scan for a file that
 		// stats but cannot be opened. An unreadable file is recorded
 		// as a skipped item instead, reported once and in `status`.
 		o.scanLog.unreadable.Add(1)
 		o.logSkip("hash computation failed, emitting event with empty hash", job.row.Path, slog.Any("error", err))
-		switch {
-		case errors.Is(err, os.ErrPermission):
+		if errors.Is(err, os.ErrPermission) {
 			results.skip(syncdomain.SkippedItem{
 				Path:   job.row.Path,
 				Reason: syncdomain.IssueLocalReadDenied,
 				Detail: "file not readable (check filesystem permissions)",
 			})
-		case !errors.Is(err, os.ErrNotExist):
+		} else {
 			// An I/O error is not a content change: without the
 			// issue the empty hash would read as "changed", and an
 			// upload that failed the same way would be planned on
@@ -200,16 +234,10 @@ func (o *LocalObserver) hashJobResult(
 	row := job.row
 	row.Hash = hash
 
-	if hash != "" && hash == job.synced { // no real change
-		results.keep(&row, false)
-		o.scanLog.sameContent.Add(1)
-		return
-	}
-
 	recorder.addJob(ctx, job, hash)
 	if err == nil {
 		msg := "a local file's content changed"
-		if job.isNew {
+		if job.was == nil {
 			msg = "found a new local file"
 		}
 		o.logScanChange(msg, job.row.Path, hash, slog.Int64("size", job.row.Size), slog.String("hash", hash))

@@ -25,11 +25,13 @@ func (d *decider) check() error {
 		if x.want.Place.Name == "" {
 			return broken(x, "it belongs nowhere")
 		}
-		at := slotOf(x.want.Place)
-		if other, taken := names[at]; taken && !x.held {
-			return broken(x, fmt.Sprintf("item %d belongs at the same name", other))
+		if !x.later {
+			at := slotOf(x.want.Place)
+			if other, taken := names[at]; taken && !x.held {
+				return broken(x, fmt.Sprintf("item %d belongs at the same name", other))
+			}
+			names[at] = x.Key
 		}
-		names[at] = x.Key
 		if err := d.checkFolders(x); err != nil {
 			return err
 		}
@@ -73,6 +75,8 @@ func (d *decider) checkFolders(x *row) error {
 			return broken(x, "its folder is inside itself")
 		case !up.lives && !x.held && !x.frozen:
 			return broken(x, "its folder does not live")
+		case up.later: // what is in it waits with it
+			return nil
 		}
 		at = up.want.Place.Parent
 	}

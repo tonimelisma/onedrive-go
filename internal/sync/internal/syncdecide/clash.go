@@ -9,7 +9,8 @@ import (
 
 // nameApart gives every living item a name of its own (Decide 6): two that
 // are one item become one, an empty new folder gives way, and otherwise the
-// one that does not have the name on OneDrive gets a conflict name.
+// one that does not have the name on OneDrive gets a conflict name. One that is not known
+// this time may have left its name: whoever wants that waits until its step can be taken.
 func (d *decider) nameApart() {
 	d.names = make(map[slot]*row, len(d.rows))
 	more := map[slot][]*row{}
@@ -27,7 +28,7 @@ func (d *decider) nameApart() {
 		}
 	}
 	for _, x := range d.rows {
-		if x.lives {
+		if x.lives && !x.later {
 			place(x)
 		}
 	}

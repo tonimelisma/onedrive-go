@@ -43,6 +43,7 @@ type modelUser struct {
 	links                    bool            // makes hard links
 	follows                  bool            // makes links to folders, which sync follows
 	nests                    bool            // makes those above all, and folders for them
+	swaps                    bool            // swaps things often
 	// anew are the items saved here as a new file, which moved as well are
 	// other files to anyone who did not watch.
 	anew map[int]bool
@@ -161,8 +162,14 @@ type taken struct {
 	has    [sides]bool
 	common string
 	// together says that the file here is older than the listing that shows
-	// OneDrive's.
-	together bool
+	// OneDrive's, and alike that sync has the same content on both.
+	together, alike bool
+}
+
+// isLate reports whether sync now takes the file for one that OneDrive has lost already: for
+// the first time, or after it had OneDrive's alone.
+func (it *taken) isLate(t *thing, had bool, item int) bool {
+	return (!had || t.origin != item && it.alike) && it.together && it.on[OneDrive] == nil && !t.folder
 }
 
 // looked says that sync has looked at both sides: it knows what is there now,
@@ -183,7 +190,7 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 				continue
 			}
 			item, had := u.itemOf[key]
-			if !had && shown[key].together && on[OneDrive] == nil && !t.folder {
+			if shown[key].isLate(t, had, item) {
 				u.letGo(u.w.sides[Here], t)
 				u.removals[len(u.removals)-1].why = oldListing
 			}
@@ -268,12 +275,14 @@ func (u *modelUser) drop(s *fakeSide, t *thing) {
 }
 
 const (
-	pSwap   = 0.12
-	pNew    = 0.32
-	pFolder = 0.45
-	pMove   = 0.72
-	pEdit   = 0.86
-	pLink   = 0.89
+	pSwap = 0.12
+	// pSwapOften is how often it is a swap beside those, where swaps are to be cut short.
+	pSwapOften = 0.4
+	pNew       = 0.32
+	pFolder    = 0.45
+	pMove      = 0.72
+	pEdit      = 0.86
+	pLink      = 0.89
 	// pLinkFolder is how often a change is a link to a folder, where sync follows them.
 	pLinkFolder = 0.25
 	// pNest is how often a change is one of nestLinks, where links are to be nested,
@@ -283,6 +292,15 @@ const (
 	// from its place, and pMend how often such a link leads to it again a round later.
 	pBreak, pMend = 0.5, 0.7
 )
+
+// kind draws what the user does next, by the numbers above.
+func (u *modelUser) kind() float64 {
+	if u.swaps && u.w.rnd.Float64() < pSwapOften {
+		return 0
+	}
+
+	return u.w.rnd.Float64()
+}
 
 func (u *modelUser) act(side Side) {
 	s, rnd := u.w.sides[side], u.w.rnd
@@ -299,7 +317,7 @@ func (u *modelUser) act(side Side) {
 		}
 	}
 	folder, name := folders[rnd.Intn(len(folders))], modelNames()[rnd.Intn(len(modelNames()))]
-	k := rnd.Float64()
+	k := u.kind()
 	defer s.remember()
 	if u.follows && s.side == Here && u.actOnLinks(s, things, folder, name) {
 		return
@@ -403,10 +421,16 @@ func (u *modelUser) nestLinks(s *fakeSide, things []*thing, folder, name string)
 func (u *modelUser) makeNew(s *fakeSide, folder, name string, isFolder bool) {
 	b := u.w.newBody(isFolder, "")
 	if !b.folder {
+		had := ""
 		if origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]; emptied && s.side == Here {
 			b.origin, u.anew[origin] = origin, true
+			for _, t := range u.w.sides[OneDrive].things { // which may be all that sync knows of it
+				if t.origin == origin {
+					had = t.content
+				}
+			}
 		}
-		b.content = u.content(b.origin, "")
+		b.content = u.content(b.origin, had)
 	}
 	s.add(folder, name, b)
 	u.log("user %v: new %q %q", s.side, s.pathOf(folder)+"/"+name, b.content)
