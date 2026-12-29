@@ -1,6 +1,8 @@
 package syncshortcut
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"path"
 	"strconv"
 	"strings"
@@ -27,17 +29,34 @@ func (p Place) IsSameOnOneDrive(other Place) bool {
 // ShortcutRootTemporaryNameAttempts is how many temporary names are tried.
 const ShortcutRootTemporaryNameAttempts = 10
 
-// ShortcutRootTemporaryName begins every temporary name.
-const ShortcutRootTemporaryName = ".shared-folder-set-aside"
-
-// TemporaryPlace is the attempt-th place beside p under a temporary name, for
+// TemporaryPlace is the attempt-th place beside the shortcut under a temporary name, for
 // one of the shared folders that wait for each other's names.
-func (p Place) TemporaryPlace(attempt int) Place {
-	return Place{ParentItemID: p.ParentItemID, Name: ShortcutRootTemporaryName + "-" + strconv.Itoa(attempt)}
+func (r *ShortcutRootRecord) TemporaryPlace(attempt int) Place {
+	return Place{ParentItemID: r.Online.ParentItemID, Name: r.TemporaryName() + "-" + strconv.Itoa(attempt)}
 }
 
-func isTemporaryName(name string) bool {
-	return strings.HasPrefix(name, ShortcutRootTemporaryName)
+// TemporaryName begins the temporary names of the shared folder.
+func (r *ShortcutRootRecord) TemporaryName() string { return temporaryName(r.BindingItemID) }
+
+// temporaryName is made of the shortcut's item ID, so that it is known again when the sync
+// stores are lost, and no name that a user gives is taken for it: it proves which
+// folder is the shared one (ProtectedRootOfDirectory).
+func temporaryName(bindingID string) string {
+	sum := sha256.Sum256([]byte(bindingID))
+
+	return ".shared-folder-set-aside-" + hex.EncodeToString(sum[:8])
+}
+
+// isTemporaryName reports whether name is a temporary one of the shared folder with the
+// shortcut bindingID: what begins them, or that with the number of an attempt.
+func isTemporaryName(name, bindingID string) bool {
+	attempt, begins := strings.CutPrefix(name, temporaryName(bindingID))
+	if !begins || attempt == "" {
+		return begins
+	}
+	number, err := strconv.ParseUint(strings.TrimPrefix(attempt, "-"), 10, 8)
+
+	return err == nil && attempt == "-"+strconv.FormatUint(number, 10)
 }
 
 // FolderHere is what is known of a shared folder's folder here.
@@ -123,7 +142,7 @@ func (r *ShortcutRootRecord) NextPlaceStep(folder FolderHere, at *Place) (PlaceS
 // sides last agreed. A temporary name is no place: it reads as the agreed one,
 // for the folder here too (folderSetAside).
 func (r *ShortcutRootRecord) onlinePlace() (place Place, moved bool) {
-	if isTemporaryName(r.Online.Name) {
+	if isTemporaryName(r.Online.Name, r.BindingItemID) {
 		return r.Agreed, false
 	}
 
@@ -132,11 +151,11 @@ func (r *ShortcutRootRecord) onlinePlace() (place Place, moved bool) {
 
 // SetAside reports whether the folder here or the shortcut has a temporary name.
 func (r *ShortcutRootRecord) SetAside() bool {
-	return r.folderSetAside() || isTemporaryName(r.Online.Name)
+	return r.folderSetAside() || isTemporaryName(r.Online.Name, r.BindingItemID)
 }
 
 func (r *ShortcutRootRecord) folderSetAside() bool {
-	return isTemporaryName(path.Base(r.LocalPath))
+	return isTemporaryName(path.Base(r.LocalPath), r.BindingItemID)
 }
 
 // FolderStays reports whether the folder here stays where it is, with its

@@ -502,7 +502,7 @@ func (p *placement) setFolderAside(ctx context.Context, i int) error {
 	}
 	from := p.records[i].LocalPath
 	for attempt := range syncshortcut.ShortcutRootTemporaryNameAttempts {
-		to := path.Join(path.Dir(from), syncshortcut.Place{}.TemporaryPlace(attempt).Name)
+		to := path.Join(path.Dir(from), p.records[i].TemporaryPlace(attempt).Name)
 		_, err := p.syncTree.RenameNoReplace(p.shortcutRootOnDisk(from), filepath.FromSlash(to))
 		if errors.Is(err, synctree.ErrTargetExists) {
 			continue
@@ -702,7 +702,7 @@ func (p *placement) moveFolder(ctx context.Context, i int, place syncshortcut.Pl
 
 		return p.held(ctx, i, why)
 	}
-	if err := p.renameFolder(from, target); err != nil {
+	if err := p.renameFolder(from, target, p.records[i].TemporaryName()); err != nil {
 		p.logger.Debug("could not move a shared folder's local folder after its shortcut",
 			slog.String("old_path", from), slog.String("path", target), slog.Any("error", err))
 
@@ -722,11 +722,12 @@ func (p *placement) isItself(from, to string) bool {
 	return err == nil && same
 }
 
-func (p *placement) renameFolder(from, to string) error {
+// renameFolder uses temporaryName where only the spelling changes.
+func (p *placement) renameFolder(from, to, temporaryName string) error {
 	var err error
 	if p.isItself(from, to) {
 		err = p.syncTree.RenameWithTemporarySibling(p.shortcutRootOnDisk(from), filepath.FromSlash(to),
-			syncshortcut.ShortcutRootTemporaryName, syncshortcut.ShortcutRootTemporaryNameAttempts)
+			temporaryName, syncshortcut.ShortcutRootTemporaryNameAttempts)
 	} else {
 		_, err = p.syncTree.RenameNoReplace(p.shortcutRootOnDisk(from), p.shortcutRootOnDisk(to))
 	}
@@ -831,7 +832,7 @@ func (p *placement) setShortcutAside(ctx context.Context, i int) error {
 	}
 	for attempt := range syncshortcut.ShortcutRootTemporaryNameAttempts {
 		next := p.records[i]
-		next.Online = next.Online.TemporaryPlace(attempt)
+		next.Online = p.records[i].TemporaryPlace(attempt)
 		err := p.moveShortcutTo(ctx, &p.records[i], next.Online)
 		if err == nil {
 			return p.become(ctx, i, &next)
