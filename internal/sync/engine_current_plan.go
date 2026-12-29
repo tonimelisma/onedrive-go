@@ -85,16 +85,21 @@ type currentObservation struct {
 // localLook is what a look at the sync folder found that is not in the store:
 // the shared folders whose folder it found nowhere, by record ID, the paths where it
 // met a shared folder's folder that no record has there, the partial files of downloads
-// it met, and the IDs of the synced items it cannot say anything of.
+// it met, the IDs of the synced items it cannot say anything of, and whether a folder was
+// replaced while it ran.
 type localLook struct {
 	goneFolders     map[string]bool
 	sharedFoldersAt []string
 	partials        []string
 	unsure          map[string]bool
+	replaced        bool
 }
 
 func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
-	return localLook{goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials, unsure: scan.Unsure}
+	return localLook{
+		goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials,
+		unsure: scan.Unsure, replaced: scan.Replaced,
+	}
 }
 
 // heldShortcut is the held delete of one of the deleted shortcuts.
