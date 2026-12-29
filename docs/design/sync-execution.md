@@ -870,7 +870,8 @@ rooted `synctree.RemoveEmptyDirNoFollow` helper for the final delete: it
 rechecks the directory after disposable cleanup, then uses an `rmdir` syscall
 instead of generic file removal. A concurrent child creation or same-path
 replacement therefore fails closed and leaves the new content in place for the
-next observation pass instead of deleting content from a stale plan.
+next observation pass instead of deleting content from a stale plan. A file where the
+step has a folder, or a folder where it has a file, is another entry and stays.
 
 The local delete is the only way a removed shared folder's release removes
 anything (`engine_shortcut_release.go`, sync-engine.md): it drives
