@@ -575,7 +575,7 @@ func (s *stepWork) take() []*syncexec.StepWork {
 
 // mayRun reports whether the step can run beside those that run (Work.Collide).
 // The paths of one that may are brought up to date.
-func (s *stepWork) mayRun(work *syncexec.StepWork) bool {
+func (s *stepWork) mayRun(ctx context.Context, work *syncexec.StepWork) bool {
 	if s == nil {
 		return true
 	}
@@ -584,11 +584,31 @@ func (s *stepWork) mayRun(work *syncexec.StepWork) bool {
 	}) {
 		return false
 	}
-	if err := s.address(work); err != nil {
+	if err := cmp.Or(s.address(work), s.findStanding(ctx, work)); err != nil {
 		work.Clash = err
 	}
 
 	return true
+}
+
+// findStanding completes StandsHere. The work has only the items of its part of the drive,
+// so that it knows nothing at a path does not say that nothing is there: the store does.
+func (s *stepWork) findStanding(ctx context.Context, work *syncexec.StepWork) error {
+	if work.Step.Side != syncdecide.OneDrive || work.Step.Kind != syncdecide.Delete || work.StandsHere != nil {
+		return nil
+	}
+	known, err := s.flow.deps.store.StandsAt(ctx, work.Path)
+	if err != nil {
+		return fmt.Errorf("sync: reading what stands at %s: %w", work.Path, err)
+	}
+	if known != nil && known.ItemID != work.ItemID() {
+		identity, has := known.FileIdentity()
+		work.StandsHere = &syncexec.Standing{Path: known.Path, Type: known.ItemType, Facts: syncdecide.Facts{
+			Size: known.LocalSize, ModTime: known.LocalMtime, Identity: identity, HasIdentity: has,
+		}}
+	}
+
+	return nil
 }
 
 // done tells the decision how a step ended.

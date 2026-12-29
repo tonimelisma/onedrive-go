@@ -568,6 +568,15 @@ did not see may be the item back again: it supersedes the delete
 (`TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges`,
 `TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence`).
 
+A decision has only a part of the drive: a settled item is left out of it, so that it
+knows nothing at a path does not say that nothing is there. For that one the store is
+asked as the delete is handed out (`stepWork.findStanding`, `SyncStore.StandsAt`;
+`TestRunOnce_AFolderReplacedByOneInItGoesOnceOneDriveAnswers`). It answers as the
+decision does, with a file above the path too
+(`TestRunOnce_AFolderReplacedByOneWithAFileInItGoesOnceOneDriveAnswers`). It asks the items, which
+are written with the plan and by its steps, and not the rows of the scan: a scan can have
+found the deleted item back since, and that would then seem to be known.
+
 Junk in a folder goes with it (`Executor.IsDisposable`), by its name. The folder of a
 shared folder is no junk, whatever its name: another engine syncs it (R-2.4.19;
 `TestExecuteLocalDelete_ASharedFolderNamedLikeJunkIsNotJunk`).

@@ -837,7 +837,8 @@ a later write makes untrue, none to bring up to date and none to compare with th
 store.
 
 The questions are in `store_read_synced.go`: all of it (`Synced`), what is in a folder
-(`SyncedIn`), what is at a path (`SyncedAt`), has an ID (`SyncedByID`) or had a file
+(`SyncedIn`), what is at a path (`SyncedAt`), what stands here still at a path, or as a
+file above it (`StandsAt`), what has an ID (`SyncedByID`) or had a file
 number (`SyncedWithInode`), the folders that are not synced any more
 (`UnsyncedFolders`) and how many items there are (`CountSynced`). Each is one query,
 read to its end before it returns, because the store has one connection: a second
