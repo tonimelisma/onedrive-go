@@ -166,9 +166,11 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 // before any other. Before one elsewhere its folder is matched, as another item may stand
 // there. That waits for the turn of such entries: a link to x in x shows it there too, and
 // the link's item would take the folder before x had its turn. What is in the entry then
-// has a known place.
+// has a known place. An item that has its entry is not at issue, and looks at none of the other
+// entries with its identity: that would match the folders those are in, in another order than
+// where the item is left out as settled.
 func (m *folderMatch) matchElsewhere(x *row) {
-	if m.tried[x] || x.isFile() {
+	if m.tried[x] || x.isFile() || m.of[x.Key] != nil {
 		return
 	}
 	m.tried[x] = true

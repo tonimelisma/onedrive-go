@@ -484,3 +484,16 @@ func TestModel_Seed31000000968_AnAwaitedItemComesBeforeItsBegunDelete(t *testing
 
 	playSeed(t, "swaps cut short", 31000000968)
 }
+
+// Validates: R-2.4.6, R-6.1.1
+//
+// Two links to one folder have gone from their places, and one new one is there. Which of
+// the two it is does not hang on what else has entries in it and stays as it was, which is
+// left out of the part of the drive to decide on.
+func TestModel_Seeds770010813And790009545_WhatIsLeftOutDoesNotChooseForOthers(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []int64{770010813, 790009545} {
+		playSeed(t, "nested followed links", seed)
+	}
+}
