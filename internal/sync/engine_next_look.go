@@ -20,9 +20,12 @@ type lookGaps struct {
 	// blocked: the same, and no pass of this sync moves that folder: the user put it
 	// there, or a sync beside this one empties it.
 	blocked bool
+	// replaced: a folder here was replaced while the look read the sync folder, and nothing
+	// need tell a watch of it. What is in it now is for the next look.
+	replaced bool
 }
 
-func (g lookGaps) any() bool { return len(g.missed) > 0 || g.covered || g.blocked }
+func (g lookGaps) any() bool { return len(g.missed) > 0 || g.covered || g.blocked || g.replaced }
 
 // passState is what a pass came to, and all that whatNext reads.
 type passState struct {
@@ -71,7 +74,7 @@ const (
 func (p *passState) whatNext() nextStep {
 	again := !p.running && p.pass < p.maxPasses
 	switch {
-	case again && (p.gaps.covered || p.superseded > 0):
+	case again && (p.gaps.covered || p.gaps.replaced || p.superseded > 0):
 		return nextLookNow
 	case again && len(p.gaps.missed) > 0 && p.succeeded > 0 && p.left.failures() == 0:
 		return nextLookNow
@@ -99,6 +102,7 @@ func (p *passState) logFields(runID string, next nextStep) []any {
 		slog.Int("look_missed", len(p.gaps.missed)),
 		slog.Bool("shared_folder_covered", p.gaps.covered),
 		slog.Bool("shared_folder_blocks", p.gaps.blocked),
+		slog.Bool("folder_replaced", p.gaps.replaced),
 		slog.Int("succeeded", p.succeeded),
 		slog.Int("superseded", p.superseded),
 		slog.Int("failed", p.left.failures()),

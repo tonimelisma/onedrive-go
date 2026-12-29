@@ -378,6 +378,71 @@ func TestWatch_VirtualTime_AStormOfMovesDuringTheScansLosesNothing(t *testing.T)
 	}
 }
 
+// Validates: R-2.4.12, R-2.4.17
+//
+// A folder is exchanged for another, a few times, each time after the scan met it and before it
+// opened it. Sync looks again until it has read what is there: one sync is enough, and a watch
+// needs no word of it, which a disk that is mounted or unmounted does not give either.
+func TestSteps_AFolderThatIsReplacedBeforeItIsOpenedIsLookedAtAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, watches := range []bool{false, true} {
+		for exchanges := range 6 {
+			t.Run(fmt.Sprintf("watch %v, %d exchanges", watches, exchanges+1), func(t *testing.T) {
+				t.Parallel()
+				syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+					remote := newEvidenceRemote()
+					before := &openHook{name: "a", always: true}
+					events := make(chan fsnotify.Event, 10)
+					eng, root := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+						in.hooks.interposeSyncTree = before.wrap
+						in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
+							return &syncfixture.MockFsWatcher{EventsCh: events, Errs: make(chan error)}, nil
+						}
+					})
+					away := t.TempDir()
+					for path, content := range map[string]string{"a/f": "f", "k/f": "one", "k/in/g": "one g", "new": "0"} {
+						syncfixture.WriteTestFile(t, root, path, content)
+					}
+					runScenarioPassTwice(t, eng)
+					for path, content := range map[string]string{"k/f": "the other", "k/in/g": "g of the other", "k/more/h": "h"} {
+						syncfixture.WriteTestFile(t, away, path, content)
+					}
+					look := func() { runScenarioPass(t, eng) }
+					if watches {
+						cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, WatchOptions{PollInterval: time.Hour})
+						defer func() { cancel(); require.NoError(t, <-done) }()
+						syncfixture.VirtualWait(time.Minute)
+						look = func() {
+							events <- fsnotify.Event{Name: filepath.Join(root, "new"), Op: fsnotify.Write}
+							syncfixture.VirtualWait(2 * time.Minute)
+						}
+					}
+					left := exchanges + 1
+					before.arm(func() {
+						if left == 0 {
+							return
+						}
+						left--
+						k, other, aside := filepath.Join(root, "k"), filepath.Join(away, "k"), filepath.Join(away, "aside")
+						assert.NoError(t, errors.Join(os.Rename(k, aside), os.Rename(other, k), os.Rename(aside, other)))
+					})
+
+					syncfixture.WriteTestFile(t, root, "new", "1")
+					look()
+
+					require.Zero(t, left)
+					want := map[string]string{"a": "/", "a/f": "f", "k": "/", "k/f": "one", "k/in": "/", "k/in/g": "one g", "new": "1"}
+					if exchanges%2 == 0 {
+						want["k/f"], want["k/in/g"], want["k/more"], want["k/more/h"] = "the other", "g of the other", "/", "h"
+					}
+					require.Equal(t, want, remote.tree())
+				})
+			})
+		}
+	}
+}
+
 // Validates: R-2.1.5, R-2.4.12
 //
 // A dry run announces no delete of what moved behind the back of its scan.

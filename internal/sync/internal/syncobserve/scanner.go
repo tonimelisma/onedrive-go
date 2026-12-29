@@ -58,6 +58,9 @@ type ScanResult struct {
 	// Unsure are the IDs of the synced items that went missing while the scan ran: they may
 	// have moved behind its back.
 	Unsure map[string]bool
+	// Replaced says that a folder was replaced while the scan ran, so that what is in it is
+	// not known: only another scan can say.
+	Replaced bool
 	// Folders are the folders the scan read, by their paths on disk (WatchRead).
 	Folders []string
 }
@@ -144,6 +147,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		SharedFoldersAt: scan.sharedFoldersAt,
 		Partials:        scan.partials,
 		Unsure:          scan.unsure,
+		Replaced:        len(scan.replaced) > 0,
 		Folders:         scan.folders,
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
@@ -155,7 +159,9 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 // already read is in no row, and is not gone. So when synced items are missing the tree is
 // walked once more, and only that walk counts. What it lacks too is gone, however busy the
 // folders are; what the first one met may have moved behind its back, so that and what was in
-// it is not known until the next scan. An item that slips past both walks looks deleted until then.
+// it is not known until the next scan. Nor is what is in a folder that was replaced after
+// the walk met it, as when a disk went: the folder at its path is not read as the one that
+// was met. An item that slips past both walks looks deleted until then.
 //
 // What is synced is asked folder by folder as the walk goes. So when a step of sync
 // renames a folder after the walk listed it, which only happens to a safety scan of a
@@ -166,19 +172,20 @@ func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*
 	if err != nil {
 		return nil, err
 	}
-	if len(first.missing) == 0 {
+	if len(first.missing) == 0 && len(first.replaced) == 0 {
 		return first, nil
 	}
-	o.logger.Debug("synced items are missing: reading the sync folder again", slog.Int("missing", len(first.missing)))
+	o.logger.Debug("reading the sync folder again: synced items are missing, or a folder was replaced meanwhile",
+		slog.Int("missing", len(first.missing)), slog.Int("replaced", len(first.replaced)))
 	o.scanLog.unchanged, o.scanLog.cachedHashes = 0, 0
 	second, err := o.walk(ctx, tree)
 	if err != nil {
 		return nil, err
 	}
 	second.noteUnsure(first)
-	if len(second.unsure) > 0 {
-		o.logger.Debug("synced items went missing while the sync folder was read again: the next scan says where they are",
-			slog.Int("unsure", len(second.unsure)))
+	if len(second.unsure) > 0 || len(second.replaced) > 0 {
+		o.logger.Debug("the sync folder changed while it was read again: the next scan says what is there",
+			slog.Int("unsure", len(second.unsure)), slog.Int("replaced", len(second.replaced)))
 	}
 
 	return second, nil

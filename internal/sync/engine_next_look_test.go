@@ -48,6 +48,8 @@ func TestWhatNext(t *testing.T) {
 		{"a shared folder's place taken", passState{gaps: covered}, nextLookNow},
 		{"a shared folder's place taken, and a failure", passState{gaps: covered, left: leftSteps{failed: 1}}, nextLookNow},
 		{"a shared folder's place taken, steps running", passState{gaps: covered, running: true}, nextLookLater},
+		{"a folder replaced while it was read", passState{gaps: lookGaps{replaced: true}}, nextLookNow},
+		{"a folder replaced in every pass", passState{gaps: lookGaps{replaced: true}, pass: oneShotMaxPasses}, nextLookLater},
 		{"a name taken by a folder no pass moves", passState{gaps: blocked, succeeded: 1}, nextLookLater},
 		{"superseded without progress", passState{superseded: 1, left: leftSteps{undone: 1}}, nextLookNow},
 		{"superseded beside a failure", passState{superseded: 1, left: leftSteps{undone: 1, kept: 1}}, nextLookNow},
