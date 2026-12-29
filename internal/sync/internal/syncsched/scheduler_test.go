@@ -352,3 +352,30 @@ func TestScheduler_TheTrialIsTheStepTriedTheLongestAgo(t *testing.T) {
 	s.Hold(works[2], HeldScope, throttle, time.Time{})
 	require.Equal(t, []string{"3", "5"}, trials())
 }
+
+// Validates: R-2.10.33
+//
+// A step that failed waits for a scope only while that is closed: one that is gone never
+// lets it go, and one that a trial opened lets it go at once, to fail again.
+func TestScheduler_AStepThatFailedWaitsOnlyForAClosedScope(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	service := syncdomain.SKService()
+	for name, tc := range map[string]struct {
+		scopes []syncdomain.ActiveScope
+		held   bool
+	}{
+		"closed": {scopes: []syncdomain.ActiveScope{{Key: service, NextTrialAt: now}}, held: true},
+		"opened": {scopes: []syncdomain.ActiveScope{{Key: service, NextTrialAt: now, Opened: true}}},
+		"gone":   {},
+	} {
+		s := newTestScheduler(t, now)
+		s.Install(8, tc.scopes)
+		work := upload(1, "a")
+		s.Running(work)
+
+		assert.Equal(t, tc.held, s.HoldFailed(work, service), name)
+		assert.Equal(t, tc.held, s.IsHeldForTest(work.Step.Task()), name)
+	}
+}
