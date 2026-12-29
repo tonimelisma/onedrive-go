@@ -107,6 +107,27 @@ func TestRunDriveForgetMount_TakesAnAbsolutePathAndReportsJSON(t *testing.T) {
 	assert.Empty(t, f.recorded(t))
 }
 
+// The state has every name in its composed form, which is what status shows. The disk can have
+// it decomposed, and Linux takes the two for different names, so either names the folder.
+//
+// Validates: R-6.2.18, R-2.13.2
+func TestRunDriveForgetMount_FindsAFolderWithADecomposedName(t *testing.T) {
+	const composed, decomposed = "\u00e4/\u00f6", "a\u0308/o\u0308"
+	for name, asked := range map[string]string{"as status shows it": composed, "as the disk has it": decomposed} {
+		t.Run(name, func(t *testing.T) {
+			f := newForgetMountFixture(t, composed)
+			folder := filepath.Join(f.syncDir, filepath.FromSlash(decomposed))
+			require.NoError(t, os.MkdirAll(folder, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(folder, "a.txt"), []byte("a"), 0o600))
+
+			require.NoError(t, runDriveForgetMountWithInput(t.Context(), f.cc, bytes.NewBufferString(""), asked, true))
+
+			assert.Contains(t, f.out.String(), "holds 1 file")
+			assert.Empty(t, f.recorded(t))
+		})
+	}
+}
+
 // Forgetting is refused, and changes nothing, for a folder that is not a
 // recorded mount point, one that is missing or empty (a disk that is not
 // mounted, whose content the next sync would otherwise delete on OneDrive),
