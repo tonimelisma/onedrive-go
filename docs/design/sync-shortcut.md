@@ -126,7 +126,9 @@ itself leaving it (another shared folder that is to move or be removed, an item
 of the drive that its own sync is to move or delete), and somebody waits for the
 place this one has now, this one steps aside under a temporary name. So a ring of
 any length comes apart, one through the user's own folders too, and nothing else
-gets a temporary name. A folder steps aside only for the place its shortcut has,
+gets a temporary name. A place is the same to OneDrive in whatever case its name is
+(`Place.IsSameOnOneDrive`, `TestRunOnce_ANameInAnotherCaseIsWaitedFor`).
+A folder steps aside only for the place its shortcut has,
 and a shortcut only once both sides agreed on a place, so the name it is to have
 is always known.
 
