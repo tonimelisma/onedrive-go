@@ -52,6 +52,9 @@ type Listing struct {
 	// Unread is the Began of the look at which the last of the parts that this
 	// one could not read went out of sight, zero when it read everything.
 	Unread int64
+	// Unsure are the items the look says nothing of when it lacks them, by their IDs on
+	// OneDrive.
+	Unsure map[string]bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
 	// (Now).
 	Answers map[Read]*Entry
@@ -562,6 +565,8 @@ func (r *reading) takeInAbsence(x *row) {
 		*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: begun.At}
 	case hidden:
 		held.Missed, x.frozen = r.missed(held), true
+	case r.Unsure[x.was.Sides[OneDrive].Facts.ID]:
+		x.frozen = true
 	default:
 		held.Presence, held.Missed, held.Begun = Gone, 0, nil
 	}

@@ -150,7 +150,11 @@ out.
      one unreadable folder keeps no later delete back, however long it stays so
      (`TestRecognize_APartHidesOnlyWhatWentWithIt`,
      `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
-     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). A file that
+     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). An item that went missing
+     while the scan read the tree is neither there nor gone either (`Listing.Unsure`, from
+     `ScanResult.Unsure`), whatever else is missing. That is for this look alone and has no
+     date: the next one is the first that can say since when the item is missing
+     (`TestReadLook_WhatAScanCannotSayIsNotGone`). A file that
      cannot be read is there under its name and hides nothing
      (`TestSteps_AnUnreadableFileKeepsNoDeleteBack`). A file moved into a
      folder that had been unreadable for long is deleted on OneDrive and loses
