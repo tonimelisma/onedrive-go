@@ -430,23 +430,28 @@ func TestPathOf(t *testing.T) {
 
 	folder := func(key, parent Key, presence Presence, name string) *Item {
 		x := &Item{Key: key, Type: syncdomain.ItemTypeFolder}
-		x.Sides[Here] = Held{Presence: presence, Place: Place{Parent: parent, Name: name}, Aside: ""}
+		if presence != None {
+			x.Sides[Here] = Held{Presence: presence, Place: Place{Parent: parent, Name: name}}
+		}
 		x.Sides[OneDrive] = Held{Presence: Has, Place: Place{Parent: parent, Name: name + "-there"}}
 
 		return x
 	}
 	items := map[Key]*Item{1: folder(1, Root, Has, "a"), 2: folder(2, 1, None, "b"), 3: folder(3, 4, Has, "c"), 4: folder(4, 3, Has, "d")}
 	items[1].Sides[Here].Aside = "aside"
+	items[5] = folder(5, 1, Has, "e")
+	items[5].Sides[Here].Presence = None // it was there
+	items[6] = &Item{Key: 6, Type: syncdomain.ItemTypeFolder}
 	find := func(key Key) (*Item, error) { return items[key], nil }
 	for _, c := range []struct {
 		parent Key
 		want   string
-	}{{Root, "f"}, {1, "aside/f"}, {2, "aside/b-there/f"}} {
+	}{{Root, "f"}, {1, "aside/f"}, {2, "aside/b-there/f"}, {5, "aside/e/f"}} {
 		got, err := PathOf(find, Here, Place{Parent: c.parent, Name: "f"})
 		require.NoError(t, err)
 		require.Equal(t, c.want, got)
 	}
-	for _, nowhere := range []Key{3, 9} { // in itself, and not known
+	for _, nowhere := range []Key{3, 9, 6} { // in itself, not known, and without a place
 		_, err := PathOf(find, Here, Place{Parent: nowhere, Name: "f"})
 		require.ErrorIs(t, err, ErrNoPath)
 	}

@@ -47,6 +47,26 @@ side whether it has the item, never had it (`None`) or had it and lost it
 (`Gone`), with place, version, recognizing facts, a temporary name and a step
 that was begun.
 
+A side that counts as never having had an item has no place for it, with two
+exceptions. A file has the place the side was told to have it at, when its own
+file there became another item's. A folder the side once had keeps the place it
+had there: what was in it is still named by where it was, and a delete on OneDrive
+looks at that path whether its item is back. `Item.empty` alone empties a side, and so
+decides that: after a delete, for what OneDrive lost with its change list, and for what
+was let go here (`Item.NeverHad`, `TestSources_NothingElseEmptiesASide`). The place goes
+with the folder's record, once nothing names the folder any more (`prune`). It is
+no place where the folder stands: `StandsHere`, the names that are taken and the
+recognition of what the look shows go by what the side has. So whatever has or had a
+place on this side has it in a folder with one, which the random model checks after
+every decision, and `PathOf` has a name for every folder above. When it has none it
+answers `ErrNoPath`, never a shorter path
+(`TestRunOnce_AFolderGoneOnBothSidesStillNamesWhatWasInIt`,
+`TestRunOnce_AFolderOneDriveLostStillNamesWhatWasInIt`,
+`TestRunOnce_AFolderLetGoStillNamesWhatWasInIt`, `TestPathOf`). A folder
+that is kept and that neither side has belongs where it was agreed to be, or else
+where it was (`TestDecide_AFolderNeverUploadedIsKeptWhereItWas`,
+`TestDecide_AFolderOneDriveLostIsMadeAgainWhereItWas`).
+
 A version is a number. An edit gives the side a new one and copying content
 copies the number, so a file OneDrive alters on upload is not an edit
 ([ADR 0005](../adr/0005-per-side-hash-baselines.md)). Version 0 is a file
@@ -612,6 +632,8 @@ behind.
   another place of the same folder, file or link, or is the one of such a place, that nothing
   loses its item to it, that nothing waits but for such a link, and that the sides are
   alike once the links are mended.
+  OneDrive also loses things of its own, and the tree here is let go and synced again; after
+  every decision and step the path to each item's place on each side must be known.
   `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
   `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`
   one mix. A failing seed logs the command that replays it.

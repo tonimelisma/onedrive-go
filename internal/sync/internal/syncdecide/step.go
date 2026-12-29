@@ -123,7 +123,8 @@ func (i Item) After(step *Step, result *Result) Item { //nolint:gocritic // a co
 	case Write:
 		held.Version = result.Version
 	case Delete:
-		held = Held{Facts: Facts{ID: step.Before.Facts.ID}, Wrote: result.At}
+		held = *i.empty(step.Side)
+		held.Facts.ID, held.Wrote = step.Before.Facts.ID, result.At
 		// A folder that gave way goes from the other side next, and the decision knew where.
 		if other := &i.Sides[step.Side.Other()]; other.Presence == Has {
 			held.Presence, held.Place = Gone, other.Place

@@ -106,8 +106,9 @@ type Held struct {
 	// Missed is the Began of the first look that lacked the item without
 	// proving it gone (reading.hides), zero when the last look showed it.
 	Missed int64
-	// Place is where the side has the item, had it when it is gone, or was
-	// told to have it when its file there became another item's.
+	// Place is where the side has the item, or had it when it is gone. A side that is
+	// None has a file's place when it was told to have it there, as its own file became
+	// another item's, and a folder's when it once had it there (empty).
 	Place   Place
 	Version Version
 	// Aside is the temporary name the item stands under, or empty. Place is
@@ -161,6 +162,26 @@ func (i *Item) nextVersion() Version {
 	return next + 1
 }
 
+// NeverHad makes side one that never had the item. The row stays for those that name it.
+func (i *Item) NeverHad(side Side) {
+	i.Agreed = nil
+	i.empty(side)
+}
+
+// empty takes from a side all that is known of the item there, as if it had never had it,
+// and returns what is left. A folder keeps its place: what was in it is still named by
+// where it was, until nothing names it any more and it is forgotten (prune). Nothing else
+// empties a side.
+func (i *Item) empty(side Side) *Held {
+	left := Held{}
+	if !i.isFile() {
+		left.Place = i.Sides[side].Place
+	}
+	i.Sides[side] = left
+
+	return &i.Sides[side]
+}
+
 // agree records what both sides have in common now. A delete that sync carried
 // out on the other side is answered: who has the item again has it anew.
 func (i *Item) agree() {
@@ -168,7 +189,9 @@ func (i *Item) agree() {
 	for side := range i.Sides {
 		held, other := &i.Sides[side], &i.Sides[Side(side).Other()]
 		if held.Presence == Gone && other.Presence == None && other.Begun == nil {
-			*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: held.Wrote}
+			id, wrote := held.Facts.ID, held.Wrote
+			held = i.empty(Side(side))
+			held.Facts.ID, held.Wrote = id, wrote
 		}
 	}
 	if here.Presence != Has || there.Presence != Has {
@@ -239,14 +262,14 @@ func (h *Held) On() Place {
 	return h.Place
 }
 
-// ErrNoPath says that a folder of a place is not known, or is in itself.
+// ErrNoPath says that a folder of a place is not known, has no place, or is in itself.
 var ErrNoPath = errors.New("no path leads to it")
 
 // maxFolders is deeper than any path either side can hold.
 const maxFolders = 4096
 
-// PathOf is where a side has a place, by the names its folders have there. A
-// folder the side does not have yet is named by where the other one has it.
+// PathOf is where a side has a place, by the names its folders have there, or had. A
+// folder the side never had is named by where the other one has it.
 // item finds an item, nil when it is not known.
 func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, error) {
 	path := place.Name
@@ -256,8 +279,11 @@ func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, erro
 			return "", fmt.Errorf("folder %d above %q: %w", place.Parent, path, cmp.Or(err, ErrNoPath))
 		}
 		held := &folder.Sides[side]
-		if held.Presence == None {
+		if held.Place.Name == "" {
 			held = &folder.Sides[side.Other()]
+		}
+		if held.Place.Name == "" {
+			return "", fmt.Errorf("folder %d above %q has no place: %w", folder.Key, path, ErrNoPath)
 		}
 		place = held.On()
 		path = slashpath.Join(place.Name, path)
