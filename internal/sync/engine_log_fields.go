@@ -95,19 +95,6 @@ func plannedActionReasonFields(work *syncexec.StepWork) []any {
 	return fields
 }
 
-// standingLogFields are what has the place here of an item that is deleted on OneDrive.
-func standingLogFields(work *syncexec.StepWork) []any {
-	if work.StandsHere == nil {
-		return nil
-	}
-
-	return []any{slog.Group("replaced_by",
-		slog.String("path", work.StandsHere.Path),
-		slog.String("type", work.StandsHere.Type.String()),
-		slog.Uint64("inode", work.StandsHere.Facts.Identity.Inode),
-	)}
-}
-
 // countsLogGroup is a plan's steps by kind, a kind it has none of left out.
 func countsLogGroup(counts map[ActivityKind]int) slog.Attr {
 	attrs := make([]slog.Attr, 0, len(counts))

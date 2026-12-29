@@ -39,20 +39,6 @@ const (
 	sqlSyncedAt = sqlFolder + `SELECT agreed_name, ` + sqlSyncedColumns + ` FROM synced_items
 		WHERE ` + sqlInFolder + ` AND agreed_name = ?`
 
-	// sqlStandsAt goes down in the same way through what stands here where it was synced, to
-	// the path or to a file.
-	sqlStandsAt = `WITH RECURSIVE way(name, depth) AS (SELECT value, key FROM json_each(?)),
-		stands(key, depth, path) AS (
-			SELECT 0, 0, ''
-			UNION ALL
-			SELECT i.key, w.depth + 1, CASE w.depth WHEN 0 THEN '' ELSE s.path || '/' END || w.name
-			FROM stands s CROSS JOIN way w ON w.depth = s.depth
-			CROSS JOIN items i ON i.agreed_parent = s.key AND i.agreed_name = w.name AND i.agreed = 1
-			WHERE i.l_presence = 1 AND i.l_aside = '' AND i.l_parent = i.agreed_parent AND i.l_name = i.agreed_name
-		)
-		SELECT path, ` + sqlSyncedColumns + ` FROM stands CROSS JOIN synced_items ON synced_items.key = stands.key
-		WHERE depth = (SELECT COUNT(*) FROM way) OR item_type = 'file'`
-
 	// sqlPathUp is the path of the item s, made from the item up: for a question that the
 	// items answer without a folder. It is NULL in a folder that nothing places.
 	sqlPathUp = `(
@@ -70,6 +56,30 @@ const (
 
 	sqlUnsyncedFolders = `SELECT ` + sqlPathUp + ` FROM items s
 		WHERE s.agreed = 1 AND s.item_type = 'folder' AND s.key NOT IN (SELECT key FROM synced_items) AND path IS NOT NULL`
+)
+
+// sqlStandsAt goes down in the same way through what stands here where it was synced, to
+// the path or to a file.
+func sqlStandsAt(isNamed string) string {
+	return `WITH RECURSIVE way(name, depth) AS (SELECT value, key FROM json_each(?)),
+		stands(key, depth, path) AS (
+			SELECT 0, 0, ''
+			UNION ALL
+			SELECT i.key, w.depth + 1, CASE w.depth WHEN 0 THEN '' ELSE s.path || '/' END || w.name
+			FROM stands s CROSS JOIN way w ON w.depth = s.depth
+			CROSS JOIN items i ON i.agreed_parent = s.key AND ` + isNamed + ` AND i.agreed = 1
+			WHERE i.l_presence = 1 AND i.l_aside = '' AND i.l_parent = i.agreed_parent AND i.l_name = i.agreed_name
+		)
+		SELECT path, ` + sqlSyncedColumns + ` FROM stands CROSS JOIN synced_items ON synced_items.key = stands.key
+		WHERE depth = (SELECT COUNT(*) FROM way) OR item_type = 'file'`
+}
+
+// The ways a name of the way down names an item: spelled so, found by the index, or as
+// another spelling that OneDrive takes for the same name, for which every item of the folder
+// is read.
+const (
+	sqlSpelledSo = `i.agreed_name = w.name`
+	sqlSameName  = `name_key(i.agreed_name) = name_key(w.name)`
 )
 
 // Synced returns every synced item, each after the folder it is in.
@@ -94,14 +104,24 @@ func (s *SyncStore) SyncedAt(ctx context.Context, path string) (*syncdomain.Sync
 // StandsAt returns the synced item that stands here at path, or else the file at a folder above
 // it, below which nothing can be, nil when there is none: not one that was synced there and is
 // gone, or has another name, or is in such a folder. The items are written with a plan
-// and by its steps, so this is what the plan goes by, whatever a scan found since.
+// and by its steps, so this is what the plan goes by, whatever a scan found since. On a disk
+// that takes two spellings for one name the item can be spelled in another way than the path:
+// one spelled as the path comes first, as wherever an entry is looked for by name (namekey.Find),
+// and the answer has the path as it was asked. Where nothing is spelled so, every item of the
+// folders on the way is read, so ask only for a path where something is.
 func (s *SyncStore) StandsAt(ctx context.Context, path string) (*syncdomain.SyncedEntry, error) {
 	way, err := folderNames(path)
 	if err != nil {
 		return nil, err
 	}
 
-	return firstSynced(s.readSynced(ctx, sqlStandsAt, way))
+	for _, isNamed := range []string{sqlSpelledSo, sqlSameName} {
+		if stands, err := firstSynced(s.readSynced(ctx, sqlStandsAt(isNamed), way)); err != nil || stands != nil {
+			return stands, err
+		}
+	}
+
+	return nil, nil //nolint:nilnil // nothing stands there
 }
 
 // SyncedByID returns the synced item that OneDrive calls itemID, nil when there is none.

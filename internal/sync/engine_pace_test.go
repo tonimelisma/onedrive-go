@@ -458,7 +458,7 @@ func TestLoop_DispatchWaitsForThePaceOfTheDrive(t *testing.T) {
 	rt.replaceOutbox(uploads)
 
 	dispatch := func() *syncexec.StepWork {
-		ch, next := rt.dispatchChannelForOutbox(t.Context())
+		ch, next := rt.dispatchChannelForOutbox()
 		if ch == nil {
 			return nil
 		}
@@ -505,16 +505,16 @@ func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 	rt.sched.Install(1, nil)
 	outbox := localFolderCreatesForDispatch(t, rt, 2)
 
-	next := rt.nextDispatchable(t.Context(), outbox)
+	next := rt.nextDispatchable(outbox)
 	require.Equal(t, 0, next)
 
 	busy := outbox[0]
 	outbox = rt.markDispatched(outbox, next)
-	assert.Equal(t, -1, rt.nextDispatchable(t.Context(), outbox), "no pace holds it back, but no worker is free")
+	assert.Equal(t, -1, rt.nextDispatchable(outbox), "no pace holds it back, but no worker is free")
 
 	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy))
 	require.NoError(t, err)
-	assert.Zero(t, rt.nextDispatchable(t.Context(), outbox), "the completion freed one")
+	assert.Zero(t, rt.nextDispatchable(outbox), "the completion freed one")
 }
 
 func TestMarkDispatched_KeepsTheOrderOfTheRest(t *testing.T) {

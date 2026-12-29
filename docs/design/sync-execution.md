@@ -461,7 +461,7 @@ content, where a folder that became a notebook is of another type, `graph.Item.S
 `otherFile` of the entry here. A fact that either side lacks differs from
 nothing. Two operations have a second answer that lets them go on: a move that
 is already done (`movedThere`), and a delete whose place another entry has
-taken (`StandsHere`).
+taken (`StandsAt`).
 
 For uploads, the executor validates that the local source path is still inside
 the sync root, resolves to a regular file, and still matches planned identity,
@@ -571,12 +571,19 @@ did not see may be the item back again: it supersedes the delete
 
 A decision has only a part of the drive: a settled item is left out of it, so that it
 knows nothing at a path does not say that nothing is there. For that one the store is
-asked as the delete is handed out (`stepWork.findStanding`, `SyncStore.StandsAt`;
+asked (`StepWork.StandsAt`, `stepWork.standing`, `SyncStore.StandsAt`;
 `TestRunOnce_AFolderReplacedByOneInItGoesOnceOneDriveAnswers`). It answers as the
 decision does, with a file above the path too
-(`TestRunOnce_AFolderReplacedByOneWithAFileInItGoesOnceOneDriveAnswers`). It is asked for
-each folder above the path as well, which can be a followed link (`StepWork.StandsAbove`;
-`TestRunOnce_AFolderReplacedByALinkInItGoesOnceOneDriveAnswers`). It asks the items, which
+(`TestRunOnce_AFolderReplacedByOneWithAFileInItGoesOnceOneDriveAnswers`), and with an item
+whose name is the same to OneDrive in another spelling: a disk that takes `In` and `in` for
+one name shows `In` at the path of `in`
+(`TestCaseInsensitiveShim_AFolderReplacedByOneInItKeepsItsCaseVariant`). Such an item is found
+only by reading all that is in a folder, 0.2 s for 100,000 items, and a delete of a whole
+folder would ask as often as it has files. So the question is asked only where something is
+found at the path, which most deletes do not
+(`TestExecuteRemoteDelete_WhereNothingIsNobodyAsksWhatStandsThere`), and at
+each followed link above it
+(`TestRunOnce_AFolderReplacedByALinkInItGoesOnceOneDriveAnswers`). It asks the items, which
 are written with the plan and by its steps, and not the rows of the scan: a scan can have
 found the deleted item back since, and that would then seem to be known.
 
@@ -1026,7 +1033,7 @@ what cannot be read is said once:
 
 A stale plan supersedes the step, and the next look decides. So nothing is
 deleted on OneDrive because a link broke. For a delete, each link on the way must
-also lead to the folder that the look saw there (`StepWork.StandsAbove`, by
+also lead to the folder that the look saw there (`StepWork.StandsAt`, by
 identity): a link can lead elsewhere since the look, and an unmounted disk leaves
 an empty folder in which everything is missing
 (`TestExecuteRemoteDelete_BehindAFollowedLink`, `TestRealMounts_ADiskInsideAnotherBehindALink`,

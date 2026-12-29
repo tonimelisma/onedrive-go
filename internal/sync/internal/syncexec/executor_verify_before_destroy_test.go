@@ -448,3 +448,29 @@ func TestExecuteRemoteDelete_AnEntryOfAnotherTypeNoLookSawIsSuperseded(t *testin
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
 }
+
+// Validates: R-2.8.10, R-6.1.1
+//
+// Most deletes find nothing at their path, and to know what stands there can take a look at
+// all that is in a folder: so nobody asks.
+func TestExecuteRemoteDelete_WhereNothingIsNobodyAsksWhatStandsThere(t *testing.T) {
+	t.Parallel()
+
+	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, Name: "a", ETag: "etag"}, nil
+		},
+		DeleteItemFn: func(context.Context, driveid.ID, string) error { return nil },
+	}
+	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	action := StepForTest{
+		Does: RemoteDeleteForTest, Path: "d/a", ItemID: "a",
+		Remote: &ThereForTest{ItemID: "a", ItemType: syncdomain.ItemTypeFile},
+	}
+	work := action.Work()
+	work.StandsAt = func(context.Context, string) (*Standing, error) {
+		return nil, errors.New("asked")
+	}
+
+	require.NoError(t, NewExecution(cfg).ExecuteRemoteDelete(t.Context(), work).Err)
+}

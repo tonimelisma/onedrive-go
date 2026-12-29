@@ -212,7 +212,7 @@ func TestRunOnce_AnUploadOnlyRunDeletesAnEmptyFolderThatGivesWay(t *testing.T) {
 // Validates: R-2.8.10
 //
 // On a disk that takes In and in for one name, the new entry In is what is found at m/in: it
-// stays on both sides, whether the old m/in can go or not.
+// stays on both sides, and is no sign of the old m/in, which goes.
 func TestCaseInsensitiveShim_AFolderReplacedByOneInItKeepsItsCaseVariant(t *testing.T) {
 	t.Parallel()
 
@@ -221,11 +221,12 @@ func TestCaseInsensitiveShim_AFolderReplacedByOneInItKeepsItsCaseVariant(t *test
 	}, func(in *engineInputs) { in.hooks.interposeSyncTree = synctest.CaseInsensitive })
 	r.answers = true
 	for range 2 {
-		r.sync(t)
+		assert.Zero(t, r.sync(t).Superseded)
 	}
 
-	assert.Equal(t, map[string]string{"m": "/", "m/In": "/", "keep": "keep"}, harnessLocalTree(t, r.root))
-	assert.Contains(t, r.remote.tree(), "m/In")
+	want := map[string]string{"m": "/", "m/In": "/", "keep": "keep"}
+	assert.Equal(t, want, harnessLocalTree(t, r.root))
+	assert.Equal(t, want, r.remote.tree())
 }
 
 // Validates: R-2.4.19
