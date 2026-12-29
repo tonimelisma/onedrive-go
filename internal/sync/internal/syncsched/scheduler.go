@@ -49,6 +49,8 @@ type Scheduler struct {
 	waiting        map[syncdecide.Task]syncdomain.ScopeKey
 	waitingUnder   map[syncdomain.ScopeKey]int
 	waitingChanged map[syncdecide.Task]Waiting
+	// tried is when each step last went to a worker (Tried).
+	tried map[syncdecide.Task]time.Time
 	// trials is the last trial released for each scope (StartTrial).
 	trials map[syncdomain.ScopeKey]startedTrial
 	// heldLogged counts the holds and releases of the current plan that got
@@ -93,6 +95,7 @@ func (s *Scheduler) resetPlanState() {
 	s.waiting = make(map[syncdecide.Task]syncdomain.ScopeKey)
 	s.waitingUnder = make(map[syncdomain.ScopeKey]int)
 	s.waitingChanged = make(map[syncdecide.Task]Waiting)
+	s.tried = make(map[syncdecide.Task]time.Time)
 	s.trials = make(map[syncdomain.ScopeKey]startedTrial)
 	s.heldLogged = 0
 }
@@ -106,10 +109,11 @@ func (s *Scheduler) resetPlanState() {
 // A scope that is active already goes on as the same one, with its Generation: a
 // trial of it may be running. Any other is new to this run.
 func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
-	running, trials := s.running, s.trials
+	running, trials, tried := s.running, s.trials, s.tried
 	s.resetPlanState()
 	for id, work := range running {
 		s.tracked[id], s.running[id] = struct{}{}, work
+		s.Tried(work.Step.Task(), tried[work.Step.Task()])
 		if trial, is := trials[work.Trial]; is && trial.id == id {
 			s.trials[work.Trial] = trial
 		}
@@ -182,7 +186,8 @@ func (s *Scheduler) Queued(work *syncexec.StepWork) {
 	s.queued[work.ID] = struct{}{}
 }
 
-// Running records that work went to a worker.
+// Running records that work went to a worker: every try of a step, whatever comes
+// of it.
 func (s *Scheduler) Running(work *syncexec.StepWork) {
 	delete(s.queued, work.ID)
 	if _, ok := s.running[work.ID]; ok {
@@ -190,6 +195,11 @@ func (s *Scheduler) Running(work *syncexec.StepWork) {
 	}
 	s.running[work.ID] = work
 	s.count(work)
+	task := work.Step.Task()
+	s.Tried(task, s.now())
+	if scope, waits := s.waiting[task]; waits {
+		s.waitingChanged[task] = s.waitingAs(work, scope)
+	}
 }
 
 // Finished takes work out of the queued and running sets and reports whether a

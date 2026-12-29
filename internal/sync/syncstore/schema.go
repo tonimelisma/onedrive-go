@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 54
+	currentSyncStoreGeneration = 55
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -130,7 +130,8 @@ CREATE TABLE block_scopes (
 );
 
 -- What waits for a block scope to end, for status: a run works out itself what
--- its scopes block. What failed by itself is in retry_work.
+-- its scopes block. What failed by itself is in retry_work. The scope's next trial
+-- is the work whose last try is the longest ago, 0 for never.
 CREATE TABLE waiting_work (
     item              INTEGER NOT NULL CHECK(item > 0),
     side              INTEGER NOT NULL CHECK(side IN (0, 1)),
@@ -138,6 +139,7 @@ CREATE TABLE waiting_work (
     path              TEXT    NOT NULL CHECK(path <> ''),
     old_path          TEXT    NOT NULL DEFAULT '',
     scope_key         TEXT    NOT NULL REFERENCES block_scopes(scope_key),
+    last_try_at       INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (item, side, kind)
 );
 CREATE INDEX idx_waiting_work_scope_key ON waiting_work(scope_key);

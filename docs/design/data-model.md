@@ -186,11 +186,14 @@ step for.
 
 `waiting_work` is which work waits for which block scope to end, as the run
 last worked it out: `item`, `side` and `kind`, its `path` and `old_path` for
-`status`, and `scope_key`. It decides nothing: a run asks the open scopes
-whether work is blocked. It says what `status` shows a scope to hold up, and it
-keeps a scope whose time has passed until the next run's plan takes that work up
-again. Work that only waits has no `retry_work` row, since it did not fail, and
-work that failed before keeps its row while it waits.
+`status`, `scope_key`, and `last_try_at`, when it last went to a worker (0 for
+never). `last_try_at` of `retry_work` is another time: when a failure was
+recorded, which its `wait` counts from. `waiting_work` does not decide whether
+work is blocked: a run asks the open scopes. The last try orders the trials of
+a scope ([retry.md](retry.md)). It says what `status` shows a scope to hold up,
+and it keeps a scope whose time has passed until the next run's plan takes that
+work up again. Work that only waits has no `retry_work` row, since it did not
+fail, and work that failed before keeps its row while it waits.
 
 ## `block_scopes`
 

@@ -258,7 +258,7 @@ engine.
   `ReconcilePolicy()`
 - no date is trusted that the clock has not reached: a last try in the future was
   recorded while the clock was ahead, and counts as one of now
-  (`SyncStore.TakeFutureTriesAsNow`, for retries and block scopes alike, before
+  (`SyncStore.TakeFutureTriesAsNow`, for retries, waiting work and block scopes alike, before
   each plan loads them), so the work waits its usual wait and not until that date
   (`TestRunOnce_AFailureWhileTheClockWasAheadWaitsNoLonger`)
 - current-plan preparation prunes stale retry rows against the latest
@@ -281,9 +281,18 @@ attempt and no retry time for it. Recovery happens through trial actions:
 - only dependency-ready exact actions enter held blocked runtime state, so a
   due trial always chooses from actions that are runnable if the scope is
   released
-- the engine-owned held trial release picks one deterministic held blocked
-  candidate for each due scope and dispatches it as a trial without rebuilding
-  plan structure
+- the engine-owned held trial release picks one held blocked candidate for each
+  due scope and dispatches it as a trial without rebuilding plan structure: the
+  one tried the longest ago, one never tried first, in held order among equal ones
+  (`Scheduler.DueTrials`). It does not ask how a try went: `Scheduler.Running`,
+  where every step goes to a worker, records the time, and `last_try_at` of
+  `waiting_work` or of `retry_work` keeps it for the next run. So an action whose
+  tries say nothing about the scope, since it is refused itself or closes another
+  scope each time, is not its trial again before the others. The time only orders:
+  it is no wait (`TestScheduler_TheTrialIsTheStepTriedTheLongestAgo`,
+  `TestRunOnce_ATrialThatSaysNothingIsNotTheNextOneAgain`,
+  `TestRunOnce_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain`,
+  `TestRunWatch_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain`)
 - while a scope's trial is queued or running, its next one is due an interval
   after that one started (`Scheduler.TrialDueAt`): one action asks whether the
   target is back, and a trial that takes longer does not hold the scope up

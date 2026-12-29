@@ -13,7 +13,7 @@ import (
 
 // SaveScopes makes blocks the saved block scopes and records what waits for
 // them, in one transaction, so that no crash leaves one without the other.
-// changes is the work whose scope is another one than the store has, with no
+// changes is the work whose scope or last try is another one than the store has, with no
 // scope for work that waits for none any more. The database refuses work under
 // a scope that is not among blocks. A scope that is as it was saved keeps its row:
 // writing it anew would date its wait by a clock set back since.
@@ -85,8 +85,9 @@ func saveWaitingWorkTx(ctx context.Context, runner sqlTxRunner, work *WaitingWor
 		return nil
 	}
 	if _, err := runner.ExecContext(ctx,
-		`INSERT INTO waiting_work (item, side, kind, path, old_path, scope_key) VALUES (?, ?, ?, ?, ?, ?)`,
-		append(retryWorkKeyArgs(work.Task), work.Path, work.OldPath, work.ScopeKey.String())...); err != nil {
+		`INSERT INTO waiting_work (item, side, kind, path, old_path, scope_key, last_try_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		append(retryWorkKeyArgs(work.Task),
+			work.Path, work.OldPath, work.ScopeKey.String(), syncdomain.StoredTimeNano(work.LastTry))...); err != nil {
 		return fmt.Errorf("syncstore: saving waiting_work for %s under %s: %w", work.Path, work.ScopeKey.String(), err)
 	}
 
@@ -99,7 +100,7 @@ func (s *SyncStore) ListWaitingWork(ctx context.Context) ([]WaitingWork, error) 
 }
 
 func queryWaitingWork(ctx context.Context, runner sqlTxRunner) (waiting []WaitingWork, err error) {
-	rows, err := runner.QueryContext(ctx, `SELECT item, side, kind, path, old_path, scope_key
+	rows, err := runner.QueryContext(ctx, `SELECT item, side, kind, path, old_path, scope_key, last_try_at
 		FROM waiting_work ORDER BY scope_key, path, old_path, side, kind`)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: querying waiting_work: %w", err)
@@ -108,10 +109,11 @@ func queryWaitingWork(ctx context.Context, runner sqlTxRunner) (waiting []Waitin
 	for rows.Next() {
 		var work WaitingWork
 		var scope string
-		if err := rows.Scan(&work.Item, &work.Side, &work.Kind, &work.Path, &work.OldPath, &scope); err != nil {
+		var last int64
+		if err := rows.Scan(&work.Item, &work.Side, &work.Kind, &work.Path, &work.OldPath, &scope, &last); err != nil {
 			return nil, fmt.Errorf("syncstore: scanning waiting_work: %w", err)
 		}
-		work.ScopeKey = syncdomain.ParseScopeKey(scope)
+		work.ScopeKey, work.LastTry = syncdomain.ParseScopeKey(scope), storedTry(last)
 		waiting = append(waiting, work)
 	}
 	if err := rows.Err(); err != nil {

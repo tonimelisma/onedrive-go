@@ -212,8 +212,10 @@ func (s *Scheduler) DueRetries(now time.Time) []syncdecide.Task {
 }
 
 // DueTrials is, for each active scope whose trial is due at now (soonest
-// first, then by key), the first action held under it: the one its trial
-// runs.
+// first, then by key), the action its trial runs: of those held under it the one
+// tried the longest ago, the first held among equal ones and those never tried. So
+// an action whose tries say nothing about the scope is not its trial again before
+// the others.
 func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 	activeScopes := s.Scopes()
 	sort.Slice(activeScopes, func(i, j int) bool {
@@ -229,15 +231,23 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 		if s.TrialDueAt(scope).After(now) {
 			continue
 		}
+		var next *Held
 		for _, key := range s.heldByScope[scope.Key] {
-			if held := s.held[key]; held != nil && held.Reason == HeldScope {
-				keys = append(keys, key)
-				break
+			if held := s.held[key]; next == nil || s.triedBefore(held, next) {
+				next = held
 			}
+		}
+		if next != nil {
+			keys = append(keys, next.Work.Step.Task())
 		}
 	}
 
 	return keys
+}
+
+// triedBefore reports whether one was last tried before other.
+func (s *Scheduler) triedBefore(one, other *Held) bool {
+	return s.tried[one.Work.Step.Task()].Before(s.tried[other.Work.Step.Task()])
 }
 
 // ReleaseOpened takes out of the held work, in held order, the steps held under

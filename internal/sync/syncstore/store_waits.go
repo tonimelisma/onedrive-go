@@ -21,12 +21,23 @@ func storedWait(next int64, now time.Time) (last, wait int64) {
 	return last, next - last
 }
 
-// TakeFutureTriesAsNow makes the last try of every retry and block scope that
-// now has not reached yet one of now. It was recorded while the clock was
-// ahead, and would keep its work waiting until that date comes.
+// storedTry is the time a stored last try stands for, zero for never.
+func storedTry(last int64) time.Time {
+	if !syncdomain.StoredTimeIsSet(last) {
+		return time.Time{}
+	}
+
+	return time.Unix(0, last).UTC()
+}
+
+// TakeFutureTriesAsNow makes the last try of every retry, all waiting work and
+// every block scope that now has not reached yet one of now. It was recorded while the clock was
+// ahead, and would keep its work waiting until that date comes, or behind all other
+// work that waits for the same scope.
 func (s *SyncStore) TakeFutureTriesAsNow(ctx context.Context, now time.Time) error {
 	for table, take := range map[string]string{
 		"retry_work":   `UPDATE retry_work SET last_try_at = ?1 WHERE last_try_at > ?1`,
+		"waiting_work": `UPDATE waiting_work SET last_try_at = ?1 WHERE last_try_at > ?1`,
 		"block_scopes": `UPDATE block_scopes SET last_try_at = ?1 WHERE last_try_at > ?1`,
 	} {
 		result, err := s.db.ExecContext(ctx, take, syncdomain.StoredTimeNano(now))
