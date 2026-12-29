@@ -15,6 +15,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -133,7 +134,7 @@ func runDriveForgetMountWithInput(ctx context.Context, cc *CLIContext, stdin io.
 }
 
 // mountPointRelPath is the folder folderArg names, as the store records it:
-// slash-separated and relative to the sync folder. An absolute path must lie
+// slash-separated, relative to the sync folder and with composed names (R-2.13.1). An absolute path must lie
 // inside the sync folder.
 func mountPointRelPath(syncDir, folderArg string) (string, error) {
 	rel := folderArg
@@ -149,7 +150,7 @@ func mountPointRelPath(syncDir, folderArg string) (string, error) {
 		return "", fmt.Errorf("%s does not name a folder inside the sync folder", folderArg)
 	}
 
-	return rel, nil
+	return namekey.StoredPath(rel), nil
 }
 
 // notRecordedMountPointError refuses a folder that is not a recorded mount
@@ -169,7 +170,8 @@ func notRecordedMountPointError(drive, rel string, recorded []string) error {
 // mounted, whose content the next sync would otherwise delete on OneDrive,
 // and a folder on another device is still a mount point.
 func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error) {
-	folder, err := tree.IdentityNoFollow(filepath.FromSlash(rel))
+	onDisk := tree.Spelling(filepath.FromSlash(rel)) // its names there can be decomposed (R-2.13.2)
+	folder, err := tree.IdentityNoFollow(onDisk)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return 0, fmt.Errorf("%s is missing from the sync folder: the disk is not mounted; mount it again "+
@@ -177,8 +179,7 @@ func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error)
 	case err != nil:
 		return 0, fmt.Errorf("look at %s: %w", rel, err)
 	}
-	parentRel := path.Dir(rel)
-	parent, err := tree.IdentityNoFollow(filepath.FromSlash(parentRel))
+	parent, err := tree.IdentityNoFollow(filepath.Dir(onDisk))
 	if err != nil {
 		return 0, fmt.Errorf("look at the folder that holds %s: %w", rel, err)
 	}
@@ -187,7 +188,7 @@ func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error)
 			"nothing was changed", rel)
 	}
 
-	present, err := syncdomain.CountSyncFolderFiles(filepath.Join(syncDir, filepath.FromSlash(rel)))
+	present, err := syncdomain.CountSyncFolderFiles(filepath.Join(syncDir, onDisk))
 	if err != nil {
 		return 0, fmt.Errorf("look at %s: %w", rel, err)
 	}
