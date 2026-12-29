@@ -554,7 +554,7 @@ func (r *reading) takeInAbsence(x *row) {
 	hidden, in := r.hides(held)
 	switch {
 	case r.letsGo():
-		x.Agreed, *held = nil, Held{}
+		x.NeverHad(r.side)
 	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, in.leftAlone[r.side], in.elsewhere
 	case held.Presence == None:
@@ -562,7 +562,9 @@ func (r *reading) takeInAbsence(x *row) {
 			held.Begun = nil
 		}
 	case begun != nil && begun.Kind == Delete:
-		*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: begun.At}
+		id := held.Facts.ID
+		held = x.empty(r.side)
+		held.Facts.ID, held.Wrote = id, begun.At
 	case hidden:
 		held.Missed, x.frozen = r.missed(held), true
 	case r.Unsure[x.was.Sides[OneDrive].Facts.ID]:
@@ -674,7 +676,8 @@ func (s *Seen) partFromAnew(there []*node) {
 		own := s.add(&Item{Type: x.Type})
 		own.Sides[OneDrive] = x.Sides[OneDrive]
 		had := &x.was.Sides[OneDrive]
-		x.Sides[OneDrive] = Held{Presence: Gone, Place: had.Place, Facts: Facts{ID: had.Facts.ID}}
+		gone := x.empty(OneDrive)
+		gone.Presence, gone.Place, gone.Facts.ID = Gone, had.Place, had.Facts.ID
 		for _, inside := range s.rows {
 			if held := &inside.Sides[OneDrive]; held.Presence == Has && held.Place.Parent == x.Key {
 				held.Place.Parent = own.Key

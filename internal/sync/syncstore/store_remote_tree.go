@@ -443,7 +443,7 @@ func forgetOnOneDriveTx(ctx context.Context, tx sqlTxRunner, itemID string) erro
 		if err != nil {
 			return err
 		}
-		item.Agreed, item.Sides[syncdecide.OneDrive] = nil, syncdecide.Held{}
+		item.NeverHad(syncdecide.OneDrive)
 		if err := saveItemTx(ctx, tx, &item); err != nil {
 			return err
 		}

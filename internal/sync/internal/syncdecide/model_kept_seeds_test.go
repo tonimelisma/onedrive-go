@@ -409,3 +409,22 @@ func TestModel_Seed32009234_ABrokenLinksItemGoesToALinkToAnEqualFileWithTheOldNu
 
 	playSeed(t, "followed links, no birth times", 32009234)
 }
+
+// Validates: R-2.17.1, R-2.15.3
+//
+// OneDrive loses a folder that this side never had, and one that was in it is to be made
+// there again: it is still named by where it was, and so is what it was in.
+func TestModel_Seed4207_AFolderOneDriveLostKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "lost and let go", 4207)
+}
+
+// Validates: R-2.17.1
+//
+// The tree here is let go while something still has its last place in a folder of it.
+func TestModel_Seed134_AFolderLetGoKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "lost and let go", 134)
+}

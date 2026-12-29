@@ -433,6 +433,7 @@ func TestCheck_RefusesABrokenDecision(t *testing.T) {
 	}{
 		{"whole", "", []*row{folder(1, Root, "d"), file(2, 1, "a"), file(3, 1, "b")}},
 		{"one name twice", "same name", []*row{folder(1, Root, "d"), file(2, 1, "a"), file(3, 1, "A")}},
+		{"nowhere", "belongs nowhere", []*row{folder(1, Root, "")}},
 		{"in itself", "inside itself", []*row{folder(1, 2, "d"), folder(2, 1, "e")}},
 		{"in nothing", "a folder nobody knows", []*row{file(2, 1, "a")}},
 		{"in a file", "belongs in a file", []*row{file(1, Root, "a"), file(2, 1, "b")}},

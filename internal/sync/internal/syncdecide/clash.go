@@ -143,7 +143,8 @@ func (d *decider) join(there, here *row) []*row {
 	there.frozen = there.frozen || here.frozen
 	d.note(there.Key, "one item: made on both sides")
 	here.lives = false
-	here.Sides = [sides]Held{}
+	here.empty(Here)
+	here.empty(OneDrive)
 	var inside []*row
 	for _, x := range d.naming(here.Key) {
 		asMerged := x.want.Place == x.mergedPlace()
@@ -182,12 +183,14 @@ func (d *decider) givesWay(x, to *row) bool {
 	if x.isFile() || to.isFile() || x.frozen || to.frozen || d.inUse(x.Key, belongsIn) {
 		return false
 	}
-	has, lacks := &x.Sides[Here], &x.Sides[OneDrive]
-	if has.Presence != Has {
-		has, lacks = lacks, has
+	lacks := OneDrive
+	if x.Sides[Here].Presence != Has {
+		lacks = Here
 	}
-	if lacks.Presence == None {
-		*lacks = Held{Presence: Gone, Place: has.Place}
+	if x.Sides[lacks].Presence == None {
+		// Emptied first: a side that is gone keeps no make that was begun there.
+		gone := x.empty(lacks)
+		gone.Presence, gone.Place = Gone, x.Sides[lacks.Other()].Place
 	}
 	x.lives = false
 	d.note(x.Key, "gave way: a folder with nothing in it")

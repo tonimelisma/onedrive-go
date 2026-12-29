@@ -433,9 +433,9 @@ func (u *modelUser) swapThese(s *fakeSide, a, b *thing) {
 	u.breakLinks(s, b)
 }
 
-// loseStore notes what a new store cannot know: which items the sides differed
-// on, and what was removed on one side and not yet on the other.
-func (u *modelUser) loseStore() {
+// unmatch notes what sync cannot know once it has forgotten what the sides had in common:
+// which items they differed on, and what was removed on one side and not yet on the other.
+func (u *modelUser) unmatch() {
 	for side, s := range u.w.sides {
 		other := u.w.sides[Side(side).Other()]
 		for id, t := range s.things {
@@ -458,7 +458,7 @@ const (
 	unseenMove = "the other side had moved it, which the delete had not seen (ADR 0002)"
 	unseenWork = "sync had moved it on one side alone when it was removed on the other"
 	cutStep    = "sync died before it recorded what it did to the file"
-	lostStore  = "the store was lost before the change was carried over"
+	lostStore  = "what the sides had in common was forgotten before the change was carried over"
 	oldListing = "sync saw it beside the file here when OneDrive had lost it already"
 	noProof    = "it was moved on a disk that tells no file identities"
 )
