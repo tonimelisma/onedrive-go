@@ -707,14 +707,15 @@ func sqliteLiveSidecarSuffixes() []string {
 // refuseLiveDatabaseTarget returns ErrDatabaseInUse when path has a
 // non-empty SQLite sidecar beside it. It runs before the download and again
 // just before the rename (ReadyToPublish). Only a sidecar that
-// does not exist is "no sidecar": a sidecar that cannot be checked (EACCES,
-// EIO, a name too long) refuses the replacement too, because the download
-// cannot prove the database is closed.
+// does not exist is "no sidecar", and one whose name is longer than the disk can
+// hold cannot exist: SQLite could not make it either. A sidecar that cannot be
+// checked (EACCES, EIO) refuses the replacement too, because the download cannot
+// prove the database is closed.
 func (e *Executor) refuseLiveDatabaseTarget(path string) error {
 	for _, suffix := range sqliteLiveSidecarSuffixes() {
 		info, err := e.syncTree.Lstat(path + suffix)
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+			if localpath.HasNoEntry(err) {
 				continue
 			}
 

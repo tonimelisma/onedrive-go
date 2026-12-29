@@ -52,7 +52,7 @@ func belowTheSyncTreeImports() []string {
 // survives a power cut, not what the folder holds.
 func localpathReadingFunctions() []string {
 	return []string{
-		"CheckDir", "EvalSymlinks", "IsDirSyncUnsupported", "IsLinkUnsupported", "IsMissingName",
+		"CheckDir", "EvalSymlinks", "HasNoEntry", "IsDirSyncUnsupported", "IsLinkUnsupported", "IsMissingName",
 		"JoinOnOneLine", "Lstat", "Open", "OpenDir", "OpenRegular", "ReadDir", "ReadFile",
 		"FailedPath", "Stat", "SyncDir", "WithoutPath",
 	}

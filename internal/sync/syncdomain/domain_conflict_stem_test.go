@@ -65,4 +65,9 @@ func TestConflictName(t *testing.T) {
 	got := ConflictName("a", "."+strings.Repeat("e", 240), made, 3)
 	assert.LessOrEqual(t, len(got), MaxLocalNameBytes, "a long extension")
 	assert.Contains(t, got, ".conflict-20260115-123045-3")
+	// OneDrive refuses a name that ends in a space or a period, wherever the cut falls.
+	for _, ext := range []string{"." + strings.Repeat("e ", 126) + "e", "." + strings.Repeat(" e", 126)} {
+		got = ConflictName("a", ext, made, 1)
+		assert.True(t, strings.HasSuffix(got, "e"), "%q", got)
+	}
 }

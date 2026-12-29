@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -45,5 +47,21 @@ func TestIsMissingName_OnlyTheErrnoOfAMissingNameCounts(t *testing.T) {
 
 			assert.Equal(t, tc.want, IsMissingName(tc.err))
 		})
+	}
+}
+
+// Validates: R-5.2.5, R-2.4.15
+//
+// Nothing has a name that is missing, and nothing can have one the disk cannot hold. A name
+// that could not be asked for may be taken.
+func TestHasNoEntry_AMissingNameAndOneTheDiskCannotHold(t *testing.T) {
+	t.Parallel()
+
+	_, tooLong := os.Lstat(filepath.Join(t.TempDir(), strings.Repeat("a", 256)))
+	for _, err := range []error{tooLong, syscall.ENOENT, syscall.ENOTDIR, fmt.Errorf("stating a: %w", os.ErrNotExist)} {
+		assert.True(t, HasNoEntry(err), "%v", err)
+	}
+	for _, err := range []error{nil, syscall.EACCES, syscall.EIO, syscall.ELOOP, errors.New("path escapes from parent")} {
+		assert.False(t, HasNoEntry(err), "%v", err)
 	}
 }

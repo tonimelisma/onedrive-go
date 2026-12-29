@@ -639,7 +639,7 @@ func normalizationTwin(root Handle, clean string) (string, bool, error) {
 		if err == nil {
 			return candidate, true, nil
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if !localpath.HasNoEntry(err) {
 			return "", false, fmt.Errorf("checking %s for the name %s: %w", candidate, clean, err)
 		}
 	}

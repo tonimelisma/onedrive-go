@@ -48,10 +48,11 @@ func (r *Root) Spelling(rel string) string {
 		_ = root.Close() //nolint:errcheck // see above
 	}()
 
-	// Only an lstat answer that the name, as spelled, is not there starts the
-	// walk (localpath.IsMissingName). Any other answer (present, or an error
+	// Only an lstat answer that nothing has the name as spelled starts the walk
+	// (localpath.HasNoEntry; a stored form may be too long for the disk where
+	// the spelling on it is not). Any other answer (present, or an error
 	// such as EACCES) leaves the spelling alone.
-	if _, statErr := root.Lstat(clean); !localpath.IsMissingName(statErr) {
+	if _, statErr := root.Lstat(clean); !localpath.HasNoEntry(statErr) {
 		return clean
 	}
 
@@ -68,7 +69,7 @@ func spellingWalk(root Handle, clean string) string {
 			resolved = candidate
 			continue
 		}
-		if !localpath.IsMissingName(statErr) {
+		if !localpath.HasNoEntry(statErr) {
 			return filepath.Join(append([]string{resolved}, components[i:]...)...)
 		}
 

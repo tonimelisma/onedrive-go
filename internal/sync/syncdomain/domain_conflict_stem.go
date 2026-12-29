@@ -27,14 +27,15 @@ const ConflictMark = ".conflict-"
 // "file.conflict-20260101-120000-2.txt" for ordinal 2 of file and .txt. The
 // whole name stays within MaxLocalNameBytes: the stem is trimmed to the room
 // the mark, the ordinal and the extension leave, and so is an extension too
-// long to leave any.
+// long to leave any. A cut extension ends in no space and no period, which
+// OneDrive refuses at the end of a name.
 func ConflictName(stem, ext string, now time.Time, ordinal int) string {
 	mark := ConflictMark + now.Format(conflictStampLayout)
 	if ordinal > 1 {
 		mark += "-" + strconv.Itoa(ordinal)
 	}
 	if room := MaxLocalNameBytes - len(mark) - minConflictStemBytes; len(ext) > room {
-		ext = TruncateUTF8(ext, room)
+		ext = strings.TrimRight(TruncateUTF8(ext, room), " .")
 	}
 
 	return TruncateUTF8(stem, MaxLocalNameBytes-len(mark)-len(ext)) + mark + ext

@@ -290,6 +290,13 @@ func TestAsideNameFor_FitsTheNameLimit(t *testing.T) {
 	assert.LessOrEqual(t, len(name), maxAsideNameBytes)
 	assert.True(t, strings.HasPrefix(name, asideNamePrefix))
 	assert.True(t, strings.HasSuffix(name, "é"), "trimmed on a rune boundary")
+
+	// OneDrive refuses a name that ends in a space or a period, wherever the cut falls.
+	for _, long := range []string{strings.Repeat("a ", 128), strings.Repeat(" a", 128), strings.Repeat("a.", 128), strings.Repeat(".a", 128)} {
+		name = asideNameFor(long, time.Unix(1, 0))
+		assert.True(t, strings.HasSuffix(name, "a"), "%q", name)
+		assert.True(t, isAsideNameFor(name, long), "still known as an aside of the name")
+	}
 }
 
 // Validates: R-1.8.4

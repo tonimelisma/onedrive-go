@@ -136,21 +136,29 @@ func isAsideNameFor(name, target string) bool {
 		return false
 	}
 
-	// asideNameFor trims long names on a rune boundary to fit 255 bytes, so
-	// a trimmed one ends within a rune's width of the limit.
-	trimmed := len(name) > maxAsideNameBytes-utf8.UTFMax && strings.HasPrefix(target, original)
-	return original == target || trimmed
+	return original == asideRest(target, stamp)
 }
 
 // asideNameFor builds a sibling name unique to this run that fits the name
-// limit, trimming the original name on a rune boundary when needed.
+// limit.
 func asideNameFor(name string, now time.Time) string {
-	prefix := asideNamePrefix + strconv.FormatInt(now.UnixNano(), 10) + "-"
-	budget := maxAsideNameBytes - len(prefix)
+	stamp := strconv.FormatInt(now.UnixNano(), 10)
+
+	return asideNamePrefix + stamp + "-" + asideRest(name, stamp)
+}
+
+// asideRest is what an aside name with stamp holds of name: all of it, or, where that
+// passes the name limit, its start, cut on a rune boundary and before any space or
+// period, which OneDrive refuses at the end of a name.
+func asideRest(name, stamp string) string {
+	budget := maxAsideNameBytes - len(asideNamePrefix+stamp+"-")
+	if len(name) <= budget {
+		return name
+	}
 	for len(name) > budget {
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}
 
-	return prefix + name
+	return strings.TrimRight(name, " .")
 }
