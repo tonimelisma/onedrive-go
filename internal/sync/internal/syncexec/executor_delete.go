@@ -8,7 +8,6 @@ import (
 	"os"
 	slashpath "path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -308,7 +307,7 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 
 	// Last, since every request above takes time in which the item can come back
 	// here. OneDrive's side is held to the eTag read above.
-	if err = e.validateRemoteDeleteLocalAbsence(work); err != nil {
+	if err = e.validateRemoteDeleteLocalAbsence(ctx, work); err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
@@ -430,31 +429,45 @@ func NamedWithMore(count int, named []string) string {
 // folder must still be the one the state belongs to, and a link on the way still
 // lead where it did: it can lead elsewhere since, or its disk be unmounted, which
 // leaves an empty folder.
-func (e *Executor) validateRemoteDeleteLocalAbsence(work *StepWork) error {
+//
+// What is known to stand there is asked only when something does.
+func (e *Executor) validateRemoteDeleteLocalAbsence(ctx context.Context, work *StepWork) error {
 	if err := e.syncRootIdentity.Validate(e.syncTree); err != nil {
 		return err
 	}
 	leadsAsBefore := func(link *observedEntry) error {
 		at := link.stored()
-		if slices.ContainsFunc(work.StandsAbove, func(known Standing) bool { return known.Path == at && known.isStill(link.info) }) {
+		known, err := work.StandsAt(ctx, at)
+		if err != nil {
+			return err
+		}
+		if known != nil && known.isStill(link.info) {
 			return nil
 		}
 
 		return stalePreconditionError("remote delete source %s: the symbolic link %s leads elsewhere now", work.Path, at)
 	}
-	if known := work.StandsHere; known != nil {
+	_, there := e.findAsObserved(work.Path, leadsAsBefore)
+	if errors.Is(there, os.ErrNotExist) {
+		return nil
+	}
+	known, err := work.StandsAt(ctx, work.Path)
+	if err != nil {
+		return err
+	}
+	if known != nil {
 		found, err := e.findAsObserved(known.Path, leadsAsBefore)
 		isNoFile := work.Step.Type == syncdomain.ItemTypeFile && known.Type == syncdomain.ItemTypeFolder
 		if err == nil && (known.isStill(found.info) || isNoFile && found.info.IsDir()) {
+			e.logger.Debug("another entry has the place here of an item that is deleted on OneDrive",
+				slog.String("path", work.Path), slog.String("at", known.Path),
+				slog.String("type", known.Type.String()), slog.Uint64("inode", known.Facts.Identity.Inode))
+
 			return nil
 		}
 	}
-	_, err := e.findAsObserved(work.Path, leadsAsBefore)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return nil
-	case err != nil:
-		return err
+	if there != nil {
+		return there
 	}
 
 	return stalePreconditionError("remote delete source %s exists locally again", work.Path)

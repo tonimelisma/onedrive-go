@@ -219,6 +219,7 @@ func TestStandsAt_IsTheItemThatIsThere(t *testing.T) {
 		"a renamed one":         {old: `UPDATE items SET l_name = 'b'`},
 		"one in another folder": {old: `UPDATE items SET l_parent = 9`},
 		"one set aside":         {old: `UPDATE items SET l_aside = '.swap-1-a'`},
+		"beside one spelled A":  {old: `UPDATE items SET agreed_name = 'A', l_name = 'A'`, want: "new"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -260,6 +261,7 @@ func TestStandsAt_GoesDownThroughWhatStands(t *testing.T) {
 		"a folder above":         {want: "f", wantPath: "a/b/c"},
 		"a file above":           {top: `UPDATE items SET item_type = 'file' WHERE key = 2`, want: "b", wantPath: "a/b"},
 		"a file at the top":      {top: `UPDATE items SET item_type = 'file' WHERE key = 1`, want: "a", wantPath: "a"},
+		"spelled A and C here":   {top: `UPDATE items SET agreed_name = upper(agreed_name), l_name = upper(l_name) WHERE key <> 2`, want: "f", wantPath: "a/b/c"},
 		"a deleted folder above": {top: `UPDATE items SET l_presence = 2 WHERE key = 1`},
 		"a renamed folder above": {top: `UPDATE items SET l_name = 'z' WHERE key = 2`},
 	} {
@@ -304,10 +306,11 @@ func TestSynced_AFolderAndANumberAreFoundByIndex(t *testing.T) {
 	assert.NotContains(t, in, "SCAN items")
 	at := queryPlan(t, s, sqlSyncedAt, `["docs"]`, "a.txt")
 	assert.Contains(t, at, "USING INDEX idx_items_agreed_place (agreed_parent=? AND agreed_name=?)")
-	standing := queryPlan(t, s, sqlStandsAt, `["docs","a.txt"]`)
+	standing := queryPlan(t, s, sqlStandsAt(sqlSpelledSo), `["docs","a.txt"]`)
 	assert.Contains(t, standing, "USING INDEX idx_items_agreed_place (agreed_parent=? AND agreed_name=?)")
 	assert.Contains(t, standing, "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)")
 	assert.NotContains(t, standing, "SCAN i")
+	assert.Contains(t, queryPlan(t, s, sqlStandsAt(sqlSameName), `["docs","a.txt"]`), "USING INDEX idx_items_agreed_place (agreed_parent=?)")
 	assert.Contains(t, queryPlan(t, s, sqlSyncedWithInode, 7), "USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlOwnIdentities, "folder", 7), "USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlSyncedByID, "id"), "USING INDEX idx_items_r_id (r_id=?)")

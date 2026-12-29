@@ -53,13 +53,13 @@ func (flow *engineFlow) countAnswer(work *syncexec.StepWork) {
 // for: the completion that frees a worker asks again. Looking would read the
 // whole outbox and find nothing, because all of a one-drive plan has one
 // target and that target is full, and a first sync's outbox holds every file.
-func (flow *engineFlow) nextDispatchable(ctx context.Context, outbox []*syncexec.StepWork) int {
+func (flow *engineFlow) nextDispatchable(outbox []*syncexec.StepWork) int {
 	flow.countAnswers()
 	if flow.sched.WorkersBusy() {
 		return -1
 	}
 	for i, work := range outbox {
-		if flow.sched.HasRoom(work) && flow.steps.mayRun(ctx, work) {
+		if flow.sched.HasRoom(work) && flow.steps.mayRun(work) {
 			return i
 		}
 	}
@@ -74,7 +74,7 @@ func (flow *engineFlow) nextDispatchable(ctx context.Context, outbox []*syncexec
 func (flow *engineFlow) markDispatched(outbox []*syncexec.StepWork, i int) []*syncexec.StepWork {
 	work := outbox[i]
 	flow.sched.Running(work)
-	flow.deps.logger.Debug("action dispatched", append(append(flow.actionLogFields(work), standingLogFields(work)...),
+	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(work),
 		slog.String("target", work.ThrottleTarget()),
 		slog.Int("running", flow.sched.RunningCount()),
 		slog.Int("queued", len(outbox)-1),
