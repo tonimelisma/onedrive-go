@@ -335,6 +335,51 @@ func TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes(t *testing.
 	requireMissingMountPointDeletesHeldThenConfirmed(t, remote, eng, "nas", 3)
 }
 
+// The disk's mount point is removed with the folder it was in, so its deletes are held, and a
+// file is moved into the disk's folder on OneDrive. The rest of the drive goes on syncing, the
+// file is where it was here, and once the deletes are confirmed the folders come back with it.
+//
+// Validates: R-6.2.15, R-2.17.3
+func TestRunOnce_AFileMovedOnlineIntoADiskWhoseFoldersAreGoneStopsNoSync(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	for path, content := range map[string]string{"keep.txt": "keep", "other.txt": "other", "moved.txt": "moved"} {
+		remote.putFileAt(t, path, content)
+	}
+	for _, folder := range []string{"photos", "photos/disk", "photos/disk/album", "elsewhere"} {
+		remote.mkdirAt(t, folder)
+	}
+	remote.putFileAt(t, "photos/disk/album/a.jpg", "a")
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPassTwice(t, eng)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `INSERT INTO mount_boundaries (path) VALUES ('photos/disk')`)
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "photos")))
+	runScenarioPass(t, eng)
+	require.Empty(t, remote.deletes)
+
+	remote.moveAt(t, "moved.txt", "photos/disk/album/moved.txt")
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "moved.txt"), filepath.Join(syncRoot, "elsewhere", "moved.txt")))
+	for i := range 3 {
+		content := fmt.Sprint("edit ", i)
+		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "other.txt"), []byte(content), 0o600))
+		runScenarioPass(t, eng)
+		require.Equal(t, content, remote.tree()["other.txt"], "the rest of the drive syncs")
+		require.NoDirExists(t, filepath.Join(syncRoot, "photos"))
+		requireScenarioLocalFile(t, syncRoot, "elsewhere/moved.txt", "moved")
+		require.Empty(t, remote.deletes)
+	}
+
+	for range 2 {
+		_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{ConfirmDeletes: true})
+		require.NoError(t, err)
+	}
+	requireScenarioLocalFile(t, syncRoot, "photos/disk/album/moved.txt", "moved")
+	require.Equal(t, "moved", remote.tree()["photos/disk/album/moved.txt"])
+	require.NotContains(t, remote.tree(), "photos/disk/album/a.jpg", "its delete was confirmed")
+}
+
 // requireMissingMountPointDeletesHeldThenConfirmed runs a sync whose local
 // side lacks the folder of the disk mounted at disk, which held files files:
 // every delete of the disk's folder and files toward OneDrive is held, a

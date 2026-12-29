@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -195,6 +196,76 @@ func TestDecide_AMountPointIsMissingWithItsFolderAlone(t *testing.T) {
 			}
 			require.Equal(t, c.held == 0, deletes > 0)
 		})
+	}
+}
+
+// Validates: R-6.2.15, R-2.17.3
+//
+// A missing mount point went together with the folder it was in. A file belongs in what was on
+// the disk, since OneDrive has it there now: the folder above waits with what waits in it, and
+// is made again once the user confirmed the deletes.
+func TestDecide_WhatBelongsBelowAMissingMountPointKeepsTheFoldersAboveIt(t *testing.T) {
+	t.Parallel()
+
+	for _, movedHere := range []bool{false, true} {
+		for _, confirmed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("moved here %v, confirmed %v", movedHere, confirmed), func(t *testing.T) {
+				t.Parallel()
+
+				known, look := benchDrive(400)
+				add := func(ref, parent string, in Key, itemType syncdomain.ItemType) Key {
+					key, version := known.NextKey, Version(0)
+					facts := Facts{ID: ref, ETag: ref}
+					if itemType == syncdomain.ItemTypeFile {
+						version, facts.Hash, facts.Size = 1, ref, 1
+					}
+					held := Held{Presence: Has, Place: Place{Parent: in, Name: ref}, Version: version, Facts: facts}
+					known.Items = append(known.Items, Item{
+						Key: key, Type: itemType, Agreed: &Agreement{Place: held.Place, Version: version}, Sides: [sides]Held{held, held},
+					})
+					known.NextKey++
+					for side := range look {
+						look[side].Entries = append(look[side].Entries, Entry{Ref: ref, Parent: parent, Name: ref, Type: itemType, Facts: facts})
+					}
+
+					return key
+				}
+				above := add("photos", "", Root, syncdomain.ItemTypeFolder)
+				disk := add("disk", "photos", above, syncdomain.ItemTypeFolder)
+				inIt := add("album", "disk", disk, syncdomain.ItemTypeFolder)
+				file := add("file", "", Root, syncdomain.ItemTypeFile)
+				look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool {
+					return e.Ref == "photos" || e.Ref == "disk" || e.Ref == "album"
+				})
+				move := func(side Side, to string) {
+					at := slices.IndexFunc(look[side].Entries, func(e Entry) bool { return e.Ref == "file" })
+					look[side].Entries[at].Parent = to
+				}
+				move(OneDrive, "album")
+				if movedHere {
+					move(Here, look[Here].Entries[0].Ref)
+				}
+				policy := &Policy{Now: modelNow(), MountPoints: map[Key]bool{disk: true}, Approved: map[ItemDelete]bool{}}
+				if confirmed {
+					policy.Approved[ItemDelete{ID: "disk", From: OneDrive}] = true
+					policy.Approved[ItemDelete{ID: "album", From: OneDrive}] = true
+				}
+
+				d, err := decideOn(t, known, look, policy)
+
+				require.NoError(t, err)
+				wants, isKnown := d.Want(file)
+				require.True(t, isKnown)
+				require.Equal(t, inIt, wants.Place.Parent)
+				made := map[Key]bool{}
+				for _, step := range OpenWork(d, syncdomain.SyncBidirectional).Ready() {
+					require.NotEqual(t, Delete, step.Kind, "%+v", step)
+					made[step.Item] = step.Kind == Make
+				}
+				require.Equal(t, confirmed, made[above], "the folder above is made again")
+				require.Len(t, d.Held, map[bool]int{true: 0, false: 2}[confirmed])
+			})
+		}
 	}
 }
 
