@@ -65,6 +65,31 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261229-01: The multisync tests' OneDrive answered nothing while it waited for the content of an upload
+
+First seen: 2026-12-29
+Last seen: 2026-12-29
+Area: `internal/multisync/friends_cloud_test.go`
+Suite / test: a manual full run (52455994413) on macOS,
+`TestRunWatch_AnOwnFolderThatStaysAtAKeptNameSyncs/a_file_is_replaced`
+Classification: test harness
+Status: fixed
+Recurring: no
+Summary: the test saw "Condition never satisfied" after 30 s, and its OneDrive
+"read an upload: unexpected EOF" when the watch was stopped.
+
+Evidence:
+- The stand-in read an upload's content while it held the lock that every other
+  request needs. Sync holds back the last byte of an upload while a look at
+  OneDrive waits for its answers (R-2.8.6), so each waited for the other.
+- The upload was cut off with its content not all sent, and the test's own
+  condition, which takes the same lock, had no answer either.
+- 28 repetitions of the test on Linux did not meet it: the look has to begin
+  between the start of the upload and its last byte.
+
+Fix: the stand-in reads a request's content before it takes its lock
+(`TestFriendsCloud_AnswersWhileAnUploadIsOnItsWay`).
+
 ## LI-20261227-02: The watch's timer told the test it had fired after the watch had ended
 
 - Status: fixed; product code, harmless outside tests; first and last seen 2026-12-27

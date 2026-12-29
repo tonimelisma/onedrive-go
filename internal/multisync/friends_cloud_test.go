@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path"
 	"slices"
@@ -13,8 +14,10 @@ import (
 	"strings"
 	stdsync "sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
@@ -93,6 +96,41 @@ func newFriendsCloud(t *testing.T, drives ...string) *friendsCloud {
 	}
 
 	return c
+}
+
+// Validates: R-2.8.6
+//
+// OneDrive answers one request while the content of another is on its way. Sync relies on
+// that: it sends the last byte of an upload only once a look at OneDrive has its answers.
+func TestFriendsCloud_AnswersWhileAnUploadIsOnItsWay(t *testing.T) {
+	t.Parallel()
+
+	cloud := newFriendsCloud(t, ownDrive)
+	file := cloud.put(&friendsItem{drive: ownDrive, parent: ownRoot, name: "a.txt", content: "old"})
+	content, sent := io.Pipe()
+	upload := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/upload/"+file.id, content)
+	uploaded := make(chan struct{})
+	go func() {
+		defer close(uploaded)
+		cloud.ServeHTTP(httptest.NewRecorder(), upload)
+	}()
+	_, err := io.WriteString(sent, "ne") // it is read, so the request is being answered
+	require.NoError(t, err)
+
+	looked := make(chan string, 1)
+	go func() { looked <- cloud.tree(ownRoot) }()
+	select {
+	case tree := <-looked:
+		assert.Equal(t, "a.txt=old", tree)
+	case <-time.After(10 * time.Second):
+		assert.Fail(t, "OneDrive answers nothing while it waits for the content of an upload")
+	}
+	_, err = io.WriteString(sent, "w")
+	require.NoError(t, err)
+	require.NoError(t, sent.Close())
+	<-uploaded
+
+	assert.Equal(t, "a.txt=new", cloud.tree(ownRoot))
 }
 
 // edit changes what is on OneDrive.
@@ -253,6 +291,12 @@ func (c *friendsCloud) refuse(w http.ResponseWriter, status int, code string) {
 }
 
 func (c *friendsCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	content, err := io.ReadAll(r.Body) // before the lock: sync can want an answer before it sends the rest
+	if err != nil {
+		assert.Fail(c.t, "read a request", err)
+
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if id, ok := strings.CutPrefix(r.URL.Path, "/upload/"); ok {
@@ -261,7 +305,7 @@ func (c *friendsCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 			return
 		}
-		c.write(w, r, c.items[id], "content")
+		c.write(w, r, c.items[id], "content", content)
 
 		return
 	}
@@ -310,7 +354,7 @@ func (c *friendsCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		c.read(w, r, item, action)
 	} else {
-		c.write(w, r, item, action)
+		c.write(w, r, item, action, content)
 	}
 }
 
@@ -416,7 +460,7 @@ func (c *friendsCloud) delta(w http.ResponseWriter, r *http.Request, folder *fri
 	})
 }
 
-func (c *friendsCloud) write(w http.ResponseWriter, r *http.Request, item *friendsItem, action string) {
+func (c *friendsCloud) write(w http.ResponseWriter, r *http.Request, item *friendsItem, action string, content []byte) {
 	var asked struct {
 		Name            string          `json:"name"`
 		File            json.RawMessage `json:"file"`
@@ -425,7 +469,7 @@ func (c *friendsCloud) write(w http.ResponseWriter, r *http.Request, item *frien
 		} `json:"parentReference"` //nolint:tagliatelle // OneDrive's name
 	}
 	if r.Method == http.MethodPost || r.Method == http.MethodPatch {
-		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
+		if err := json.Unmarshal(content, &asked); err != nil {
 			assert.Fail(c.t, "decode a request", err)
 
 			return
@@ -443,12 +487,6 @@ func (c *friendsCloud) write(w http.ResponseWriter, r *http.Request, item *frien
 	case "POST createUploadSession":
 		c.answer(w, http.StatusOK, map[string]any{"uploadUrl": c.url + "/upload/" + item.id, "expirationDateTime": "2099-01-01T00:00:00Z"})
 	case "PUT content":
-		content, err := io.ReadAll(r.Body)
-		if err != nil {
-			assert.Fail(c.t, "read an upload", err)
-
-			return
-		}
 		item.content = string(content)
 		c.changed(item)
 		c.answer(w, http.StatusOK, c.body(item))
