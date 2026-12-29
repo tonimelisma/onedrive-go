@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
@@ -38,7 +37,8 @@ func shouldHandleLocalPermission(r *syncexec.Completion) bool {
 // its error is a permission answer, and reports whether their evidence decided
 // it: the file is denied by itself, with the error it failed with, or a folder
 // whose denial covers it is, which closes that folder's scope. A folder that is
-// known to be denied already holds the step like any other it blocks.
+// known to be denied already holds the step too, unless a trial has opened it: then
+// the step is refused by itself, a failure like any other.
 func (flow *engineFlow) maybeHandlePermissionFailure(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
@@ -48,7 +48,7 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	if err != nil {
 		return false, err
 	}
-	scope := flow.sched.BlockingScope(r.StepWork)
+	scope := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 	switch evidence.Kind {
 	case permissionEvidenceNone:
 		return false, nil
@@ -59,15 +59,13 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 		}
 		flow.sched.Hold(r.StepWork, syncsched.HeldRetry, syncdomain.ScopeKey{}, row.Due())
 	case permissionEvidenceBoundaryDenied:
-		scope = syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
-		flow.sched.Hold(r.StepWork, syncsched.HeldScope, scope, time.Time{})
 		flow.closeScope(&syncdomain.ScopeUpdateResult{Block: true, ScopeKey: scope, ConditionType: scope.ConditionType()})
+		flow.sched.HoldFailed(r.StepWork, scope) // it does hold: the scope was closed just now
 		flow.logPermissionBoundary(ctx, scope, evidence)
 	case permissionEvidenceKnownActiveBoundary:
-		if scope.IsZero() {
+		if !flow.sched.HoldFailed(r.StepWork, scope) {
 			return false, nil
 		}
-		flow.sched.Hold(r.StepWork, syncsched.HeldScope, scope, time.Time{})
 	}
 	flow.recordError(decision, r)
 

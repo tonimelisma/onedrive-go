@@ -51,6 +51,19 @@ func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncd
 	s.logHeld("holding action", work, s.held[key])
 }
 
+// HoldFailed holds work that has just failed under scope, and reports whether it did: not
+// if that scope is gone, or opened by a trial. An opened scope lets go at once what it
+// holds, so the step would fail again, and again, without end; its failure has to have a
+// time of its own.
+func (s *Scheduler) HoldFailed(work *syncexec.StepWork, scope syncdomain.ScopeKey) bool {
+	if closed, active := s.Scope(scope); !active || closed.Opened {
+		return false
+	}
+	s.Hold(work, HeldScope, scope, time.Time{})
+
+	return true
+}
+
 // heldLogLimit is how many holds and releases of one plan are logged each. An
 // outage can hold every action of a very large plan, whose records alone
 // would push everything else out of the log.
