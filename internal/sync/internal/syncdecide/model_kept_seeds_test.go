@@ -497,3 +497,15 @@ func TestModel_Seeds770010813And790009545_WhatIsLeftOutDoesNotChooseForOthers(t 
 		playSeed(t, "nested followed links", seed)
 	}
 }
+
+// Validates: R-2.17.1
+//
+// The user makes a file, someone makes an equal one on OneDrive under the same name in
+// another case, and the user deletes theirs once a sync took the two for one. Another file
+// of the user's with that content gets the name. It is a file of its own, so OneDrive's
+// copy of the deleted one goes.
+func TestModel_Seed792001193_AFilePutWhereAnotherWasDeletedDoesNotBringThatBack(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "one-way crashes", 792001193)
+}
