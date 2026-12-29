@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -114,6 +115,27 @@ func TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName(t *testing.T) {
 	want := map[string]string{".swap-1-notes.txt": "mine\n"}
 	assert.Equal(t, want, harnessLocalTree(t, root))
 	assert.Equal(t, want, remote.tree())
+}
+
+// Validates: R-2.12.8
+//
+// A temporary name is one that sync wrote down, however it is made: a file that stands under
+// one goes back to its own.
+func TestSteps_AFileGoesHomeFromAnyTemporaryNameThatWasWrittenDown(t *testing.T) {
+	t.Parallel()
+
+	remote := newEvidenceRemote()
+	remote.addFile(t, "item-a", "root", "a", "a\n")
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE items SET l_aside = '.swap-1-a' WHERE l_name = 'a'`)
+	require.NoError(t, err)
+	require.NoError(t, os.Rename(filepath.Join(root, "a"), filepath.Join(root, ".swap-1-a")))
+
+	runScenarioPass(t, eng)
+	assert.Equal(t, map[string]string{"a": "a\n"}, harnessLocalTree(t, root))
+	assert.Equal(t, map[string]string{"a": "a\n"}, remote.tree())
+	assert.Equal(t, "a", remote.pathOf("item-a"))
 }
 
 // Validates: R-2.17.1, R-2.4.20

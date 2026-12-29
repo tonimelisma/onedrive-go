@@ -193,7 +193,8 @@ func TestWork_ATemporaryNameIsGivenUp(t *testing.T) {
 			p.sync.confirm = !c.hold
 			d, err := p.sync.workOut()
 			require.NoError(t, err)
-			require.Equal(t, c.want, p.keeps(Foresee(d, nil), Here, ".swap-1-a"))
+			here := p.w.sides[Here]
+			require.Equal(t, c.want, p.keeps(Foresee(d, nil), Here, here.pathOf(here.aside())))
 		})
 	}
 }

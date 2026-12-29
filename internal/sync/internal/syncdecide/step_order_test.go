@@ -297,7 +297,8 @@ func TestWork_AMoveWaitsForANameThatIsLeftAlone(t *testing.T) {
 // Validates: R-2.17.1, R-2.17.12
 //
 // A temporary name and a conflict name fit where the item's own name just did,
-// cut between two characters.
+// cut between two characters. A temporary name ends as the item's own does, so that it
+// is a valid name wherever it is cut.
 func TestWork_LongNamesFit(t *testing.T) {
 	t.Parallel()
 
@@ -321,6 +322,7 @@ func TestWork_LongNamesFit(t *testing.T) {
 				names(p)
 				if s.Kind == SetAside {
 					aside++
+					require.True(t, strings.HasSuffix(s.To.Name, ".txt"), s.To.Name)
 				}
 			}
 			p.step(by + ": mv " + one + " t; mv " + two + " " + one + "; mv t " + two)

@@ -179,6 +179,20 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-place", "onedrive-keeps-name"},
 		},
 		{
+			Name:  "two files swapped on OneDrive, beside the user's own files with the temporary names",
+			Start: "a b .swap-1-a .swap-1-b",
+			Steps: []string{"onedrive: mv a t; mv b a; mv t b"},
+			Want:  "a=b b=a .swap-1-a=.swap-1-a .swap-1-b=.swap-1-b",
+			Same:  "a>b b>a .swap-1-a>.swap-1-a .swap-1-b>.swap-1-b",
+		},
+		{
+			Name:  "two files swapped here, beside the user's own files with the temporary names in capitals",
+			Start: "a b .SWAP-1-a .SWAP-1-b",
+			Steps: []string{"here: mv a t; mv b a; mv t b"},
+			Want:  "a=b b=a .SWAP-1-a=.SWAP-1-a .SWAP-1-b=.SWAP-1-b",
+			Same:  "a>b b>a",
+		},
+		{
 			Name:  "a folder renamed alike on both sides, a new folder here at the old name",
 			Start: "dir/child.txt",
 			Steps: []string{
