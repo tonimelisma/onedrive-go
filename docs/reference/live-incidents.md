@@ -1550,7 +1550,7 @@ keyed its failed tests and would have opened the seed issue for
 ## LI-20261121-01: The full tier's `internal/sync` race+coverage run ran past go test's 20-minute per-package deadline
 
 First seen: 2026-11-20
-Last seen: 2026-11-21
+Last seen: 2026-12-29
 Area: `internal/devtool/verify.go` (`unitTestBaseTimeout`)
 Suite / test: nightly `verify public`, reported as
 `internal/sync.TestReverseDispatch_RunOnceScenariosPass`
@@ -1565,11 +1565,17 @@ on 2026-11-21; no test was hung, the package had outgrown the budget.
 Evidence:
 - The 2026-11-20 nightly finished the package in 1136 s, 64 s under the
   deadline; the 2026-11-21 nightly stopped at it.
+- 2026-12-29: two manual full runs, 52426907930 on Linux and 52437001307 on
+  macOS, stopped at a deadline of 50 minutes with no test hung. The package
+  had taken 31 minutes on macOS in the nightly of 2026-12-26 and took 46 in
+  the last run that passed. The random histories of a change not yet on
+  `main` took a part of it, and the runners differ in speed by up to 1.7
+  times between runs of the same tests.
 - The named test was the one in flight when the deadline expired; no test
   of the package was hung.
 
-Fix: the full tier's base deadline is 30 minutes on a host with at least 3
-cores (`unitTestBaseTimeout`), still inside the 45-minute `verify-full` job
+Fix: the full tier's base deadline is 70 minutes on a host with at least 3
+cores (`unitTestBaseTimeout`), still inside the 90-minute `verify-full` job
 timeout (`TestCIJobTimeoutsCoverEveryGoTestDeadline`); the small-host budget
 of 180 core-minutes is unchanged.
 
