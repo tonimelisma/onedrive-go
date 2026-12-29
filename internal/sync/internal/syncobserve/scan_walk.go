@@ -2,6 +2,7 @@ package syncobserve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -29,6 +30,8 @@ type walkedFolder struct {
 	// in the folder, read before the folder is: what sync adds meanwhile is not missed.
 	was    *syncdomain.SyncedEntry
 	synced []syncdomain.SyncedEntry
+	// seen is the folder the walk met there, zero when its disk numbers none or no one looked.
+	seen synctree.FileIdentity
 }
 
 // syncedAt is the synced item at the stored path of an entry of f, nil when there is none.
@@ -57,7 +60,7 @@ func (f *walkedFolder) entries() ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("locate folder to read: %w", err)
 	}
-	entries, err := f.tree.ReadDir(rel)
+	entries, err := f.tree.ReadDirOf(rel, f.seen)
 	if err != nil {
 		return nil, fmt.Errorf("read folder: %w", err)
 	}
@@ -83,6 +86,12 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 		// every synced file would look deleted. Nothing about the tree is known:
 		// stop the scan.
 		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
+	}
+	if errors.Is(err, synctree.ErrFolderReplaced) {
+		o.logSkip("another folder is there than when the one it is in was read", in.dbRelPath)
+		scan.replaced[in.dbRelPath] = true
+
+		return nil
 	}
 	if err != nil {
 		o.recordUnreadable(scan, in.dbRelPath, err, unreadableDirectoryDetail)
@@ -144,6 +153,9 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 		return nil
 	}
 	at.chain = chain
+	if info, err := stat(); err == nil {
+		at.seen, _ = synctree.IdentityFromFileInfo(info)
+	}
 	scan.enter(at.dbRelPath)
 
 	return o.walkFolder(ctx, scan, &at)

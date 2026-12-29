@@ -3,6 +3,7 @@ package synctree
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 )
@@ -74,6 +75,10 @@ func (f *birthTimeFile) Stat() (fs.FileInfo, error) {
 	info, err := f.File.Stat()
 	if err != nil {
 		return nil, err //nolint:wrapcheck // callers add the rooted path context
+	}
+
+	if open, isOpen := f.File.(*os.File); isOpen { // its path may name another one by now
+		return withDescriptorBirthTime(info, open), nil
 	}
 
 	return withBirthTime(info, f.fsys.abs(f.name)), nil

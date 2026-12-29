@@ -508,7 +508,7 @@ another pass (R-2.1.7), which observes both sides again, decides and runs
 exactly like the first, on the same worker pool. One function without side effects says what follows a pass, for a
 one-shot run and a watch alike (`passState.whatNext`, `TestWhatNext`): nothing,
 another look at once, one when a pause ends, one later, a retry's own time, or
-the user. Another pass runs in four cases:
+the user. Another pass runs in five cases:
 
 - the look was not whole (`lookGaps.missed`): OneDrive did not answer about
   an item, or an item went missing in a scan that something changed under. The
@@ -520,6 +520,8 @@ the user. Another pass runs in four cases:
 - a shared folder's place is taken by an ordinary folder that this pass moves
   away (`lookGaps.covered`), and after a while when it cannot, since the folder is
   another engine's (`lookGaps.blocked`);
+- a folder here was replaced while the look read the sync folder, twice
+  (`lookGaps.replaced`): what is in it now is not known;
 - a throttle or service pause holds work and ends within ten minutes
   (`oneShotScopeWaitLimit`): a one-shot run waits it out first (`waitOutPause`,
   `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's loop
