@@ -135,6 +135,7 @@ func (d *decider) join(there, here *row) []*row {
 			}
 		}
 	}
+	d.carryTaken(here.Key, there.Key)
 	there.Sides[Here] = here.Sides[Here]
 	there.Sides[Here].Version = there.Sides[OneDrive].Version
 	// What this computer had is the start, so OneDrive's spelling stands.
@@ -159,6 +160,20 @@ func (d *decider) join(there, here *row) []*row {
 	}
 
 	return inside
+}
+
+// carryTaken lets the names that are taken here in the folder from be taken in to too, which has
+// its place. No item is known for what has them, so join has none to put into the other folder.
+// littered and stays need no such thing: what they say of a folder is asked of one that is
+// deleted or gives way, and the folder that lives after a join does neither.
+func (d *decider) carryTaken(from, to Key) {
+	for _, names := range []map[slot]bool{d.taken[Here], d.shared[Here]} {
+		for at, is := range names {
+			if at.parent == from {
+				names[slot{parent: to, name: at.name}] = is
+			}
+		}
+	}
 }
 
 // givesWay lets x go when it is a folder with nothing in it and another folder
