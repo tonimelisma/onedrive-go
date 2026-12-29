@@ -106,7 +106,7 @@ func (w *writtenFolder) scansTake(d time.Duration) (scans func() int) {
 	w.eng.listeners.DebugEvent = func(event syncdomain.EngineDebugEvent) {
 		if event.Type == engineDebugEventLocalTruthRefreshStarted {
 			count.Add(1)
-			syncfixture.VirtualWait(d)
+			<-time.After(d)
 		}
 	}
 
