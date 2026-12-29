@@ -193,6 +193,12 @@ func (sk ScopeKey) IsThrottleTarget() bool {
 	return sk.Kind == ScopeThrottleTarget
 }
 
+// IsPause reports whether a scope is one OneDrive asked for with a Retry-After:
+// the drive's throttle or the service outage scope.
+func (sk ScopeKey) IsPause() bool {
+	return sk.IsThrottleTarget() || sk.IsGlobal()
+}
+
 // ThrottleTargetKey returns the normalized target key for a target-scoped throttle.
 // Panics if called on a non-target throttle key.
 func (sk ScopeKey) ThrottleTargetKey() string {
@@ -218,38 +224,42 @@ func (sk ScopeKey) Humanize() string {
 // Blocks returns true if this scope key stops a step.
 func (sk ScopeKey) Blocks(step *Touch) bool { return DescribeScopeKey(sk).blocks(step) }
 
-// ScopeKeyForResult maps one action completion's server answer and target
-// drive to a ScopeKey. Returns the zero value for answers that are not scope
-// evidence. This is the single source of truth for answer -> scope key.
-// Refusals (501, 505, notSupported) deliberately have no scope: they are
-// about one request, not about OneDrive being down.
-func ScopeKeyForResult(answer ServerAnswer, targetDriveID driveid.ID) ScopeKey {
+// ScopesProvenBy is the one table from what OneDrive answered a step that failed to
+// what that proves of the block scopes: closed is the one it is evidence for, zero for
+// none, and up is that OneDrive is there and does not throttle the step's drive, since
+// it dealt with the item. Any other answer says nothing either way. Refusals (501, 505,
+// notSupported) are about one request, not about OneDrive being down, but come with the
+// status of a server that failed. A transfer's address may be that of another server, so
+// a 401 of it (ServerAnswerTransferURLRejected) says nothing of OneDrive. Its other
+// answers, as 403, 404 or 416, are not told apart from OneDrive's own and count as up. At
+// worst that opens a pause too early, and the next 429 or outage closes it again.
+func ScopesProvenBy(answer ServerAnswer, targetDriveID driveid.ID) (closed ScopeKey, up bool) {
 	switch answer {
 	case ServerAnswerThrottled:
 		if targetDriveID.IsZero() {
-			return ScopeKey{}
+			return ScopeKey{}, false
 		}
-		return SKThrottleDrive(targetDriveID)
+		return SKThrottleDrive(targetDriveID), false
 	case ServerAnswerQuota:
-		return SKQuotaOwn()
+		return SKQuotaOwn(), false
 	case ServerAnswerServiceOutage:
-		return SKService()
-	case ServerAnswerNone,
-		ServerAnswerUnauthorized,
-		ServerAnswerForbidden,
-		ServerAnswerUnsupported,
+		return SKService(), false
+	case ServerAnswerForbidden,
 		ServerAnswerPathTooLong,
-		ServerAnswerRequestTimeout,
 		ServerAnswerTransientConflict,
 		ServerAnswerTransientNotFound,
 		ServerAnswerLocked,
-		ServerAnswerTransferURLRejected,
 		ServerAnswerMalware,
 		ServerAnswerOther:
-		return ScopeKey{}
+		return ScopeKey{}, true
+	case ServerAnswerNone,
+		ServerAnswerUnauthorized,
+		ServerAnswerUnsupported,
+		ServerAnswerRequestTimeout,
+		ServerAnswerTransferURLRejected:
 	}
 
-	return ScopeKey{}
+	return ScopeKey{}, false
 }
 
 const (

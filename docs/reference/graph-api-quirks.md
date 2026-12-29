@@ -1397,4 +1397,7 @@ nothing about the change under test.
 
 Observed 2026-08-23 across both test accounts for roughly two and a half
 hours, with `GET /me` and `GET /drives/{id}/items/root` both returning `200`
-throughout. See `LI-20260823-01`.
+throughout. See `LI-20260823-01`. Whether a write gets this answer is not
+known. Sync takes it as any other 403 and not as an outage, which would hold
+back downloads too
+(`TestRunOnce_DownloadsGoOnWhileOneDriveRefusesEveryUploadAsReadOnly`).
