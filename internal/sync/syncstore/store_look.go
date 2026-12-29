@@ -129,7 +129,7 @@ const (
 			AND item_id NOT IN (SELECT rid FROM needed)`
 	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag, r.left_alone`
 	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
-		local_mount_top`
+		local_mount_top, leads_back`
 )
 
 // ReadLook reads what the sides hold and what is remembered of it, leaving
@@ -303,6 +303,7 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 	if err := forEachLocalStateRow(ctx, l.tx, `SELECT `+sqlLocalColumns+fromHere, func(row *syncdomain.LocalStateRow) error {
 		*here = append(*here, syncdecide.Entry{
 			Ref: row.Path, Parent: parentPath(row.Path), Name: slashpath.Base(row.Path), Type: row.ItemType, Facts: localFacts(row),
+			LeadsBack: row.LeadsBack,
 		})
 
 		return nil

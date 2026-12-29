@@ -161,6 +161,11 @@ func (s *fullScan) enter(p string) {
 	s.paths[s.at(p)].entered = true
 }
 
+// leadsBack records that the link at the stored path p leads to a folder it is in.
+func (s *fullScan) leadsBack(p string) {
+	s.rows[s.at(p)].LeadsBack = true
+}
+
 // isPresent reports whether the stored path p was found.
 func (s *fullScan) isPresent(p string) bool {
 	i, known := s.byPath[p]

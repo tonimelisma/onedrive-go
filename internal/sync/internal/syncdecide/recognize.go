@@ -31,6 +31,9 @@ type Entry struct {
 	// one that was synced at its place (Seen.OutOfSight), or that it is the top of a mount that
 	// sync does not go into and may do so.
 	InFront bool
+	// LeadsBack says of an entry here that it is a followed link to a folder it is in. No
+	// scan goes into it, so nothing tells what is in it.
+	LeadsBack bool
 	// Shared says that the entry, which is left alone too, belongs to a shared
 	// folder, which another engine syncs: it is none of the drive's own items.
 	Shared bool
@@ -603,6 +606,8 @@ func (r *reading) takeInAbsence(x *row) {
 	switch {
 	case r.letsGo():
 		x.NeverHad(r.side)
+	case r.leadsBack(in) && held.Presence != Gone:
+		x.frozen, x.leftAlone[r.side], x.elsewhere = true, true, true
 	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, in.leftAlone[r.side], in.elsewhere
 	case held.Presence == None:
@@ -658,6 +663,15 @@ func (r *reading) hides(held *Held) (hidden bool, in *row) {
 	}
 
 	return hidden || late, &row{}
+}
+
+// leadsBack reports whether the folder x is a link that leads back to a folder it is in, and
+// to the one it led to before: then what x had in it is not known, and never gone. A link
+// that leads to another folder than before has nothing of that in it any more.
+func (r *reading) leadsBack(x *row) bool {
+	n := r.of[x.Key]
+
+	return n != nil && n.LeadsBack && (x.was == nil || !isAnotherEntry(&x.was.Sides[r.side].Facts, &n.Facts))
 }
 
 // mayLack reports whether sync changed the item, or began to, so late that

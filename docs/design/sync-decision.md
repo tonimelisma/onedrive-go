@@ -147,6 +147,15 @@ out.
    step touches the item or what is in it, and it still has its name. The other
    side is recorded as seen. An item left alone on both sides is forgotten and
    nothing is deleted.
+   A followed link that leads back to a folder it is in cannot be gone into
+   (`Entry.LeadsBack`). The link itself is an entry like any other, but what an item had in
+   it, at any depth, is then not known and never gone, and OneDrive keeps it. It
+   is known not to be at its place here, so once it is deleted on OneDrive it is forgotten,
+   and what turns up somewhere else here can leave that place on OneDrive
+   (`TestRunOnce_FollowSymlinks_ALinkMovedIntoItsOwnFolderKeepsWhatWasInIt`,
+   `TestRunOnce_FollowSymlinks_WhatALinkInItsOwnFolderHeldCanBeDeletedOnOneDrive`). A link
+   that leads to another folder than before has nothing of that in it any more
+   (`TestRunOnce_ALinkThatLeadsElsewhere`).
    Of an item whose name or place the user changed to one sync leaves alone, the
    scan knows that it is not at its place (`Entry.Elsewhere`). While OneDrive has it,
    that changes nothing: the delete there waits for the user. Known not to

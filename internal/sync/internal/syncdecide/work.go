@@ -561,17 +561,24 @@ func (w *Work) forbids(side Side) bool {
 }
 
 // isFrozen reports whether x, the folder it is in or the one it belongs in
-// could not be seen.
+// could not be seen. What is here now can leave a folder on OneDrive that is known not to
+// be at its place here (row.elsewhere).
 func (w *Work) isFrozen(x *row, side Side) bool {
-	folder := func(up *row, of func(*row) Place) bool {
-		for ; up != nil && !up.frozen; up = w.by[of(up).Parent] {
+	for up := x; up != nil; up = w.by[up.want.Place.Parent] {
+		if up.frozen {
+			return true
 		}
-
-		return up != nil
+	}
+	if x.Sides[side].Presence != Has {
+		return false
+	}
+	for up := w.by[x.Sides[side].Place.Parent]; up != nil; up = w.by[up.Sides[side].Place.Parent] {
+		if up.frozen && (side == Here || !up.elsewhere) {
+			return true
+		}
 	}
 
-	return folder(x, func(up *row) Place { return up.want.Place }) ||
-		x.Sides[side].Presence == Has && folder(x, func(up *row) Place { return up.Sides[side].Place })
+	return false
 }
 
 // breakRings finds the rings of items that each wait for the next and puts

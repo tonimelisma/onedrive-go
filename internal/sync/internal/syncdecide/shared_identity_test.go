@@ -78,11 +78,6 @@ func linkHistories() []linkHistory {
 			"t/f=c/x/f t/c/ p/l/ p/k/f=c/x/f p/k/c/", "c/x>t c>t/c p/l>p/l p/k>p/k",
 		},
 		{
-			"a link leads to a folder it is in, and all that is renamed", "c/x/f p/",
-			[]string{"here: ln-s c c/x/up; ln-s c/x p/k", "sync", "here: mv c/x c/w; mv c d; mv p d/p"},
-			"d/w/f=c/x/f d/w/up/ d/p/k/f=c/x/f d/p/k/up/", "c>d c/x>d/w c/x/up>d/w/up p>d/p p/k>d/p/k",
-		},
-		{
 			// Of the whole drive two folders here have the identity of g/f and are not
 			// where they were; of the part, one item has it.
 			"a link is renamed, and a folder that a link leads to and another is in", "g/f/a h/ e/ z/w/v/",
@@ -101,6 +96,25 @@ func linkHistories() []linkHistory {
 			},
 			"a/x/ a/y/f w/ z/ b/x/ b/y/f=a/y/f", "a>a a/y>a/y w/l>b w/l/y>b/y",
 		},
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// A link leads to a folder it is in, which another link shows, and all that is renamed. The
+// link shown that way leads back too, now that the other link is in that folder as well.
+// Nobody goes into it any more, so what OneDrive has in it stays.
+func TestDecide_WhatWasSeenInALinkThatLeadsBackNowStays(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "c/x/f p/")
+		p.step("here: ln-s c c/x/up; ln-s c/x p/k")
+		p.step("sync")
+		p.step("here: mv c/x c/w; mv c d; mv p d/p")
+		p.settle()
+		here := "d/w/f=c/x/f d/w/up/ d/p/k/f=c/x/f d/p/k/up/"
+		p.requireEnds(here+" d/p/k/up/x/", here, "c>d c/x>d/w c/x/up>d/w/up p>d/p p/k>d/p/k p/k/up/x>d/p/k/up/x")
 	}
 }
 
