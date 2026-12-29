@@ -126,7 +126,7 @@ func TestReconcileRuntimeState_APlanWithoutTheStepForgetsItsStaleTries(t *testin
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, syncstore.RetryWorkRow{RetryWork: retryWorkOf(kept.StepWork), AttemptCount: 1, NextRetryAt: rows[0].NextRetryAt}, rows[0])
+	assert.Equal(t, syncstore.RetryWorkRow{RetryWork: retryWorkOf(kept.StepWork), AttemptCount: 1, NextRetryAt: rows[0].NextRetryAt, LastTry: rows[0].LastTry}, rows[0])
 
 	require.NoError(t, flow.reconcileRuntimeState(t.Context(), &stepPlan{}))
 	rows, err = eng.store.ListRetryWork(t.Context())

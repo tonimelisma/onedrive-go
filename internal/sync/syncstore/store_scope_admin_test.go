@@ -269,12 +269,14 @@ func TestSyncStore_SaveScopes(t *testing.T) {
 		func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 
+	tried := waits("c.txt", quota.Key)
+	tried.LastTry = at.Add(-time.Hour)
 	require.NoError(t, store.SaveScopes(ctx, []syncdomain.BlockScope{service, quota}, []WaitingWork{
-		waits("a.txt", service.Key), waits("b.txt", service.Key), waits("c.txt", quota.Key),
+		waits("a.txt", service.Key), waits("b.txt", service.Key), tried,
 	}))
 	keys, waiting := saved()
 	assert.ElementsMatch(t, []syncdomain.ScopeKey{service.Key, quota.Key}, keys)
-	assert.ElementsMatch(t, []WaitingWork{waits("a.txt", service.Key), waits("b.txt", service.Key), waits("c.txt", quota.Key)}, waiting)
+	assert.ElementsMatch(t, []WaitingWork{waits("a.txt", service.Key), waits("b.txt", service.Key), tried}, waiting)
 
 	// The service scope ends, b.txt waits for the other one, a.txt for none.
 	require.NoError(t, store.SaveScopes(ctx, []syncdomain.BlockScope{quota}, []WaitingWork{
@@ -282,7 +284,7 @@ func TestSyncStore_SaveScopes(t *testing.T) {
 	}))
 	keys, waiting = saved()
 	assert.Equal(t, []syncdomain.ScopeKey{quota.Key}, keys)
-	assert.ElementsMatch(t, []WaitingWork{waits("b.txt", quota.Key), waits("c.txt", quota.Key)}, waiting)
+	assert.ElementsMatch(t, []WaitingWork{waits("b.txt", quota.Key), tried}, waiting)
 
 	assert.Equal(t, []RetryWorkRow{*failed}, listRetryWorkForTest(t, store), "failed work keeps its row")
 	issues, err := store.ListObservationIssues(ctx)

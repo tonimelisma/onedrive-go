@@ -55,7 +55,7 @@ func (flow *engineFlow) saveScopes(ctx context.Context) error {
 	for i := range changes {
 		c := &changes[i]
 		waiting = append(waiting, syncstore.WaitingWork{
-			RetryWork: syncstore.RetryWork{Task: c.Task, Path: c.Path, OldPath: c.OldPath}, ScopeKey: c.ScopeKey,
+			RetryWork: syncstore.RetryWork{Task: c.Task, Path: c.Path, OldPath: c.OldPath}, ScopeKey: c.ScopeKey, LastTry: c.LastTry,
 		})
 	}
 	if err := flow.deps.store.SaveScopes(ctx, blocks, waiting); err != nil {

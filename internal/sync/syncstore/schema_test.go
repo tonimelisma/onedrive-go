@@ -233,6 +233,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		53: "b54443dd69e05da2ef506d099116fea69e7fc9bc0aeef6ab87fe502779787c4d",
 		52: "34e9ee43f99616507cbc9569fbf7b1858bd9a70444ed1cef6600128466b551a2",
 		54: "fc6f43d3d8e6fa5aaae1474ea2db3d8f9cb7c49bec7431eb196d5b90ff625781",
+		55: "eaba0c3b4b1638c23ecad3dbd76f7a35c348b720605e6c0690a52b520d4f7c05",
 	}
 }
 
