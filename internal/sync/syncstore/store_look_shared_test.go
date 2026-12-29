@@ -59,14 +59,14 @@ func TestStoreItems_ALookHasTheSharedFolders(t *testing.T) {
 
 // Validates: R-2.4.22, R-2.12.6
 //
-// What OneDrive has at a path is found by the name this computer stores, whatever
-// way OneDrive spells it.
+// What OneDrive has at a path is found by every name that OneDrive takes for the one it has,
+// whatever way it spells that: another item cannot get such a name.
 func TestGetRemoteStateByPath_FindsTheItemByItsStoredName(t *testing.T) {
 	t.Parallel()
 	d := newItemDrive(t, 1)
 	d.observe(folderThere("dir", "", "e\u0301"), fileThere("f", "dir", "a\u0308"), fileThere("g", "", "a\u0308"))
 
-	for path, want := range map[string]string{"\u00e9": "dir", "\u00e9/\u00e4": "f", "\u00e4": "g", "\u00e9/none": "", "none/\u00e4": "", "\u00c9": ""} {
+	for path, want := range map[string]string{"\u00e9": "dir", "\u00e9/\u00e4": "f", "\u00e4": "g", "\u00e9/none": "", "none/\u00e4": "", "\u00c9": "dir"} {
 		row, found, err := d.GetRemoteStateByPath(t.Context(), path)
 		require.NoError(t, err)
 		require.Equal(t, want != "", found, path)

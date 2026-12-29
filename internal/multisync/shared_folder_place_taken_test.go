@@ -117,3 +117,40 @@ func TestRunOnce_AWaitTheUserAskedForLeavesNoWork(t *testing.T) {
 		assert.Contains(t, s.told("Again"), "Another shortcut")
 	})
 }
+
+// Validates: R-2.4.21, R-2.4.23, R-2.12.3
+//
+// The user gives a shared folder's folder here a name that is on its way out on OneDrive, in
+// another case. To OneDrive that is the same name, so the shortcut waits for it, as it does
+// for one spelled alike, and the folder stays where the user put it.
+func TestRunOnce_ANameInAnotherCaseIsWaitedFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		move func(s *sharedFolders)
+		want string
+	}{
+		"of the user's folder, which got another name": {
+			move: func(s *sharedFolders) {
+				s.move("docs", "old")
+				s.move("Red", "DOCS")
+			},
+			want: "Blue/ Blue/blue.txt=of-blue DOCS/ DOCS/red.txt=of-red old/ old/a.txt=own",
+		},
+		"of another shared folder, which got this one's": {
+			move: func(s *sharedFolders) {
+				s.move("Red", "../red")
+				s.move("Blue", "RED")
+				s.move("../red", "BLUE")
+			},
+			want: "BLUE/ BLUE/red.txt=of-red RED/ RED/blue.txt=of-blue docs/ docs/a.txt=own",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSyncedSharedFolders(t)
+			tc.move(s)
+
+			s.sync()
+
+			assert.Equal(t, tc.want, s.here())
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -15,6 +16,12 @@ import (
 type Place struct {
 	ParentItemID string
 	Name         string
+}
+
+// IsSameOnOneDrive reports whether OneDrive takes p and other for one place, whatever the
+// spelling of the names.
+func (p Place) IsSameOnOneDrive(other Place) bool {
+	return p.ParentItemID == other.ParentItemID && namekey.Of(p.Name) == namekey.Of(other.Name)
 }
 
 // ShortcutRootTemporaryNameAttempts is how many temporary names are tried.
