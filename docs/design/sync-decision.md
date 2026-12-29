@@ -309,7 +309,9 @@ out.
 5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
    `SetAside`), and never a place. The name itself proves nothing: a file of the
    user's named like one is an ordinary file. After a lost store, so is one that
-   sync left (`TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName`). The
+   sync left (`TestSteps_AUsersFileNamedLikeATemporaryOneKeepsItsName`), and one that was
+   written down leads home however it is made
+   (`TestSteps_AFileGoesHomeFromAnyTemporaryNameThatWasWrittenDown`). The
    note of a step that gives another one replaces the one known before only when
    the item is called so: a run can end between the note and the rename
    (`TestModel_Seed310076292_ANoteNeverCarriedOutKeepsTheNameKnownBefore`).
@@ -425,7 +427,14 @@ to, which may be gone (`TestWork_EndsAWriteIntoAFileThatIsGone`).
 into them, so that a first sync does not hold an action for every file.
 
 When nothing runs and a ring of items wait for each other, one that has a name
-another wants is set aside under a temporary name. Whatever cannot run says why
+another wants is set aside under a temporary name, made of the item's number and the
+moment of the decision (`Work.asidePlace`). So no two decisions give the same one, also
+after a crash or a lost store, and nobody has to ask which names are free, which the work
+does not know of all files (`TestHistories_EndAsTheyState`). Should something have that very
+name all the same, it keeps it: the step is refused, and a later decision has another
+(`TestWork_ATemporaryNameThatSomethingHasIsGivenUp`). A long name is cut at its front: cut
+at its end it could end in a space or a dot, and the next look takes no such name for an
+item's (`TestRunOnce_AKilledSwapOfLongNamesIsFinished`). Whatever cannot run says why
 (`Work.Left`); an empty `Left` is a finished sync. A finished step makes the
 work look again only at what waited for it.
 

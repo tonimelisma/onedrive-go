@@ -252,12 +252,15 @@ func (p *play) requireNotStuck() {
 	}
 }
 
-var modelConflictName = regexp.MustCompile(`\.conflict-\d{8}-\d{6}(-\d+)?`)
+var (
+	modelConflictName  = regexp.MustCompile(`\.conflict-\d{8}-\d{6}(-\d+)?`)
+	modelTemporaryName = regexp.MustCompile(`\.swap-[0-9a-z]+-[0-9a-z]+-`)
+)
 
 func shown(tree map[string]string) map[string]string {
 	out := make(map[string]string, len(tree))
 	for entry, content := range tree {
-		out[modelConflictName.ReplaceAllString(entry, ".conflict-*")] = content
+		out[modelTemporaryName.ReplaceAllString(modelConflictName.ReplaceAllString(entry, ".conflict-*"), ".swap-*-")] = content
 	}
 
 	return out

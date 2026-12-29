@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -594,8 +595,8 @@ func (w *Work) breakRings() {
 	}
 }
 
-// asidePrefix, a number and "-" stand before an item's own name while it is
-// set aside, for people to see whose it is. The name proves nothing: a
+// asidePrefix and what makes the name its own (asidePlace) stand before an item's own name
+// while it is set aside, for people to see whose it is. The name proves nothing: a
 // temporary name is one that sync wrote down (Held.Aside, a begun SetAside).
 const asidePrefix = ".swap-"
 
@@ -613,14 +614,18 @@ func (w *Work) putAside(ring []ItemSide) {
 	}
 }
 
-// asidePlace is the first temporary name for x that is free.
+// asidePlace is the temporary name of x in this decision, made of its key and of when the
+// decision was made. Nobody is asked whether it is free: where something has it, the step
+// is refused, and the next decision has another name. A long name keeps its end: cut there it
+// could end in a space or a dot, which no valid name does.
 func (w *Work) asidePlace(x *row, side Side) Place {
-	for n := 1; ; n++ {
-		mark := asidePrefix + strconv.Itoa(n) + "-"
-		to := x.Sides[side].Place
-		to.Name = mark + syncdomain.TruncateUTF8(to.Name, syncdomain.MaxLocalNameBytes-len(mark))
-		if at := slotOf(to); w.at[side][at] == Root && !w.taken[side][at] {
-			return to
-		}
+	mark := asidePrefix + strconv.FormatInt(int64(x.Key), 36) + "-" + strconv.FormatInt(w.takenAt, 36) + "-"
+	to := x.Sides[side].Place
+	from := max(0, len(mark)+len(to.Name)-syncdomain.MaxLocalNameBytes)
+	for from < len(to.Name) && !utf8.RuneStart(to.Name[from]) {
+		from++
 	}
+	to.Name = mark + to.Name[from:]
+
+	return to
 }
