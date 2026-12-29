@@ -260,7 +260,7 @@ func TestClassifyResult_EveryTimedOutRequestIsOutageEvidenceLikeA504(t *testing.
 
 	answered := &graph.GraphError{StatusCode: http.StatusGatewayTimeout, Err: graph.ErrServerError}
 	gatewayTimeout := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{HTTPStatus: http.StatusGatewayTimeout, Err: answered}))
-	require.Equal(t, syncdomain.SKService(), gatewayTimeout.ScopeEvidence)
+	require.Equal(t, syncdomain.SKService(), gatewayTimeout.ScopeKey)
 	require.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, answered))
 
 	for _, request := range timedOutRequests() {
@@ -273,7 +273,7 @@ func TestClassifyResult_EveryTimedOutRequestIsOutageEvidenceLikeA504(t *testing.
 			assert.Equal(t, resultRequeue, got.Class, "%v", err)
 			assert.Equal(t, syncdomain.PersistRetryWork, got.Persistence)
 			assert.Equal(t, syncdomain.IssueRequestTimeout, got.ConditionType, "the file's issue names the timeout")
-			assert.Equal(t, gatewayTimeout.ScopeEvidence, got.ScopeEvidence, "the scope a 504 is evidence of")
+			assert.Equal(t, gatewayTimeout.ScopeKey, got.ScopeKey, "the scope a 504 is evidence of")
 			assert.Equal(t, gatewayTimeout.RunScopeDetection, got.RunScopeDetection)
 			assert.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, err), "the window a 504 crosses")
 		})

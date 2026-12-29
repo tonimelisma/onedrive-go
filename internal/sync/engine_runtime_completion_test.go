@@ -100,7 +100,7 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{
 		Class:             errclass.ClassRetryableTransient,
 		ConditionKey:      syncdomain.ConditionServiceOutage,
-		ScopeEvidence:     syncdomain.SKService(),
+		ScopeKey:          syncdomain.SKService(),
 		Persistence:       syncdomain.PersistRetryWork,
 		RunScopeDetection: true,
 		ConditionType:     syncdomain.IssueServiceOutage,
@@ -182,12 +182,8 @@ func TestEngineFlow_ProcessNormalDecision_AFailureUnderAnActiveScopeIsNoTryOfIts
 
 // Validates: R-2.10.5
 //
-// A scope-blocking decision names its scope twice, as the scope it blocks
-// (ScopeKey) and as the evidence the retry row records (ScopeEvidence).
-// Classification sets them equal; if a decision ever carried two different
-// keys, the row was blocked under the evidence while the scope activated was
-// the other one, a block scope with no blocked work. The row now follows the
-// scope that is activated.
+// The work of a failure that closes a scope by itself waits for that same scope:
+// a block scope is never closed with no work under it.
 func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *testing.T) {
 	t.Parallel()
 
@@ -198,7 +194,6 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 	_, err := flow.applyCompletionForTest(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassScopeBlockingTransient,
 		ScopeKey:      syncdomain.SKDiskLocal(),
-		ScopeEvidence: syncdomain.SKService(),
 		Persistence:   syncdomain.PersistRetryWork,
 		ConditionType: syncdomain.IssueDiskFull,
 	}, endedForTest(flow, &syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("full.bin")), Path: "full.bin"}, ErrMsg: "no space"}))
@@ -676,7 +671,6 @@ func applyThrottledTrialForTest(
 		ConditionKey:      syncdomain.ConditionRateLimited,
 		ConditionType:     syncdomain.IssueRateLimited,
 		ScopeKey:          throttleScopeKey,
-		ScopeEvidence:     throttleScopeKey,
 		Persistence:       syncdomain.PersistRetryWork,
 		RunScopeDetection: true,
 	}, syncexec.CompletionForTest(&syncexec.Completion{

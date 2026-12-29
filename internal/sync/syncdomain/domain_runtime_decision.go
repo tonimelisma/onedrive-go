@@ -20,23 +20,12 @@ const (
 // routing. The decision is behavior-complete so downstream code does not
 // re-derive policy from raw HTTP/local error facts.
 type ResultDecision struct {
-	Class             errclass.Class
-	ConditionKey      ConditionKey
+	Class        errclass.Class
+	ConditionKey ConditionKey
+	// ScopeKey is the scope the failure is evidence for, zero for none: its work
+	// waits there if that scope is active or this failure closes it.
 	ScopeKey          ScopeKey
-	ScopeEvidence     ScopeKey
 	Persistence       resultPersistenceMode
 	RunScopeDetection bool
 	ConditionType     IssueType
-}
-
-// RetryWorkScope is the scope a failure's work is blocked under if that scope
-// is active. A decision that blocks names it itself (ScopeKey), the scope that
-// is activated, so the two can never name different scopes; any other
-// failure's is the one it is evidence of.
-func (decision *ResultDecision) RetryWorkScope() ScopeKey {
-	if decision.Class == errclass.ClassScopeBlockingTransient && !decision.ScopeKey.IsZero() {
-		return decision.ScopeKey
-	}
-
-	return decision.ScopeEvidence
 }

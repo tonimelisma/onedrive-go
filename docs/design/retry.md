@@ -301,10 +301,18 @@ attempt and no retry time for it. Recovery happens through trial actions:
   the whole backlog at once, and runs as trials of the scope, so that each success
   lets out more (R-6.8.24, sync-engine.md "The pace of a drive" and "A scope closes
   and opens")
+- an answer about the item opens the scope of a pause (`service`, a throttled
+  drive) as a success does, though the item has failed: OneDrive is up and dealt
+  with it. `ScopesProvenBy` is the one table of what each answer proves: a scope
+  closed, OneDrive up, or nothing. So ten locked files cost one interval and not
+  ten (`TestRunOnce_ALockedFileShowsThatOneDriveIsBack`,
+  `TestEngineFlow_WhatAFailedTrialSaysOfItsScope`). A full OneDrive or a full disk
+  is not opened by it
 - matching-scope persistence evidence extends the scope, slows the drive down,
   and takes back the admitted work the scope blocks before a worker reaches it
-- inconclusive outcomes re-arm the current interval without inventing a new
-  blocker row, but only while something still waits for the scope
+- inconclusive outcomes (no answer about the item, a failure here) re-arm the
+  current interval without inventing a new blocker row, but only while something
+  still waits for the scope
 - a scope whose time has passed and that nothing waits for is
   discarded; until its time it stays, since a `Retry-After` is about the drive
   and not about the work that met it

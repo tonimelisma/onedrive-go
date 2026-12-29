@@ -131,7 +131,7 @@ func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	found := false
 	for i := range s.active {
 		scope := &s.active[i]
-		if !isPauseScope(scope.Key) || scope.Opened || len(s.heldByScope[scope.Key]) == 0 {
+		if !scope.Key.IsPause() || scope.Opened || len(s.heldByScope[scope.Key]) == 0 {
 			continue
 		}
 		if !found || scope.NextTrialAt.Before(earliest) {
@@ -141,12 +141,6 @@ func (s *Scheduler) EarliestPauseTrialAt() (time.Time, bool) {
 	}
 
 	return earliest, found
-}
-
-// isPauseScope reports whether a scope is one OneDrive asked for with a
-// Retry-After: the drive's throttle or the service outage scope.
-func isPauseScope(key syncdomain.ScopeKey) bool {
-	return key.IsThrottleTarget() || key.IsGlobal()
 }
 
 // ObserveFailure feeds a completion into scope detection and reports whether
