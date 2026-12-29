@@ -316,6 +316,9 @@ out.
    folder gives way, and nothing is made on the side that shows nothing.
    What takes the name of an item whose delete is held waits with it, and gets
    no other name.
+   So does the folder that an item whose delete is held is in: it is neither
+   deleted nor made again, though something may belong further down
+   (`TestRunOnce_AFileMovedOnlineIntoADiskWhoseFoldersAreGoneStopsNoSync`).
 8. **Check.** Every folder something belongs in lives and is known, none is in
    itself, no two items share a name unless they wait for a held delete, and
    some side holds each wanted content.
