@@ -197,10 +197,9 @@ func (flow *engineFlow) endAction(work *syncexec.StepWork, reason string) {
 }
 
 // applyFailure closes the scope a failure is evidence for, when it completes
-// that evidence, and holds its step: under the scope, as the first to try it
-// again, when that is active, and otherwise as failed work with a retry time
-// (R-2.10.33). What waits for a scope did not fail: the scope has the time it is
-// due.
+// that evidence, and holds its step: under the scope when that is closed, and
+// otherwise as failed work with a retry time (R-2.10.33). What waits for a scope
+// did not fail: the scope has the time it is due.
 func (flow *engineFlow) applyFailure(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
@@ -210,18 +209,14 @@ func (flow *engineFlow) applyFailure(
 	scope := decision.RetryWorkScope()
 	if closes.Block {
 		scope = closes.ScopeKey
+		flow.closeScope(&closes)
 	}
-	if closes.Block || flow.sched.HasScope(scope) {
-		flow.sched.Hold(r.StepWork, syncsched.HeldScope, scope, time.Time{})
-	} else {
+	if !flow.sched.HoldFailed(r.StepWork, scope) {
 		row, err := flow.recordRetryWork(ctx, decision, r)
 		if err != nil {
 			return err
 		}
 		flow.sched.Hold(r.StepWork, syncsched.HeldRetry, syncdomain.ScopeKey{}, row.Due())
-	}
-	if closes.Block {
-		flow.closeScope(&closes)
 	}
 	flow.recordError(decision, r)
 

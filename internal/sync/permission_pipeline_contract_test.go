@@ -192,6 +192,29 @@ func TestPermissionApply_KnownActiveBoundary_WaitsAndArmsNoRetryTimer(t *testing
 	assert.Empty(t, observationIssues)
 }
 
+// Validates: R-2.10.33, R-2.14.1
+//
+// What is refused in a folder known to be read-only waits for that folder, whatever else
+// blocks it: OneDrive's pause ends without the folder being writable.
+func TestPermissionApply_KnownActiveBoundary_WaitsForTheFolderAndNotForAPause(t *testing.T) {
+	t.Parallel()
+
+	eng := newSingleOwnerEngine(t)
+	setupWatchEngine(t, eng)
+	flow := testEngineFlow(t, eng)
+	folder := syncdomain.SKPermRemoteWrite("Shared/Team")
+	for key, due := range map[syncdomain.ScopeKey]time.Time{folder: time.Unix(61, 0), syncdomain.SKService(): time.Unix(600, 0)} {
+		setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: due})
+	}
+
+	denyRemoteWriteForTest(t, flow, flow.sched.Track(&syncexec.StepWork{
+		Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/Team/file.txt")), Path: "Shared/Team/file.txt",
+	}), "Shared/Team")
+
+	assert.Equal(t, 1, flow.sched.HeldUnderScope(folder))
+	assert.Zero(t, flow.sched.HeldUnderScope(syncdomain.SKService()))
+}
+
 // A file's denial is said with the error it failed with, by an ordinary
 // failure and by a scope's trial alike.
 // Validates: R-2.10.71
