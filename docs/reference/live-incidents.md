@@ -91,6 +91,9 @@ Resolution:
   is what orders the two for the race detector. The two tests that used it to
   have something take time in the program receive from `time.After` instead, since
   only one goroutine may wait like that.
+- `synctest.Wait` orders only this way: what the program did comes before what the test
+  does next. What a test writes for the program to read later is under a lock or an atomic,
+  as what this test's OneDrive answers now is, or the program is told by a channel.
 - `TestVirtualWait_ReturnsWhenWhatWasDueIsDone` fails without it, with and without
   the race detector.
 
