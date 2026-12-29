@@ -202,7 +202,7 @@ func TestRunOnce_AShortcutUnderATemporaryNameGetsItsNameBack(t *testing.T) {
 	t.Parallel()
 
 	remote, eng, syncRoot := syncedSharedFolder(t, "root", nil)
-	remote.move("binding-1", "root", syncshortcut.Place{}.TemporaryPlace(0).Name)
+	remote.move("binding-1", "root", (&syncshortcut.ShortcutRootRecord{BindingItemID: "binding-1"}).TemporaryPlace(0).Name)
 	remote.addFolder("item-own", "root", "Team")
 	remote.addFile(t, "item-f", "item-own", "own.txt", "mine\n")
 	runScenarioPassTwice(t, eng)

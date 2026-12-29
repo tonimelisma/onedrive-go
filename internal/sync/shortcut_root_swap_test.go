@@ -78,7 +78,7 @@ func TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders(t *te
 func TestEngine_ASwapOfSharedFoldersInterruptedAnywhereIsFinishedNextTime(t *testing.T) {
 	t.Parallel()
 
-	aside := syncshortcut.Place{}.TemporaryPlace(0).Name
+	aside := (&syncshortcut.ShortcutRootRecord{BindingItemID: "a"}).TemporaryPlace(0).Name
 	steps := []struct {
 		name     string
 		from, to string

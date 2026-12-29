@@ -20,7 +20,7 @@ func TestNextPlaceStep(t *testing.T) {
 	t.Parallel()
 
 	docs, team, inBox := Place{Name: "Docs"}, Place{Name: "Team"}, Place{ParentItemID: "box", Name: "Docs"}
-	aside := Place{}.TemporaryPlace(0)
+	aside := new(ShortcutRootRecord).TemporaryPlace(0)
 	for _, tc := range []struct {
 		name           string
 		online, agreed Place
@@ -76,12 +76,12 @@ func TestNextPlaceStep(t *testing.T) {
 func TestNextPlaceStep_EveryCombinationOfTheFacts(t *testing.T) {
 	t.Parallel()
 
-	aside := Place{}.TemporaryPlace(3)
+	aside := new(ShortcutRootRecord).TemporaryPlace(3)
 	places := []Place{{}, {Name: "Docs"}, {Name: "Team"}, {ParentItemID: "box", Name: "Docs"}, aside, {ParentItemID: "box", Name: aside.Name}}
 	cases := 0
 	for _, online := range places[1:] {
 		for _, agreed := range places {
-			if isTemporaryName(agreed.Name) {
+			if isTemporaryName(agreed.Name, "") {
 				continue
 			}
 			for _, folder := range []FolderHere{FolderUnknown, FolderNotMade, FolderThere, FolderGone} {
@@ -114,8 +114,8 @@ func checkPlaceStep(t *testing.T, record *ShortcutRootRecord, folder FolderHere,
 	step, target := record.NextPlaceStep(folder, known)
 	what := []any{"%+v folder %d at %+v: step %d to %+v", *record, folder, at, step, target}
 
-	assert.False(t, isTemporaryName(target.Name), what...)
-	onlineMoved := !isTemporaryName(record.Online.Name) && record.Online != record.Agreed
+	assert.False(t, isTemporaryName(target.Name, ""), what...)
+	onlineMoved := !isTemporaryName(record.Online.Name, "") && record.Online != record.Agreed
 	assert.Equal(t, folder == FolderGone && !onlineMoved, step == PlaceStepRemoveShortcut, what...)
 	if folder == FolderUnknown {
 		assert.Equal(t, PlaceStepNone, step, what...)
@@ -136,7 +136,7 @@ func checkPlaceStep(t *testing.T, record *ShortcutRootRecord, folder FolderHere,
 	// Both sides moved: OneDrive's place wins. Only here: the folder's.
 	if onlineMoved {
 		assert.Equal(t, record.Online, target, what...)
-	} else if known != nil && !isTemporaryName(at.Name) {
+	} else if known != nil && !isTemporaryName(at.Name, "") {
 		assert.Equal(t, at, target, what...)
 	}
 	if known != nil {
