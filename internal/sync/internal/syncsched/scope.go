@@ -73,10 +73,10 @@ func NewScopeState(nowFunc func() time.Time, logger *slog.Logger) *ScopeState {
 //     paths / 30s); 501/505 refusals are excluded
 func (ss *ScopeState) UpdateScope(r *syncexec.Completion) syncdomain.ScopeUpdateResult {
 	answer := r.ServerAnswer
+	scopeKey, _ := syncdomain.ScopesProvenBy(answer, r.DriveID)
 	switch {
 	case answer == syncdomain.ServerAnswerThrottled:
 		// Immediate block — server signal, single response triggers (R-2.10.26).
-		scopeKey := syncdomain.ScopeKeyForResult(answer, r.DriveID)
 		if scopeKey.IsZero() {
 			return syncdomain.ScopeUpdateResult{}
 		}
@@ -91,7 +91,7 @@ func (ss *ScopeState) UpdateScope(r *syncexec.Completion) syncdomain.ScopeUpdate
 		// Immediate block — 503 with Retry-After is a server signal (R-2.10.3).
 		return syncdomain.ScopeUpdateResult{
 			Block:         true,
-			ScopeKey:      syncdomain.SKService(),
+			ScopeKey:      scopeKey,
 			ConditionType: syncdomain.IssueServiceOutage,
 			RetryAfter:    r.RetryAfter,
 		}
@@ -100,14 +100,12 @@ func (ss *ScopeState) UpdateScope(r *syncexec.Completion) syncdomain.ScopeUpdate
 		// Quota failure — a drive-scoped quota block suppresses uploads until the
 		// backing drive has space again. The answer, not the bare 507, decides:
 		// OneDrive also reports a full drive as 500 or 403 (R-2.10.66).
-		sk := syncdomain.ScopeKeyForResult(answer, r.DriveID)
-		return ss.checkWindow(sk, r.Path, quotaWindowThreshold, quotaWindowDuration, syncdomain.IssueQuotaExceeded)
+		return ss.checkWindow(scopeKey, r.Path, quotaWindowThreshold, quotaWindowDuration, syncdomain.IssueQuotaExceeded)
 
 	case answer == syncdomain.ServerAnswerServiceOutage:
 		// Service error — feed into service sliding window (R-2.10.28, R-2.10.29).
 		// A 501/505 refusal is not an outage and never gets here (R-2.10.65).
-		sk := syncdomain.ScopeKeyForResult(answer, r.DriveID)
-		return ss.checkWindow(sk, r.Path,
+		return ss.checkWindow(scopeKey, r.Path,
 			ServiceWindowThreshold, serviceWindowDuration,
 			syncdomain.IssueServiceOutage)
 

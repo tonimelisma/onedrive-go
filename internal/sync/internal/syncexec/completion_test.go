@@ -69,11 +69,13 @@ func TestCompletionForTest_ReadsTheAnswerAsProductionDoes(t *testing.T) {
 }
 
 // Validates: R-2.10.1, R-2.10.3, R-2.10.65
-func TestScopeKeyForResult(t *testing.T) {
+func TestScopesProvenBy_TheScopeAnAnswerCloses(t *testing.T) {
 	t.Parallel()
 
 	key := func(status int, drive driveid.ID) syncdomain.ScopeKey {
-		return syncdomain.ScopeKeyForResult(classifyServerAnswer(status, nil), drive)
+		closed, _ := syncdomain.ScopesProvenBy(classifyServerAnswer(status, nil), drive)
+
+		return closed
 	}
 	assert.Equal(t, syncdomain.SKThrottleDrive(driveid.New("0000000000000001")), key(429, driveid.New("0000000000000001")))
 	assert.True(t, key(429, driveid.ID{}).IsZero(), "429 without a drive id should be zero")

@@ -77,7 +77,7 @@ func TestClassifyResult_EveryUnreachedRequestIsOutageEvidenceLikeA504(t *testing
 
 	answered := &graph.GraphError{StatusCode: http.StatusGatewayTimeout, Err: graph.ErrServerError}
 	gatewayTimeout := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{HTTPStatus: http.StatusGatewayTimeout, Err: answered}))
-	require.Equal(t, syncdomain.SKService(), gatewayTimeout.ScopeEvidence)
+	require.Equal(t, syncdomain.SKService(), gatewayTimeout.ScopeKey)
 
 	for _, request := range unreachedRequests() {
 		t.Run(request.name, func(t *testing.T) {
@@ -90,13 +90,13 @@ func TestClassifyResult_EveryUnreachedRequestIsOutageEvidenceLikeA504(t *testing
 			assert.Equal(t, syncdomain.PersistRetryWork, got.Persistence)
 			assert.Equal(t, syncdomain.IssueServiceOutage, got.ConditionType, "the outage, not the file")
 			assert.Equal(t, syncdomain.ConditionServiceOutage, got.ConditionKey)
-			assert.Equal(t, gatewayTimeout.ScopeEvidence, got.ScopeEvidence, "the scope a 504 is evidence of")
+			assert.Equal(t, gatewayTimeout.ScopeKey, got.ScopeKey, "the scope a 504 is evidence of")
 			assert.Equal(t, gatewayTimeout.RunScopeDetection, got.RunScopeDetection)
 			assert.Equal(t, syncsched.ServiceWindowThreshold, completionsToBlockTheService(t, request.err), "the window a 504 crosses")
 
 			stopped := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: request.err, RunEnded: true}))
 			assert.Equal(t, resultRequeue, stopped.Class)
-			assert.Equal(t, syncdomain.ScopeKey{}, stopped.ScopeEvidence, "a stop is never the service's silence")
+			assert.Equal(t, syncdomain.ScopeKey{}, stopped.ScopeKey, "a stop is never the service's silence")
 			assert.False(t, stopped.RunScopeDetection)
 		})
 	}

@@ -125,8 +125,8 @@ func (flow *engineFlow) retireAdmittedWorkBlockedBy(key syncdomain.ScopeKey) {
 	)
 }
 
-// openScope is what a successful trial of key, zero for a step that is no trial,
-// does: the scope is open, and what waits for it goes out at the pace of its drive
+// openScope is what a trial of key that proves it open does, zero for a step that is
+// no trial: the scope is open, and what waits for it goes out at the pace of its drive
 // (releaseOpened). A trial from before a re-block (its generation is stale) or of
 // a scope that is already gone releases nothing: the drive just said it is still
 // limited, or the backlog is already free.
@@ -136,7 +136,7 @@ func (flow *engineFlow) openScope(ctx context.Context, key syncdomain.ScopeKey, 
 	}
 	scope, active := flow.sched.Scope(key)
 	if !active || scope.Generation != generation {
-		flow.deps.logger.Debug("trial succeeded for a scope that was re-blocked or released meanwhile; releasing nothing",
+		flow.deps.logger.Debug("a trial opens a scope that was re-blocked or released meanwhile; releasing nothing",
 			slog.String("scope_key", key.String()),
 			slog.Bool("active", active),
 		)

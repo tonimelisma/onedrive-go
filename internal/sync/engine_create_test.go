@@ -67,7 +67,7 @@ func requireClassifiedAsTheRead(
 		HTTPStatus: syncexec.ExtractHTTPStatus(err),
 	}))
 	assert.Equal(t, read.class, decision.Class)
-	assert.Equal(t, read.evidence(driveID), decision.ScopeEvidence)
+	assert.Equal(t, read.evidence(driveID), decision.ScopeKey)
 }
 
 // Validates: R-2.8.7, R-5.6.14

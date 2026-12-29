@@ -2128,19 +2128,20 @@ and then 5,416 per five-minute window were 429s, while about ten files were
 uploaded, and `throttle:target:drive:<id>` was "released" 191 times in 15
 minutes against one announced activation. Two rules prevent it:
 
-- **What waits goes out at the drive's pace.** A successful trial opens the scope
-  (`openScope`, `ActiveScope.Opened`) and does not remove it: `releaseOpened` lets
-  out as many of its held steps, in held order, as the pace has room for, as trials
-  of the scope. That is what lets admission pass them while the scope still blocks
-  everything else, and what has each success let out more. The scope is removed, the
-  `scope_released` event emitted and "Resumed syncing" said once, when nothing waits
-  for it. A step that ends in another way than success or a 429 says nothing about
-  the scope and leaves its room to the next. A step that has just failed is never
-  held under an opened scope, which would let it out again at once and without end:
-  the scheduler refuses it (`HoldFailed`), and its failure gets a retry time of its
-  own (`TestRunOnce_AStepRefusedWhileItsFolderOpensWaitsByItself`). An opened scope
-  is due again one interval out, so one that stalls (long ones that wait, a replan
-  that rebuilt the runtime) goes on
+- **What waits goes out at the drive's pace.** A trial that succeeds, or that gets an
+  answer about its item when the scope is a pause ([retry.md](retry.md)), opens the
+  scope (`openScope`, `ActiveScope.Opened`) and does not remove it: `releaseOpened`
+  lets out as many of its held steps, in held order, as the pace has room for, as
+  trials of the scope. That is what lets admission pass them while the scope still
+  blocks everything else, and what has each success let out more. The scope is
+  removed, the `scope_released` event emitted and "Resumed syncing" said once, when
+  nothing waits for it. A step that ends in a way that says nothing about the scope
+  leaves its room to the next. A step that has just failed is never held under an
+  opened scope, which would let it out again at once and without end: the scheduler
+  refuses it (`HoldFailed`), and its failure gets a retry time of its own
+  (`TestRunOnce_AStepRefusedWhileItsFolderOpensWaitsByItself`). An opened scope is
+  due again one interval out, so one that stalls (long ones that wait, a replan that
+  rebuilt the runtime) goes on
   (`TestEngineFlow_AnOpenedScopeGoesOnBesideLongTransfers`). It counts the answers
   that running transfers have had itself, since the loop does so only while it has a
   step to dispatch, and here everything waits
