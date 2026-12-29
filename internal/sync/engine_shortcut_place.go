@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -848,6 +849,9 @@ func (p *placement) setShortcutAside(ctx context.Context, i int) error {
 // not where it was asked to go.
 var errMoveNotMade = errors.New("sync: OneDrive answered the move with an item at another place")
 
+// errLeadsElsewhere is a shortcut that leads to another shared folder than its record says.
+var errLeadsElsewhere = errors.New("sync: the shortcut leads to another shared folder now")
+
 // moveShortcutTo puts record's shortcut at place on OneDrive. No time is kept:
 // a shortcut's own modification time is never compared or synced.
 func (p *placement) moveShortcutTo(
@@ -911,8 +915,7 @@ func (p *placement) removeShortcut(ctx context.Context, i int) error {
 		// What bears the shared folder's own ID is that folder, whatever OneDrive called it.
 		return p.failed(ctx, i, syncshortcut.WaitsForRemoveShortcut)
 	}
-	err := p.items.DeleteItem(ctx, p.driveID, record.BindingItemID)
-	if err != nil && !errors.Is(err, graph.ErrNotFound) {
+	if err := p.deleteShortcut(ctx, record); err != nil {
 		p.logger.Debug("could not remove a shared-folder shortcut after its local folder",
 			slog.String("binding_id", record.BindingItemID), slog.Any("error", err))
 
@@ -922,6 +925,27 @@ func (p *placement) removeShortcut(ctx context.Context, i int) error {
 		slog.String("binding_id", record.BindingItemID), slog.String("name", record.Online.Name))
 
 	return p.become(ctx, i, record.Gone())
+}
+
+// deleteShortcut deletes record's shortcut on OneDrive. It is read first: one that leads to
+// another shared folder by now is that one's, which nobody deleted, and one that changes
+// after that has another eTag. The next look decides about either.
+func (p *placement) deleteShortcut(ctx context.Context, record *syncshortcut.ShortcutRootRecord) error {
+	known := shortcutAsKnown(record)
+	live, err := p.lookUpShortcut(ctx, &known, map[string]folderListing{})
+	if err != nil || live == nil {
+		return err
+	}
+	drive, folder := cmp.Or(live.item.RemoteDriveID, known.RemoteDriveID), cmp.Or(live.item.RemoteItemID, known.RemoteItemID)
+	if !record.LeadsTo(driveid.New(drive), folder) {
+		return errLeadsElsewhere
+	}
+	err = p.items.DeleteItemIfMatch(ctx, p.driveID, record.BindingItemID, live.item.ETag)
+	if err != nil && !errors.Is(err, graph.ErrNotFound) {
+		return fmt.Errorf("sync: delete shortcut: %w", err)
+	}
+
+	return nil
 }
 
 // release removes a removed shared folder's folder here once its last changes

@@ -86,7 +86,7 @@ func recordOfFact(records []ShortcutRootRecord, fact *ShortcutBinding) int {
 		if record.BindingItemID != fact.BindingItemID {
 			continue
 		}
-		if fact.RemoteItemID != "" && record.leadsTo(driveid.New(fact.RemoteDriveID), fact.RemoteItemID) {
+		if fact.RemoteItemID != "" && record.LeadsTo(driveid.New(fact.RemoteDriveID), fact.RemoteItemID) {
 			return i
 		}
 		if (fact.RemoteItemID == "" || record.RemoteItemID == "") && (latest < 0 || !record.Removed()) {

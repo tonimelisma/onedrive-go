@@ -157,7 +157,7 @@ func SyncedBy(records []ShortcutRootRecord, i int) *ShortcutRootRecord {
 	first := record
 	for j := range records {
 		other := &records[j]
-		if !other.syncs() || other.NamespaceID != record.NamespaceID || !other.leadsTo(record.RemoteDriveID, record.RemoteItemID) {
+		if !other.syncs() || other.NamespaceID != record.NamespaceID || !other.LeadsTo(record.RemoteDriveID, record.RemoteItemID) {
 			continue
 		}
 		had, has := first.LocalRootIdentity != nil, other.LocalRootIdentity != nil
@@ -172,7 +172,8 @@ func SyncedBy(records []ShortcutRootRecord, i int) *ShortcutRootRecord {
 	return first
 }
 
-func (r *ShortcutRootRecord) leadsTo(driveID driveid.ID, itemID string) bool {
+// LeadsTo reports whether the shortcut leads to that shared folder.
+func (r *ShortcutRootRecord) LeadsTo(driveID driveid.ID, itemID string) bool {
 	return r.RemoteItemID == itemID && r.RemoteDriveID == driveID
 }
 
