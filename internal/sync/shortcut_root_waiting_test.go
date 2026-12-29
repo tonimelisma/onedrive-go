@@ -124,60 +124,72 @@ func TestRunOnce_AShortcutOneDriveCannotRemoveIsRemovedNextTime(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(syncRoot, "Team"))
 }
 
-// Validates: R-2.4.19, R-2.4.26
+// Validates: R-2.4.8, R-2.4.19, R-2.4.26
 //
 // The user deleted the shared folder's folder here, and before its shortcut is removed on
-// OneDrive the shortcut comes to lead to another shared folder, which nobody deleted.
-func TestRunOnce_AShortcutThatLeadsElsewhereByNowIsNotRemoved(t *testing.T) {
+// OneDrive it changes there: it comes to lead to another shared folder, which nobody
+// deleted, or gets another name, which outlives the delete.
+func TestRunOnce_AShortcutThatChangedByNowIsNotRemoved(t *testing.T) {
 	t.Parallel()
 
-	leadElsewhere := func(remote *moveScenarioRemote) {
-		remote.mu.Lock()
-		defer remote.mu.Unlock()
-		item := remote.items["binding-1"]
-		item.RemoteDriveID, item.RemoteItemID, item.ETag = "drive-3", "target-3", remote.nextETag()
-		remote.touch("binding-1")
-	}
-	for _, when := range []string{"before it is read again", "between that and the delete"} {
-		t.Run(when, func(t *testing.T) {
-			t.Parallel()
+	const beforeRead, beforeDelete = "before it is read again", "between that and the delete"
+	for _, tc := range []struct {
+		name   string
+		change func(item *graph.Item)
+		folder string
+	}{
+		{name: "it leads elsewhere", folder: "Team", change: func(item *graph.Item) {
+			item.RemoteDriveID, item.RemoteItemID = "drive-3", "target-3"
+		}},
+		{name: "it is renamed", folder: "Crew", change: func(item *graph.Item) { item.Name = "Crew" }},
+	} {
+		for _, when := range []string{beforeRead, beforeDelete} {
+			t.Run(tc.name+" "+when, func(t *testing.T) {
+				t.Parallel()
 
-			var client *syncfixture.EngineMockClient
-			remote, eng, syncRoot := syncedSharedFolder(t, "root", func(inputs *engineInputs) {
-				mock, ok := inputs.Items.(*syncfixture.EngineMockClient)
-				require.True(t, ok)
-				client = mock
-			})
-			require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Team")))
-			list, remove, asked := client.ListChildrenFn, client.DeleteItemIfMatchFn, false
-			if when == "before it is read again" {
-				client.ListChildrenFn = func(ctx context.Context, drive driveid.ID, folder string) ([]graph.Item, error) {
-					if !asked {
-						asked = true
-						leadElsewhere(remote)
+				var client *syncfixture.EngineMockClient
+				remote, eng, syncRoot := syncedSharedFolder(t, "root", func(inputs *engineInputs) {
+					mock, ok := inputs.Items.(*syncfixture.EngineMockClient)
+					require.True(t, ok)
+					client = mock
+				})
+				require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Team")))
+				list, remove, changed := client.ListChildrenFn, client.DeleteItemIfMatchFn, false
+				changeOnce := func() {
+					if changed {
+						return
 					}
-
-					return list(ctx, drive, folder)
+					changed = true
+					remote.mu.Lock()
+					defer remote.mu.Unlock()
+					item := remote.items["binding-1"]
+					tc.change(item)
+					item.ETag = remote.nextETag()
+					remote.touch("binding-1")
 				}
-			}
-			client.DeleteItemIfMatchFn = func(ctx context.Context, drive driveid.ID, item, eTag string) error {
-				if !asked {
-					asked = true
-					leadElsewhere(remote)
+				if when == beforeRead {
+					client.ListChildrenFn = func(ctx context.Context, drive driveid.ID, folder string) ([]graph.Item, error) {
+						changeOnce()
+
+						return list(ctx, drive, folder)
+					}
+				}
+				client.DeleteItemIfMatchFn = func(ctx context.Context, drive driveid.ID, item, eTag string) error {
+					changeOnce()
+
+					return remove(ctx, drive, item, eTag)
 				}
 
-				return remove(ctx, drive, item, eTag)
-			}
+				runScenarioPass(t, eng)
+				require.True(t, changed)
+				require.Contains(t, remote.items, "binding-1", "the shortcut stays")
 
-			runScenarioPass(t, eng)
-			require.True(t, asked)
-			require.Contains(t, remote.items, "binding-1", "the shortcut to the other shared folder stays")
-
-			runScenarioPass(t, eng)
-			runScenarioPass(t, eng)
-			assert.Contains(t, remote.items, "binding-1")
-			assert.DirExists(t, filepath.Join(syncRoot, "Team"), "the other shared folder has its folder here")
-		})
+				runScenarioPass(t, eng)
+				runScenarioPass(t, eng)
+				assert.Contains(t, remote.items, "binding-1")
+				assert.DirExists(t, filepath.Join(syncRoot, tc.folder), "its shared folder has a folder here")
+			})
+		}
 	}
 }
 

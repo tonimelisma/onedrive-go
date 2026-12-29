@@ -38,6 +38,10 @@ func TestNextPlaceStep(t *testing.T) {
 			want: PlaceStepAgree, target: inBox,
 		},
 		{name: "gone here", online: docs, agreed: docs, folder: FolderGone, path: "Docs", want: PlaceStepRemoveShortcut, target: docs},
+		{name: "gone here, renamed on OneDrive", online: team, agreed: docs, folder: FolderGone, path: "Docs", want: PlaceStepMakeFolder, target: team},
+		{name: "gone here, moved on OneDrive", online: inBox, agreed: docs, folder: FolderGone, path: "Docs", want: PlaceStepMakeFolder, target: inBox},
+		{name: "gone here, the shortcut set aside", online: aside, agreed: docs, folder: FolderGone, path: "Docs", want: PlaceStepRemoveShortcut, target: docs},
+		{name: "gone here, both set aside", online: aside, agreed: docs, folder: FolderGone, path: aside.Name, want: PlaceStepRemoveShortcut, target: docs},
 		{name: "not known where", online: team, agreed: docs, folder: FolderUnknown, path: "Docs", want: PlaceStepNone, target: team},
 		{name: "renamed here", online: docs, agreed: docs, folder: FolderThere, at: &team, path: "Team", want: PlaceStepMoveShortcut, target: team},
 		{
@@ -111,7 +115,8 @@ func checkPlaceStep(t *testing.T, record *ShortcutRootRecord, folder FolderHere,
 	what := []any{"%+v folder %d at %+v: step %d to %+v", *record, folder, at, step, target}
 
 	assert.False(t, isTemporaryName(target.Name), what...)
-	assert.Equal(t, folder == FolderGone, step == PlaceStepRemoveShortcut, what...)
+	onlineMoved := !isTemporaryName(record.Online.Name) && record.Online != record.Agreed
+	assert.Equal(t, folder == FolderGone && !onlineMoved, step == PlaceStepRemoveShortcut, what...)
 	if folder == FolderUnknown {
 		assert.Equal(t, PlaceStepNone, step, what...)
 	}
@@ -129,7 +134,6 @@ func checkPlaceStep(t *testing.T, record *ShortcutRootRecord, folder FolderHere,
 		return
 	}
 	// Both sides moved: OneDrive's place wins. Only here: the folder's.
-	onlineMoved := !isTemporaryName(record.Online.Name) && record.Online != record.Agreed
 	if onlineMoved {
 		assert.Equal(t, record.Online, target, what...)
 	} else if known != nil && !isTemporaryName(at.Name) {
@@ -270,7 +274,6 @@ func TestPlanFolderSightings_NothingWasDeletedInASyncFolderBoundAnew(t *testing.
 	t.Parallel()
 
 	record := recordForTest("a", "Team", ShortcutRootStateActive)
-	record.Agreed = Place{ParentItemID: "root", Name: "Team"}
 	for _, there := range []FolderHere{FolderGone, FolderUnknown} {
 		seen := FolderSighting{ID: record.ID(), Was: "Team", Folder: there, Path: "Team"}
 

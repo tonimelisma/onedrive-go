@@ -84,25 +84,24 @@ func (s PlaceStep) AllowedIn(mode syncdomain.SyncMode) bool {
 // NextPlaceStep is the one rule for where a shared folder goes: the next step
 // and the place both sides should have, OneDrive's when that is not the one last
 // agreed on, else the folder's. at is the folder's place when folder is
-// FolderThere, nil while OneDrive does not have the folder it is in. Only after
-// both sides agreed is a folder that is gone one the user deleted.
+// FolderThere, nil while OneDrive does not have the folder it is in. A folder that is
+// gone is one the user deleted, and its shortcut goes with it, only where OneDrive has
+// the shortcut at the agreed place: otherwise it is made at the new one.
 func (r *ShortcutRootRecord) NextPlaceStep(folder FolderHere, at *Place) (PlaceStep, Place) {
 	target, moved := r.onlinePlace()
 	// A folder under a temporary name is to move whatever OneDrive did.
-	moved = moved || r.folderSetAside()
-	if folder == FolderThere && !moved && at != nil {
+	goesOnline := moved || r.folderSetAside()
+	if folder == FolderThere && !goesOnline && at != nil {
 		target = *at
 	}
 	switch {
-	case folder == FolderUnknown:
+	case folder == FolderUnknown, target.Name == "":
 		return PlaceStepNone, target
-	case folder == FolderGone && r.Agreed.Name != "":
+	case folder == FolderGone && !moved:
 		return PlaceStepRemoveShortcut, target
-	case target.Name == "":
-		return PlaceStepNone, target
 	case folder == FolderNotMade, folder == FolderGone:
 		return PlaceStepMakeFolder, target
-	case moved && (at == nil || *at != target):
+	case goesOnline && (at == nil || *at != target):
 		return PlaceStepMoveFolder, target
 	case at == nil:
 		return PlaceStepNone, target

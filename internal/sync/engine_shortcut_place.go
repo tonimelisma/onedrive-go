@@ -475,7 +475,8 @@ func (p *placement) folderPathFor(ctx context.Context, place syncshortcut.Place)
 // otherFolderAt is another shared folder whose folder is at localPath, or -1.
 func (p *placement) otherFolderAt(i int, localPath string) int {
 	for j := range p.records {
-		if j != i && p.records[j].LocalRootIdentity != nil && p.records[j].LocalPath == localPath {
+		if j != i && p.records[j].LocalPath == localPath && p.records[j].LocalRootIdentity != nil &&
+			p.folderHere(j) != syncshortcut.FolderGone {
 			return j
 		}
 	}
@@ -849,6 +850,9 @@ func (p *placement) setShortcutAside(ctx context.Context, i int) error {
 // not where it was asked to go.
 var errMoveNotMade = errors.New("sync: OneDrive answered the move with an item at another place")
 
+// errChangedPlace is a shortcut that is not where its record has it.
+var errChangedPlace = errors.New("sync: the shortcut was renamed or moved on OneDrive")
+
 // errLeadsElsewhere is a shortcut that leads to another shared folder than its record says.
 var errLeadsElsewhere = errors.New("sync: the shortcut leads to another shared folder now")
 
@@ -928,13 +932,17 @@ func (p *placement) removeShortcut(ctx context.Context, i int) error {
 }
 
 // deleteShortcut deletes record's shortcut on OneDrive. It is read first: one that leads to
-// another shared folder by now is that one's, which nobody deleted, and one that changes
-// after that has another eTag. The next look decides about either.
+// another shared folder by now is that one's, which nobody deleted, one that has another
+// place outlives the delete (NextPlaceStep), and one that changes after that has another
+// eTag. The next look decides about each.
 func (p *placement) deleteShortcut(ctx context.Context, record *syncshortcut.ShortcutRootRecord) error {
 	known := shortcutAsKnown(record)
 	live, err := p.lookUpShortcut(ctx, &known, map[string]folderListing{})
 	if err != nil || live == nil {
 		return err
+	}
+	if live.at != record.Online {
+		return errChangedPlace
 	}
 	drive, folder := cmp.Or(live.item.RemoteDriveID, known.RemoteDriveID), cmp.Or(live.item.RemoteItemID, known.RemoteItemID)
 	if !record.LeadsTo(driveid.New(drive), folder) {
