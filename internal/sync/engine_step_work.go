@@ -67,7 +67,10 @@ func (flow *engineFlow) readItemLook(
 				missed[syncdecide.Read{Ref: itemID}] = true
 			}
 
-			return &itemLook{known: known, seen: seen, gaps: gapsOf(missed, protected, look)}, nil
+			gaps := gapsOf(missed, protected, look)
+			gaps.replaced = local.replaced
+
+			return &itemLook{known: known, seen: seen, gaps: gaps}, nil
 		}
 		for _, read := range reads {
 			if _, answered := options.Answers[read]; answered { // by a read of the item by its name

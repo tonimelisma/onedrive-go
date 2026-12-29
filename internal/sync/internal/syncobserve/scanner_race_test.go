@@ -320,6 +320,63 @@ func TestFullScan_ADiskThatGoesWhileTheTreeIsReadDeletesNothing(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.12, R-6.2.15
+//
+// A folder is opened some time after the folder it is in was read. When its disk went in that
+// time, or came, or the user put another folder there, what is there by then may be an old copy
+// with the same names: it is not read as the folder that was met. The tree is read again, and
+// what a second reading could not tell either is not known.
+func TestFullScan_AFolderIsNotReadAsTheOneThatWasThereBefore(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name  string
+		at    string // what is exchanged, before the scan opens opens
+		opens string
+		times int
+	}{
+		{"once", "k", "a", 1},
+		{"in both readings", "k", "a", 2},
+		{"below", "k", "k/in", 1},
+		{"below, in both readings", "k", "k/in", 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newRacedTree(t, "a/first", "k/f", "k/in/deep/g", "z/c")
+			other := filepath.Join(t.TempDir(), "other")
+			for _, file := range []string{"f", "in/deep/g", "in/old"} {
+				syncfixture.WriteTestFile(t, other, file, "an old copy")
+			}
+			left := c.times
+			r.onOpen = func(folder string) {
+				if folder != c.opens || left == 0 {
+					return
+				}
+				left--
+				at, aside := filepath.Join(r.root, c.at), filepath.Join(filepath.Dir(other), "aside")
+				assert.NoError(t, errors.Join(os.Rename(at, aside), os.Rename(other, at), os.Rename(aside, other)))
+			}
+
+			result, err := r.obs.FullScan(t.Context(), r.tree)
+
+			require.NoError(t, err)
+			require.Zero(t, left)
+			assert.Equal(t, c.times == 2, result.Replaced)
+			said := map[string]bool{}
+			for i := range result.Rows {
+				said[result.Rows[i].Path] = true
+			}
+			for _, item := range []string{"k/in/deep", "k/in/deep/g"} {
+				assert.True(t, result.Unsure["id "+item], "%s was met, or could not be", item)
+				assert.Equal(t, c.times == 1, said[item], item)
+			}
+			assert.Equal(t, c.times == 1, said["k/in/old"], "what is there now is read as such or not at all")
+			assert.True(t, said["a/first"] && said["z/c"], "the rest is read")
+		})
+	}
+}
+
 // Validates: R-6.2.12
 //
 // Nor is anything gone when it is the disk of the sync folder itself that goes: what

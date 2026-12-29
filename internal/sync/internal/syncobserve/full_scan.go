@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,9 @@ type fullScan struct {
 	spelled map[string]string
 	// unsure is ScanResult.Unsure.
 	unsure map[string]bool
+	// replaced are the paths of the folders that were another one when the walk opened them
+	// than when it read the folder they are in: what is in them is not known.
+	replaced map[string]bool
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
 	// of folder twins' subtrees, whose hash jobs the walk queued before the
 	// synced item's own entry claimed the row.
@@ -96,6 +100,7 @@ func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
 		droppedHashJobs: map[string]struct{}{},
 		dirDevices:      map[string]uint64{"": rootDevice},
 		spelled:         map[string]string{},
+		replaced:        map[string]bool{},
 	}
 }
 
@@ -383,7 +388,8 @@ func (s *fullScan) isStillThere(i int, met map[synctree.FileIdentity]int) bool {
 }
 
 // noteUnsure notes which of the items that this walk found nowhere it or the one before met,
-// and what is in them. Another name of a file, a hard link that is where it was synced, says
+// and what is in them, and what is in a folder this one could not read because another one
+// was there by then. Another name of a file, a hard link that is where it was synced, says
 // nothing of the name that is missing.
 func (s *fullScan) noteUnsure(before *fullScan) {
 	met, placed := map[deviceInode]synctree.FileIdentity{}, map[deviceInode]synctree.FileIdentity{}
@@ -400,7 +406,7 @@ func (s *fullScan) noteUnsure(before *fullScan) {
 		}
 	}
 	s.unsure = map[string]bool{}
-	unsure := map[string]bool{} // by path
+	unsure := maps.Clone(s.replaced) // by path
 	lost := slices.Concat(s.missing, s.displaced)
 	slices.SortFunc(lost, func(a, b syncdomain.SyncedEntry) int { return strings.Compare(a.Path, b.Path) })
 	for i := range lost { // a folder comes before what is in it

@@ -454,6 +454,39 @@ func (r *Root) ReadDir(rel string) ([]os.DirEntry, error) {
 	})
 }
 
+// ErrFolderReplaced reports that another folder is at the path than the one asked for.
+var ErrFolderReplaced = errors.New("another folder is there now")
+
+// ReadDirOf is ReadDir of the folder that was seen at rel, and fails with ErrFolderReplaced
+// when another one is there by now. The folder that is read is the one asked: no disk that is
+// mounted or unmounted there comes between. A zero seen is any folder. On a disk that keeps no
+// birth times only the disk counts: some of these number their folders anew at every look.
+func (r *Root) ReadDirOf(rel string, seen FileIdentity) ([]os.DirEntry, error) {
+	return inRoot(r, rel, "reading directory %s", func(root Handle, clean string) (entries []os.DirEntry, err error) {
+		opened, err := root.FS().Open(filepath.ToSlash(clean))
+		if err != nil {
+			return nil, err //nolint:wrapcheck // inRoot names the folder
+		}
+		defer opened.Close() //nolint:errcheck // read-only descriptor; nothing to flush
+		info, err := opened.Stat()
+		if err != nil {
+			return nil, err //nolint:wrapcheck // as above
+		}
+		is, known := IdentityFromFileInfo(info)
+		if known && seen != (FileIdentity{}) && !SameIdentity(is, seen) && (is.Device != seen.Device || is.BirthTime != 0) {
+			return nil, ErrFolderReplaced
+		}
+		dir, isDir := opened.(fs.ReadDirFile)
+		if !isDir {
+			return nil, errNotADirectory
+		}
+		entries, err = dir.ReadDir(-1)
+		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+
+		return entries, err //nolint:wrapcheck // as above
+	})
+}
+
 // DirEmptyNoFollow reports whether rel is an empty directory. The final path
 // and every discovered child are inspected with Lstat so projection callers do
 // not follow symlinks while deciding whether a mount-root move is safe.
