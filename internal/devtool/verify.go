@@ -611,9 +611,10 @@ func unitTestsStep(coverage *coverageGate, timeout time.Duration) verifyStep {
 const (
 	// unitTestBaseTimeout is go test's per-package deadline in the full verify
 	// profiles (race detector on, every exhaustive test running) on a host
-	// with at least unitTestReferenceCores cores. internal/sync takes 30
-	// minutes on the macOS runner and 20 on the Linux one.
-	unitTestBaseTimeout = 50 * time.Minute
+	// with at least unitTestReferenceCores cores. internal/sync takes 31 to 47
+	// minutes on the macOS runner and 20 to 44 on the Linux one: the runners
+	// differ that much in speed.
+	unitTestBaseTimeout = 70 * time.Minute
 
 	// unitTestReferenceCores is the core count the base deadline was set on:
 	// GitHub's macOS runner, which has 3 cores and is where internal/sync
