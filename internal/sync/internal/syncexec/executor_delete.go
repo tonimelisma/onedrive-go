@@ -107,6 +107,9 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
 	}
 
+	if info.IsDir() != (work.Step.Type == syncdomain.ItemTypeFolder) { // another entry has the place
+		return e.failed(work, stalePreconditionError("local delete source %s changed type", local), syncdomain.PermissionCapabilityLocalWrite)
+	}
 	if info.IsDir() {
 		return e.DeleteLocalFolder(ctx, work, local)
 	}

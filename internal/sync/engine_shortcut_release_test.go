@@ -859,6 +859,25 @@ func TestRunOnce_FinalDrainOfAnUnreadableSharedFolderIsHeldOnlyByWhatItKept(t *t
 	}
 }
 
+// Validates: R-2.4.8
+//
+// A file the user put where a synced folder was is the user's alone while the shared folder
+// cannot be read. The release keeps it and names it.
+func TestRunOnce_AFileWhereASyncedFolderWasIsNotLetGo(t *testing.T) {
+	t.Parallel()
+
+	var rootAnswer rootReadAnswer
+	eng, syncRoot := newSharedFolderReleaseEngine(t, &rootAnswer)
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, releaseSyncedFolder)))
+	syncfixture.WriteLocalFile(t, syncRoot, releaseSyncedFolder, "mine alone\n")
+
+	rootAnswer.err = graph.ErrForbidden
+	report := runReleaseDrain(t, eng)
+
+	assert.Equal(t, KeptEntries{Count: 1, Examples: []string{releaseSyncedFolder}}, report.LocalTreeHolds().KeptNotUploaded)
+	assert.Equal(t, "mine alone\n", harnessLocalTree(t, syncRoot)[releaseSyncedFolder])
+}
+
 // Validates: R-2.4.8, R-6.5.2
 //
 // A crash between any two steps of the release, in either crash model,

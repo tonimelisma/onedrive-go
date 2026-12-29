@@ -1526,8 +1526,9 @@ folder deleted on OneDrive and nothing else:
   executor's ordinary `ExecuteLocalDelete`: a file leaves only when its
   content still matches the synced state, verified through the descriptor that is
   removed; a folder leaves only once empty, bundled
-  junk disposable under `ignore_junk_files`; a symbolic link, followed or not,
-  is never acted on;
+  junk disposable under `ignore_junk_files`; a file where a synced folder was
+  stays (`TestRunOnce_AFileWhereASyncedFolderWasIsNotLetGo`); a symbolic link,
+  followed or not, is never acted on;
 - each row leaves the synced state in the commit a local delete makes, exempt
   from the delete-safety hold (it is not the user's delete and deletes nothing
   on OneDrive), and it leaves *before* its entry is touched: a batch of rows
