@@ -27,6 +27,8 @@ type mix struct {
 	crash, meddle float64
 	modes, holds, holes, stale, refuses, alters, losesStore,
 	links, reuses, noBirthTimes, noIdentity bool
+	// forgets has OneDrive lose things of its own, and the tree here let go and synced again.
+	forgets bool
 	// follows has links to folders made here, which sync follows. Only the user
 	// here changes anything then: what each such history ends as is known, while two
 	// names of one file that OneDrive changes apart have no end.
@@ -50,6 +52,7 @@ func mixes() []mix {
 			name: "everything", crash: 0.05, meddle: 0.1, holds: true, holes: true, stale: true, refuses: true,
 			links: true, reuses: true, losesStore: true,
 		},
+		{name: "lost and let go", crash: 0.05, meddle: 0.1, refuses: true, forgets: true},
 		{name: "altered", alters: true},
 		{name: "links", links: true, reuses: true},
 		{name: "no birth times", reuses: true, noBirthTimes: true, links: true},
@@ -89,6 +92,7 @@ type randomRun struct {
 	// storeLost says that a new store took over: a file OneDrive had been
 	// asked for and not yet filled is then an empty file like any other.
 	storeLost bool
+	letGo     bool // the tree here was let go
 	trace     func(string, ...any)
 }
 
@@ -97,8 +101,13 @@ const (
 	randomEdits  = 4
 	followRounds = 6
 	nestRounds   = 8
+	forgetRounds = 6
+	forgetLooks  = 8
 	pRefuse      = 0.1
 	pLoseStore   = 0.02
+	pLoseThing   = 0.2
+	pLetGo       = 0.2
+	pLetGoOne    = 0.8
 	clockSetBack = 100 * maxRounds
 )
 
@@ -111,6 +120,9 @@ func newRandomRun(m *mix, seed int64) *randomRun {
 	}
 	if m.nests {
 		r.rounds = nestRounds // it takes several to nest them
+	}
+	if m.forgets {
+		r.rounds = forgetRounds // what is forgotten is named by what several rounds moved
 	}
 	r.user.links, r.user.follows, r.user.nests, r.sync.wide = m.links, m.follows, m.nests, true
 	r.sync.destroyed = r.mayDestroy
@@ -206,6 +218,9 @@ func (r *randomRun) round(last bool) error {
 	}
 	r.sync.confirm, r.sync.stale = last, r.stale && noisy
 	r.sync.refuses = func(*Step) bool { return r.refuses && noisy && r.w.rnd.Float64() < pRefuse }
+	if r.forgets && noisy {
+		r.refuseFolders()
+	}
 	r.sync.crash = func() bool { return noisy && r.w.rnd.Float64() < r.crash }
 	r.sync.between = func() {
 		if noisy && r.w.rnd.Float64() < r.meddle {
@@ -246,14 +261,28 @@ type stuckError struct{ left []Left }
 
 func (e *stuckError) Error() string { return fmt.Sprintf("stuck: %+v", e.left) }
 
+// unsettle has the store be lost, or a side forget what it had, in some histories.
+func (r *randomRun) unsettle() {
+	if r.losesStore && r.w.rnd.Float64() < pLoseStore {
+		r.trace("the store is lost")
+		r.storeLost = true
+		r.user.unmatch()
+		clear(r.user.itemOf)
+		r.sync.loseStore()
+	}
+	if r.forgets {
+		r.forget()
+	}
+}
+
 func (r *randomRun) settle(noisy bool) error {
-	for range maxRounds {
-		if noisy && r.losesStore && r.w.rnd.Float64() < pLoseStore {
-			r.trace("the store is lost")
-			r.storeLost = true
-			r.user.loseStore()
-			clear(r.user.itemOf)
-			r.sync.loseStore()
+	looks := maxRounds
+	if noisy && r.forgets {
+		looks = forgetLooks // the folders that are refused are for the whole round
+	}
+	for range looks {
+		if noisy {
+			r.unsettle()
 		}
 		if err := r.sync.decide(); err != nil {
 			return fmt.Errorf("decide: %w", err)
@@ -540,7 +569,8 @@ func (r *randomRun) judge(end *ending) {
 	}
 	count := map[string]int{}
 	for entry, content := range r.w.sides[Here].tree() {
-		if strings.Contains(entry, asidePrefix) && !r.storeLost { // a new store knows no temporary name
+		// A new store knows no temporary name, nor does sync what the user moved of a tree let go.
+		if strings.Contains(entry, asidePrefix) && !r.storeLost && !r.letGo {
 			end.bad = "a temporary name is left: " + entry
 		}
 		if content != "/" {

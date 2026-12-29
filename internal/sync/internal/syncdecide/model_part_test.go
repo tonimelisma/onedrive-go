@@ -30,6 +30,7 @@ const (
 // partOf is the part of a drive that the store reads, less an omission.
 func partOf(known *Known, look *Look, without omission) (*Known, *Look, error) {
 	part, seen, err := ReadPart(known, look)
+	part.Releasing = known.Releasing // which the store keeps beside the items
 	switch {
 	case err != nil || without == nothing:
 		return &part, seen, err

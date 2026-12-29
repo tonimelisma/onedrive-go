@@ -13,14 +13,17 @@ func broken(x *row, problem string) error {
 	return fmt.Errorf("decide item %d (%q in %d): %s: %w", x.Key, x.want.Place.Name, x.want.Place.Parent, problem, ErrBroken)
 }
 
-// check proves the decision before anything of it is saved: every folder
-// something belongs in lives, none is inside itself, no two living items have
-// one name, and some side holds every content that is wanted.
+// check proves the decision before anything of it is saved: what lives belongs
+// somewhere, every folder something belongs in lives, none is inside itself, no two
+// living items have one name, and some side holds every content that is wanted.
 func (d *decider) check() error {
 	names := make(map[slot]Key, len(d.names))
 	for _, x := range d.rows {
 		if !x.lives {
 			continue
+		}
+		if x.want.Place.Name == "" {
+			return broken(x, "it belongs nowhere")
 		}
 		at := slotOf(x.want.Place)
 		if other, taken := names[at]; taken && !x.held {

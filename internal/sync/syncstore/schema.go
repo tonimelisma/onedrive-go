@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 53
+	currentSyncStoreGeneration = 54
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -146,6 +146,8 @@ CREATE INDEX idx_waiting_work_scope_key ON waiting_work(scope_key);
 -- look at which it went out of sight (outOfSightTx).
 CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY, since INTEGER NOT NULL);
 
+-- A side whose presence is 0 has l_parent and l_name (r_ on OneDrive) of a folder where
+-- it once had that, and of a file where it was told to have it.
 CREATE TABLE items (
     key            INTEGER PRIMARY KEY AUTOINCREMENT,
     item_type      TEXT    NOT NULL CHECK(item_type IN ('file', 'folder')),

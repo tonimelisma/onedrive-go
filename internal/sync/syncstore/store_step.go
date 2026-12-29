@@ -114,7 +114,7 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 		return item, fmt.Errorf("syncstore: taking item %s out: %w", itemID, err)
 	}
 	theirs := item
-	theirs.Agreed, theirs.Sides[syncdecide.Here] = nil, syncdecide.Held{}
+	theirs.NeverHad(syncdecide.Here)
 	err = saveItemTx(ctx, tx, &theirs)
 	if err != nil {
 		return item, err
