@@ -237,7 +237,8 @@ func (d *decider) keep(x *row, place Place, rule string) {
 }
 
 // keepFolders keeps every folder something living belongs in, and every one a
-// shared folder is in. What is held needs no folder: nothing happens to it.
+// shared folder is in. The folders of what is held need not be there: nothing happens to it.
+// They wait with it, neither deleted nor made again.
 func (d *decider) keepFolders() {
 	for _, x := range d.rows {
 		if x.lives && !x.held {
@@ -247,6 +248,14 @@ func (d *decider) keepFolders() {
 	for side := range d.stays {
 		for _, folder := range slices.Sorted(maps.Keys(d.stays[side])) {
 			d.keepFrom(folder, "kept: a shared folder is in it")
+		}
+	}
+	for _, x := range d.rows {
+		if !x.held {
+			continue
+		}
+		for up := d.by[x.want.Place.Parent]; up != nil && !up.lives; up = d.by[up.want.Place.Parent] {
+			up.held, up.lives = true, true
 		}
 	}
 }
