@@ -29,7 +29,10 @@ func (flow *engineFlow) initializeRuntimeState(runtime *runtimePlan) {
 	waiting := make([]syncsched.Waiting, 0, len(runtime.WaitingWork))
 	for i := range runtime.WaitingWork {
 		w := &runtime.WaitingWork[i]
-		waiting = append(waiting, syncsched.Waiting{Task: w.Task, Path: w.Path, OldPath: w.OldPath, ScopeKey: w.ScopeKey})
+		waiting = append(waiting, syncsched.Waiting{Task: w.Task, Path: w.Path, OldPath: w.OldPath, ScopeKey: w.ScopeKey, LastTry: w.LastTry})
 	}
 	flow.sched.RestoreWaiting(waiting)
+	for i := range runtime.RetryRows {
+		flow.sched.Tried(runtime.RetryRows[i].Task, runtime.RetryRows[i].LastTry)
+	}
 }

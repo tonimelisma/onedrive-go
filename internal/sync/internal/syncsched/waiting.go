@@ -1,6 +1,8 @@
 package syncsched
 
 import (
+	"time"
+
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -13,6 +15,8 @@ type Waiting struct {
 	Path     string
 	OldPath  string
 	ScopeKey syncdomain.ScopeKey
+	// LastTry is when it last went to a worker, zero for never.
+	LastTry time.Time
 }
 
 // RestoreWaiting makes saved, what the store says waits, the waiting steps of a
@@ -21,6 +25,15 @@ func (s *Scheduler) RestoreWaiting(saved []Waiting) {
 	for _, waiting := range saved {
 		s.waiting[waiting.Task] = waiting.ScopeKey
 		s.waitingUnder[waiting.ScopeKey]++
+		s.Tried(waiting.Task, waiting.LastTry)
+	}
+}
+
+// Tried records that task went to a worker at that time, whatever became of it:
+// the next trial of a scope is the step tried the longest ago (DueTrials).
+func (s *Scheduler) Tried(task syncdecide.Task, at time.Time) {
+	if at.After(s.tried[task]) {
+		s.tried[task] = at
 	}
 }
 
@@ -42,6 +55,7 @@ func (s *Scheduler) waits(work *syncexec.StepWork, scope syncdomain.ScopeKey) {
 	if previous == scope {
 		return
 	}
+	s.waitingChanged[task] = s.waitingAs(work, scope)
 	if !previous.IsZero() {
 		s.waitingUnder[previous]--
 		delete(s.waiting, task)
@@ -50,11 +64,18 @@ func (s *Scheduler) waits(work *syncexec.StepWork, scope syncdomain.ScopeKey) {
 		s.waitingUnder[scope]++
 		s.waiting[task] = scope
 	}
-	s.waitingChanged[task] = Waiting{Task: task, Path: work.Path, OldPath: work.OldPath, ScopeKey: scope}
+}
+
+// waitingAs is work as one that waits for scope.
+func (s *Scheduler) waitingAs(work *syncexec.StepWork, scope syncdomain.ScopeKey) Waiting {
+	task := work.Step.Task()
+
+	return Waiting{Task: task, Path: work.Path, OldPath: work.OldPath, ScopeKey: scope, LastTry: s.tried[task]}
 }
 
 // TakeWaitingChanges is the steps that wait for another scope than when it was
-// last called, with no scope for those that wait for none any more.
+// last called, or were tried since, with no scope for those that wait for none any
+// more.
 func (s *Scheduler) TakeWaitingChanges() []Waiting {
 	changes := make([]Waiting, 0, len(s.waitingChanged))
 	for _, change := range s.waitingChanged {

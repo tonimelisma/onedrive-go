@@ -1,6 +1,7 @@
 package syncsched
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -181,15 +182,22 @@ func TestScheduler_WhatWaitsForAScope(t *testing.T) {
 	s.Release(trial.Step.Task())
 	trial.Trial = service
 	s.Queued(trial)
+	assert.Empty(t, s.TakeWaitingChanges())
 	s.Running(trial)
 	assert.Equal(t, 3, s.WaitingUnder(service), "a trial waits until it ends")
-	assert.Empty(t, s.TakeWaitingChanges())
+	tried := func(scope syncdomain.ScopeKey) Waiting {
+		as := waiting(trial, scope)
+		as.LastTry = now
+
+		return as
+	}
+	assert.Equal(t, []Waiting{tried(service)}, s.TakeWaitingChanges(), "it was tried, whatever comes of it")
 	s.Hold(trial, HeldScope, quota, time.Time{})
 	s.Release(saved.Step.Task())
 	s.Queued(saved)
 	assert.Equal(t, 1, s.WaitingUnder(service))
 	assert.Equal(t, 1, s.WaitingUnder(quota))
-	assert.ElementsMatch(t, []Waiting{waiting(trial, quota), waiting(saved, syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
+	assert.ElementsMatch(t, []Waiting{tried(quota), waiting(saved, syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
 
 	assert.Equal(t, []*syncexec.StepWork{batch}, s.ReleaseOpened(service))
 	s.Hold(trial, HeldRetry, syncdomain.ScopeKey{}, now)
@@ -201,7 +209,7 @@ func TestScheduler_WhatWaitsForAScope(t *testing.T) {
 	s.EndWait(trial)
 	assert.Zero(t, s.WaitingUnder(quota))
 	assert.ElementsMatch(t,
-		[]Waiting{waiting(batch, syncdomain.ScopeKey{}), waiting(trial, syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
+		[]Waiting{waiting(batch, syncdomain.ScopeKey{}), tried(syncdomain.ScopeKey{})}, s.TakeWaitingChanges())
 }
 
 // While a scope's trial runs, its next one is due an interval after it started,
@@ -295,4 +303,52 @@ func TestScheduler_NextDueIsTheSoonestRetryOrTrial(t *testing.T) {
 
 	s.Release(blocked.Step.Task())
 	assert.Equal(t, now.Add(2*time.Minute), s.NextDue())
+}
+
+// Validates: R-2.10.5
+//
+// The trial is the held action tried the longest ago, one never tried before all others,
+// and in held order among equals. When it was tried goes with it to another scope and
+// another plan, and is what the store said if nothing tried it since.
+func TestScheduler_TheTrialIsTheStepTriedTheLongestAgo(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	clock := now
+	s := New(func() time.Time { return clock }, synctest.TestLogger(t), nil)
+	service, throttle := syncdomain.SKService(), syncdomain.SKThrottleDrive(upload(1, "").DriveID)
+	s.Install(8, []syncdomain.ActiveScope{{Key: service, NextTrialAt: now}})
+	works := make([]*syncexec.StepWork, 5)
+	for i := range works {
+		works[i] = upload(int64(i+1), strconv.Itoa(i+1))
+	}
+	s.RestoreWaiting([]Waiting{
+		{Task: works[1].Step.Task(), ScopeKey: service, LastTry: now.Add(-time.Hour)},
+		{Task: works[3].Step.Task(), ScopeKey: service, LastTry: now.Add(-2 * time.Hour)},
+	})
+	s.Tried(works[1].Step.Task(), now.Add(-3*time.Hour)) // an older record of it says nothing
+	for _, i := range []int{0, 4} {
+		clock = clock.Add(time.Minute)
+		s.Running(works[i])
+	}
+	for _, work := range works[:4] {
+		s.Hold(work, HeldScope, service, time.Time{})
+	}
+	s.PutScope(&syncdomain.ActiveScope{Key: throttle, NextTrialAt: clock.Add(time.Minute)})
+	s.MoveHeldTo(throttle)
+	require.Equal(t, 4, s.HeldUnderScope(throttle))
+
+	trials := func() (order []string) {
+		for s.HeldCount() > 0 {
+			order = append(order, s.Release(s.DueTrials(clock.Add(time.Minute))[0]).Path)
+		}
+
+		return order
+	}
+	require.Equal(t, []string{"3", "4", "2", "1"}, trials())
+
+	s.Install(8, s.Scopes())
+	s.Hold(works[4], HeldScope, throttle, time.Time{}) // it ran while the plan was replaced
+	s.Hold(works[2], HeldScope, throttle, time.Time{})
+	require.Equal(t, []string{"3", "5"}, trials())
 }

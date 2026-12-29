@@ -179,9 +179,9 @@ schema refuses a malformed row (`schema.go`): each carries a non-empty path, a
 positive attempt count and a `last_try_at`, after which `wait` has to pass.
 
 That work is blocked is not a fact of its own. The run works it out from the
-open scopes when it needs it (`Scheduler.BlockingScope`), and nothing it decides
-is read from a stored answer. `waiting_work` is what the run last worked out:
-which work waits for which scope. `status` and the watch summary show it, a new
+open scopes when it needs it (`Scheduler.BlockingScope`), and no stored answer
+says so. `waiting_work` is what the run last worked out: which work waits for
+which scope, and when it was last tried, which orders the trials. `status` and the watch summary show it, a new
 run keeps a scope for it until its plan takes that work up, and the plan prunes
 it. Each row has a foreign key to `block_scopes(scope_key)` with no cascade, so
 none waits for a scope that nothing will trial. A read boundary is
