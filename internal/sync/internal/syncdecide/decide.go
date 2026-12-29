@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
 	"slices"
@@ -136,7 +137,8 @@ func (i *Item) mergedPlace() Place {
 }
 
 // only is what the one side that has the item, or last knew it, holds. The
-// place the other was told to have it at stands until this one moves it.
+// place the other was told to have a file at stands until this one moves it. What
+// neither has belongs where it was agreed to be, or else where it was.
 func (i *Item) only() Agreement {
 	for _, side := range []Side{Here, OneDrive} {
 		held, other := &i.Sides[side], &i.Sides[side.Other()]
@@ -144,7 +146,7 @@ func (i *Item) only() Agreement {
 			continue
 		}
 		place, how := held.Place, i.moved(side)
-		if other.Presence == None && other.Place.Name != "" &&
+		if i.isFile() && other.Presence == None && other.Place.Name != "" &&
 			(how == stayed || how == respelled && slotOf(other.Place) != slotOf(place)) {
 			place = other.Place
 		}
@@ -152,7 +154,11 @@ func (i *Item) only() Agreement {
 		return Agreement{Place: place, Version: held.Version}
 	}
 
-	return i.agreed()
+	if i.Agreed == nil {
+		return Agreement{Place: cmp.Or(i.Sides[OneDrive].Place, i.Sides[Here].Place)}
+	}
+
+	return *i.Agreed
 }
 
 func (d *decider) mergeContent(x *row) {
@@ -168,7 +174,7 @@ func (d *decider) mergeContent(x *row) {
 	default:
 		copied := d.add(&Item{Type: x.Type, Sides: [sides]Held{Here: *here}})
 		copied.want, copied.lives = Agreement{Place: here.Place, Version: here.Version}, true
-		*here = Held{Place: x.want.Place}
+		x.empty(Here).Place = x.want.Place
 		d.note(x.Key, "content: edited on both sides, OneDrive's version stays the item")
 		d.note(copied.Key, "content: the version here becomes a file of its own")
 	}
@@ -222,7 +228,9 @@ func (d *decider) keep(x *row, place Place, rule string) {
 	x.Agreed = &Agreement{Place: place, Version: x.agreed().Version}
 	for side := range x.Sides {
 		if held := &x.Sides[side]; held.Presence == Gone {
-			*held = Held{Begun: held.Begun, Wrote: held.Wrote}
+			begun, wrote := held.Begun, held.Wrote
+			held = x.empty(Side(side))
+			held.Begun, held.Wrote = begun, wrote
 		}
 	}
 	d.note(x.Key, rule)

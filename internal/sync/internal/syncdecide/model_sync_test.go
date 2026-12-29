@@ -33,14 +33,16 @@ type modelSync struct {
 	// out of sight.
 	notMissed []*thing
 
-	mode     syncdomain.SyncMode
-	confirm  bool // the user confirms every held delete
-	gone     bool // the disk does not show anything
-	stale    bool // OneDrive answers with old listings
-	lastSeen int64
-	serve    *Listing // what OneDrive answers next, if set
-	reads    []Read   // the direct reads of the last look
-	refuses  func(*Step) bool
+	mode    syncdomain.SyncMode
+	confirm bool // the user confirms every held delete
+	gone    bool // the disk does not show anything
+	stale   bool // OneDrive answers with old listings
+	// releasing says that the tree here was let go, until sync has decided again.
+	releasing bool
+	lastSeen  int64
+	serve     *Listing // what OneDrive answers next, if set
+	reads     []Read   // the direct reads of the last look
+	refuses   func(*Step) bool
 	// between runs before each thing that happens, and crash says whether the
 	// process dies there.
 	between func()
@@ -129,7 +131,7 @@ func (m *modelSync) loseStore() {
 }
 
 func (m *modelSync) known() Known {
-	k := Known{NextKey: m.next}
+	k := Known{NextKey: m.next, Releasing: m.releasing}
 	for _, key := range slices.Sorted(maps.Keys(m.store)) {
 		k.Items = append(k.Items, m.store.item(key))
 	}
@@ -232,7 +234,7 @@ func (m *modelSync) decide() error {
 	for _, key := range d.Removed {
 		delete(m.store, key)
 	}
-	m.next, m.decision, m.dark = d.nextKey(), d, m.unread()
+	m.next, m.decision, m.dark, m.releasing = d.nextKey(), d, m.unread(), false
 	m.work = OpenWork(d, m.mode)
 	for _, note := range d.Notes {
 		m.rules[note.Rule] = true
@@ -244,6 +246,7 @@ func (m *modelSync) decide() error {
 		m.knownHere[t.origin] = m.looks
 	}
 	m.traceDecision()
+	m.checkFolders()
 
 	return nil
 }
@@ -414,8 +417,36 @@ func (m *modelSync) end(step *runningStep) {
 	x := m.decision.seen.by[step.Item] // the work has its own copy by now, and forgets what is done
 	x.Item = x.After(&step.Step, step.result)
 	m.store.change(step.Item, func(item *Item) { *item = item.After(&step.Step, step.result) })
+	m.checkFolders()
 	if after := m.wrong(); step.Kind != SetAside && after >= before && step.nameLeft == nil {
 		m.breachf("step %v leaves %d things wrong of %d", step.Step, after, before)
+	}
+}
+
+// checkFolders checks that whatever has or had a place here has it in a folder with one, so
+// that a path leads to it: a delete on OneDrive looks there whether its item is back. A file
+// that was only told its place can have it in a folder that is still to be made here.
+func (m *modelSync) checkFolders() {
+	item := func(key Key) (*Item, error) {
+		if x := m.decision.seen.by[key]; x != nil {
+			return &x.Item, nil
+		}
+
+		return nil, ErrNoPath
+	}
+	for _, x := range m.decision.seen.rows {
+		for side := range x.Sides {
+			if _, err := PathOf(item, Side(side), x.Sides[side].On()); err != nil {
+				m.breachf("item %d %v: %v", x.Key, Side(side), err)
+			}
+		}
+		place := x.Sides[Here].Place
+		if place.Name == "" || place.Parent == Root || x.isFile() && x.Sides[Here].Presence == None {
+			continue
+		}
+		if up := m.decision.seen.by[place.Parent]; up == nil || up.Sides[Here].Place.Name == "" {
+			m.breachf("item %d has a place here in %d, which has none", x.Key, place.Parent)
+		}
 	}
 }
 

@@ -629,3 +629,124 @@ func TestDecide_ATemporaryNameAloneIsNoDisk(t *testing.T) {
 	require.Len(t, p.sync.decision.Held, 1)
 	require.Equal(t, syncdomain.DeleteSafetyReasonSideVanished, p.sync.decision.Held[0].Reason)
 }
+
+// Validates: R-2.17.1
+//
+// A folder that was never on OneDrive is gone here, and what is in it went out of sight
+// earlier, so nobody knows whether that is gone. The folder is kept for it, where it was.
+func TestDecide_AFolderNeverUploadedIsKeptWhereItWas(t *testing.T) {
+	t.Parallel()
+
+	was := Place{Parent: Root, Name: "folder"}
+	folder := func(key Key, place Place, missed int64) Item {
+		return Item{Key: key, Type: syncdomain.ItemTypeFolder, Sides: [sides]Held{Here: {Presence: Has, Place: place, Missed: missed}}}
+	}
+	known := Known{Items: []Item{folder(1, was, 0), folder(2, Place{Parent: 1, Name: "inside"}, 4)}, NextKey: 3}
+	d, err := decideOn(t, known, &Look{Here: {Began: 6, Unread: 4}, OneDrive: {Began: 6}}, &Policy{})
+	require.NoError(t, err)
+	kept, _ := d.Want(1)
+	require.True(t, kept.Lives)
+	require.Equal(t, was, kept.Place)
+}
+
+// Validates: R-2.17.1
+//
+// A folder that is gone on both sides is still known for the file in it, which waits to be
+// deleted on OneDrive. What the user makes here at the name it had is another item.
+func TestDecide_AFolderKeptForItsPlaceDoesNotStandThere(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name string
+		kind syncdomain.ItemType
+	}{{"x", syncdomain.ItemTypeFile}, {"x", syncdomain.ItemTypeFolder}, {"other", syncdomain.ItemTypeFile}} {
+		at, in := Place{Parent: Root, Name: "x"}, Place{Parent: 1, Name: "f"}
+		there := Place{Parent: Root, Name: "f"}
+		known := Known{Items: []Item{
+			{Key: 1, Type: syncdomain.ItemTypeFolder, Sides: [sides]Held{Here: {Place: at}, OneDrive: {Place: at}}},
+			{
+				Key: 2, Type: syncdomain.ItemTypeFile, Agreed: &Agreement{Place: there, Version: 1},
+				Sides: [sides]Held{Here: {Presence: Gone, Place: in, Version: 1}, OneDrive: {Presence: Has, Place: there, Version: 1, Facts: Facts{ID: "F"}}},
+			},
+		}, NextKey: 3}
+		entry := Entry{Ref: "new", Name: c.name, Type: c.kind, Facts: Facts{Hash: "h", Size: 1}}
+		file := Entry{Ref: "F", Name: "f", Type: syncdomain.ItemTypeFile, Facts: Facts{ID: "F"}}
+		look := &Look{Here: {Began: 6, Entries: []Entry{entry}}, OneDrive: {Began: 6, Entries: []Entry{file}}}
+
+		d, err := decideOn(t, known, look, &Policy{})
+		require.NoError(t, err)
+		w := OpenWork(d, syncdomain.SyncBidirectional)
+		made, _ := w.StandsHere("x")
+		require.Equal(t, c.name == "x", made != nil)
+		if made != nil {
+			require.NotEqual(t, Key(1), made.Key)
+			require.Equal(t, c.kind, made.Type)
+		}
+		kept := w.Item(1)
+		require.NotNil(t, kept)
+		require.Equal(t, [sides]Presence{None, None}, [sides]Presence{kept.Sides[Here].Presence, kept.Sides[OneDrive].Presence})
+		path, err := PathOf(func(key Key) (*Item, error) { return w.Item(key), nil }, Here, w.Item(2).Sides[Here].On())
+		require.NoError(t, err)
+		require.Equal(t, "x/f", path)
+	}
+}
+
+// Validates: R-2.17.1
+//
+// A folder is deleted on a side, by a step whose answer was heard or by one that a new look
+// finds done. Each side called it by a name of its own, and it keeps both.
+func TestDecide_ADeletedFolderKeepsTheNameEachSideHadForIt(t *testing.T) {
+	t.Parallel()
+
+	for _, side := range []Side{Here, OneDrive} {
+		at := [sides]Place{Here: {Parent: Root, Name: "here"}, OneDrive: {Parent: Root, Name: "there"}}
+		folder := Item{Key: 1, Type: syncdomain.ItemTypeFolder, Sides: [sides]Held{Here: {Place: at[Here]}, OneDrive: {Place: at[OneDrive]}}}
+		folder.Sides[side].Presence, folder.Sides[side].Facts.ID = Has, "X"
+		step := &Step{Kind: Delete, Item: 1, Type: folder.Type, Side: side, Before: folder.Sides[side]}
+		after := folder.After(step, &Result{At: 7})
+		require.Equal(t, Held{Place: at[side], Facts: Facts{ID: "X"}, Wrote: 7}, after.Sides[side])
+
+		folder.Sides[side].Begun = &Begun{Kind: Delete, To: at[side], At: 7}
+		in, there := Place{Parent: 1, Name: "f"}, Place{Parent: Root, Name: "f"}
+		file := Item{Key: 2, Type: syncdomain.ItemTypeFile, Agreed: &Agreement{Place: there, Version: 1}}
+		for s := range file.Sides { // it is gone from the folder on the one side, and stands on the other
+			file.Sides[s] = Held{Presence: Has, Place: there, Version: 1, Facts: Facts{ID: "F", Hash: "h", Size: 1}}
+		}
+		file.Sides[side].Presence, file.Sides[side].Place = Gone, in
+		stands := Entry{Ref: "F", Name: "f", Type: file.Type, Facts: file.Sides[side].Facts}
+		look := &Look{Here: {Began: 9}, OneDrive: {Began: 9, Answers: map[Read]*Entry{{Ref: "X"}: nil, {Name: at[side].Name}: nil}}}
+		look[side.Other()].Entries = []Entry{stands}
+		d, err := decideOn(t, Known{Items: []Item{folder, file}, NextKey: 3}, look, &Policy{})
+		require.NoError(t, err)
+		w := OpenWork(d, syncdomain.SyncBidirectional)
+		require.Equal(t, None, w.Item(1).Sides[side].Presence)
+		require.Equal(t, at[Here], w.Item(1).Sides[Here].Place)
+		require.Equal(t, at[OneDrive], w.Item(1).Sides[OneDrive].Place)
+	}
+}
+
+// Validates: R-2.17.1, R-2.15.3
+//
+// A folder that OneDrive alone had was lost there, and a file that was moved out of it since
+// is still to be made here in it. The folder is made again where OneDrive had it.
+func TestDecide_AFolderOneDriveLostIsMadeAgainWhereItWas(t *testing.T) {
+	t.Parallel()
+
+	was, there := Place{Parent: Root, Name: "lost"}, Place{Parent: Root, Name: "f"}
+	folder := Item{Key: 1, Type: syncdomain.ItemTypeFolder}
+	folder.Sides[OneDrive] = Held{Presence: Has, Place: was, Facts: Facts{ID: "X"}}
+	folder.NeverHad(OneDrive)
+	stands := Entry{Ref: "F", Name: "f", Type: syncdomain.ItemTypeFile, Facts: Facts{ID: "F", Hash: "h", Size: 1}}
+	told := Place{Parent: 1, Name: "f"}
+	file := Item{Key: 2, Type: stands.Type, Agreed: &Agreement{Place: there, Version: 1}}
+	file.Sides = [sides]Held{Here: {Place: told}, OneDrive: {Presence: Has, Place: there, Version: 1, Facts: stands.Facts}}
+
+	look := &Look{Here: {Began: 6}, OneDrive: {Began: 6, Entries: []Entry{stands}}}
+	d, err := decideOn(t, Known{Items: []Item{folder, file}, NextKey: 3}, look, &Policy{})
+	require.NoError(t, err)
+	made, _ := d.Want(1)
+	require.True(t, made.Lives)
+	require.Equal(t, was, made.Place)
+	inside, _ := d.Want(2)
+	require.Equal(t, told, inside.Place)
+}
