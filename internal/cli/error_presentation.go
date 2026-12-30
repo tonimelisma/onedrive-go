@@ -269,7 +269,10 @@ func remoteFailureText(err error) string {
 	op, subject, parentHint := remoteFailureSubject(err)
 	movesOrCopies := op != nil && (strings.HasPrefix(op.action, "moving") || strings.HasPrefix(op.action, "copying"))
 
+	var unread *graph.ChangeNotReadBackError
 	switch {
+	case errors.As(err, &unread):
+		return "OneDrive accepted the change to " + subject + " but does not show it. Check it there before you run the command again."
 	case graph.IsQuotaExhausted(err):
 		return "Your OneDrive storage is full. Free up space or add storage, then run the command again."
 	case errors.Is(err, graph.ErrPathAnswersDisagree):

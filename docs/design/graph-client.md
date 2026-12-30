@@ -515,9 +515,14 @@ Mutation answers go through `decodeMutatedItem`: a 2xx whose body is empty
 classified a mutation that had succeeded as retry work (R-6.7.33,
 `TestMutationResponsesWithoutItem`). An upload completion without its item
 returns `ErrUploadCompletedWithoutItem`, because a create has no ID to read
-back; the transfer layer looks it up. Items carry `parentReference.driveType`
-as `ParentDriveType`. `MoveItemIfMatch` still decodes strictly; its echo
-check belongs with the move-outcome work. Moves take `MoveOptions`
+back; the transfer layer looks it up. A read-back that does not find the item
+is a `ChangeNotReadBackError`, for creates too, and never `ErrNotFound`: the
+answer speaks of the item, and sync read a create's or a move's `ErrNotFound`
+as the destination folder being gone and forgot a healthy folder
+(`TestMutationsNotReadBackAreNotNotFound`,
+`TestRunOnce_AChangeNotReadBackForgetsNoFolder`). Items carry `parentReference.driveType`
+as `ParentDriveType`. A moved item that was read back comes without its eTag,
+which may already cover a later edit; sync then keeps the eTag it knew. Moves take `MoveOptions`
 (`IfMatch`, `KeepModified`): a rename otherwise resets the item's modification
 time, so callers pass the time they already know and it rides in the same
 PATCH (L-09).

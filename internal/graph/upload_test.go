@@ -1975,9 +1975,97 @@ func TestResumeUpload_StatusWithoutUploadURLResumesOnSessionURL(t *testing.T) {
 }
 
 // Validates: R-6.7.33
+//
+// A new empty file whose time is set can be not found by the read after that
+// change as by the change itself, and both are waited for.
+func TestFinalizeSimpleUpload_WaitsForAnItemNotReadBackYet(t *testing.T) {
+	t.Parallel()
+
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPatch:
+			w.WriteHeader(http.StatusNoContent)
+		case reads.Add(1) == 1:
+			w.WriteHeader(http.StatusNotFound)
+			writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not yet"}}`)
+		default:
+			writeTestResponse(t, w, `{"id":"item-1","name":"a.txt","file":{}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	item, err := newTestClient(t, srv.URL).finalizeSimpleUpload(
+		t.Context(), driveid.New("d"), &Item{ID: "item-1"}, time.Date(2024, 7, 10, 9, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	assert.Equal(t, "a.txt", item.Name)
+}
+
+// Validates: R-6.7.33
+//
+// The item of a change that OneDrive accepted is not found when read back: that
+// is not the change's own not-found answer, which speaks of what it named.
+func TestMutationsNotReadBackAreNotNotFound(t *testing.T) {
+	t.Parallel()
+
+	drive, mtime := driveid.New("d"), time.Date(2024, 7, 10, 9, 0, 0, 0, time.UTC)
+	for name, send := range map[string]func(*Client, context.Context) (*Item, error){
+		"move": func(c *Client, ctx context.Context) (*Item, error) {
+			return c.MoveItem(ctx, drive, "item-1", "parent-2", "a.txt", mtime)
+		},
+		"restore": func(c *Client, ctx context.Context) (*Item, error) { return c.RestoreItem(ctx, drive, "item-1") },
+		"time": func(c *Client, ctx context.Context) (*Item, error) {
+			return c.UpdateFileSystemInfo(ctx, drive, "item-1", mtime)
+		},
+		"empty": func(c *Client, ctx context.Context) (*Item, error) { return c.emptyItem(ctx, drive, "item-1", "") },
+		"create folder": func(c *Client, ctx context.Context) (*Item, error) {
+			return c.CreateFolder(ctx, drive, "parent", "new")
+		},
+		"create file": func(c *Client, ctx context.Context) (*Item, error) {
+			return c.CreateFile(ctx, drive, "parent", "new.txt")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+				writeTestResponse(t, w, `{"error":{"code":"itemNotFound","message":"not found"}}`)
+			}))
+			t.Cleanup(srv.Close)
+
+			_, err := send(newTestClient(t, srv.URL), t.Context())
+			var unread *ChangeNotReadBackError
+			require.ErrorAs(t, err, &unread)
+			assert.NotErrorIs(t, err, ErrNotFound)
+			assert.Equal(t, name == "create file", errors.Is(err, ErrCreateOutcomeUnknown))
+		})
+	}
+}
+
+// Validates: R-6.7.33
 func TestMutationResponsesWithoutItem(t *testing.T) {
 	mtime := time.Date(2024, 7, 10, 9, 0, 0, 0, time.UTC)
 
+	drive := driveid.New("d")
+	mutations := []struct {
+		name string
+		send func(*Client, context.Context) (*Item, error)
+	}{
+		{name: "PATCH fileSystemInfo", send: func(c *Client, ctx context.Context) (*Item, error) {
+			return c.UpdateFileSystemInfo(ctx, drive, "item-1", mtime)
+		}},
+		{name: "move", send: func(c *Client, ctx context.Context) (*Item, error) {
+			return c.MoveItem(ctx, drive, "item-1", "parent-2", "a.txt", mtime)
+		}},
+		{name: "restore", send: func(c *Client, ctx context.Context) (*Item, error) {
+			return c.RestoreItem(ctx, drive, "item-1")
+		}},
+	}
 	bodies := []struct {
 		name   string
 		status int
@@ -1990,31 +2078,37 @@ func TestMutationResponsesWithoutItem(t *testing.T) {
 	}
 
 	for _, tc := range bodies {
-		t.Run("PATCH fileSystemInfo "+tc.name, func(t *testing.T) {
-			var gets atomic.Int32
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.Method {
-				case http.MethodPatch:
-					w.WriteHeader(tc.status)
-					writeTestResponse(t, w, tc.body)
-				case http.MethodGet:
-					gets.Add(1)
-					assert.Equal(t, "/drives/000000000000000d/items/item-1", r.URL.Path)
-					w.Header().Set("Content-Type", "application/json")
-					writeTestResponse(t, w, `{"id":"item-1","name":"a.txt","lastModifiedDateTime":"2024-07-10T09:00:00Z","file":{}}`)
-				default:
-					assert.Failf(t, "unexpected request", "%s %s", r.Method, r.URL.Path)
-				}
-			}))
-			defer srv.Close()
+		for _, mutation := range mutations {
+			t.Run(mutation.name+" "+tc.name, func(t *testing.T) {
+				var gets atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.Method {
+					case http.MethodPatch, http.MethodPost:
+						w.WriteHeader(tc.status)
+						writeTestResponse(t, w, tc.body)
+					case http.MethodGet:
+						gets.Add(1)
+						assert.Equal(t, "/drives/000000000000000d/items/item-1", r.URL.Path)
+						w.Header().Set("Content-Type", "application/json")
+						writeTestResponse(t, w, `{"id":"item-1","name":"a.txt","eTag":"after an edit",`+
+							`"lastModifiedDateTime":"2024-07-10T09:00:00Z","file":{}}`)
+					default:
+						assert.Failf(t, "unexpected request", "%s %s", r.Method, r.URL.Path)
+					}
+				}))
+				defer srv.Close()
 
-			// A 204 was a JSON "EOF" decode failure, so a PATCH that had
-			// succeeded became retry work.
-			item, err := newTestClient(t, srv.URL).UpdateFileSystemInfo(t.Context(), driveid.New("d"), "item-1", mtime)
-			require.NoError(t, err)
-			assert.Equal(t, "item-1", item.ID)
-			assert.Equal(t, int32(1), gets.Load(), "the item is read back by ID")
-		})
+				// Read as a failure ("EOF"), a change that OneDrive had made
+				// would be made again.
+				item, err := mutation.send(newTestClient(t, srv.URL), t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, "item-1", item.ID)
+				assert.Equal(t, int32(1), gets.Load(), "the item is read back by ID")
+				if mutation.name == "move" {
+					assert.Empty(t, item.ETag, "sync records a move's eTag as that of the content it moved")
+				}
+			})
+		}
 
 		t.Run("final chunk "+tc.name, func(t *testing.T) {
 			if tc.status == http.StatusNoContent {
