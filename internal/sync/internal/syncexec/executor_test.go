@@ -93,6 +93,7 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "docs"), 0o700))
 	action := &StepForTest{
 		Does: LocalFolderForTest,
 		Path: "docs/notes",
@@ -110,6 +111,19 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 	require.True(t, info.IsDir(), "expected directory")
 }
 
+// Validates: R-2.12.10
+func TestExecutor_CreateLocalFolder_MissingParentIsStaleAndNotCreated(t *testing.T) {
+	t.Parallel()
+
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	o := NewExecution(cfg).ExecuteFolderCreate(t.Context(), (&StepForTest{
+		Does: LocalFolderForTest, Path: "docs/notes", Remote: &ThereForTest{ItemID: "folder1"},
+	}).Work())
+
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.NoDirExists(t, filepath.Join(syncRoot, "docs"))
+}
+
 // A folder sync creates in the sync tree is asked for 0777 and gets the
 // umask, like the files downloaded into it. It is not 0755 whatever the
 // umask, which under 002 would leave the files group-writable and their folder
@@ -125,14 +139,14 @@ func TestExecutor_CreatedFolderFollowsTheUmask(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), (&StepForTest{
-		Does:   LocalFolderForTest,
-		Path:   "docs/notes",
-		Remote: &ThereForTest{ItemID: "folder1"},
-	}).Work())
-	require.NoError(t, o.Err)
-
 	for _, rel := range []string{"docs", "docs/notes"} {
+		o := e.ExecuteFolderCreate(t.Context(), (&StepForTest{
+			Does:   LocalFolderForTest,
+			Path:   rel,
+			Remote: &ThereForTest{ItemID: "folder1"},
+		}).Work())
+		require.NoError(t, o.Err)
+
 		info, err := os.Stat(filepath.Join(syncRoot, rel))
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o775), info.Mode().Perm(), "%s is 0777 minus the umask", rel)
@@ -2385,9 +2399,10 @@ func TestExecutor_Upload_AlwaysChecksFreshnessWhenSyncedETagKnown(t *testing.T) 
 func TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity(t *testing.T) {
 	t.Parallel()
 
-	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "deep"), 0o700))
 	action := &StepForTest{
 		Does:    LocalFolderForTest,
 		Path:    "deep/er",

@@ -229,14 +229,33 @@ func requireRootIdentity(handle Handle, identity FileIdentity) error {
 	}
 	defer dir.Close() //nolint:errcheck // read-only descriptor; nothing to flush
 
-	info, err := dir.Stat()
+	is, err := isFolder(dir, identity)
 	if err != nil {
 		return fmt.Errorf("identifying the sync folder: %w", err)
 	}
-	found, ok := IdentityFromFileInfo(withDescriptorBirthTime(info, dir))
-	if !ok || !SameIdentity(identity, found) {
+	if !is {
 		return ErrRootReplaced
 	}
 
 	return nil
+}
+
+// isFolder reports whether dir is open on the folder with this identity.
+func isFolder(dir *os.File, identity FileIdentity) (bool, error) {
+	info, err := dir.Stat()
+	if err != nil {
+		return false, fmt.Errorf("stat the open folder: %w", err)
+	}
+	found, ok := IdentityFromFileInfo(withDescriptorBirthTime(info, dir))
+
+	return ok && SameIdentity(identity, found), nil
+}
+
+// PuttingInto returns a Root over the same folder whose RenameNoReplace moves an entry only
+// into the folder that identity names, and else moves nothing and fails with
+// ErrFolderReplaced. It is asked on the descriptor that the entry is then moved to, so no
+// disk that is mounted or unmounted there can come between the two. A zero identity is that
+// of any folder.
+func (r *Root) PuttingInto(identity FileIdentity) *Root {
+	return &Root{dir: r.dir, ops: r.ops, into: identity}
 }

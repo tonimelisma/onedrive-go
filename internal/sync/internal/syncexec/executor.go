@@ -235,6 +235,9 @@ func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 	if err := e.validateLocalWritePath(folder, "create folder"); err != nil {
 		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
+	if _, err := e.validateFolderPutInto(work, folder); err != nil {
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+	}
 
 	folder, err := e.syncTree.MkdirExact(folder)
 	if errors.Is(err, synctree.ErrTargetExists) {
@@ -246,6 +249,12 @@ func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 			work, fmt.Errorf("creating local folder %s: %w", work.Path, normalizeSyncTreePathError(err)),
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
+	}
+
+	// A disk can have come or gone just before the folder was made: then it is not the
+	// item's, and stays behind with nothing in it.
+	if _, err := e.validateFolderPutInto(work, folder); err != nil {
+		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	// The remote folder's time, when one is known, as a download sets a file's.

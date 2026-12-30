@@ -665,7 +665,8 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	step.Before.Begun = begun
 	work.DriveID = s.flow.cfg.driveID
 	work.Path, work.OldPath = paths.of(step, &x.Sides[syncdecide.Here], &x.Sides[syncdecide.OneDrive])
-	work.SecondName, work.In, work.Into, work.IntoIsNew, work.StandsHere = "", "", "", false, nil
+	work.SecondName, work.In, work.Into, work.IntoIsNew = "", "", "", false
+	work.StandsHere, work.PutInto = nil, s.folderHere(step.To.Parent)
 	if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
 		work.In = s.folderID(there.On().Parent)
 	}
@@ -686,6 +687,18 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	}
 
 	return nil
+}
+
+// folderHere is what the look saw here of a folder, nil for the sync folder.
+func (s *stepWork) folderHere(folder syncdecide.Key) *syncdecide.Facts {
+	x := s.Item(folder)
+	if x == nil {
+		return nil
+	}
+
+	seen := x.Sides[syncdecide.Here].Facts // a copy, which a worker reads
+
+	return &seen
 }
 
 // folderID is OneDrive's ID of a folder, empty when OneDrive does not have it.
