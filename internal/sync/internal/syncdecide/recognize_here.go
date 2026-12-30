@@ -132,8 +132,8 @@ func (r *reading) hasGone(x *row) bool {
 }
 
 // matchAtItsPlace gives n the item with its identity that stood where it is. A folder
-// with a new identity gets the item there that is in the look under no other: what is in
-// it has a known place then.
+// with a new identity gets the item there that is in the look under no other, or only where
+// sync leaves it alone: what is in it has a known place then.
 func (m *folderMatch) matchAtItsPlace(n *node) {
 	place, known := n.place()
 	if n.row != nil || !known {
@@ -142,7 +142,8 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 	if len(m.items[n]) == 0 {
 		m.noteUnsure(n, place, m.at)
 		for _, x := range m.at[slotOf(place)] {
-			if len(m.nodes[x]) == 0 && m.isItemAt(x, n) {
+			isElsewhere := slices.ContainsFunc(m.nodes[x], func(other *node) bool { return n.LeftAlone || !other.LeftAlone })
+			if !isElsewhere && m.isItemAt(x, n) {
 				m.pair(x, n)
 			}
 		}
@@ -247,17 +248,12 @@ func (r *reading) matchFileIdentity(nodes []*node, at map[slot][]*row) {
 			r.noteUnsure(n, place, at)
 		}
 	}
-	items := r.byIdentity()
-	pairs := r.byContent(nodes)
+	items, standing := r.byIdentity(), byPlace(nodes)
+	pairs := r.byContent(standing)
 	for _, n := range nodes {
 		identity, _ := inodeOf(&n.Facts)
 		for _, x := range items[identity] {
-			if !x.hasIdentityOf(n) {
-				continue // the birth times differ
-			}
-			if rank := r.likeness(x, n); rank <= atItsMove || !r.letsGo() && x.provenBy(n) {
-				pairs = append(pairs, pair{x: x, n: n, rank: rank})
-			}
+			pairs = r.addByIdentity(pairs, x, n, standing)
 		}
 	}
 	slices.SortStableFunc(pairs, func(a, b pair) int {
@@ -270,15 +266,43 @@ func (r *reading) matchFileIdentity(nodes []*node, at map[slot][]*row) {
 	}
 }
 
+// addByIdentity adds the pair of the item and the file that has its number, if that is the item.
+// Where the file is left alone elsewhere, the one that stands at the item's place comes first.
+func (r *reading) addByIdentity(pairs []pair, x *row, n *node, standing map[slot]*node) []pair {
+	if !x.hasIdentityOf(n) {
+		return pairs // the birth times differ
+	}
+	rank := r.likeness(x, n)
+	if rank > atItsMove && (r.letsGo() || !x.provenBy(n)) {
+		return pairs
+	}
+	if rank > atItsMove && n.LeftAlone {
+		rank = leftAloneElsewhere
+		stood, _ := x.Sides[Here].Stood()
+		if at := standing[slotOf(stood)]; at != nil && !at.LeftAlone && r.isItemAt(x, at) {
+			pairs = append(pairs, pair{x: x, n: at, rank: savedAnew})
+		}
+	}
+
+	return append(pairs, pair{x: x, n: n, rank: rank})
+}
+
+// byPlace are the entries by where they stand, but for those below what sync leaves alone.
+func byPlace(nodes []*node) map[slot]*node {
+	at := make(map[slot]*node, len(nodes))
+	for _, n := range nodes {
+		if place, known := n.place(); known {
+			at[slotOf(place)] = n
+		}
+	}
+
+	return at
+}
+
 // byContent are the files here that stand where OneDrive has one that this side
 // had too, with that content, and, where a disk tells no file identities, those
 // that stand with their content where they were.
-func (r *reading) byContent(nodes []*node) (pairs []pair) {
-	at := make(map[slot]*node, len(nodes))
-	for _, n := range nodes {
-		place, _ := n.place()
-		at[slotOf(place)] = n
-	}
+func (r *reading) byContent(at map[slot]*node) (pairs []pair) {
 	for _, x := range r.rows {
 		held, there := &x.Sides[Here], &x.Sides[OneDrive]
 		if n := at[slotOf(held.On())]; n != nil && x.isFile() && held.Presence == Has && !held.Facts.HasIdentity &&
@@ -331,6 +355,10 @@ const (
 	inItsFolder     // renamed there
 	elsewhere       // moved
 	elsewhereAtLast // either, of an item that may not have gone from its place (hasGone)
+	// An entry that sync leaves alone says where an item went only when its place is empty:
+	// it can be the backup that an app made of the file it saved.
+	savedAnew          // another file at the place of an item that is left alone elsewhere
+	leftAloneElsewhere // renamed or moved to where sync leaves it alone
 )
 
 func (r *reading) likeness(x *row, n *node) likeness {
