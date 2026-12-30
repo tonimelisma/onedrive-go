@@ -254,7 +254,7 @@ func (o *observedEntry) stored() string { return namekey.Stored(filepath.ToSlash
 // or it is in a folder the scan does not go into, a shared folder's or one that
 // leads back to a folder the scan is in. Where a scan could not tell, the
 // answer is a stale plan, never os.ErrNotExist: at a link that is not followed
-// or leads nowhere (R-2.4.12), and below a file. through, unless nil, is asked at
+// or leads nowhere (R-2.4.12), and below a file, which comes with it. through, unless nil, is asked at
 // each followed link above the entry, once the folder it leads to is open, and what it
 // refuses ends the walk. What follows is looked up in that open folder.
 func (e *Executor) findAsObserved(stored string, through func(link *observedEntry) error) (observedEntry, error) {
@@ -278,7 +278,7 @@ func (e *Executor) findAsObserved(stored string, through func(link *observedEntr
 			return found, err
 		}
 		if !found.info.IsDir() {
-			return observedEntry{}, stalePreconditionError("%s is no folder any more", found.spelled)
+			return found, stalePreconditionError("%s is no folder any more", found.spelled)
 		}
 		above = found.spelled
 		in, err = in.Enter(filepath.Base(above), found.isLink)

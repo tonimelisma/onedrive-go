@@ -434,7 +434,8 @@ func NamedWithMore(count int, named []string) string {
 // lead where it did: it can lead elsewhere since, or its disk be unmounted, which
 // leaves an empty folder.
 //
-// What is known to stand there is asked only when something does.
+// What is known to stand there is asked only when something does, and compared with what the
+// one look found: sync's own step can move it away meanwhile.
 func (e *Executor) validateRemoteDeleteLocalAbsence(ctx context.Context, work *StepWork) error {
 	if err := e.syncRootIdentity.Validate(e.syncTree); err != nil {
 		return err
@@ -451,7 +452,7 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(ctx context.Context, work *S
 
 		return stalePreconditionError("remote delete source %s: the symbolic link %s leads elsewhere now", work.Path, at)
 	}
-	_, there := e.findAsObserved(work.Path, leadsAsBefore)
+	found, there := e.findAsObserved(work.Path, leadsAsBefore)
 	if errors.Is(there, os.ErrNotExist) {
 		return nil
 	}
@@ -459,10 +460,9 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(ctx context.Context, work *S
 	if err != nil {
 		return err
 	}
-	if known != nil {
-		found, err := e.findAsObserved(known.Path, leadsAsBefore)
+	if known != nil && found.info != nil && namekey.EqualPath(found.stored(), known.Path) {
 		isNoFile := work.Step.Type == syncdomain.ItemTypeFile && known.Type == syncdomain.ItemTypeFolder
-		if err == nil && (known.isStill(found.info) || isNoFile && found.info.IsDir()) {
+		if known.isStill(found.info) || isNoFile && found.info.IsDir() {
 			e.logger.Debug("another entry has the place here of an item that is deleted on OneDrive",
 				slog.String("path", work.Path), slog.String("at", known.Path),
 				slog.String("type", known.Type.String()), slog.Uint64("inode", known.Facts.Identity.Inode))
