@@ -290,6 +290,42 @@ func TestFullScan_ATreeIsReadAgainOnlyWhenSomethingIsMissing(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.6, R-2.4.12
+//
+// What a followed link leads to, wherever that is, holds still like any other folder: a scan that
+// has to prove what is missing reads everything once more, and is done.
+func TestFullScan_WhatIsBehindALinkCountsAsChangedOnlyWhenItDid(t *testing.T) {
+	t.Parallel()
+
+	for name, link := range map[string]func(target string) string{
+		"an absolute link": func(target string) string { return target },
+		"a relative link":  func(target string) string { return "../" + filepath.Base(target) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := &racedTree{
+				t: t, root: filepath.Join(t.TempDir(), "sync"), onOpen: func(string) {},
+				synced: map[string]synctree.FileIdentity{}, follows: true,
+			}
+			elsewhere := filepath.Join(filepath.Dir(r.root), "elsewhere")
+			syncfixture.WriteTestFile(t, elsewhere, "in/b", "b")
+			for _, file := range []string{"a", "d/c"} {
+				syncfixture.WriteTestFile(t, r.root, file, file)
+			}
+			require.NoError(t, os.Symlink(link(elsewhere), filepath.Join(r.root, "k")))
+			r.sync()
+			require.NoError(t, os.Remove(filepath.Join(r.root, "a")))
+
+			scan, err := r.obs.findEntries(t.Context(), r.tree)
+
+			require.NoError(t, err)
+			assert.False(t, scan.isUnsettled)
+			assert.Equal(t, 2, scan.readings.rounds, "the folders were read once more, and all held")
+		})
+	}
+}
+
 // Validates: R-2.4.12
 //
 // A disk that goes while the tree is read takes what is on it out of sight, and changes
