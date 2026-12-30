@@ -80,6 +80,9 @@ Dated records of analyses and measurements: what was found then, not current beh
   path prefixes became index ranges and batched commits and prepared statements were not taken.
 - [The Linux speed baseline](research/2026-12-24-linux-baseline.md) (2026-12-24): every benchmark
   scenario on GitHub's Linux runners, against the targets of R-6.1.
+- [What identifies a mounted disk](research/2026-12-28-what-identifies-a-mounted-disk.md)
+  (2026-12-28): what inode, birth time, device number, filesystem ID and mount ID say of a disk
+  that is unmounted, mounted again or covered, measured on Linux
 - [One pace per drive](research/2026-12-27-one-pace-per-drive.md) (2026-12-27): two slow starts
   against one, simulated against a throttled drive.
 - [One path per folder](research/2026-12-28-one-path-per-folder.md) (2026-12-28): why a folder

@@ -26,10 +26,13 @@ func sharedFolderRecordForTest() syncshortcut.ShortcutRootRecord {
 	return syncshortcut.ShortcutRootRecord{
 		NamespaceID: "personal:owner-example-com", BindingItemID: "link", RemoteDriveID: driveid.New("friends-drive-01"),
 		RemoteItemID: "folder", RemoteIsFolder: true,
-		Online:            syncshortcut.Place{ParentItemID: "docs-id", Name: "New"},
-		LocalRootIdentity: &synctree.RootIdentity{Device: 1, Inode: 2, FileSystemID: 3, BirthTime: 4},
-		LocalPath:         "docs/Team", Agreed: syncshortcut.Place{ParentItemID: "docs-id", Name: "Team"}, Doubt: syncshortcut.FolderUnfound,
-		State: syncshortcut.ShortcutRootStateWaiting, StateDetail: "why",
+		Online: syncshortcut.Place{ParentItemID: "docs-id", Name: "New"},
+		LocalRootIdentity: &synctree.RootIdentity{
+			Device: 1, Inode: 2, FileSystemID: 3, BirthTime: 4,
+			Mount: synctree.FileIdentity{Inode: 5, BirthTime: 6, MountTop: true},
+		},
+		LocalPath: "docs/Team", Agreed: syncshortcut.Place{ParentItemID: "docs-id", Name: "Team"}, Doubt: syncshortcut.FolderUnfound,
+		OutOfSight: true, State: syncshortcut.ShortcutRootStateWaiting, StateDetail: "why",
 	}
 }
 
@@ -51,8 +54,9 @@ func TestSyncStore_TheRecordOfTheSharedFoldersOnDisk(t *testing.T) {
 		"NamespaceID": "personal:owner-example-com", "BindingItemID": "link",
 		"RemoteDriveID": "friends-drive-01", "RemoteItemID": "folder", "RemoteIsFolder": true,
 		"Online": {"ParentItemID": "docs-id", "Name": "New"},
-		"LocalRootIdentity": {"Device": 1, "Inode": 2, "FileSystemID": 3, "BirthTime": 4, "Token": ""},
-		"LocalPath": "docs/Team", "Agreed": {"ParentItemID": "docs-id", "Name": "Team"}, "Doubt": "unfound",
+		"LocalRootIdentity": {"Device": 1, "Inode": 2, "FileSystemID": 3, "BirthTime": 4, "Token": "",
+			"Mount": {"Device": 0, "Inode": 5, "BirthTime": 6, "MountTop": true}},
+		"LocalPath": "docs/Team", "Agreed": {"ParentItemID": "docs-id", "Name": "Team"}, "Doubt": "unfound", "OutOfSight": true,
 		"State": "waiting", "StateDetail": "why", "Asked": false, "Unanswered": false
 	}]}`, string(data))
 	read, err := store.ListShortcutRoots(t.Context())

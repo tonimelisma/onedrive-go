@@ -263,18 +263,13 @@ func (rt *engineFlow) startObservers(
 const watchObserverCount = 2
 
 // buildWatchLocalObserver builds the watch's local observer, reading what it
-// needs from the store: the hash cache and the mount boundaries. It starts
-// nothing.
+// needs from the store, the hash cache. It starts nothing.
 func (rt *engineFlow) buildWatchLocalObserver(
 	ctx context.Context,
 	localScans chan<- *syncobserve.ScanResult,
 	localChanges chan<- time.Time,
 ) (*syncobserve.LocalObserver, error) {
 	hashCache, err := rt.deps.store.NewLocalHashCache(ctx)
-	if err != nil {
-		return nil, err
-	}
-	mountFlags, err := rt.deps.store.ListMountBoundaries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +299,6 @@ func (rt *engineFlow) buildWatchLocalObserver(
 				Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
 			})
 		},
-		MountBoundaryFlags: mountFlags,
 		Scans:              localScans,
 		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
 	}), nil

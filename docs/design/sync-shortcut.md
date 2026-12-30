@@ -24,6 +24,7 @@ place. Each record holds:
 | The shortcut's place on OneDrive | `Online` | the change list, and this client's own move of the shortcut once OneDrive answered |
 | The shared folder's folder here | `LocalPath`, `LocalRootIdentity` | the local scan, wherever it finds that folder; this client's own create or move of it; a move of a folder above it, as for every synced item (`moveSharedFolders`). `LocalPath` is where it was last seen, and stays until it is seen elsewhere. Both are cleared only once a scan found that the folder is gone, or nowhere (`ShortcutRootRecord.Gone`, `Nowhere`). No identity means that there is none yet |
 | Whether that folder is asked for | `Doubt`, as `FolderUnfound` | set by the first scan of another sync folder or with another store that did not meet it; cleared once it is met or another is put there |
+| Whether a disk may hide that folder | `OutOfSight` | set by a scan that did not meet the folder and met a disk that had come, or found the one the folder was on gone; cleared once the folder is met or another is put there |
 | The place both last had | `Agreed` | set when the two are the same place |
 
 A record is of one shortcut and one shared folder (`ShortcutRootRecord.ID`), and the
@@ -38,6 +39,17 @@ what seems another filesystem may be it (`synctree.MayBeFolder`): it is then
 neither gone nor the user's own. A scan writes a changed device number into the
 record, and what it could not read this time stays as recorded
 (`RootIdentity.Knowing`).
+
+The identity says too which mount the folder is in below the sync folder: the top of the innermost
+one, itself or a folder above it (`RootIdentity.Mount`, `synctree.InMount`). It is read with every
+identity, so this client's own create records it as well: a scan does not go into a disk without
+`cross_filesystems`, and never meets a shared folder there. A folder that is not found is judged by
+it as the drive's own folders are (`FileIdentity.MayHide`, [sync-decision.md](sync-decision.md)):
+while another mount is at its place, or none, a disk came or went and nobody deleted the folder
+(`TestRealMounts_OneThatComesOrGoesLeavesASharedFolder`). The answer cannot wait for the drive's own
+folders: without `cross_filesystems` the disk around the shared folder is no synced item, and
+nothing is recorded of it. The scan adds what it saw of those (`fullScan.hides`), for a shared
+folder that was moved into a folder just before a disk covered that.
 
 `NextPlaceStep` takes the three facts and what the scan just made says of the
 folder:
@@ -77,9 +89,18 @@ sync leaves out too:
 | finds it in an ignored or excluded folder or behind a link | unknown, `FolderOutOfReach` |
 | finds a folder with its number on a disk without creation times, where neither it nor a move of this client's was | unknown, `FolderMaybeAt` |
 | finds something else where it was | unknown, `FolderReplaced` |
-| cannot read a folder, meets another or an unmounted disk, or a followed link or a recorded mount point leads nowhere | unknown, `FolderPathUnread` |
+| finds another disk where the folder was than the one it was on, or none, or meets a disk that was not there when its folder was synced (`folderLook.noteDisk`), or an earlier look did and none has found the folder since | unknown, `FolderOutOfSight` |
+| cannot read a folder, meets a disk that sync does not go into, or a followed link leads nowhere | unknown, `FolderPathUnread` |
 | finds that a folder it read has changed since | unknown, `FolderPathChanging` |
 | none of these | gone |
+
+A disk is new to one look only: the decision after it takes the disk as synced. So that a
+folder moved under it stays out of sight at the looks after, its record says so
+(`ShortcutRootRecord.OutOfSight`), set and cleared by the rule that the folders of the drive's
+own have (`synctree.IsOutOfSight`): from the look at which a disk came or went until one that
+finds the folder (`TestRealMounts_ASharedFolderMovedUnderADiskIsNotGone`,
+`TestPlanFolderSightings_AFolderOutOfSightIsGoneOnlyAfterItWasFound`). A folder that the user
+deleted between the same two looks waits as well; removing the shortcut on OneDrive settles that.
 
 Removing the shortcut cannot be taken back by the user, and waiting costs
 nothing, so only that last line says gone. It is not recorded: it goes from the

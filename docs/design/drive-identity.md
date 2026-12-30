@@ -233,24 +233,12 @@ store is described in [sync-store.md](sync-store.md), the recorded root in
 [data-model.md](data-model.md), `observation_state`, and the lock and the
 next run's use of both in [sync-engine.md](sync-engine.md).
 
-`drive forget-mount <path>` (`drive_forget_mount.go`) follows `drive
-rebind-root`'s pattern: it resolves one `--drive`, refuses while a sync owner
-holds it, shows what it accepts and asks for a typed FORGET (or `--yes`), and
-runs its change under the engine's own locks (`changeDriveStateUnderLock`),
-with `--json` output. It forgets one recorded mount point, and only one whose
-folder is a plain folder of the sync folder's own disk that holds files, the
-whole-tree-restore case `status` would otherwise report as "Disk not mounted"
-for ever; a missing or empty folder (a disk that is not mounted) or one still
-on another device is refused, because forgetting its record would let the
-next sync delete the disk's content on OneDrive or cross the disk unseen
-(R-6.2.18, cli.md Verified By).
-
 ## Logging
 
 `driveid` and `sharelink` are deterministic and log nothing; the drive commands
 log how a selector was read, how many shared folders a name matched, what the
 listing and the searches found, and the outcome of each add, remove, rebind,
-reset and forgotten mount. `sharelink.Redact` owns how a sharing link is
+reset and folder taken in place of a mount. `sharelink.Redact` owns how a sharing link is
 written to a log: its host, never its path or query, which grant access.
 
 ## Design Constraints

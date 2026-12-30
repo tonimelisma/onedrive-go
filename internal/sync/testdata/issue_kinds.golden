@@ -347,9 +347,9 @@ cleared by a root observation: false
 member: true
 condition: "local_mount_missing" true
 condition under a service scope: local_mount_missing
-label: folder whose disk is not mounted | folders whose disk is not mounted
+label: folder in place of a synced one | folders in place of a synced one
 skipped, one detail: 2 folders: why
-skipped, two details: 2 folders whose disk is not mounted
+skipped, two details: 2 folders in place of a synced one
 scope line: Paused syncing Shared/A (local mount missing); checking again in 1m
 scope line at Info: false
 clears by itself: false
@@ -363,7 +363,7 @@ truth at its path: {Local:local_mount_missing Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
 hides what is here: false, with a read boundary true
-cleared by a full local scan: true
+cleared by a full local scan: false
 cleared by a root observation: false
 
 == "local_name_too_long"

@@ -21,7 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -390,11 +389,6 @@ type LocalObserver struct {
 	// scanLog holds the running full scan's counts and what earlier scans of
 	// this observer already logged (scan_log.go).
 	scanLog scanLog
-	// mountBoundaryFlags are the folders recorded as crossed mount points:
-	// set by the engine before a scan, and by the watch runtime after each
-	// snapshot it commits (ReplaceMountBoundaryFlags). A scan reads the set once,
-	// at its start; the set is replaced whole, never changed in place.
-	mountBoundaryFlags atomic.Pointer[map[string]struct{}]
 	// isOwn is LocalObserverInputs.IsOwn. atKept is what it said of what stands at the
 	// paths kept for shared folders, since the last full scan began. syncRootPath is the
 	// sync folder of the scan or watch that runs.
@@ -489,8 +483,7 @@ type SyncedState interface {
 
 // LocalObserverInputs is everything a LocalObserver works with, given once
 // at construction: nothing is installed afterwards, so an observer is whole
-// before any goroutine reads it. The only collaborator replaced while the
-// observer runs is the mount-boundary set (ReplaceMountBoundaryFlags).
+// before any goroutine reads it.
 type LocalObserverInputs struct {
 	Synced SyncedState
 	Logger *slog.Logger
@@ -534,9 +527,6 @@ type LocalObserverInputs struct {
 	// engine's shared one, so a binding made while the observer runs is
 	// enforced at once. Nil validates nothing.
 	RootIdentity *syncdomain.SyncRootIdentity
-	// MountBoundaryFlags are the folders previously recorded as crossed
-	// mount points.
-	MountBoundaryFlags []string
 	// Scans takes the full scans of a watch to the runtime, which alone writes
 	// them to the store. Nil is an observer that only scans when asked to.
 	Scans chan<- *ScanResult
@@ -568,7 +558,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 	if scannedHash == nil {
 		scannedHash = func(context.Context, string) (string, error) { return "", nil }
 	}
-	o := &LocalObserver{
+	return &LocalObserver{
 		synced:             in.Synced,
 		logger:             in.Logger,
 		hashCache:          in.HashCache,
@@ -590,21 +580,6 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		scans:              in.Scans,
 		localWatchState:    newLocalWatchState(),
 	}
-	o.ReplaceMountBoundaryFlags(in.MountBoundaryFlags)
-
-	return o
-}
-
-// ReplaceMountBoundaryFlags replaces, whole, the folders recorded as crossed
-// mount points. It is the observer's one runtime update: the watch runtime
-// calls it after each snapshot it commits, while Watch runs, and the next
-// scan reads the new set at its start.
-func (o *LocalObserver) ReplaceMountBoundaryFlags(paths []string) {
-	flags := make(map[string]struct{}, len(paths))
-	for _, flagged := range paths {
-		flags[flagged] = struct{}{}
-	}
-	o.mountBoundaryFlags.Store(&flags)
 }
 
 // WatchRead tells the observer which folders a scan read that the runtime made

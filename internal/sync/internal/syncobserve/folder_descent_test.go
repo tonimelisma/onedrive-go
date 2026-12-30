@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Validates: R-2.4.6
@@ -132,37 +134,33 @@ func TestFolderCycle_TwoLinksToOneFolderAreNone(t *testing.T) {
 
 // Validates: R-6.2.15
 //
-// A mount point of another filesystem, and a recorded one whose disk is not
-// mounted, is gone into by a full scan, the event of the folder it is in, the
-// watch setup and its own create event alike: by none. The scan that follows
-// the event's mark records why.
-func TestMountPoint_IsEnteredByNoTraversal(t *testing.T) {
+// The top of a mount is gone into by a full scan, the event of the folder it is in, the
+// watch setup and its own create event alike: by none. The scan that follows the event's
+// mark records why.
+func TestMountTop_IsEnteredByNoTraversal(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range map[string]struct {
-		plant  func(path string) error
-		flags  []string
-		reason syncdomain.IssueType
-	}{
-		"another filesystem": {
-			plant:  func(path string) error { return os.Symlink(otherFilesystem, path) },
-			reason: syncdomain.IssueLocalMountBoundary,
-		},
-		"a recorded disk that is not mounted": {
-			plant:  func(path string) error { return os.Mkdir(path, 0o700) },
-			flags:  []string{"new/disk"},
-			reason: syncdomain.IssueLocalMountMissing,
-		},
-	} {
+	for name, sameDevice := range map[string]bool{"on another device": false, "on the device of the folder it is in": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			root := t.TempDir()
 			require.NoError(t, os.Mkdir(filepath.Join(root, "new"), 0o700))
-			require.NoError(t, tc.plant(filepath.Join(root, "new", "disk")))
+			disk := filepath.Join(root, "new", "disk")
+			var isTop func(info fs.FileInfo) bool
+			if sameDevice {
+				require.NoError(t, os.Mkdir(disk, 0o700))
+				isTop = func(info fs.FileInfo) bool {
+					top, err := os.Stat(disk)
+
+					return err == nil && synctree.SameFile(info, top)
+				}
+			} else {
+				require.NoError(t, os.Symlink(otherFilesystem, disk))
+			}
 			tree := syncfixture.MustOpenSyncTree(t, root)
 			observer := func() *LocalObserver {
-				obs, _ := admissionObserver(t, &LocalObserverInputs{MountBoundaryFlags: tc.flags})
+				obs, _ := admissionObserver(t, &LocalObserverInputs{Hooks: Hooks{MountTop: isTop}})
 				obs.filterConfig.FollowSymlinks = true
 
 				return obs
@@ -173,7 +171,7 @@ func TestMountPoint_IsEnteredByNoTraversal(t *testing.T) {
 			require.NoError(t, err)
 			finding := findSkipped(result.Skipped, "new/disk")
 			require.NotNil(t, finding, "a full scan")
-			assert.Equal(t, tc.reason, finding.Reason)
+			assert.Equal(t, syncdomain.IssueLocalMountBoundary, finding.Reason)
 			assert.True(t, finding.BlocksReadBoundary)
 			assert.Nil(t, findRow(result.Rows, "new/disk"))
 

@@ -141,7 +141,6 @@ func (o *LocalObserver) logScanDone(ctx context.Context, result *ScanResult, obs
 		slog.Int64("hash_failed", l.unreadable.Load()),
 		slog.Int("hashes_from_earlier_scan", l.cachedHashes),
 		slog.Int("skipped", len(result.Skipped)),
-		slog.Int("crossed_mounts", len(result.CrossedMounts)),
 		slog.Int("skip_notices", skips),
 		slog.Int("skip_notices_logged", skipsLogged),
 		slog.Int("change_notices", changes),

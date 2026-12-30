@@ -45,6 +45,9 @@ rebuildable runtime facts:
 - duplicate local content-identity tables. A move here is recognized by the
   filesystem identity in `items` and `local_state` (device, inode and birth
   time), and by content only on a disk that has none.
+- which disks were mounted. A synced folder that was the top of a mount has that with its
+  identity (`l_mount_top`), and each decision compares it with the folder that is there. Of an
+  item that is out of sight because of a disk, only that is kept (`l_out_of_sight`; R-6.2.15).
 - what was decided. The decision is worked out from the tables below on every
   look ([sync-decision.md](sync-decision.md)).
 
@@ -63,7 +66,6 @@ rebuildable runtime facts:
 | `held_deletes` | Deletes that wait for the user's confirmation | `(item_id, side)` |
 | `delete_ledger` | Deletes sync ran without confirmation, by side and commit time, for the proportional hold's 24-hour window | zero or more rows |
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
-| `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `lost_items` | Remembered items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
 | `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
@@ -309,14 +311,6 @@ Remaining gap: on a filesystem without extended attributes and without
 recorded birth times, a folder recreated at the same path that happens to get
 the same inode on the same filesystem is accepted; the delete-safety hold
 (R-6.2.5) is then the guard.
-
-## `mount_boundaries`
-
-`mount_boundaries` lists folders (by path) that a scan crossed into another
-filesystem under `cross_filesystems`. It is written in the local-snapshot
-transaction and pruned of paths that are neither synced nor in
-`local_state`; a flag outlives an unmount on purpose, because it is how the
-next scan recognises the empty folder as a disk that is not mounted.
 
 ## `kept_local_folders`
 

@@ -43,9 +43,6 @@ type ScanResult struct {
 	Changed []syncdomain.LocalStateRow
 	Rows    []syncdomain.LocalStateRow
 	Skipped []syncdomain.SkippedItem
-	// CrossedMounts are mount points this scan crossed under
-	// cross_filesystems; the engine remembers them (mount_boundaries).
-	CrossedMounts []string
 	// SharedFolders is what the scan says of the shared folders' folders.
 	SharedFolders []syncshortcut.FolderSighting
 	// SharedFoldersAt are the stored paths where the walk left out a folder that no record
@@ -142,7 +139,6 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Changed:         scan.changed,
 		Rows:            scan.takeRows(),
 		Skipped:         scan.skipped,
-		CrossedMounts:   scan.crossedMounts,
 		SharedFolders:   sharedFolders,
 		SharedFoldersAt: scan.sharedFoldersAt,
 		Partials:        scan.partials,
@@ -198,19 +194,13 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 	if err := o.validateFullScanRoot(tree, syncRoot); err != nil {
 		return nil, err
 	}
-	rootDevice, err := rootDeviceForScan(tree)
-	if err != nil {
-		return nil, err
-	}
-	scan := newFullScan(syncRoot, rootDevice, o.scanLog.synced)
+	scan := newFullScan(syncRoot, o.scanLog.synced)
 	scan.startNano = o.clock.Now().UnixNano()
+	var err error
 	if scan.chain, err = chainOf(syncRoot, syncRoot); err != nil {
 		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
 	scan.folders = append(scan.folders, syncRoot)
-	if flags := o.mountBoundaryFlags.Load(); flags != nil {
-		scan.mountBoundaryFlags = *flags
-	}
 	scan.sharedFolders = o.protectedRoots()
 	root := &walkedFolder{fsPath: syncRoot, dbRelPath: ".", tree: tree, chain: scan.chain}
 	if err := o.walkFolder(ctx, scan, root); err != nil {
@@ -399,6 +389,7 @@ func syncedLocalStateRow(base *syncdomain.SyncedEntry) syncdomain.LocalStateRow 
 		LocalInode:       base.LocalInode,
 		LocalBirthTime:   base.LocalBirthTime,
 		LocalHasIdentity: base.LocalHasIdentity,
+		LocalMountTop:    base.LocalMountTop,
 	}
 }
 
@@ -435,7 +426,6 @@ func (o *LocalObserver) processObservedInfo(
 		return false, fmt.Errorf("walk observed entry %s: unknown observed kind", dbRelPath)
 	}
 	row := observedRow(dbRelPath, itemType, info)
-	scan.setRow(&row)
 	found := &scan.paths[scan.at(dbRelPath)]
 	found.tree, found.moved = at.tree, at.was == nil || !sameSyncedIdentity(info, at.was)
 	if found.moved && at.was != nil {
@@ -446,8 +436,9 @@ func (o *LocalObserver) processObservedInfo(
 		scan.spelled[dbRelPath] = fsPath
 	}
 	if itemType == syncdomain.ItemTypeFolder {
-		scan.folders = append(scan.folders, fsPath)
+		o.recordFolder(scan, at, &row)
 	}
+	scan.setRow(&row)
 
 	o.classifyObservedInfo(at, info, kind, scan)
 

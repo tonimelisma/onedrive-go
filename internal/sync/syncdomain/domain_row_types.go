@@ -75,12 +75,13 @@ type LocalStateRow struct {
 	LocalInode       uint64
 	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
 	LocalHasIdentity bool
+	LocalMountTop    bool // synctree.FileIdentity.MountTop
 }
 
 // FileIdentity is the row's filesystem identity, compared only through
 // synctree.SameIdentity so the birth-time rule applies everywhere (R-2.17.1).
 func (r *LocalStateRow) FileIdentity() (synctree.FileIdentity, bool) {
-	return localFileIdentity(r.LocalDevice, r.LocalInode, r.LocalBirthTime, r.LocalHasIdentity)
+	return localFileIdentity(r.LocalDevice, r.LocalInode, r.LocalBirthTime, r.LocalHasIdentity, r.LocalMountTop)
 }
 
 // RecordIdentity sets the row's filesystem identity from info, when the
@@ -98,13 +99,13 @@ func (r *LocalStateRow) RecordIdentity(info fs.FileInfo) {
 
 // FileIdentity is the identity the synced state recorded for the synced item.
 func (b *SyncedEntry) FileIdentity() (synctree.FileIdentity, bool) {
-	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity)
+	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity, b.LocalMountTop)
 }
 
-func localFileIdentity(device, inode uint64, birthTime int64, known bool) (synctree.FileIdentity, bool) {
+func localFileIdentity(device, inode uint64, birthTime int64, known, mountTop bool) (synctree.FileIdentity, bool) {
 	if !known {
 		return synctree.FileIdentity{}, false
 	}
 
-	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime}, true
+	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime, MountTop: mountTop}, true
 }

@@ -33,6 +33,8 @@ type racedTree struct {
 	// entries are what is synced, as the observer is told.
 	entries []*syncdomain.SyncedEntry
 	follows bool // links
+	// isTop is Hooks.MountTop, with which mounts are gone into.
+	isTop func(info fs.FileInfo) bool
 	// unsure is what the last scan said it knows nothing of.
 	unsure map[string]bool
 }
@@ -84,6 +86,7 @@ func (r *racedTree) sync() {
 			Path: row.Path, ItemID: "id " + row.Path, ItemType: row.ItemType,
 			LocalHash: row.Hash, LocalSize: row.Size, LocalSizeKnown: true, LocalMtime: row.Mtime, LocalCtime: row.Ctime,
 			LocalDevice: row.LocalDevice, LocalInode: row.LocalInode, LocalBirthTime: row.LocalBirthTime, LocalHasIdentity: row.LocalHasIdentity,
+			LocalMountTop: row.LocalMountTop,
 		})
 	}
 	r.observeWithout("")
@@ -92,7 +95,8 @@ func (r *racedTree) sync() {
 
 func (r *racedTree) inputs(synced SyncedState) *LocalObserverInputs {
 	return &LocalObserverInputs{
-		Synced: synced, Logger: synctest.TestLogger(r.t), ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: r.follows},
+		Synced: synced, Logger: synctest.TestLogger(r.t), Hooks: Hooks{MountTop: r.isTop},
+		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: r.follows, CrossFilesystems: r.isTop != nil},
 	}
 }
 
@@ -292,6 +296,9 @@ func TestFullScan_ADiskThatGoesWhileTheTreeIsReadDeletesNothing(t *testing.T) {
 			for _, file := range []string{"a", "k/in/b", "z/c"} {
 				syncfixture.WriteTestFile(t, r.root, file, file)
 			}
+			top, err := os.Stat(disk)
+			require.NoError(t, err)
+			r.isTop = func(info fs.FileInfo) bool { return synctree.SameFile(info, top) }
 			r.sync()
 			require.NoError(t, os.Remove(filepath.Join(r.root, "a")))
 			before, err := os.Stat(r.root)
@@ -304,7 +311,6 @@ func TestFullScan_ADiskThatGoesWhileTheTreeIsReadDeletesNothing(t *testing.T) {
 				r.onOpen = func(string) {}
 				err = os.Rename(disk, away)
 				if !linked {
-					r.obs.mountBoundaryFlags.Store(&map[string]struct{}{"k": {}})
 					err = errors.Join(err, os.Mkdir(disk, 0o700), os.Chtimes(r.root, before.ModTime(), before.ModTime()))
 				}
 				assert.NoError(t, err)
@@ -313,9 +319,17 @@ func TestFullScan_ADiskThatGoesWhileTheTreeIsReadDeletesNothing(t *testing.T) {
 			result, err := r.obs.FullScan(t.Context(), r.tree)
 
 			require.NoError(t, err)
-			assert.True(t, slices.ContainsFunc(result.Skipped, func(item syncdomain.SkippedItem) bool {
-				return item.Path == "k" && item.BlocksReadBoundary
-			}), "what was at k is said to be out of sight: %+v", result.Skipped)
+			if linked {
+				boundary := findSkipped(result.Skipped, "k")
+				require.NotNil(t, boundary, "what was at k is said to be out of sight")
+				assert.True(t, boundary.BlocksReadBoundary)
+
+				return
+			}
+			stands := findRow(result.Rows, "k")
+			require.NotNil(t, stands)
+			is, _ := stands.FileIdentity()
+			assert.True(t, r.synced["k"].MayHide(is), "the folder at k is said to be another one: %+v", stands)
 		})
 	}
 }

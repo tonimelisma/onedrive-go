@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -43,13 +44,9 @@ func (flow *engineFlow) readItemLook(
 	missed := map[syncdecide.Read]bool{}
 	learned := map[syncdecide.Read]*syncdecide.Entry{}
 	for {
-		known, look, err := store.ReadLook(ctx, options)
+		known, look, seen, reads, err := recognizeItems(ctx, store, options)
 		if err != nil {
-			return nil, fmt.Errorf(errReadingPlanningState, err)
-		}
-		seen, reads, err := syncdecide.Recognize(known, look)
-		if err != nil {
-			return nil, fmt.Errorf("sync: recognizing the items: %w", err)
+			return nil, err
 		}
 		if len(reads) == 0 {
 			late := seen.Late()
@@ -63,6 +60,9 @@ func (flow *engineFlow) readItemLook(
 				continue
 			}
 
+			if err := flow.saveOutOfSight(ctx, store, options.OutOfSight); err != nil {
+				return nil, err
+			}
 			for itemID := range late {
 				missed[syncdecide.Read{Ref: itemID}] = true
 			}
@@ -102,6 +102,43 @@ func (flow *engineFlow) readItemLook(
 		}
 		flow.deps.logger.Debug("read items the listing left open directly", slog.Int("reads", len(reads)))
 	}
+}
+
+// recognizeItems reads the look from store and recognizes the items in it, and again
+// where another folder stands in front of a synced one: both sides of that are left
+// alone (syncstore.LookOptions.OutOfSight).
+func recognizeItems(ctx context.Context, store *syncstore.SyncStore, options *syncstore.LookOptions) (
+	known syncdecide.Known, look *syncdecide.Look, seen *syncdecide.Seen, reads []syncdecide.Read, err error,
+) {
+	for {
+		if known, look, err = store.ReadLook(ctx, options); err != nil {
+			return known, nil, nil, nil, fmt.Errorf(errReadingPlanningState, err)
+		}
+		if seen, reads, err = syncdecide.Recognize(known, look); err != nil {
+			return known, nil, nil, nil, fmt.Errorf("sync: recognizing the items: %w", err)
+		}
+		if len(reads) > 0 || len(seen.OutOfSight) == 0 {
+			return known, look, seen, reads, nil
+		}
+		options.OutOfSight = append(options.OutOfSight, seen.OutOfSight...)
+	}
+}
+
+// saveOutOfSight makes paths the folders that status says a disk is missing at. The look alone
+// finds them, so it replaces what the one before found.
+func (flow *engineFlow) saveOutOfSight(ctx context.Context, store *syncstore.SyncStore, paths []string) error {
+	skipped := make([]syncdomain.SkippedItem, 0, len(paths))
+	for _, path := range paths {
+		skipped = append(skipped, syncobserve.MountMissingSkippedItem(path))
+	}
+	flow.logSkippedObservationFindings(skipped, flow.knownObservationIssues(ctx))
+	findings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, skipped)
+	findings.ManagedIssueTypes = []syncdomain.IssueType{syncdomain.IssueLocalMountMissing}
+	if err := store.ReconcileObservationFindings(ctx, &findings); err != nil {
+		return fmt.Errorf("sync: saving which disks are missing: %w", err)
+	}
+
+	return nil
 }
 
 // noteAnswer keeps what a direct read found, nil for nothing. One answer stands
@@ -399,38 +436,17 @@ func (flow *engineFlow) itemPolicy(ctx context.Context, observation *currentObse
 	if err != nil {
 		return nil, fmt.Errorf("sync: reading the recent deletes the hold counts: %w", err)
 	}
-	boundaries, err := flow.deps.store.ListMountBoundaries(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("sync: reading the recorded mount points the hold guards: %w", err)
-	}
 	policy := &syncdecide.Policy{
-		Approved: flow.approved, MountPoints: map[syncdecide.Key]bool{},
-		Now: flow.deps.now(), SharedFolders: observation.sharedFolders,
+		Approved: flow.approved, Now: flow.deps.now(), SharedFolders: observation.sharedFolders,
 	}
 	for i := range observation.deletedShortcuts {
 		shortcut := &observation.deletedShortcuts[i]
 		policy.Shortcuts = append(policy.Shortcuts, syncdecide.Shortcut{
-			ID: shortcut.ItemID, In: flow.roots.folderOnline(shortcut.ItemID), MountPoint: slices.Contains(boundaries, shortcut.Path),
+			ID: shortcut.ItemID, In: flow.roots.folderOnline(shortcut.ItemID),
 		})
 	}
 	policy.RecentDeletes[syncdecide.Here] = recent[syncdomain.DeleteSafetySideLocal]
 	policy.RecentDeletes[syncdecide.OneDrive] = recent[syncdomain.DeleteSafetySideRemote]
-
-	if len(boundaries) == 0 {
-		return policy, nil
-	}
-	items := knownItems(&observation.items.known)
-	for _, boundary := range boundaries {
-		for key, x := range items {
-			path, err := syncdecide.PathOf(items.find, syncdecide.Here, x.Sides[syncdecide.Here].On())
-			if err != nil {
-				return nil, fmt.Errorf("sync: looking for the item at mount point %s: %w", boundary, err)
-			}
-			if path == boundary {
-				policy.MountPoints[key] = true
-			}
-		}
-	}
 
 	return policy, nil
 }
@@ -445,8 +461,6 @@ func decideSide(side syncdomain.DeleteSafetySide) syncdecide.Side {
 
 // itemsByKey finds an item, nil when it is not known.
 type itemsByKey map[syncdecide.Key]*syncdecide.Item
-
-func (items itemsByKey) find(key syncdecide.Key) (*syncdecide.Item, error) { return items[key], nil }
 
 func knownItems(known *syncdecide.Known) itemsByKey {
 	items := make(itemsByKey, len(known.Items))
