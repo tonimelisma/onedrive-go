@@ -75,3 +75,28 @@ func TestGetRemoteStateByPath_FindsTheItemByItsStoredName(t *testing.T) {
 		}
 	}
 }
+
+// Validates: R-2.17.1
+//
+// An item whose place here is another's has no path, and neither has what is in it.
+func TestLookReader_WhatHasNoNameHereHasNoPath(t *testing.T) {
+	t.Parallel()
+
+	held := func(name string, parent syncdecide.Key) [2]syncdecide.Held {
+		return [2]syncdecide.Held{{Presence: syncdecide.Has, Place: syncdecide.Place{Name: name, Parent: parent}}}
+	}
+	l := &lookReader{
+		byKey: map[syncdecide.Key]*syncdecide.Item{
+			1: {Key: 1, Sides: held("d", syncdecide.Root)},
+			2: {Key: 2, Sides: held("", 1)},
+			3: {Key: 3, Sides: held("f", 2)},
+		},
+		paths: [2]map[syncdecide.Key]string{{}, {}},
+	}
+
+	for key, want := range map[syncdecide.Key]string{1: "d", 2: "", 3: ""} {
+		path, known := l.pathOf(syncdecide.Here, key)
+		assert.Equal(t, want, path, "item %d", key)
+		assert.Equal(t, want != "", known, "item %d", key)
+	}
+}

@@ -753,7 +753,7 @@ func (p *stepPaths) of(step *syncdecide.Step, here, there *syncdecide.Held) (pat
 		return p.at(step.Side, step.To), from
 	case step.Kind == syncdecide.Make && step.Side == syncdecide.Here:
 		return p.at(syncdecide.Here, step.To), ""
-	case step.Kind == syncdecide.Delete && step.Side == syncdecide.OneDrive && here.Presence != syncdecide.Gone:
+	case step.Kind == syncdecide.Delete && step.Side == syncdecide.OneDrive && (here.Presence != syncdecide.Gone || here.Place.Name == ""):
 		return therePath, ""
 	}
 

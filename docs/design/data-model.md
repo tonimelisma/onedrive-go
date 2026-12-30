@@ -85,7 +85,8 @@ One row per synced file or folder:
 - per side, `l_` here and `r_` on OneDrive, the same columns: presence (never
   had it, has it, had it and lost it), since which look it is missing, place
   (`parent`, `name`; a folder's stays when presence goes back to "never had it",
-  see [What Is Remembered](sync-decision.md#what-is-remembered)), content version, a temporary name, the facts that
+  see [What Is Remembered](sync-decision.md#what-is-remembered); what a look here did not
+  find has no name in it once another item has its place), content version, a temporary name, the facts that
   recognize it (OneDrive's ID and eTag, hash, size, times, filesystem
   identity), the step that was begun (`begun`, one JSON value) and when sync
   last wrote it
