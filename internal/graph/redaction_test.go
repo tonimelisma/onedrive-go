@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,6 +60,44 @@ func TestBuildGraphError_RedactsSecretFieldsOfABodyWithoutAMessage(t *testing.T)
 	for _, field := range []string{"access_token", "uploadUrl", "notificationUrl"} {
 		assert.Contains(t, err.Message, `"`+field+`":"[REDACTED]"`)
 	}
+}
+
+// A body cut off in the middle is no JSON document; its secret fields are the
+// same ones.
+//
+// Validates: R-6.8.17
+func TestBuildGraphError_RedactsTheSameFieldsOfACutOffBody(t *testing.T) {
+	t.Parallel()
+
+	for _, field := range []string{
+		"access_token", "authorization", "client_secret", "device_code", "downloadUrl",
+		"id_token", "notificationUrl", "refresh_token", "uploadUrl",
+	} {
+		body := `{"` + field + `": "https://host.example/secret-value"}`
+		for _, end := range []string{`"}`, `}`, ``} {
+			err := buildGraphError(http.StatusBadRequest, "", 0, []byte(strings.TrimSuffix(body, end)))
+			assert.NotContains(t, err.Message, "secret-value", "%s without %q", field, end)
+		}
+	}
+}
+
+// A secret goes on after a quote that is escaped in it, and it is hidden whole
+// wherever the body is cut.
+//
+// Validates: R-6.8.17
+func TestBuildGraphError_RedactsACutOffSecretThatHoldsQuotes(t *testing.T) {
+	t.Parallel()
+
+	const key = `{"authorization":"`
+	body := key + `MAC id=\"FIRST\", path=\\SECOND\\, mac=\"THIRD\"\` + "\n" + `FOURTH","message":"kept`
+	for end := len(key) + 1; end <= len(body); end++ {
+		message := buildGraphError(http.StatusBadRequest, "", 0, []byte(body[:end])).Message
+		assert.Regexp(t, `^\{"authorization":"\[REDACTED\]("|$)`, message, "cut after %q", body[:end])
+		for _, part := range []string{"MAC", "FIRST", "SECOND", "THIRD", "FOURTH", "mac"} {
+			assert.NotContains(t, message, part, "cut after %q", body[:end])
+		}
+	}
+	assert.Contains(t, buildGraphError(http.StatusBadRequest, "", 0, []byte(body)).Message, "kept", "only the secret goes")
 }
 
 // Validates: R-6.8.17
