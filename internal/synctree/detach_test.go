@@ -2,7 +2,6 @@ package synctree
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -178,19 +177,30 @@ func writtenInPlaceOnceSetAside(t *testing.T, root *Root, folder string) {
 // Validates: R-6.4.9
 //
 // A file written while it was set aside goes back to its name with its
-// content, on a filesystem without hard links too, where a rename that
-// replaces nothing puts it back.
+// content, and to that name only, whatever the filesystem offers. Where it has
+// the no-replace flag, the way back is that one rename: it needs no second
+// step that can fail or be cut off and leave the file under two names.
 func TestRemoveVerifiedRegularFile_PutsBackAFileWrittenOnceSetAside(t *testing.T) {
 	t.Parallel()
 
-	for _, withoutLinks := range []bool{false, true} {
-		t.Run(fmt.Sprintf("without hard links %t", withoutLinks), func(t *testing.T) {
+	for name, on := range map[string]func(*Root) *Root{
+		"the no-replace flag, and no name can be removed": func(root *Root) *Root {
+			root.ops.unlink = func(*os.File, string) error { return unix.EBUSY }
+
+			return root
+		},
+		"hard links alone": func(root *Root) *Root {
+			root.ops.renameExclusive = refuseNoReplaceFlag
+
+			return root
+		},
+		"neither": (*Root).WithoutNoReplaceFlagOrHardLinksForTest,
+	} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			root, dir := newDetachTree(t)
-			if withoutLinks {
-				root = root.WithoutNoReplaceFlagOrHardLinksForTest()
-			}
+			root = on(root)
 			writtenInPlaceOnceSetAside(t, root, filepath.Join(dir, "docs"))
 
 			err := root.RemoveVerifiedRegularFile("docs/a.txt", nil)
