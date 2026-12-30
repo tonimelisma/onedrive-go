@@ -71,14 +71,6 @@ type fullScan struct {
 	entries int
 	// folders is ScanResult.Folders, so far.
 	folders []string
-	// dirDevices maps a scanned folder's relative path ("" for the root) to
-	// its device, so a child folder on a different device is a mount point.
-	dirDevices map[string]uint64
-	// mountBoundaryFlags are the folders recorded as crossed mount points
-	// when the scan started; crossedMounts the ones this scan crossed under
-	// cross_filesystems, which the engine records (mount_boundaries).
-	mountBoundaryFlags map[string]struct{}
-	crossedMounts      []string
 
 	// sharedFolders are the shared folders as they were when the scan started,
 	// and sharedFoldersSeen those the walk met, by record ID.
@@ -90,7 +82,7 @@ type fullScan struct {
 
 // newFullScan starts a scan of root, which held about expected entries when it
 // was last synced.
-func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
+func newFullScan(root string, expected int) *fullScan {
 	return &fullScan{
 		root:            root,
 		byPath:          make(map[string]int32, expected),
@@ -98,7 +90,6 @@ func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
 		rows:            make([]syncdomain.LocalStateRow, 0, expected),
 		names:           ScanNames{},
 		droppedHashJobs: map[string]struct{}{},
-		dirDevices:      map[string]uint64{"": rootDevice},
 		spelled:         map[string]string{},
 		replaced:        map[string]bool{},
 	}

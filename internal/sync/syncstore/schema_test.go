@@ -33,7 +33,6 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"local_hash_cache",
 		"local_state",
 		"lost_items",
-		"mount_boundaries",
 		"observation_issues",
 		"observation_state",
 		"remote_tree",
@@ -140,7 +139,7 @@ func TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape(t *testing.T)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 
-	_, err = db.ExecContext(t.Context(), CanonicalSchemaSQLForTest()+`; DROP TABLE mount_boundaries`)
+	_, err = db.ExecContext(t.Context(), CanonicalSchemaSQLForTest()+`; DROP TABLE kept_local_folders`)
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, 28)
 	require.NoError(t, err)
@@ -234,6 +233,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		52: "34e9ee43f99616507cbc9569fbf7b1858bd9a70444ed1cef6600128466b551a2",
 		54: "fc6f43d3d8e6fa5aaae1474ea2db3d8f9cb7c49bec7431eb196d5b90ff625781",
 		55: "eaba0c3b4b1638c23ecad3dbd76f7a35c348b720605e6c0690a52b520d4f7c05",
+		56: "213275608bcbbca19439dd19c349b3fe554dd551d75602e4c408ca541a6db574",
 	}
 }
 

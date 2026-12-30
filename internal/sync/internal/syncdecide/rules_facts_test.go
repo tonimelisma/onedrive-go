@@ -397,15 +397,16 @@ func TestDecide_AMissingMountPointHoldsWhatWasInIt(t *testing.T) {
 	const folder = 1
 	mount := look[Here].Entries[folder].Ref
 	look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool { return e.Ref == mount || e.Parent == mount })
-	d, err := decideOn(t, known, look, &Policy{MountPoints: map[Key]bool{known.Items[folder].Key: true}})
+	d, err := decideOn(t, known, look, &Policy{})
+	require.NoError(t, err)
+	require.Empty(t, d.Held)
+	known.Items[folder].Sides[Here].Facts.Identity.MountTop = true
+	d, err = decideOn(t, known, look, &Policy{})
 	require.NoError(t, err)
 	require.Len(t, d.Held, benchFilesPerFolder+1)
 	for _, held := range d.Held {
 		require.Equal(t, syncdomain.DeleteSafetyReasonMountPointGone, held.Reason)
 	}
-	d, err = decideOn(t, known, look, &Policy{})
-	require.NoError(t, err)
-	require.Empty(t, d.Held)
 }
 
 // Validates: R-2.17.3

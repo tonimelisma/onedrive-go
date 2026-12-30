@@ -115,7 +115,6 @@ func TestDecide_ShortcutsAreHeldWithTheOtherDeletes(t *testing.T) {
 		{name: "without it they are not", deleted: 62, sharedFolders: 2},
 		{name: "few of all there is, with the shared folders", deleted: 80, sharedFolders: 140},
 		{name: "confirmed", deleted: 62, shortcuts: []Shortcut{red}, sharedFolders: 2, approved: true},
-		{name: "that of a missing mount point", shortcuts: []Shortcut{{ID: "red", MountPoint: true}}, sharedFolders: 1, reason: syncdomain.DeleteSafetyReasonMountPointGone, held: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -152,16 +151,17 @@ func TestDecide_ShortcutsAreHeldWithTheOtherDeletes(t *testing.T) {
 
 // Validates: R-2.4.23
 //
-// The folder a held shortcut is in waits with it, though the folder's own delete is
-// confirmed.
+// A shortcut in a mount point that is missing is held, and the folder it is in waits
+// with it, though the folder's own delete is confirmed.
 func TestDecide_TheFolderOfAHeldShortcutWaits(t *testing.T) {
 	t.Parallel()
 
 	known, look := benchDrive(benchFilesPerFolder * 2)
 	const folder = 1 // in benchDrive's order: the first below the first top folder
+	known.Items[folder].Sides[Here].Facts.Identity.MountTop = true
 	in := look[Here].Entries[folder].Ref
 	policy := &Policy{
-		Shortcuts: []Shortcut{{ID: "link", In: in, MountPoint: true}}, SharedFolders: 1, Approved: map[ItemDelete]bool{},
+		Shortcuts: []Shortcut{{ID: "link", In: in}}, SharedFolders: 1, Approved: map[ItemDelete]bool{},
 	}
 	look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool {
 		gone := e.Ref == in || e.Parent == in
@@ -175,6 +175,7 @@ func TestDecide_TheFolderOfAHeldShortcutWaits(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, d.Held, 1)
+	require.Equal(t, syncdomain.DeleteSafetyReasonMountPointGone, d.Held[0].Reason)
 	work := OpenWork(d, syncdomain.SyncBidirectional)
 	for steps := work.Ready(); len(steps) > 0; steps = work.Ready() {
 		for _, step := range steps {
@@ -182,6 +183,38 @@ func TestDecide_TheFolderOfAHeldShortcutWaits(t *testing.T) {
 			work.Done(&step, &Result{})
 		}
 	}
+}
+
+// Validates: R-2.4.23, R-6.2.15
+//
+// It is still held when there is a folder at the mount point again: that is not the one that
+// the shared folder was in.
+func TestDecide_AShortcutWaitsAlsoInAMountPointThatIsMadeAgain(t *testing.T) {
+	t.Parallel()
+
+	known, look := benchDrive(benchFilesPerFolder * 2)
+	const folder = 1 // in benchDrive's order
+	at := &look[Here].Entries[folder]
+	known.Items[folder].Sides[Here].Facts.Identity.MountTop = true
+	for i := range known.Items {
+		if known.Items[i].Key == known.Items[folder].Key || known.Items[i].Sides[Here].Place.Parent == known.Items[folder].Key {
+			known.Items[i].Sides[Here].Presence = Gone
+		}
+	}
+	policy := &Policy{Shortcuts: []Shortcut{{ID: "link", In: at.Ref}}, SharedFolders: 1}
+	at.Facts.Identity.Inode = 9999
+	ref := at.Ref
+	look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool { return e.Parent == ref })
+
+	seen, _, err := Recognize(known, look)
+	require.NoError(t, err)
+	require.Equal(t, []string{ref}, seen.OutOfSight)
+	look[Here].Entries[folder].LeftAlone = true
+	d, err := decideOn(t, known, look, policy)
+	require.NoError(t, err)
+	require.NotEmpty(t, d.Held)
+	require.Equal(t, "link", d.Held[len(d.Held)-1].ID)
+	require.Empty(t, OpenWork(d, syncdomain.SyncBidirectional).Ready())
 }
 
 // Validates: R-2.4.26, R-6.2.5

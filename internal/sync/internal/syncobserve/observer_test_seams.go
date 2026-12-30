@@ -2,6 +2,7 @@ package syncobserve
 
 import (
 	"context"
+	"io/fs"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -28,6 +29,9 @@ type Hooks struct {
 	BeforeWatchLoop func()
 	// WriteQuiet, when positive, replaces writeQuiet.
 	WriteQuiet time.Duration
+	// MountTop says of more folders, by their info, that each is the top of a mount
+	// (isMountTop): a test needs no superuser then to have one.
+	MountTop func(info fs.FileInfo) bool
 }
 
 // RunSafetyScanForTest runs one safety scan of tree (runSafetyScan).
@@ -38,14 +42,3 @@ func (o *LocalObserver) RunSafetyScanForTest(ctx context.Context, tree *synctree
 // MarkChangedForTest tells LocalObserverInputs.Changed that the sync folder
 // changed, as an event does.
 func (o *LocalObserver) MarkChangedForTest() { o.changed() }
-
-// MountBoundaryFlagsForTest is the set of folders flagged as crossed mount
-// points; nil when none was ever set.
-func (o *LocalObserver) MountBoundaryFlagsForTest() map[string]struct{} {
-	flags := o.mountBoundaryFlags.Load()
-	if flags == nil {
-		return nil
-	}
-
-	return *flags
-}

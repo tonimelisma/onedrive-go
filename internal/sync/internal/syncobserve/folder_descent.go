@@ -109,54 +109,19 @@ func resolvedFolder(fsPath string) (string, error) {
 	return filepath.Clean(resolved), nil
 }
 
-// mountVerdict is what a folder is to the filesystem of the folder it is in.
-type mountVerdict int
-
-const (
-	// folderIsNoMount is a folder on the same filesystem, or one whose
-	// filesystem or parent's is unknown.
-	folderIsNoMount mountVerdict = iota
-	// folderIsCrossedMount is the mount point of another filesystem, which
-	// cross_filesystems has sync go into.
-	folderIsCrossedMount
-	// folderIsForeignMount is one sync does not go into.
-	folderIsForeignMount
-	// folderLostItsMount is a folder recorded as a crossed mount point that is
-	// back on its parent's filesystem: the disk is not mounted, so its synced
-	// content is unavailable, not deleted. While the folder is still on a
-	// filesystem of its own the disk is mounted, and emptying it is an
-	// ordinary delete the hold judges.
-	folderLostItsMount
-)
-
-// isEntered reports whether a traversal goes into the folder.
-func (v mountVerdict) isEntered() bool {
-	return v == folderIsNoMount || v == folderIsCrossedMount
+// isMountTop reports whether the folder at fsPath, with info, is the top of a mount
+// (synctree.IsMountTop). Every traversal asks it.
+func (o *LocalObserver) isMountTop(info fs.FileInfo, fsPath string) bool {
+	return synctree.IsMountTop(info, fsPath) || o.hooks.MountTop != nil && o.hooks.MountTop(info)
 }
 
-// judgeMount says what the folder with info is, in a folder on parentDevice,
-// zero when that is unknown; recorded are the folders recorded as crossed
-// mount points. Every traversal asks it (R-6.2.15). It compares devices read
-// now, because their numbers can change between boots.
-func (o *LocalObserver) judgeMount(
-	dbRelPath string, info fs.FileInfo, parentDevice uint64, recorded map[string]struct{},
-) mountVerdict {
-	identity, known := synctree.IdentityFromFileInfo(info)
-	if !known || parentDevice == 0 {
-		return folderIsNoMount
+// entersMount reports whether a traversal goes into the folder: into the top of a
+// mount only with cross_filesystems (R-6.2.15).
+func (o *LocalObserver) entersMount(dbRelPath string, isMountTop bool) bool {
+	enters := !isMountTop || o.filterConfig.CrossFilesystems
+	if isMountTop {
+		o.logSkip("met the top of a mount", dbRelPath, slog.Bool("goes_into_it", enters))
 	}
-	_, wasCrossed := recorded[dbRelPath]
-	switch {
-	case identity.Device != parentDevice && o.filterConfig.CrossFilesystems:
-		o.logSkip("crossing into another filesystem", dbRelPath)
-		return folderIsCrossedMount
-	case identity.Device != parentDevice:
-		o.logSkip("not crossing into another filesystem", dbRelPath)
-		return folderIsForeignMount
-	case wasCrossed:
-		o.logSkip("a crossed mount point is no longer mounted", dbRelPath)
-		return folderLostItsMount
-	default:
-		return folderIsNoMount
-	}
+
+	return enters
 }

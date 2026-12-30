@@ -53,7 +53,7 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 	eng, fault := newTestEngineOnFaultStore(t, mock)
 	recorder := attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
 		if event.Type == engineDebugEventBootstrapQuiesced {
-			fault.Arm("FROM mount_boundaries ORDER BY path", syncfixture.ErrInjectedFault)
+			fault.Arm("local_birth_time FROM local_hash_cache", syncfixture.ErrInjectedFault)
 		}
 	})
 
@@ -61,7 +61,7 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 		return eng.RunWatch(ctx, syncdomain.SyncBidirectional, quietWatchOptions())
 	})
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
-	assert.Equal(t, 1, fault.Fired(), "the mount boundaries read failed")
+	assert.Equal(t, 1, fault.Fired(), "the read of the hash cache failed")
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverStarted
 	}), "no observer started")

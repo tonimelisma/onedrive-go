@@ -201,6 +201,79 @@ func TestCIGateNeedsEveryJobAChangeRuns(t *testing.T) {
 	assert.Contains(t, gateText, `jq -e 'all(.[]; .result == "success" or .result == "skipped")'`)
 }
 
+// Where a system refuses mounts, the tests with real ones are skipped, and CI would be
+// green without them. So each job whose profile runs the unit tests of every package, or of
+// the sync tree, first runs the script that allows them and fails when they still are
+// refused. The seeded model tests of the seeds profile, the linter and the live tiers make none.
+//
+// Validates: R-6.10.22
+func TestCIJobsThatRunTheUnitTestsAllowMounts(t *testing.T) {
+	t.Parallel()
+
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
+	require.NoError(t, err)
+	runsTests := regexp.MustCompile(`devtool verify (quick|race|public|stress)\b`)
+	var allowing []string
+	for _, job := range jobs {
+		allowed := false
+		for _, step := range ciJobSteps(job) {
+			run := ciStepRun(step)
+			allowed = allowed || strings.Contains(run, "scripts/ci-allow-mounts.sh")
+			if runsTests.MatchString(run) {
+				assert.True(t, allowed, "job %s runs the tests and no step before allows their mounts", job.name)
+				allowing = append(allowing, job.name)
+			}
+		}
+	}
+	assert.Equal(t, []string{"verify-unit", ciRaceJob, "verify-full", "stress"}, allowing)
+}
+
+// The script changes the setting only where a test cannot mount, and ends with an error when
+// that did not help, against a stand-in go, sysctl and sudo.
+//
+// Validates: R-6.10.22
+func TestCIAllowMountsScript_FailsWhereMountsStayRefused(t *testing.T) {
+	t.Parallel()
+
+	const mounts = "--- PASS: TestRunWithMounts_MountsAFolderAndADisk (0.01s)"
+	for name, tc := range map[string]struct {
+		goTest string
+		fails  bool
+		sets   bool
+	}{
+		"allowed as it is":             {goTest: "echo '" + mounts + "'"},
+		"allowed by the setting":       {goTest: "[ -e set ] && echo '" + mounts + "' || echo '--- SKIP'", sets: true},
+		"refused with the setting":     {goTest: "echo '--- SKIP: TestRunWithMounts_MountsAFolderAndADisk (0.01s)'", sets: true, fails: true},
+		"the test does not even build": {goTest: "exit 1", sets: true, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for command, body := range map[string]string{"go": tc.goTest, "sysctl": "echo 1", "sudo": "echo \"$*\" > set"} {
+				//nolint:gosec // The stand-in has to be executable.
+				require.NoError(t, os.WriteFile(filepath.Join(dir, command), []byte("#!/bin/sh\n"+body+"\n"), 0o700))
+			}
+			script := exec.CommandContext(t.Context(), "bash", filepath.Join(repoRootForTest(t), "scripts", "ci-allow-mounts.sh"))
+			script.Dir = dir
+			script.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			output, err := script.CombinedOutput()
+			if tc.fails {
+				require.Error(t, err, string(output))
+				assert.Contains(t, string(output), "::error::")
+			} else {
+				require.NoError(t, err, string(output))
+			}
+			set, err := os.ReadFile(filepath.Join(dir, "set"))
+			if !tc.sets {
+				require.ErrorIs(t, err, os.ErrNotExist)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n", string(set))
+		})
+	}
+}
+
 // Validates: R-6.10.25
 //
 // The seeds job runs the night's rotated seeds on the schedule and on a

@@ -27,6 +27,10 @@ type Entry struct {
 	// item known not to be at its place any more: the user took it where sync does
 	// not go, or put something in its place that sync cannot use.
 	Elsewhere bool
+	// InFront says of a folder here that is left alone that it only stands in front of the
+	// one that was synced at its place (Seen.OutOfSight), or that it is the top of a mount that
+	// sync does not go into and may do so.
+	InFront bool
 	// Shared says that the entry, which is left alone too, belongs to a shared
 	// folder, which another engine syncs: it is none of the drive's own items.
 	Shared bool
@@ -139,6 +143,12 @@ type Seen struct {
 	// empty says that a side showed nothing at all, and vanished that deletes
 	// are held because of it.
 	empty, vanished [sides]bool
+	// OutOfSight are the folders here, by their Ref, that stand in front of the one
+	// that was synced at their place. Nothing may be decided on a look that has any:
+	// the caller has them left alone, with all that is in them, passes no Facts of them,
+	// or one that is synced elsewhere would count as moved, counts them as out of sight
+	// (Listing.Unread), and asks again.
+	OutOfSight []string
 	// began is when OneDrive's listing began.
 	began int64
 	notes []Note
@@ -242,6 +252,11 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 			return nil, nil, err
 		}
 		r.match()
+		if r == here {
+			if s.OutOfSight = here.outOfSight(); len(s.OutOfSight) > 0 {
+				return s, nil, nil
+			}
+		}
 		r.takeIn()
 	}
 	here.keepFolders()
@@ -462,6 +477,12 @@ func (r *reading) takeIn() {
 		place, known := n.place()
 		if n.LeftAlone {
 			n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere = true, true, n.Elsewhere
+			// An entry that only has the name of what was deleted says nothing of that.
+			held := &n.row.Sides[r.side]
+			isIt := held.Presence == Has || held.Presence == Gone && held.Facts.Identity.IsStill(n.Facts.Identity)
+			if isIt && n.isInFront() {
+				held.OutOfSight = true
+			}
 			r.taken[r.side][slotOf(place)] = known
 
 			continue // the side keeps its old facts, its old place among them
@@ -485,7 +506,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
 	}
-	held.Presence, held.Missed = Has, 0
+	held.Presence, held.Missed, held.OutOfSight = Has, 0, false
 	if held.Aside = e.ifCalled(held.Aside); held.Aside != "" {
 		place.Name = held.Place.Name // a temporary name is never a place
 	}

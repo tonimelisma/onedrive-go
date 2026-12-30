@@ -228,6 +228,35 @@ func TestPlanFolderSightings(t *testing.T) {
 	assert.True(t, back.ToPlace, "it is where it was, and waits no more")
 }
 
+// Validates: R-2.4.22
+//
+// A look that did not find the folder met a disk that had come. Later looks do not find the
+// folder either and say nothing of the disk: it is not gone before one has found it.
+func TestPlanFolderSightings_AFolderOutOfSightIsGoneOnlyAfterItWasFound(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []ShortcutRootState{ShortcutRootStateActive, ShortcutRootStateRemovedFinalDrain} {
+		record := recordForTest("a", "Docs", state)
+		saw := func(seen FolderSighting) SightingOutcome {
+			seen.ID, seen.Was = record.ID(), "Docs"
+			outcome := PlanFolderSightings([]ShortcutRootRecord{record}, []FolderSighting{seen}, false)
+			record = outcome.Records[0]
+
+			return outcome
+		}
+
+		saw(FolderSighting{Folder: FolderUnknown, Path: "Docs", Unsure: FolderReplaced, DiskChanged: true})
+		for range 2 {
+			assert.Empty(t, saw(FolderSighting{Folder: FolderGone}).Gone, state)
+			assert.True(t, record.OutOfSight)
+			assert.Equal(t, FolderOutOfSight.Sentence("Docs", record.Removed()), record.StateDetail)
+		}
+		saw(FolderSighting{Folder: FolderThere, Path: "Docs", Identity: *record.LocalRootIdentity})
+		assert.False(t, record.OutOfSight)
+		assert.Len(t, saw(FolderSighting{Folder: FolderGone}).Gone, 1, state)
+	}
+}
+
 // Every reason a folder's place is not known, as the user reads it.
 //
 // Validates: R-2.4.22
@@ -242,6 +271,8 @@ func TestFolderUnsure_Sentences(t *testing.T) {
 		FolderMaybeAt: "a/b may be its folder here or one of your own, and this disk keeps no creation times to tell; " +
 			"if it is the shared folder, give it its earlier name back, and everyone it is shared with sees what is in it; " +
 			"if it is your own, move it out of the sync folder and put it back after the next sync, or remove the shortcut in OneDrive.",
+		FolderOutOfSight: "Its folder here was last seen at a/b, and a disk that was mounted or unmounted since may hide it; " +
+			"mount or unmount that disk again, so that the folder is there, or remove the shortcut in OneDrive.",
 		FolderPathUnread: "Its folder here was not found, and a/b could not be looked into; " +
 			"make that readable, or remove the shortcut in OneDrive.",
 		FolderNameUnusable: "Its folder here is now at a/b, and OneDrive takes no name that is not valid UTF-8; " +

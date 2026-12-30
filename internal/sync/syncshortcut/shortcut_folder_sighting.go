@@ -18,6 +18,9 @@ type FolderSighting struct {
 	Path     string
 	Identity synctree.RootIdentity
 	Unsure   FolderUnsure
+	// DiskChanged says of a folder that was not found that a disk came to the sync folder, or
+	// went from where the folder was: the folder can be under or on that disk.
+	DiskChanged bool
 }
 
 // SightingOutcome is what a scan's sightings make of the records.
@@ -62,40 +65,49 @@ func PlanFolderSightings(current []ShortcutRootRecord, sightings []FolderSightin
 
 // sighted is r with seen recorded, and whether its folder is gone. In a sync folder
 // that is new to the store a folder that is not found was not deleted here: the user
-// is asked for it.
+// is asked for it. Nor was one that went out of sight with a disk (OutOfSight).
 func (r *ShortcutRootRecord) sighted(seen *FolderSighting, bound bool) (record ShortcutRootRecord, gone bool) {
-	record = *r
+	now := *r
+	now.OutOfSight = synctree.IsOutOfSight(r.OutOfSight, seen.DiskChanged, seen.Folder == FolderThere)
 	switch {
 	case seen.Folder == FolderThere:
-		identity := seen.Identity
-		if r.LocalRootIdentity != nil {
-			identity = identity.Knowing(*r.LocalRootIdentity)
-		}
-		record.LocalRootIdentity = &identity
-		if record.Doubt == FolderUnfound {
-			record.Doubt = ""
-		}
-		if !utf8.ValidString(seen.Path) {
-			record = *record.Waiting(FolderNameUnusable.Sentence(seen.Path, r.Removed()))
-			break
-		}
-		record.LocalPath = seen.Path
-	case r.Doubt == FolderDiffers && !bound && (seen.Folder == FolderGone || seen.Unsure == FolderReplaced):
+		return now.found(seen), false
+	case r.Doubt == FolderDiffers && !bound && !now.OutOfSight && (seen.Folder == FolderGone || seen.Unsure == FolderReplaced):
 		// What waited for its content to be the shared folder's is gone, so nothing is
 		// known here.
-		record = *r.Nowhere()
+		return *now.Nowhere(), false
 	case (bound || r.Doubt == FolderUnfound) && !r.Removed():
 		why := r.waitsForFolderBack(seen.Folder == FolderUnknown)
 		if seen.Folder == FolderUnknown && seen.Unsure != FolderReplaced {
 			why = seen.Unsure.Sentence(seen.Path, false)
 		}
-		record = *r.Waiting(why)
+		record = *now.Waiting(why)
 		record.Doubt = FolderUnfound
-	case seen.Folder == FolderGone:
-		return record, true
-	default:
-		record = *r.Waiting(seen.Unsure.Sentence(seen.Path, r.Removed()))
-	}
 
-	return record, false
+		return record, false
+	case seen.Folder == FolderGone && now.OutOfSight:
+		return *now.Waiting(FolderOutOfSight.Sentence(seen.Was, r.Removed())), false
+	case seen.Folder == FolderGone:
+		return now, true
+	default:
+		return *now.Waiting(seen.Unsure.Sentence(seen.Path, r.Removed())), false
+	}
+}
+
+// found is the record with its folder where a scan met it.
+func (r *ShortcutRootRecord) found(seen *FolderSighting) ShortcutRootRecord {
+	record, identity := *r, seen.Identity
+	if r.LocalRootIdentity != nil {
+		identity = identity.Knowing(*r.LocalRootIdentity)
+	}
+	record.LocalRootIdentity = &identity
+	if record.Doubt == FolderUnfound {
+		record.Doubt = ""
+	}
+	if !utf8.ValidString(seen.Path) {
+		return *record.Waiting(FolderNameUnusable.Sentence(seen.Path, r.Removed()))
+	}
+	record.LocalPath = seen.Path
+
+	return record
 }

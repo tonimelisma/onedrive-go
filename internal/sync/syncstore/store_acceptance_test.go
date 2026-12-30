@@ -30,7 +30,7 @@ func TestOpenEngineSyncStore_WhichStoresItAccepts(t *testing.T) {
 		"no table for a marker":      {`DROP TABLE store_metadata`, StateStoreIncompatibleReasonIncompatibleSchema},
 		"a marker of another form":   {`ALTER TABLE store_metadata RENAME COLUMN schema_generation TO version`, StateStoreIncompatibleReasonIncompatibleSchema},
 		"a table this version lacks": {`CREATE TABLE stranger (path TEXT)`, StateStoreIncompatibleReasonIncompatibleSchema},
-		"a table is missing":         {`DROP TABLE mount_boundaries`, StateStoreIncompatibleReasonIncompatibleSchema},
+		"a table is missing":         {`DROP TABLE kept_local_folders`, StateStoreIncompatibleReasonIncompatibleSchema},
 		"a column is missing":        {`ALTER TABLE local_hash_cache DROP COLUMN mtime`, StateStoreIncompatibleReasonIncompatibleSchema},
 	} {
 		t.Run(name, func(t *testing.T) {

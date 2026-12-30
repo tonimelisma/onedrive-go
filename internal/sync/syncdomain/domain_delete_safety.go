@@ -30,9 +30,9 @@ const (
 	DeleteSafetyReasonSideVanished DeleteSafetyReason = "side_vanished"
 	// DeleteSafetyReasonTooMany: the proportional threshold was exceeded.
 	DeleteSafetyReasonTooMany DeleteSafetyReason = "too_many"
-	// DeleteSafetyReasonMountPointGone: the delete removes a recorded mount
-	// point whose folder is gone from the sync folder, or something below
-	// it, so it is held however few such deletes there are.
+	// DeleteSafetyReasonMountPointGone: the delete removes a synced top of a mount that is
+	// gone from the sync folder, or what was out of sight behind one or seen only in front of
+	// a synced folder, or something below, so it is held however few such deletes there are.
 	DeleteSafetyReasonMountPointGone DeleteSafetyReason = "mount_point_gone"
 )
 

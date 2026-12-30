@@ -212,7 +212,9 @@ func (p *play) settle() {
 	p.t.Helper()
 	for range maxRounds {
 		if p.syncOnce() == 0 {
-			p.requireNotStuck()
+			if len(p.sync.decision.Held) == 0 { // or what waits for a held delete has no other reason
+				p.requireNotStuck()
+			}
 
 			break
 		}

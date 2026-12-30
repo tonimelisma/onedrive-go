@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,8 @@ type modelSync struct {
 	// which sync saw a thing here or changed it.
 	dark      map[string]int64
 	knownHere map[int]int64
+	// inFront are the folders of the last look that stood in front of another.
+	inFront []string
 	// knownIn is the folder each thing here was in when sync last saw or changed it.
 	knownIn map[*thing]string
 	// notMissed are the things the last look here showed, or showed the folder of
@@ -146,6 +149,7 @@ func (m *modelSync) look() Look {
 		look[Here].Entries = nil
 	}
 	m.looks++
+	m.inFront = nil
 	look[Here].Began, look[Here].Unread = m.looks, 0
 	for _, since := range m.unread() {
 		look[Here].Unread = max(look[Here].Unread, since)
@@ -202,6 +206,9 @@ func (m *modelSync) unread() map[string]int64 {
 		if dark[id] = m.looks; m.dark[id] != 0 {
 			dark[id] = m.dark[id]
 		}
+	}
+	for _, id := range m.inFront {
+		dark[id] = cmp.Or(m.dark[id], m.looks)
 	}
 
 	return dark
@@ -281,7 +288,7 @@ func (m *modelSync) workOut() (*Decision, error) {
 	m.reads = nil
 	var seen *Seen
 	for round := 0; ; round++ {
-		s, reads, err := Recognize(known, &look)
+		s, reads, err := m.recognize(&known, &look)
 		if err != nil {
 			return nil, err
 		}
@@ -323,6 +330,32 @@ func (m *modelSync) workOut() (*Decision, error) {
 	}
 
 	return d, sameFromPart(&known, &look, policy, d, m.without)
+}
+
+// recognize recognizes the items, again where a folder stands in front of a synced one.
+func (m *modelSync) recognize(known *Known, look *Look) (*Seen, []Read, error) {
+	for {
+		seen, reads, err := Recognize(*known, look)
+		if err != nil || len(reads) > 0 || len(seen.OutOfSight) == 0 {
+			return seen, reads, err
+		}
+		m.hide(&look[Here], seen.OutOfSight)
+	}
+}
+
+// hide marks the folders that stand in front of another, as the engine has the store do.
+func (m *modelSync) hide(here *Listing, refs []string) {
+	m.inFront = append(m.inFront, refs...)
+	for i := range here.Entries {
+		e := &here.Entries[i]
+		e.LeftAlone = e.LeftAlone || slices.ContainsFunc(m.inFront, func(id string) bool { return m.w.sides[Here].isIn(e.Ref, id) })
+		if slices.Contains(m.inFront, e.Ref) {
+			e.Facts, e.InFront = Facts{}, true
+		}
+	}
+	for _, since := range m.unread() {
+		here.Unread = max(here.Unread, since)
+	}
 }
 
 // checkStable checks that a new look decides what is being carried out. Only a
@@ -572,7 +605,8 @@ func (m *modelSync) begin(step *runningStep) {
 	case step.Type == syncdomain.ItemTypeFile && !m.w.noIdentity:
 		// The file is written beside its name first, so its identity is known.
 		b := m.w.newBody(false, "")
-		facts.Identity.Device, facts.Identity.Inode, facts.HasIdentity = 1, b.number, true
+		parent, _ := m.idOf(step.To.Parent, Here)
+		facts.Identity.Device, facts.Identity.Inode, facts.HasIdentity = m.w.sides[Here].deviceIn(m.w.sides[Here].things[parent]), b.number, true
 		if facts.Identity.BirthTime = b.born; m.w.noBirthTimes {
 			facts.Identity.BirthTime = 0
 		}
@@ -621,7 +655,8 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 	var t *thing
 	if step.Before.Presence == Has {
 		id, known := m.idOf(step.Item, step.Side)
-		if t = s.things[id]; !known || t == nil || !m.isAsBefore(step, t) {
+		// The system neither removes nor renames the folder of a disk.
+		if t = s.things[id]; !known || t == nil || !m.isAsBefore(step, t) || t.disk != nil && step.Kind != Write {
 			return Facts{}, 0, false
 		}
 	}

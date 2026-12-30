@@ -323,10 +323,6 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	if in.tree, err = synctree.Open(in.fsPath); err != nil { // the way there can be through a link
 		return fmt.Errorf("open folder of new folder: %w", err)
 	}
-	parent, _, err := statObservedPath(in.fsPath)
-	if err != nil {
-		return err
-	}
 	entry, err := localpath.Lstat(fsPath)
 	if err != nil {
 		return fmt.Errorf("lstat new folder: %w", err)
@@ -338,15 +334,8 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 	if was != nil {
 		in.synced = []syncdomain.SyncedEntry{*was}
 	}
-	scan := newFullScan(tree.Path(), 0, 0)
-	if identity, known := synctree.IdentityFromFileInfo(parent); known {
-		scan.dirDevices[parentRelPath(dbRelPath)] = identity.Device
-	}
-	if flags := o.mountBoundaryFlags.Load(); flags != nil {
-		scan.mountBoundaryFlags = *flags
-	}
 
-	return o.walkEntry(ctx, scan, &in, fs.FileInfoToDirEntry(entry))
+	return o.walkEntry(ctx, newFullScan(tree.Path(), 0), &in, fs.FileInfoToDirEntry(entry))
 }
 
 // forgetWatchedSubtree removes the watch on a deleted or renamed-away

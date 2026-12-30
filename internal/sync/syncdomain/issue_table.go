@@ -91,7 +91,7 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 				Status: StatusText{
 					Title: "Deletes held for confirmation",
 					Reason: "More was deleted than looks intended (a whole side is empty, more than 30% of synced files and at least " +
-						"50, or the folder of a disk sync crossed into is gone), so sync held these deletes. Everything else keeps syncing.",
+						"50, or the folder of a synced disk is gone), so sync held these deletes. Everything else keeps syncing.",
 					Action: "Check the sync folder and OneDrive. If the deletes are intended, run 'onedrive-go sync --confirm-deletes'; " +
 						"while 'sync --watch' runs, it keeps running, and that command shows the held set and the command that " +
 						"confirms exactly that set. Otherwise restore the missing files.",
@@ -412,24 +412,27 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 			},
 		},
 		{
-			// Every scan reports it again until the disk is back (R-6.2.15).
-			issueType:       IssueLocalMountMissing,
-			family:          ConditionLocalMountMissing,
-			truth:           observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
-			localScanClears: true,
+			// The look that compares the folders replaces what the one before found
+			// (saveOutOfSight): a scan cannot say it (R-6.2.15).
+			issueType: IssueLocalMountMissing,
+			family:    ConditionLocalMountMissing,
+			truth:     observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
 			words: ConditionWords{
 				Folders: true,
-				Label:   "whose disk is not mounted",
+				Label:   "in place of a synced one",
 				Status: StatusText{
-					Title: "Disk not mounted",
-					Reason: "This folder was the mount point of another disk or filesystem, and that disk is not mounted now. " +
-						"Its synced content is kept, and nothing is deleted on OneDrive.",
-					Action: "Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not " +
-						"clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need " +
-						"from this folder on OneDrive first, then remove the empty folder: sync holds the deletes of its " +
-						"content on OneDrive until you run 'onedrive-go sync --confirm-deletes'. If the folder now holds the " +
-						"disk's content as a plain folder (a restore), 'onedrive-go drive forget-mount <path>' lets sync " +
-						"compare it with OneDrive instead; nothing is deleted.",
+					Title: "Another folder in place of a synced one",
+					Reason: "Another folder is here, or behind the link here, than the one that was synced: a disk is not mounted, or " +
+						"one is mounted on top, or the link leads to another folder on another disk, or the folder was moved " +
+						"or replaced. The files on OneDrive and those here are kept as they are, and nothing in this folder is synced.",
+					Action: "Mount the disk again, unmount the one on top, or have the link lead to the synced folder again; " +
+						"that clears it and loses nothing. To sync the folder that is there now instead, mount the " +
+						"drive's other disks (a folder whose disk is away is filled from OneDrive) and run 'onedrive-go " +
+						"drive reset-sync-state --drive <drive>': every file is read again and compared with OneDrive as " +
+						"if it were new, so nothing is deleted, but what was deleted here or online since the last sync " +
+						"comes back. That command does not reach into a shared folder. To delete a disk's files on " +
+						"OneDrive too, remove its empty folder here: sync holds the deletes until you run 'onedrive-go " +
+						"sync --confirm-deletes'.",
 				},
 			},
 		},
