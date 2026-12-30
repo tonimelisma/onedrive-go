@@ -18,11 +18,11 @@ import (
 const (
 	sqlInsertLocalState = `INSERT OR REPLACE INTO local_state
 		(path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
-		 local_mount_top, leads_back)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 local_mount_top, leads_back, local_link)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlListLocalState = `SELECT
 		path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
-		local_mount_top, leads_back
+		local_mount_top, leads_back, local_link
 		FROM local_state
 		ORDER BY path`
 )
@@ -266,6 +266,7 @@ func upsertLocalStateRowTx(ctx context.Context, tx sqlTxRunner, row syncdomain.L
 		boolInt(row.LocalHasIdentity),
 		boolInt(row.LocalMountTop),
 		boolInt(row.LeadsBack),
+		row.LocalLink,
 	); err != nil {
 		return fmt.Errorf("syncstore: inserting local_state row for %s: %w", row.Path, err)
 	}
@@ -350,6 +351,7 @@ func forEachLocalStateRow(
 			&localHasIdentity,
 			&row.LocalMountTop,
 			&row.LeadsBack,
+			&row.LocalLink,
 		); err != nil {
 			return fmt.Errorf("syncstore: scanning local_state row: %w", err)
 		}

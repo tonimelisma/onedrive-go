@@ -396,7 +396,7 @@ func (flow *engineFlow) buildPlan(
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	observation.items = nil // the steps have what they need of it
-	if steps.clashes, err = steps.takenNames(); err != nil {
+	if steps.clashes, err = steps.impossible(); err != nil {
 		return nil, err
 	}
 
@@ -482,7 +482,7 @@ type stepWork struct {
 	// leftOut are the items a tree being released does not get (newToTree).
 	leftOut map[syncdecide.Key]bool
 	// clashes are the creates not yet with the scheduler that end at once as
-	// failed (takenNames).
+	// failed (impossible).
 	clashes []*syncexec.StepWork
 	// goneThere are the IDs of the items that OneDrive has answered a step are gone.
 	goneThere map[string]bool
@@ -492,10 +492,20 @@ func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide
 	return &stepWork{Work: work, flow: flow, leftOut: leftOut, goneThere: map[string]bool{}}
 }
 
-// takenNames are the creates an upload-only run cannot do because OneDrive
-// holds the name in another spelling (syncdecide.NameTaken).
-func (s *stepWork) takenNames() (clashes []*syncexec.StepWork, err error) {
+// impossible are the steps that wait for the user, which nobody is asked to do: what
+// would go through a symbolic link here (syncdecide.BehindLink), and the creates an
+// upload-only run cannot do because OneDrive holds the name in another spelling
+// (syncdecide.NameTaken).
+func (s *stepWork) impossible() (clashes []*syncexec.StepWork, err error) {
 	for _, left := range s.Left() {
+		if left.Reason == syncdecide.BehindLink {
+			work := &syncexec.StepWork{Step: s.StepLeft(&left)}
+			if err := s.address(work); err != nil {
+				return nil, err
+			}
+			work.Clash = syncexec.NewBehindLinkError(work, s.pathOf(left.On.Item), left.On.Item == left.Item)
+			clashes = append(clashes, work)
+		}
 		if left.Reason != syncdecide.NameTaken || left.On.Item == syncdecide.Root {
 			continue
 		}
@@ -648,7 +658,8 @@ func (s *stepWork) done(work *syncexec.StepWork) {
 	if s == nil {
 		return
 	}
-	if taken := (*syncexec.RemoteNameTakenError)(nil); !errors.As(work.Clash, &taken) { // which nothing handed out
+	taken := (*syncexec.RemoteNameTakenError)(nil)
+	if !errors.As(work.Clash, &taken) && !errors.Is(work.Clash, syncexec.ErrBehindLink) { // which nothing handed out (impossible)
 		s.Done(&work.Step, work.Result)
 	}
 }
@@ -850,7 +861,7 @@ func (flow *engineFlow) forecastPlan(
 		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(f.leftOut)))
 	}
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
-	clashes, err := s.takenNames()
+	clashes, err := s.impossible()
 	if err != nil {
 		return nil, err
 	}

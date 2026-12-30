@@ -533,8 +533,8 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 				Label: "behind a symbolic link",
 				Status: StatusText{
 					Title:  "Behind a symbolic link",
-					Reason: "A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.",
-					Action: "Make the change yourself in the folder the link leads to, or undo it on OneDrive.",
+					Reason: "A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.",
+					Action: "Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.",
 				},
 			},
 		},

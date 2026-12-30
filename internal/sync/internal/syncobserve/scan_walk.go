@@ -30,6 +30,8 @@ type walkedFolder struct {
 	seen synctree.FileIdentity
 	// mountTop says that it is the top of a mount (isMountTop).
 	mountTop bool
+	// link is the followed link that the walk came to it by.
+	link synctree.Link
 }
 
 // syncedAt is the synced item at the stored path of an entry of f, nil when there is none.
@@ -103,7 +105,14 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 	isSymlink := entry.Type()&fs.ModeSymlink != 0
 	kind, stat := dirEntryKind(entry), entry.Info
 	if isSymlink && o.followsSymlinks() {
-		target, isStillLink, err := in.folder.Entry(entry.Name(), true)
+		// The link is read before it is followed: one that the user puts in its place
+		// between the two is another than the one that is recorded.
+		link, err := in.folder.LinkAt(entry.Name())
+		var target fs.FileInfo
+		isStillLink := false
+		if err == nil {
+			target, isStillLink, err = in.folder.Entry(entry.Name(), true)
+		}
 		if err != nil {
 			detail := unreadableEntryDetail
 			if isStillLink {
@@ -114,6 +123,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 			return nil
 		}
 		kind, stat = observedKindFromInfo(target), knownInfo(target)
+		at.link = link
 	}
 
 	if r := scan.readings.at[at.fsPath]; r != nil && r.err == nil {

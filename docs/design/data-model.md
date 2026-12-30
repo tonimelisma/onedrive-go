@@ -48,6 +48,8 @@ rebuildable runtime facts:
 - which disks were mounted. A synced folder that was the top of a mount has that with its
   identity (`l_mount_top`), and each decision compares it with the folder that is there. Of an
   item that is out of sight because of a disk, only that is kept (`l_out_of_sight`; R-6.2.15).
+- what is behind a symbolic link. Each item that is a followed link has the text of it (`l_link`), and
+  the folders above it say the rest ([sync-decision.md](sync-decision.md#symbolic-links)).
 - what was decided. The decision is worked out from the tables below on every
   look ([sync-decision.md](sync-decision.md)).
 

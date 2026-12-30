@@ -5,6 +5,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // SkippedItem records a local filesystem entry that was rejected at
@@ -38,6 +39,7 @@ type SyncedEntry struct {
 	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
 	LocalHasIdentity bool
 	LocalMountTop    bool // synctree.FileIdentity.MountTop
+	LocalLink        synctree.Link
 }
 
 // StoredPathOf turns a path relative to the sync tree, as spelled on disk

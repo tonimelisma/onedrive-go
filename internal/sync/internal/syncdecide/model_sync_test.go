@@ -715,11 +715,11 @@ func (m *modelSync) begin(step *runningStep) {
 			facts.Identity.BirthTime = 0
 		}
 	}
-	m.note(step, facts, m.w.clock+1)
+	m.note(step, &facts, m.w.clock+1)
 }
 
-func (m *modelSync) note(step *runningStep, known Facts, at int64) {
-	step.begun = Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: known, At: at}
+func (m *modelSync) note(step *runningStep, known *Facts, at int64) {
+	step.begun = Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at}
 	m.store.change(step.Item, func(item *Item) { item.Sides[step.Side].Begun = &step.begun })
 }
 
@@ -913,7 +913,7 @@ func (m *modelSync) make(step *runningStep, parent string) (Facts, Version, bool
 	if step.Side == OneDrive && m.w.rnd.Intn(2) == 0 { // the answer arrived and was noted
 		known := step.begun.Facts
 		known.ID = t.id
-		m.note(step, known, step.begun.At)
+		m.note(step, &known, step.begun.At)
 	}
 
 	return s.facts(t, b), version, true

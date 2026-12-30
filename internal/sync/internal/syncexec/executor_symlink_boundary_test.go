@@ -61,6 +61,11 @@ func newSymlinkBoundaryFixtureWith(
 	return symlinkBoundaryFixture{exec: exec, syncRoot: syncRoot, outside: outside}
 }
 
+// alias is the link of that name, as a look sees it.
+func (f *symlinkBoundaryFixture) alias() synctree.Link {
+	return synctree.Link(filepath.Join(f.outside, "target"))
+}
+
 // outsideContent is the sentinel written to every file outside the sync root.
 // Each test asserts it is still intact afterward, so a regression shows up as
 // changed bytes rather than only as a missing error.
@@ -176,8 +181,42 @@ func TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink(t *testing.T
 	}
 
 	o := f.exec.ExecuteLocalDelete(t.Context(), action.Work())
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "the look saw no link there")
+	target, err := os.Readlink(filepath.Join(f.syncRoot, "alias"))
+	require.NoError(t, err)
+	assert.NotEmpty(t, target)
+
+	work := action.Work()
+	work.Step.Before.Facts.Identity.Link = f.alias()
+	o = f.exec.ExecuteLocalDelete(t.Context(), work)
 	require.NoError(t, o.Err)
 	assert.NoFileExists(t, filepath.Join(f.syncRoot, "alias"))
+	f.requireTargetIntact(t, "keep.txt")
+}
+
+// Validates: R-2.4.6
+//
+// The alias itself is renamed as the symlink it is, when the look saw one there.
+func TestExecutor_LocalMove_AliasItselfIsRenamedAsALink(t *testing.T) {
+	t.Parallel()
+
+	f := newSymlinkBoundaryFixture(t)
+	f.writeTarget(t, "keep.txt")
+	was, err := os.Readlink(filepath.Join(f.syncRoot, "alias"))
+	require.NoError(t, err)
+	action := &StepForTest{Does: LocalMoveForTest, OldPath: "alias", Path: "renamed", ItemID: "item1"}
+
+	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
+	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "the look saw no link there")
+
+	work := action.Work()
+	work.Step.Type = syncdomain.ItemTypeFolder
+	work.Step.Before.Facts.Identity.Link = f.alias()
+	o = f.exec.ExecuteLocalMove(t.Context(), work)
+	require.NoError(t, o.Err)
+	is, err := os.Readlink(filepath.Join(f.syncRoot, "renamed"))
+	require.NoError(t, err)
+	assert.Equal(t, was, is)
 	f.requireTargetIntact(t, "keep.txt")
 }
 

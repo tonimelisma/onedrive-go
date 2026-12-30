@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Reason says why something a decision wants is not done.
@@ -23,6 +24,7 @@ const (
 	Vanished    Reason = "everything on that side is gone, which waits for a confirmation"
 	NotSeen     Reason = "it, or a folder around it, could not be read or is left alone"
 	NameTaken   Reason = "something else has the name"
+	BehindLink  Reason = "it would go through a symbolic link"
 	HoldsOthers Reason = "the folder holds something sync leaves alone"
 	OtherWay    Reason = "this run does not change that side"
 	Refused     Reason = "the step was refused"
@@ -34,9 +36,11 @@ type Left struct {
 	ItemSide
 
 	Reason Reason
-	// On is the item waited for when Reason is Waits, and the one that has the
-	// name when it is NameTaken, none for something sync leaves alone.
-	On ItemSide
+	// On is the item waited for when Reason is Waits, the one that has the
+	// name when it is NameTaken, none for something sync leaves alone, and the link
+	// when it is BehindLink, whose step, of the kind Kind, is not taken.
+	On   ItemSide
+	Kind StepKind
 }
 
 // Work hands out the steps of a decision that are safe now. Every item and
@@ -85,7 +89,8 @@ func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 		Seen: *d.seen, mode: mode, open: make(map[ItemSide]state, len(d.seen.rows)), waiters: map[ItemSide][]ItemSide{},
 		refused: map[ItemSide]StepKind{}, busy: map[slot]ItemSide{},
 	}
-	w.by = maps.Clone(w.by)
+	w.by, w.rows = maps.Clone(w.by), slices.Clone(w.rows)
+	w.goWithLinks()
 	w.index()
 	for _, x := range w.rows {
 		w.weigh(ItemSide{Item: x.Key, Side: Here})
@@ -157,7 +162,7 @@ func (x *row) isWritten(side Side) bool {
 }
 
 func (w *Work) stand(x *row, side Side) {
-	if x.Sides[side].Presence != Has {
+	if x.Sides[side].Presence != Has || side == Here && x.elsewhere { // which has no name here now
 		return
 	}
 	for _, place := range x.standsAt(side) {
@@ -290,7 +295,7 @@ func (w *Work) Left() []Left {
 }
 
 func (w *Work) left(at ItemSide) Left {
-	return Left{ItemSide: at, Reason: cmp.Or(w.open[at].reason, Running), On: w.open[at].on}
+	return Left{ItemSide: at, Reason: cmp.Or(w.open[at].reason, Running), On: w.open[at].on, Kind: w.open[at].kind}
 }
 
 // Causes says of everything left what it comes to: itself, or what is at the end of
@@ -450,6 +455,11 @@ func (w *Work) next(x *row, side Side) state {
 	case w.refused[ItemSide{Item: x.Key, Side: side}] == s.kind:
 		return state{reason: Refused}
 	}
+	if side == Here {
+		if link := w.linkIn(x, s.kind); link != nil {
+			return state{kind: s.kind, reason: BehindLink, on: ItemSide{Item: link.Key, Side: Here}}
+		}
+	}
 
 	return s
 }
@@ -460,7 +470,7 @@ func (w *Work) nextDelete(x *row, side Side) state {
 	if inside := w.in[side][x.Key]; len(inside) > 0 {
 		return waitFor(w.by[slices.Max(slices.Collect(maps.Keys(inside)))], side)
 	}
-	if w.littered[side][x.Key] {
+	if w.littered[side][x.Key] && (side == OneDrive || x.link() == synctree.NoLink) {
 		return state{reason: HoldsOthers}
 	}
 	for _, key := range w.unwritten[side][x.Sides[side].Facts.Hash] { // never of a folder or an unknown content
@@ -480,6 +490,13 @@ func (w *Work) nextPlace(x *row, side Side) state {
 	if parent := w.by[x.want.Place.Parent]; parent != nil && parent.Sides[side].Presence != Has {
 		return waitFor(parent, side)
 	}
+	kind := Make
+	if held.Presence == Has {
+		kind = Move
+	}
+	if side == Here && w.linkIn(x, kind) != nil { // next says so: it does not wait for a name
+		return state{kind: kind}
+	}
 	if between := w.folderBetween(x, side); between != nil {
 		return waitFor(between, side)
 	}
@@ -490,7 +507,7 @@ func (w *Work) nextPlace(x *row, side Side) state {
 	if w.taken[side][at] {
 		return state{reason: NameTaken}
 	}
-	if held.Presence == Has {
+	if kind == Move {
 		return state{kind: Move}
 	}
 	if source.Presence == Has && (source.Aside != "" || !samePlace(source.Place, x.want.Place)) {
@@ -537,6 +554,9 @@ func (w *Work) isMoving(x *row, side Side) bool {
 
 	return s.reason == Running && s.kind == Move
 }
+
+// StepLeft is the step that is not taken because of a link (BehindLink).
+func (w *Work) StepLeft(left *Left) Step { return w.step(left.ItemSide, left.Kind) }
 
 // step is the step of the kind for an item and side as they are now.
 func (w *Work) step(at ItemSide, kind StepKind) Step {
