@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 60
+	currentSyncStoreGeneration = 61
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -219,7 +219,7 @@ CREATE VIEW remote_state AS
 )
 
 // itemSideDDL are the columns of one side, l_ here and r_ on OneDrive.
-const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT NULL DEFAULT 0,
+const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_unseen INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT NULL DEFAULT 0,
     l_out_of_sight INTEGER NOT NULL DEFAULT 0,
     l_parent INTEGER NOT NULL DEFAULT 0,
     l_name TEXT NOT NULL DEFAULT '', l_version INTEGER NOT NULL DEFAULT 0, l_aside TEXT NOT NULL DEFAULT '',
@@ -229,7 +229,7 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT
     l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
     l_inode INTEGER NOT NULL DEFAULT 0, l_birth INTEGER NOT NULL DEFAULT 0, l_has_identity INTEGER NOT NULL DEFAULT 0,
     l_mount_top INTEGER NOT NULL DEFAULT 0, l_link TEXT NOT NULL DEFAULT '', l_begun TEXT, l_wrote INTEGER NOT NULL DEFAULT 0,
-    r_presence INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0,
+    r_presence INTEGER NOT NULL DEFAULT 0, r_unseen INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0,
     r_out_of_sight INTEGER NOT NULL DEFAULT 0,
     r_parent INTEGER NOT NULL DEFAULT 0,
     r_name TEXT NOT NULL DEFAULT '', r_version INTEGER NOT NULL DEFAULT 0, r_aside TEXT NOT NULL DEFAULT '',

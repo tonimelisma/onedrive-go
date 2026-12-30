@@ -96,11 +96,13 @@ out.
    unless it is another item just as it was, which on a disk without file
    identities its name and content say
    (`TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere`).
-   Then by name, but what comes to the name of an item that the last look did not find
-   (`Held.Missed`) is the item only as long as OneDrive has that there. Once OneDrive has it
-   elsewhere, nothing says that the two are one, whatever stood at the name meanwhile, also
+   Then by name, but what comes to the name of an item that the last look did not find there
+   (`Held.Unseen`), whatever the reason, is the item only as long as OneDrive has that there.
+   Once OneDrive has it elsewhere, nothing says that the two are one, whatever stood at the name meanwhile, also
    something that sync does not take in, and the entry is a new item (`reading.isAnother`,
    `TestRunOnce_WhatComesToTheNameOfAMissingItemIsNew`,
+   `TestRunOnce_WhatComesToTheNameOfAnUnknownItemIsNew`,
+   `TestRunOnce_WhatComesToTheNameOfAFileThatCannotGoUpIsNew`,
    `TestRunOnce_ASharedFolderInThePlaceOfAMissingFolder`). Taken for the item, it would go over
    that one's content on OneDrive. On a disk without file identities, one missing file and one new
    file with its content are one item. An identity at two names stays with the name it had
@@ -203,7 +205,11 @@ out.
      I/O error, a disk that is not mounted, a mount sync does not go into, one whose
      name OneDrive refuses. `Listing.Unread` is the look at which the newest part that
      still is went out of sight, and `Held.Missed` the first look that lacked
-     the item. Both count from the scan that first shows them so: an item known
+     the item. That an item was not found at its place is a fact of its own (`Held.Unseen`), and
+     only this date says which parts it may be in. It is kept while some part is unread, since the
+     numbers of looks begin anew when none is
+     (`TestReadLook_SinceWhenAnItemIsMissingBeginsAnewOnceAllCanBeRead`). Both dates count
+     from the scan that first shows them so: an item known
      in a folder that cannot be read is not missing while that folder is there,
      and is missing from the scan on that finds the folder gone, or readable and
      without it, whenever it was moved
@@ -215,7 +221,8 @@ out.
      `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
      `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). An item is missing too while
      something that it cannot be is at its place, such as a link that is not followed, or a disk
-     in a file's place (`TestRunOnce_AMissingFileIsNotGoneWithTheLinkAtItsName`). A file that cannot go
+     in a file's place (`TestRunOnce_AMissingFileIsNotGoneWithTheLinkAtItsName`), and so is what is
+     in a folder that is replaced so (`TestRunOnce_WhatWasInAReplacedFolderIsMissingToo`). A file that cannot go
      up hides nothing, whatever its name or size: the scan sees which item it is, and
      the item remembers the path (`Held.AwayAt`, from `Listing.AwayAt`), by which later scans
      know it when an app has saved something new there
@@ -229,7 +236,7 @@ out.
      (`TestReadLook_WhatAScanCannotSayIsNotGone`). Until then the item takes no part in names
      and keeps no folder (`row.later`). So what has the name it was synced at waits, and gets no
      conflict name (`TestRunOnce_WhatIsWhereAnUnknownFileWasGetsNoConflictName`). A file at that
-     name is the item saved anew, as an app saves by a rename
+     name is the item saved anew while OneDrive has the item there, as an app saves by a rename
      (`TestRunOnce_AFileSavedByARenameBetweenTwoReadingsIsTheSameFile`). The folder it was in is neither
      deleted nor made again (`TestRunOnce_TheDeletedFolderOfAnUnknownFileIsNotMadeAgain`), while
      the rest of that goes on, and what belongs in an unknown folder waits with it
@@ -438,8 +445,9 @@ out.
    Otherwise `ErrBroken`: nothing is saved and no step runs.
 9. **One place, one item.** What the look here did not find stays remembered, and may
    be anywhere, such as in a folder that cannot be read, but not where the look shows another
-   item or anything else, such as a shared folder. It gives up its name there, and so does what is known not to be at its place once another item belongs
-   there (`givePlaces`). One that belongs there itself keeps it: then the other one
+   item or anything else, such as a shared folder. It gives up its name there, and so does
+   what is known not to be at its place once another item belongs there (`givePlaces`).
+   One that belongs there itself keeps it: then the other one
    gets another name, and what the user puts there next is an edit of the first. That is done in the same sync,
    but for an item that the scan is unsure of, as in a folder that never rests (`row.later`): until a scan is
    sure, both stay at the place. A name in another case is the same place, as it is when items are
@@ -728,8 +736,8 @@ left out is no work left and keeps no folder here
 ## A Part of the Drive
 
 `Known` and `Look` may be a part of the drive, so that a quiet drive need not be
-in memory (R-6.1.1). An item is *settled* when both sides hold it as agreed, no
-look has missed it since, and nothing about it is begun or still to be read.
+in memory (R-6.1.1). An item is *settled* when both sides hold it as agreed, the
+last look found it (`Held.Unseen`), and nothing about it is begun or still to be read.
 Settled items may be left out if they are counted (`Settled`, `SettledIn`),
 except:
 

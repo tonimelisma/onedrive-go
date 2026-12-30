@@ -387,7 +387,7 @@ func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRun
 const sqlCountWaitingDeletes = `SELECT COUNT(*) FROM items WHERE agreed = 1 AND l_presence = ? AND l_missed <> 0 AND r_presence = ?`
 
 // sqlCountWaitingForOneDrive counts the items DriveStatusSnapshot.WaitingForOneDrive speaks of.
-const sqlCountWaitingForOneDrive = `SELECT COUNT(*) FROM items WHERE r_presence = ? AND r_missed <> 0`
+const sqlCountWaitingForOneDrive = `SELECT COUNT(*) FROM items WHERE r_presence = ? AND r_unseen = 1`
 
 // sqlCountSyncedFiles counts the files the synced state records as synced.
 const sqlCountSyncedFiles = `SELECT COUNT(*) FROM synced WHERE item_type = 'file'`

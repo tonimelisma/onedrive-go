@@ -502,13 +502,13 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 }
 
 // isAnother reports whether an entry came to the name of an item that the last look here did
-// not find, and OneDrive has that item elsewhere by now. Then nothing says that the entry is
+// not find at its place, and OneDrive has that item elsewhere by now. Then nothing says that the entry is
 // the item: neither where that was seen last, nor where it belongs.
 func (r *reading) isAnother(x *row, n *node) bool {
 	there := &x.Sides[OneDrive]
 	place, _ := n.place()
 
-	return x.was != nil && x.was.Sides[Here].Missed != 0 && there.Presence == Has && slotOf(there.Place) != slotOf(place) &&
+	return x.was != nil && x.was.Sides[Here].Unseen && there.Presence == Has && slotOf(there.Place) != slotOf(place) &&
 		isAnotherEntry(&x.Sides[Here].Facts, &n.Facts)
 }
 
@@ -522,6 +522,11 @@ func sameKnownContent(a, b *Facts) bool {
 // takeIn records what the side holds now on every item it holds, held or was
 // about to hold.
 func (r *reading) takeIn() {
+	if r.Unread == 0 {
+		for _, x := range r.rows {
+			x.Sides[r.side].Missed = 0
+		}
+	}
 	for _, n := range r.nodes {
 		if n.row == nil || r.of[n.row.Key] != n {
 			continue
@@ -621,11 +626,17 @@ func (r *reading) takeInLeftAlone(n *node) {
 	}
 	at := r.AwayAt[n.row.Sides[OneDrive].Facts.ID]
 	held.AwayAt = cmp.Or(at, held.AwayAt)
-	switch isMissing := held.Presence == Has && n.Elsewhere && at == ""; {
-	case isMissing && r.Unread != 0: // it may be in what could not be read
+	if held.Presence == Has && (n.Elsewhere || n.isInFront() || held.AwayAt != "") {
+		r.lose(held, n.Elsewhere && at == "")
+	}
+}
+
+// lose records that the look did not find an item at its place, and since when it may be in what
+// could not be read, unless it is known to be elsewhere or nothing is known of when it went.
+func (r *reading) lose(held *Held, isDated bool) {
+	held.Unseen = true
+	if isDated && r.Unread != 0 {
 		held.Missed = r.missed(held)
-	case isMissing:
-		held.Missed = 0
 	}
 }
 
@@ -638,7 +649,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
 	}
-	held.Presence, held.Missed, held.OutOfSight, held.AwayAt = Has, 0, false, ""
+	held.Presence, held.Unseen, held.Missed, held.OutOfSight, held.AwayAt = Has, false, 0, false, ""
 	if held.Aside = e.ifCalled(held.Aside); held.Aside != "" {
 		place.Name = held.Place.Name // a temporary name is never a place
 	}
@@ -729,6 +740,9 @@ func (r *reading) takeInAbsence(x *row) {
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, true, true
 	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, in.leftAlone[r.side], in.elsewhere
+		if in.elsewhere && r.side == Here && held.Presence == Has {
+			r.lose(held, in.Sides[Here].Missed != 0)
+		}
 	case held.Presence == None:
 		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
 			held.Begun = nil
@@ -737,12 +751,11 @@ func (r *reading) takeInAbsence(x *row) {
 		id := held.Facts.ID
 		held = x.empty(r.side)
 		held.Facts.ID, held.Wrote = id, begun.At
-	case hidden:
-		held.Missed, x.frozen = r.missed(held), true
-	case x.later:
+	case hidden, x.later:
 		x.frozen = true
+		r.lose(held, hidden)
 	default:
-		held.Presence, held.Missed, held.AwayAt, held.Begun = Gone, 0, "", nil
+		held.Presence, held.Unseen, held.Missed, held.AwayAt, held.Begun = Gone, false, 0, "", nil
 	}
 }
 
@@ -804,7 +817,7 @@ func (r *reading) mayLack(held *Held) bool {
 func (s *Seen) Lacks() map[Read]bool {
 	lacks := map[Read]bool{}
 	for _, x := range s.rows {
-		if held := &x.Sides[OneDrive]; held.Missed != 0 {
+		if held := &x.Sides[OneDrive]; held.Unseen {
 			lacks[Read{Ref: held.Facts.ID}] = true
 		}
 		if x.later {
