@@ -19,9 +19,9 @@ type Hooks struct {
 	// WatcherFactory replaces the fsnotify watcher, so a test can simulate
 	// inotify watch exhaustion (ENOSPC) or another platform failure.
 	WatcherFactory func() (FsWatcher, error)
-	// HashFile replaces the QuickXorHash of a file. It takes the scan's
-	// context: a shutdown must not wait out a whole-file read (R-6.3.6).
-	HashFile func(ctx context.Context, path string) (string, error)
+	// HashFile replaces the hashing of the file at path, which hash does. It takes the
+	// scan's context: a shutdown must not wait out a whole-file read (R-6.3.6).
+	HashFile func(ctx context.Context, path string, hash func(context.Context) (string, error)) (string, error)
 	// AfterSafetyScan is called after a safety scan's state reset completes.
 	AfterSafetyScan func()
 	// BeforeWatchLoop is called once Watch's setup is done, before it reads

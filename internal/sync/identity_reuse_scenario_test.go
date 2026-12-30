@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -38,6 +40,12 @@ func realInode(t *testing.T, syncRoot, rel string) uint64 {
 	return stat.Ino
 }
 
+// hashWhatIsThere hashes the file at path, whichever it is: a file that is open tells its real
+// identity, not the one that a shim gives it.
+func hashWhatIsThere(ctx context.Context, path string, _ func(context.Context) (string, error)) (string, error) {
+	return driveops.ComputeQuickXorHashContext(ctx, path) //nolint:wrapcheck // as the hash it replaces
+}
+
 // newIdentityReuseHarness syncs remote once over shim and returns the
 // harness. keep.txt at the root keeps the local side from looking emptied,
 // which the delete-safety hold would hold for confirmation instead.
@@ -45,7 +53,10 @@ func newIdentityReuseHarness(t *testing.T, remote *moveScenarioRemote, shim *syn
 	t.Helper()
 
 	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
-	eng, syncRoot := newTestEngineOnFS(t, remote.client(t), shim.Wrap)
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+		in.hooks.interposeSyncTree = shim.Wrap
+		in.hooks.observe.HashFile = hashWhatIsThere
+	})
 	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
 	runScenarioPass(t, eng)
 

@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -54,7 +53,7 @@ func newHashedDrive(t *testing.T) *hashedDrive {
 		in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 			return &syncfixture.MockFsWatcher{EventsCh: d.events, Errs: make(chan error)}, nil
 		}
-		in.hooks.observe.HashFile = func(ctx context.Context, path string) (string, error) {
+		in.hooks.observe.HashFile = func(ctx context.Context, path string, hash func(context.Context) (string, error)) (string, error) {
 			if at := d.atHash; at != nil {
 				d.atHash = nil
 				at(path)
@@ -67,7 +66,7 @@ func newHashedDrive(t *testing.T) *hashedDrive {
 				}
 			}()
 
-			return driveops.ComputeQuickXorHashContext(ctx, path)
+			return hash(ctx)
 		}
 	})
 	runScenarioPass(t, d.eng)

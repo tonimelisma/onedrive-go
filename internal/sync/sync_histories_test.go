@@ -264,6 +264,7 @@ func newHistoryPlay(t *testing.T, h *syncfixture.SyncHistory, refusal int) *hist
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), client.EngineMockClient, t.TempDir(), func(inputs *engineInputs) {
 		inputs.Uploads = client
 		inputs.hooks.interposeSyncTree = interpose
+		inputs.hooks.observe.HashFile = hashWhatIsThere
 	})
 	eng.hooks.serializeWorkers = true
 	p.sync = &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}

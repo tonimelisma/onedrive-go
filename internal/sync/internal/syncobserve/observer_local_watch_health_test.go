@@ -243,7 +243,7 @@ func TestHandleFsEvent_ADuplicateDirectoryCreateDoesNotWalkItsTreeAgain(t *testi
 	photos, nested := filepath.Join(dir, "photos"), filepath.Join(dir, "photos", "nested")
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	marks, watcher, tree := marksOf(obs), newAddErrWatcher(nil, nil), syncfixture.MustOpenSyncTree(t, dir)
-	obs.hooks.HashFile = func(context.Context, string) (string, error) {
+	obs.hooks.HashFile = func(context.Context, string, func(context.Context) (string, error)) (string, error) {
 		assert.Fail(t, "an event reads no file")
 		return "", nil
 	}
@@ -806,7 +806,7 @@ func TestWatch_AStopDuringTheFirstScanEndsTheWatch(t *testing.T) {
 	watcher := newMockFsWatcher()
 	hashing := make(chan struct{})
 	obs := newWatchTestObserver(t, watcher, watchObserverTestOptions{
-		HashFunc: func(ctx context.Context, _ string) (string, error) {
+		HashFunc: func(ctx context.Context, _ string, _ func(context.Context) (string, error)) (string, error) {
 			close(hashing)
 			<-ctx.Done()
 			return "", ctx.Err()

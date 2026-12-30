@@ -331,8 +331,9 @@ func (s *fullScan) meetsTwice() bool {
 	return false
 }
 
-// lose takes the row of a file that was not there any more when it was to be hashed. What is
-// synced at its path, or was that file before it moved there, is not known until the next scan.
+// lose takes the row of a file that was not there any more, or was another one, when it was to
+// be hashed. What is synced at its path, or was that file before it moved there, is not known
+// until the next scan.
 func (s *fullScan) lose(file *hashJob) {
 	s.paths[s.byPath[file.row.Path]].hasRow = false
 	if file.was != nil {

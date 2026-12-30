@@ -58,7 +58,7 @@ func TestFullScan_HashWorkersStartThroughTheObserverClock(t *testing.T) {
 	obs, dir := newHashPoolObserver(t, fileCount, workers, clock)
 
 	var inFlight, maxInFlight atomic.Int64
-	obs.hooks.HashFile = func(_ context.Context, path string) (string, error) {
+	obs.hooks.HashFile = func(_ context.Context, path string, _ func(context.Context) (string, error)) (string, error) {
 		current := inFlight.Add(1)
 		defer inFlight.Add(-1)
 		for {
@@ -96,7 +96,7 @@ func TestFullScan_CancelStopsTheHashWorkers(t *testing.T) {
 	defer cancel()
 	hashing := make(chan struct{})
 	var hashCalls atomic.Int64
-	obs.hooks.HashFile = func(hashCtx context.Context, _ string) (string, error) {
+	obs.hooks.HashFile = func(hashCtx context.Context, _ string, _ func(context.Context) (string, error)) (string, error) {
 		if hashCalls.Add(1) == 1 {
 			close(hashing)
 		}

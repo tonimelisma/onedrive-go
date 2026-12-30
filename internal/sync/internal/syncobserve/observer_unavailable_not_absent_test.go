@@ -65,7 +65,7 @@ func TestFullScan_HashEIOProducesNoUploadAndNoDelete(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	obs.hooks.HashFile = func(context.Context, string) (string, error) {
+	obs.hooks.HashFile = func(context.Context, string, func(context.Context) (string, error)) (string, error) {
 		return "", &fs.PathError{Op: "read", Path: "a.txt", Err: syscall.EIO}
 	}
 
