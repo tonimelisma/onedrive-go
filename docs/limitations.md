@@ -52,8 +52,9 @@ of its data-safety protections are listed separately in
 - **Name and path length:** OneDrive allows at most 400 characters for the
   full path, and for any single name; in practice a few dozen fewer. Longer
   paths are reported in `status`. Separately, your computer's filesystem
-  usually allows at most 255 bytes per name, so a long OneDrive name may not
-  fit locally (also reported in `status`).
+  has a limit of its own, on Linux usually 255 bytes per name and on a Mac 255
+  characters, so a long OneDrive name may not fit locally (also reported in
+  `status`).
 - **Names:** OneDrive rejects `" * : < > ? / \ |`, names ending in a period,
   names starting or ending with a space, names containing `_vti_`, and
   reserved names such as `CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9` and
