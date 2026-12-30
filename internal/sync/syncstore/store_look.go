@@ -537,8 +537,10 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 		}
 		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
 		here := l.truth(path).Local
-		e.Elsewhere = here == syncdomain.IssueLocalUnsyncableReplacement
-		e.InFront = side == syncdecide.Here && here == syncdomain.IssueLocalMountBoundary
+		isMount := side == syncdecide.Here && here == syncdomain.IssueLocalMountBoundary
+		isFile := e.Type == syncdomain.ItemTypeFile
+		// A folder can be behind a disk that is mounted at its place. A file cannot.
+		e.Elsewhere, e.InFront = here == syncdomain.IssueLocalUnsyncableReplacement || isMount && isFile, isMount && !isFile
 		refs[path], alone[e.Ref] = e.Ref, true
 		l.look[side].Entries = append(l.look[side].Entries, e)
 	}
