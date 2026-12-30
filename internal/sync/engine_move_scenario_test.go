@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -827,6 +828,47 @@ func TestRunOnce_SwapOfTwoNamesConverges(t *testing.T) {
 			assertSyncInvariants(t, h)
 			requireScenarioQuietPlan(t, h.eng)
 		})
+	}
+}
+
+// Validates: R-2.17.1, R-2.12.8
+//
+// Two files with names nearly as long as a name can be swap them on OneDrive, and the sync
+// is killed after its first rename here. Cut to fit, the temporary name is still one that
+// sync takes for a name, also where the own one has a space or a dot at the cut, so the
+// next sync finds the file and puts it in its place.
+func TestRunOnce_AKilledSwapOfLongNamesIsFinished(t *testing.T) {
+	t.Parallel()
+
+	for _, atTheCut := range []string{" ", ".."} {
+		for stem := 226; stem <= 236; stem++ {
+			t.Run(fmt.Sprintf("%q after %d", atTheCut, stem), func(t *testing.T) {
+				t.Parallel()
+
+				one, two := strings.Repeat("s", stem)+atTheCut+"a.txt", strings.Repeat("s", stem)+atTheCut+"b.txt"
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				remote.addFile(t, "item-a", "root", one, "A\n")
+				remote.addFile(t, "item-b", "root", two, "B\n")
+				h := newSyncHarness(t, remote)
+				runScenarioPass(t, h.eng)
+				remote.move("item-a", "root", "t")
+				remote.move("item-b", "root", one)
+				remote.move("item-a", "root", two)
+				capture := &crashCapture{
+					point: syncdomain.CrashPointLocalMoveDone, srcDir: filepath.Dir(h.syncRoot), dstDir: t.TempDir(), remote: remote,
+				}
+				h.eng.armExecCrash(capture.hook)
+				runScenarioPass(t, h.eng)
+				require.True(t, capture.captured)
+				killed := capture.reopen(t)
+
+				runScenarioPass(t, killed.eng)
+
+				requireScenarioLocalFile(t, killed.syncRoot, one, "B\n")
+				requireScenarioLocalFile(t, killed.syncRoot, two, "A\n")
+				assert.Len(t, harnessLocalTree(t, killed.syncRoot), 2)
+			})
+		}
 	}
 }
 

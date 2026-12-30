@@ -496,11 +496,16 @@ func undated(tree map[string]string) map[string]string {
 	return named
 }
 
-// asideName is the name an entry has while another one needs its own.
+// temporaryMark is what stands before the name of an entry while another one needs its own. It is
+// a new one for each decision, and asidePattern stands for it in moves.
+var temporaryMark = regexp.MustCompile(`^\.swap-[0-9a-z]+-[0-9a-z]+-`)
+
+const asidePattern = ".swap-*-"
+
 func asideName(t *testing.T, name string) string {
 	t.Helper()
 
-	return ".swap-1-" + name
+	return asidePattern + name
 }
 
 func (r *moveScenarioRemote) moveAt(t *testing.T, fromPath, toPath string) {
@@ -846,7 +851,7 @@ func (r *moveScenarioRemote) moveItem(itemID, newParentID, newName string, opts 
 		item.ModifiedAt = scenarioRenameTime()
 	}
 	r.moveLocked(itemID, newParentID, newName)
-	r.moves = append(r.moves, itemID+"->"+newName)
+	r.moves = append(r.moves, itemID+"->"+temporaryMark.ReplaceAllString(newName, asidePattern))
 	copied := *r.items[itemID]
 	return &copied, nil
 }

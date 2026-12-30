@@ -157,9 +157,9 @@ type Seen struct {
 	// or one that is synced elsewhere would count as moved, counts them as out of sight
 	// (Listing.Unread), and asks again.
 	OutOfSight []string
-	// began is when OneDrive's listing began.
-	began int64
-	notes []Note
+	// began is when OneDrive's listing began, and takenAt when it was looked at to decide.
+	began, takenAt int64
+	notes          []Note
 	// approved are the deletes the user confirmed (Policy).
 	approved map[ItemDelete]bool
 }
@@ -232,7 +232,7 @@ type reading struct {
 func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 	known.NextKey = max(known.NextKey, Root+1)
 	s := &Seen{
-		known: known, began: look[OneDrive].Began - look[OneDrive].Lag,
+		known: known, began: look[OneDrive].Began - look[OneDrive].Lag, takenAt: look[OneDrive].TakenAt,
 		rows: make([]*row, len(known.Items)), by: make(map[Key]*row, len(known.Items)),
 	}
 	rows := make([]row, len(known.Items))

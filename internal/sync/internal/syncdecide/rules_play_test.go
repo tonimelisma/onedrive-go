@@ -720,7 +720,7 @@ func TestRecognize_BegunSteps(t *testing.T) {
 		{
 			name: "a swap, the store lost too", start: "a b", before: "onedrive: mv a t; mv b a; mv t b",
 			dies: func(s *Step) bool { return s.Kind == SetAside }, after: "lose the store",
-			want: "a=b b=a .swap-1-a=a b.conflict-*=b", same: "a>b b>a",
+			want: "a=b b=a .swap-*-a=a b.conflict-*=b", same: "a>b b>a",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -939,17 +939,31 @@ func TestWork_AHalfDoneMoveIsFinished(t *testing.T) {
 	}
 }
 
-// A temporary name that something has is not taken.
-func TestWork_ATemporaryNameIsFree(t *testing.T) {
+// What has the temporary name keeps it, and a later decision has another name for the
+// same item: here both names of the first decisions are taken.
+func TestWork_ATemporaryNameThatSomethingHasIsGivenUp(t *testing.T) {
 	t.Parallel()
 
 	p := newPlay(t, 1, "a b")
 	disk := p.w.sides[Here]
-	p.step("here: put .swap-1-a =mine; put .swap-1-b =mine")
-	disk.alone[disk.find(".swap-1-a").id], disk.alone[disk.find(".swap-1-b").id] = true, true
+	var names []string
+	p.sync.refuses = func(s *Step) bool {
+		if s.Kind == SetAside {
+			names = append(names, s.To.Name)
+			if len(names) <= 2 {
+				disk.alone[disk.add("", s.To.Name, p.w.newBody(false, "mine")).id] = true
+			}
+		}
+
+		return false
+	}
 	p.step("onedrive: mv a t; mv b a; mv t b")
-	p.settle()
-	require.Equal(t, readTree("a=b b=a .swap-1-a=mine .swap-1-b=mine"), disk.tree())
+	for range 4 {
+		p.w.clock++ // the time goes on from look to look
+		p.syncOnce()
+	}
+	require.Len(t, names, 3)
+	require.Equal(t, map[string]string{"a": "b", "b": "a", names[0]: "mine", names[1]: "mine"}, disk.tree())
 }
 
 // A refused step is not tried again in the same pass, and what it may have
