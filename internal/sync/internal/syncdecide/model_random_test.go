@@ -33,9 +33,10 @@ type mix struct {
 	// cuts has the user swap things often, sync die while something stands aside here, and
 	// the scans that lack something lack just that.
 	cuts bool
-	// follows has links to folders made here, which sync follows. Only the user
-	// here changes anything then: what each such history ends as is known, while two
-	// names of one file that OneDrive changes apart have no end.
+	// follows has links to folders made here, which sync follows. In the rounds only the
+	// user here changes anything then: what each such history ends as is known, while two
+	// names of one file that OneDrive changes apart have no end. After them OneDrive moves
+	// things, one at a time (oneDriveMoves).
 	follows bool
 	// nests has many of them lead to a folder that holds others.
 	nests bool
@@ -107,6 +108,7 @@ const (
 	randomRounds = 3
 	randomEdits  = 4
 	followRounds = 6
+	movesAtLinks = 3
 	nestRounds   = 8
 	forgetRounds = 6
 	forgetLooks  = 8
@@ -179,7 +181,11 @@ func (r *randomRun) play() (end *ending) {
 		}
 	}
 	if r.follows {
-		if err := r.mended(); err != nil {
+		err := r.mended()
+		for i := 0; i < movesAtLinks && err == nil; i++ {
+			err = r.oneDriveMoves()
+		}
+		if err != nil {
 			end.bad = err.Error()
 
 			return end
@@ -461,6 +467,154 @@ func (r *randomRun) mended() error {
 	return r.sameTrees(nil)
 }
 
+// oneDriveMoves has OneDrive move something to a free name, also into a link here that leads back and
+// out of one. Neither side loses anything, and the sides are alike but for what waits here because
+// OneDrive has it in a link, or because it is a link, which is relative and would lead elsewhere.
+// What is in a link that leads to another folder is not moved: it is only what the link shows.
+func (r *randomRun) oneDriveMoves() error {
+	there := r.w.sides[OneDrive]
+	folders, movable := []string{""}, []*thing{}
+	for _, id := range slices.Sorted(maps.Keys(there.things)) {
+		if !r.partsLink(id) && !r.isShown(id) {
+			movable = append(movable, there.things[id])
+		}
+		if link := r.linkAround(id); there.things[id].folder && (link == nil || r.w.sides[Here].leadsBack(link.id)) {
+			folders = append(folders, id)
+		}
+	}
+	if len(movable) == 0 {
+		return nil
+	}
+	t, folder := movable[r.w.rnd.Intn(len(movable))], folders[r.w.rnd.Intn(len(folders))]
+	name := modelNames()[r.w.rnd.Intn(len(modelNames()))]
+	if there.at(folder, name) != nil || there.isIn(folder, t.id) {
+		return nil
+	}
+	r.user.moveTo(there, t, folder, name)
+	there.remember()
+	r.sync.stable = false // what a step moves here goes from the links that show it, which only the next look sees
+
+	return r.losesNothing()
+}
+
+// partsLink says that a link here would lead to nothing, or to something it is not in any more, once
+// OneDrive moves the item: it leads to that file, or back to a folder that stays. Then what is in it
+// goes on OneDrive with the user's leave, as in the rounds before.
+func (r *randomRun) partsLink(id string) bool {
+	here, t := r.w.sides[Here], r.hereAt(id)
+	if t == nil {
+		return false
+	}
+	for link, l := range here.things {
+		if l.leadsTo == t.id && !t.folder {
+			return true
+		}
+		if !here.isIn(link, t.id) || !here.leadsBack(link) {
+			continue
+		}
+		up := here.things[l.parent]
+		for up.body != l.body {
+			up = here.things[up.parent]
+		}
+		if !here.isIn(up.id, t.id) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// losesNothing syncs, and fails when a side lost something, or differs in more than what waits.
+func (r *randomRun) losesNothing() error {
+	here, there := r.w.sides[Here], r.w.sides[OneDrive]
+	had, files := map[string]string{}, map[string]bool{}
+	for id, t := range there.things {
+		if !r.isShown(id) {
+			had[id] = t.content
+		}
+	}
+	for _, t := range here.things {
+		files[t.content] = true
+	}
+	stuck := &stuckError{}
+	if err := r.settle(false); err != nil && !errors.As(err, &stuck) {
+		return err
+	}
+	wait, err := r.waitingAtLinks(stuck)
+	if err != nil {
+		return err
+	}
+	for id, content := range had {
+		if t := there.things[id]; t == nil || t.content != content {
+			return fmt.Errorf("OneDrive lost %s with %q", id, content)
+		}
+	}
+	for _, t := range here.things {
+		delete(files, t.content)
+	}
+	if len(files) > 0 {
+		return fmt.Errorf("lost here: %v", files)
+	}
+
+	return r.sameTreesBut(nil, wait)
+}
+
+// waitingAtLinks are the places of what waits, on each side, which has to be for a link.
+func (r *randomRun) waitingAtLinks(stuck *stuckError) (wait [sides][]string, err error) {
+	causes := r.sync.work.Causes()
+	for _, l := range stuck.left {
+		end := causes[l.ItemSide]
+		id, _ := r.sync.idOf(end.Item, OneDrive)
+		link := r.linkAround(id)
+		if end.Reason == BehindLink { // or what is here is in one, or is one
+			for up := r.hereAt(id); up != nil && link == nil; up = r.w.sides[Here].things[up.parent] {
+				link = r.w.sides[Here].things[up.leadsTo]
+			}
+		}
+		if link == nil || l.Side != Here || end.Reason != BehindLink && end.Reason != NotSeen {
+			return wait, fmt.Errorf("something waits for no link after a move on OneDrive: %w", stuck)
+		}
+		for side := range wait {
+			if id, known := r.sync.idOf(l.Item, Side(side)); known {
+				wait[side] = append(wait[side], r.w.sides[side].pathOf(id))
+			}
+		}
+	}
+
+	return wait, nil
+}
+
+// linkAround is the first link here on the way to an item on OneDrive, or that is the item, if any.
+func (r *randomRun) linkAround(id string) (link *thing) {
+	for up := id; up != ""; up = r.w.sides[OneDrive].things[up].parent {
+		if t := r.hereAt(up); t != nil && t.leadsTo != "" {
+			link = t
+		}
+	}
+
+	return link
+}
+
+// isShown reports whether the item on OneDrive is only what a link here shows of another folder.
+func (r *randomRun) isShown(id string) bool {
+	t := r.hereAt(id)
+
+	return t != nil && t.seenBy
+}
+
+// hereAt is what is here of an item on OneDrive, as sync knows it.
+func (r *randomRun) hereAt(id string) *thing {
+	for _, x := range r.sync.decision.seen.rows {
+		if x.Sides[OneDrive].Facts.ID == id {
+			at, _ := r.sync.idOf(x.Key, Here)
+
+			return r.w.sides[Here].things[at]
+		}
+	}
+
+	return nil
+}
+
 // linksBackKeepWhatIsInThem checks what OneDrive has in each link here that leads back to a
 // folder it is in, and to the one it led to before. No scan goes into it, so none of that is
 // known to be gone, at any depth: it is in there as it was, or somewhere else. Or it went
@@ -493,7 +647,17 @@ func (r *randomRun) linksBackKeepWhatIsInThem(had, has map[string]map[string]sig
 // and the items of before where OneDrive takes their name for such a link's, in another
 // case too. Nothing new may be there.
 func (r *randomRun) sameTrees(before map[string]bool) error {
+	return r.sameTreesBut(before, [sides][]string{})
+}
+
+// sameTreesBut is sameTrees without what is at the places that wait.
+func (r *randomRun) sameTreesBut(before map[string]bool, wait [sides][]string) error {
 	here, there := r.w.sides[Here].tree(), r.w.sides[OneDrive].tree()
+	for side, tree := range [sides]map[string]string{Here: here, OneDrive: there} {
+		for _, at := range wait[side] {
+			maps.DeleteFunc(tree, func(in, _ string) bool { return strings.HasPrefix(in+"/", namekey.StoredPath(at)+"/") })
+		}
+	}
 	for id, t := range r.w.sides[Here].things {
 		link := r.w.sides[Here].pathOf(id)
 		if t.broken {

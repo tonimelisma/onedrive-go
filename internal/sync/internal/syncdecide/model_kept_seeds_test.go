@@ -532,3 +532,14 @@ func TestModel_Seeds880028335And880045612_AFolderThatGaveItsPlaceUpStillLeadsToW
 		playSeed(t, "slips and crashes", seed)
 	}
 }
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// OneDrive moves things into links that lead back here and out of them. What it takes out of one
+// comes here, where nothing of it was.
+func TestModel_Seeds300And1055_WhatOneDriveTakesOutOfALinkComesHere(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "followed links", 300)
+	playSeed(t, "nested followed links", 1055)
+}
