@@ -457,38 +457,49 @@ func (r *Root) ReadDir(rel string) ([]os.DirEntry, error) {
 	})
 }
 
-// ErrFolderReplaced reports that another folder is at the path than the one asked for.
+// ErrFolderReplaced reports that another folder is at the path than the one asked for
+// (PuttingInto).
 var ErrFolderReplaced = errors.New("another folder is there now")
 
-// ReadDirOf is ReadDir of the folder that was seen at rel, and fails with ErrFolderReplaced
-// when another one is there by now. The folder that is read is the one asked: no disk that is
-// mounted or unmounted there comes between. A zero seen is any folder. On a disk that keeps no
-// birth times only the disk counts: some of these number their folders anew at every look.
-func (r *Root) ReadDirOf(rel string, seen FileIdentity) ([]os.DirEntry, error) {
-	return inRoot(r, rel, "reading directory %s", func(root Handle, clean string) (entries []os.DirEntry, err error) {
-		opened, err := root.FS().Open(filepath.ToSlash(clean))
+// ReadFolder reads the folder rel, and each of its entries as it is then, and describes the
+// folder that it read: no disk that is mounted or unmounted there comes between.
+func (r *Root) ReadFolder(rel string) (is os.FileInfo, entries []os.DirEntry, err error) {
+	entries, err = inRoot(r, rel, "reading directory %s", func(root Handle, clean string) (entries []os.DirEntry, err error) {
+		folder, err := root.FS().Open(clean)
 		if err != nil {
-			return nil, err //nolint:wrapcheck // inRoot names the folder
+			return nil, err //nolint:wrapcheck // inRoot words it
 		}
-		defer opened.Close() //nolint:errcheck // read-only descriptor; nothing to flush
-		info, err := opened.Stat()
-		if err != nil {
-			return nil, err //nolint:wrapcheck // as above
+		defer func() { err = errors.Join(err, folder.Close()) }()
+		dir, isFolder := folder.(fs.ReadDirFile)
+		if !isFolder {
+			return nil, unix.ENOTDIR
 		}
-		is, known := IdentityFromFileInfo(info)
-		if known && seen != (FileIdentity{}) && !SameIdentity(is, seen) && (is.Device != seen.Device || is.BirthTime != 0) {
-			return nil, ErrFolderReplaced
-		}
-		dir, isDir := opened.(fs.ReadDirFile)
-		if !isDir {
-			return nil, errNotADirectory
+		if is, err = dir.Stat(); err != nil {
+			return nil, err //nolint:wrapcheck // inRoot words it
 		}
 		entries, err = dir.ReadDir(-1)
+		for i, entry := range entries {
+			read := &readEntry{DirEntry: entry}
+			read.info, read.err = entry.Info()
+			entries[i] = read
+		}
 		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 
-		return entries, err //nolint:wrapcheck // as above
+		return entries, err //nolint:wrapcheck // inRoot words it
 	})
+
+	return is, entries, err
 }
+
+// readEntry is an entry of a folder as it was when the folder was read.
+type readEntry struct {
+	fs.DirEntry
+
+	info fs.FileInfo
+	err  error
+}
+
+func (e *readEntry) Info() (fs.FileInfo, error) { return e.info, e.err }
 
 // DirEmptyNoFollow reports whether rel is an empty directory. The final path
 // and every discovered child are inspected with Lstat so projection callers do

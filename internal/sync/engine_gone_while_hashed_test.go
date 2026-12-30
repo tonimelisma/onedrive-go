@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,7 +347,11 @@ func TestRunOnce_TheDeletedFolderOfAnUnknownFileIsNotMadeAgain(t *testing.T) {
 					d.eng.hooks.oneShotPassLimit = 1
 					runScenarioPass(t, d.eng)
 					require.NoDirExists(t, d.at("d"))
-					require.Contains(t, d.remote.tree(), "d/f")
+					if asRead { // the scan has found it
+						d.requireItem("item-f", "f2", "f\n")
+					} else {
+						require.Contains(t, d.remote.tree(), "d/f")
+					}
 
 					runScenarioPass(t, d.eng)
 				}
@@ -505,7 +510,7 @@ func TestRunOnce_ASyncFolderThatGoesWhileItsFilesAreHashedEndsTheSync(t *testing
 // Validates: R-2.4.12, R-6.2.14
 //
 // Whatever else keeps a scan from reading a file, it was not edited either, so the delete
-// online stands, and what stands at its place is not uploaded as the file.
+// online stands, and what stands at its place by the next look is a thing of its own.
 func TestRunOnce_AFileThatCannotBeHashedWasNotEdited(t *testing.T) {
 	t.Parallel()
 
@@ -536,12 +541,11 @@ func TestRunOnce_AFileThatCannotBeHashedWasNotEdited(t *testing.T) {
 			d.touch("d/f")
 			d.remote.deleteRemotely("item-f")
 			d.atHash = func(string) { then(d) }
-			report := d.sync()
+			d.sync()
 
-			assert.Zero(t, report.Uploads)
-			assert.NotContains(t, d.remote.tree(), "d/f")
-			for _, content := range d.remote.tree() {
-				assert.NotContains(t, content, "not yours")
+			assert.Empty(t, d.remote.pathOf("item-f"))
+			for path, content := range d.remote.tree() {
+				assert.NotContains(t, []string{"f\n", "not yours\n"}, content, path)
 			}
 		})
 	}
@@ -635,40 +639,10 @@ func userAfterALeftName() map[string]func(d *hashedDrive) (end func()) {
 	}
 }
 
-// Validates: R-2.1.7, R-2.12.8
+// Validates: R-2.4.12, R-2.12.8
 //
-// One look that lacks what stands under a temporary name decides nothing about it. A watch takes
-// the next one by itself, though nothing changes any more.
-func TestWatch_VirtualTime_WhatALookLacksUnderATemporaryNameIsLookedForAgain(t *testing.T) {
-	t.Parallel()
-
-	for name, user := range userAfterALeftName() {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
-				d := newHashedDrive(t)
-				end := user(d)
-				ctx, cancel := context.WithCancel(t.Context())
-				done := make(chan error, 1)
-				go func() {
-					done <- d.eng.RunWatch(ctx, syncdomain.SyncBidirectional, WatchOptions{PollInterval: 30 * time.Second})
-				}()
-				syncfixture.VirtualWait(2 * time.Minute)
-				cancel()
-				require.NoError(t, <-done)
-				end()
-				assert.Equal(t, d.remote.tree(), nfcLocalTree(t, d.root))
-				d.requireConflicts(0)
-			})
-		})
-	}
-}
-
-// Validates: R-2.1.7, R-2.12.8
-//
-// A sync that runs once leaves it to the next one, and says that something is left.
-func TestRunOnce_WhatALookLacksUnderATemporaryNameIsLeftForTheNextSync(t *testing.T) {
+// What stood under a temporary name and is nowhere is gone, and one sync follows.
+func TestRunOnce_WhatIsNoMoreUnderATemporaryNameIsGone(t *testing.T) {
 	t.Parallel()
 
 	for name, user := range userAfterALeftName() {
@@ -678,15 +652,182 @@ func TestRunOnce_WhatALookLacksUnderATemporaryNameIsLeftForTheNextSync(t *testin
 			d := newHashedDrive(t)
 			end := user(d)
 			report := runScenarioPass(t, d.eng)
-			assert.Equal(t, 1, report.LeftForNextSync)
-			assert.Empty(t, d.remote.deletes)
-			report = runScenarioPass(t, d.eng)
 			assert.Zero(t, report.LeftForNextSync)
 			end()
 			assert.Equal(t, d.remote.tree(), nfcLocalTree(t, d.root))
 			d.requireConflicts(0)
 		})
 	}
+}
+
+// neverRest has a file go to and fro between two folders whenever a scan opens one, until rest
+// is called: what is missing can be in one of them all the time.
+func (d *hashedDrive) neverRest() (rest func()) {
+	from, to := "d/f", "s/f"
+	var rests atomic.Bool // a watch opens folders while the test goes on
+	d.atOpen = func(string) {
+		if rests.Load() {
+			return
+		}
+		d.rename(from, to)
+		from, to = to, from
+	}
+
+	return func() { rests.Store(true) }
+}
+
+// Validates: R-2.4.12, R-2.1.7
+//
+// While a file goes to and fro between two folders, no scan sees the tree at one moment. A delete
+// waits, what stands under a temporary name stays known by it, and the sync says that something
+// is left. The first scan that finds the folders at rest has it done.
+func TestRunOnce_ADeleteWaitsWhileTwoFoldersNeverRest(t *testing.T) {
+	t.Parallel()
+
+	for _, isAside := range []bool{false, true} {
+		t.Run(fmt.Sprintf("under a temporary name %v", isAside), func(t *testing.T) {
+			t.Parallel()
+
+			d := newHashedDrive(t)
+			if isAside {
+				d.leftAside("keep")
+			} else {
+				require.NoError(t, os.Remove(d.at("keep")))
+			}
+			rest := d.neverRest()
+			for range 3 {
+				report, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+				assert.Equal(t, 1, report.LeftForNextSync)
+				assert.Empty(t, d.remote.deletes)
+			}
+
+			rest()
+			report := runScenarioPass(t, d.eng)
+			assert.Zero(t, report.LeftForNextSync)
+			assert.Equal(t, []string{"item-keep"}, d.remote.deletes)
+			assert.Equal(t, d.remote.tree(), nfcLocalTree(t, d.root))
+		})
+	}
+}
+
+// Validates: R-2.1.5, R-2.4.12
+//
+// A dry run then says that its preview is not whole.
+func TestRunOnce_ADryRunSaysThatTheFolderNeverRested(t *testing.T) {
+	t.Parallel()
+
+	const said = "changed all the time while it was read"
+	d := newHashedDrive(t)
+	logs, logger := syncfixture.NewDebugLogBuffer()
+	d.eng.logger = logger
+	require.NoError(t, os.Remove(d.at("keep")))
+	rest := d.neverRest()
+	report, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
+	require.NoError(t, err)
+	assert.Zero(t, report.RemoteDeletes)
+	assert.Contains(t, logs.String(), said)
+
+	rest()
+	logs.Reset()
+	report, err = d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
+	require.NoError(t, err)
+	assert.Equal(t, 1, report.RemoteDeletes)
+	assert.NotContains(t, logs.String(), said)
+}
+
+// Validates: R-2.4.12, R-2.4.17
+//
+// A file or a folder moves into a folder that was read already, and something of the other
+// kind gets its old name. It is where it went, and nothing goes on OneDrive.
+func TestRunOnce_WhatMovedAndLeftItsNameToAnotherKindIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	for _, isFolder := range []bool{false, true} {
+		t.Run(fmt.Sprintf("a folder %v", isFolder), func(t *testing.T) {
+			t.Parallel()
+
+			d := newHashedDrive(t)
+			require.NoError(t, os.Mkdir(d.at("s/e"), 0o700))
+			runScenarioPass(t, d.eng)
+			moved := "s/t"
+			if isFolder {
+				moved = "s/e"
+			}
+			happened := false
+			d.atOpen = func(folder string) {
+				if folder != "s" || happened {
+					return
+				}
+				happened = true
+				d.rename(moved, "d/moved")
+				if isFolder {
+					assert.NoError(t, os.WriteFile(d.at(moved), []byte("other\n"), 0o600))
+				} else {
+					assert.NoError(t, os.Mkdir(d.at(moved), 0o700))
+				}
+			}
+			runScenarioPassTwice(t, d.eng)
+			assert.True(t, happened)
+			assert.Empty(t, d.remote.deletes)
+			assert.Equal(t, nfcLocalTree(t, d.root), d.remote.tree())
+		})
+	}
+}
+
+// Validates: R-2.4.12
+//
+// Two folders change places when the first of them is read, and back once what is in it is.
+// What is in them is where it was, and none of it is deleted on OneDrive.
+func TestRunOnce_WhatIsInFoldersThatChangePlacesAndBackIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	d := newHashedDrive(t)
+	require.NoError(t, os.MkdirAll(d.at("s/x"), 0o700))
+	require.NoError(t, os.MkdirAll(d.at("d/x"), 0o700))
+	syncfixture.WriteTestFile(t, d.root, "s/x/one", "one\n")
+	syncfixture.WriteTestFile(t, d.root, "d/x/two", "two\n")
+	runScenarioPass(t, d.eng)
+	was := d.remote.tree()
+	left := []string{"d/x", "d"}
+	d.atOpen = func(folder string) {
+		if len(left) > 0 && folder == left[len(left)-1] {
+			left = left[:len(left)-1]
+			d.rename("s", "between")
+			d.rename("d", "s")
+			d.rename("between", "d")
+		}
+	}
+	runScenarioPassTwice(t, d.eng)
+	assert.Empty(t, left)
+	assert.Empty(t, d.remote.deletes)
+	assert.Equal(t, was, d.remote.tree())
+}
+
+// Validates: R-2.4.12, R-2.1.7
+//
+// A watch looks again by itself, though nothing changes any more.
+func TestWatch_VirtualTime_ADeleteWaitsWhileTwoFoldersNeverRest(t *testing.T) {
+	t.Parallel()
+
+	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+		d := newHashedDrive(t)
+		require.NoError(t, os.Remove(d.at("keep")))
+		rest := d.neverRest()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- d.eng.RunWatch(ctx, syncdomain.SyncBidirectional, WatchOptions{PollInterval: 30 * time.Second})
+		}()
+		syncfixture.VirtualWait(time.Minute)
+		assert.Empty(t, d.remote.deletes)
+		rest()
+		syncfixture.VirtualWait(10 * time.Minute)
+		cancel()
+		require.NoError(t, <-done)
+		assert.Equal(t, []string{"item-keep"}, d.remote.deletes)
+		assert.Equal(t, d.remote.tree(), nfcLocalTree(t, d.root))
+	})
 }
 
 // Validates: R-2.4.12, R-2.3.1
@@ -723,4 +864,49 @@ func fileIsThere(path string) bool {
 	_, err := os.Stat(path)
 
 	return err == nil
+}
+
+// Validates: R-2.4.12, R-2.1.7
+//
+// A new file that moves just when it is to be hashed is no item yet, so nothing says that one is
+// missing. The sync that runs once looks again all the same and uploads it. One that moves each
+// time holds nothing else up: the sync ends, and says that something is left.
+func TestRunOnce_ANewFileThatMovesWhenItIsHashedIsLookedForAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, isRestless := range []bool{false, true} {
+		t.Run(map[bool]string{false: "once", true: "each time"}[isRestless], func(t *testing.T) {
+			t.Parallel()
+
+			d, moves := newHashedDrive(t), 0
+			syncfixture.WriteTestFile(t, d.root, "d/new0", "new")
+			syncfixture.WriteTestFile(t, d.root, "keep", "edited")
+			var move func(path string)
+			move = func(path string) {
+				if !strings.HasPrefix(filepath.Base(path), "new") {
+					d.atHash = move
+					return
+				}
+				require.NoError(t, os.Rename(path, d.at(fmt.Sprintf("d/new%d", moves+1))))
+				moves++
+				if isRestless {
+					d.atHash = move
+				}
+			}
+			d.atHash = move
+			report, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+
+			d.requireItem("item-keep", "keep", "edited")
+			assert.Equal(t, isRestless, report.LeftWork() != LeftWork{}, "%+v", report.LeftWork())
+			assert.LessOrEqual(t, moves, oneShotMaxPasses)
+			if !isRestless {
+				assert.Equal(t, "new", d.remote.tree()["d/new1"])
+			}
+			d.atHash = nil
+			runScenarioPass(t, d.eng)
+			assert.Equal(t, "new", d.remote.tree()[fmt.Sprintf("d/new%d", moves)])
+			assert.Empty(t, d.remote.deletes)
+		})
+	}
 }

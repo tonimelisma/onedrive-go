@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,8 +36,15 @@ type racedTree struct {
 	follows bool // links
 	// isTop is Hooks.MountTop, with which mounts are gone into.
 	isTop func(info fs.FileInfo) bool
-	// unsure is what the last scan said it knows nothing of.
-	unsure map[string]bool
+	// unsure is what the last scan said it knows nothing of, and isUnsettled that this is
+	// whatever it lacks.
+	unsure      map[string]bool
+	isUnsettled bool
+}
+
+// readingsForTest are the readings of a scan that a test makes by hand.
+func readingsForTest() *treeReadings {
+	return newTreeReadings(diskTime{now: diskClock, wait: waitForDisk})
 }
 
 type racedHandle struct {
@@ -116,9 +124,11 @@ func (r *racedTree) scan() map[string][]string {
 	for i := range result.Changed {
 		assert.True(r.t, slices.ContainsFunc(result.Rows, func(row syncdomain.LocalStateRow) bool { return row.Path == result.Changed[i].Path }))
 	}
-	r.unsure = map[string]bool{}
+	r.unsure, r.isUnsettled = map[string]bool{}, result.IsUnsettled
 	for _, entry := range r.entries {
-		if result.Unsure[entry.ItemID] {
+		isThere := slices.ContainsFunc(result.Rows, func(row syncdomain.LocalStateRow) bool { return row.Path == entry.Path })
+		isLost := func(is synctree.FileIdentity) bool { return synctree.SameIdentity(is, r.synced[entry.Path]) }
+		if result.Unsure[entry.ItemID] || slices.ContainsFunc(result.Lost, isLost) || result.IsUnsettled && !isThere {
 			r.unsure[entry.Path] = true
 		}
 	}
@@ -148,32 +158,38 @@ func (r *racedTree) touch(folder string) {
 
 // Validates: R-2.4.12, R-2.4.17
 //
-// Whatever goes on in a folder whenever one is read, what was deleted before the scan is gone
-// at the first one.
-func TestFullScan_ABusyFolderHidesNoDelete(t *testing.T) {
+// While a folder changes at every reading, a file renamed in it can be missed each time. So
+// what was deleted before the scan waits, and nothing is said of it. It is gone at the first
+// scan that finds the folders at rest.
+func TestFullScan_ADeleteWaitsUntilABusyFolderRests(t *testing.T) {
 	t.Parallel()
 
-	for name, happens := range map[string]func(r *racedTree, i int){
-		"a file comes and goes": func(r *racedTree, _ int) { r.touch("busy") },
-		"a synced file is saved by a rename": func(r *racedTree, i int) {
+	for name, c := range map[string]struct {
+		happens func(r *racedTree, i int)
+	}{
+		"a file comes and goes": {happens: func(r *racedTree, _ int) { r.touch("busy") }},
+		"a synced file is saved by a rename": {happens: func(r *racedTree, i int) {
 			syncfixture.WriteTestFile(r.t, r.root, "busy/saving", fmt.Sprint(i))
 			r.move("busy/saving", "busy/b")
-		},
-		"folders come": func(r *racedTree, i int) {
+		}},
+		"folders come": {happens: func(r *racedTree, i int) {
 			assert.NoError(r.t, os.MkdirAll(filepath.Join(r.root, "busy", fmt.Sprint(i), "in"), 0o700))
-		},
-		"a synced file moves to and fro": func(r *racedTree, i int) {
+		}},
+		"a synced file moves to and fro": {happens: func(r *racedTree, i int) {
 			places := []string{"busy/b", "c/b"}
 			r.move(places[i%2], places[1-i%2])
-		},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			r := newRacedTree(t, "a", "busy/b", "c/d", "e/f")
 			i := 0
-			r.onOpen = func(string) { happens(r, i); i++ }
+			r.onOpen = func(string) { c.happens(r, i); i++ }
 			require.NoError(t, os.Remove(filepath.Join(r.root, "a")))
+			assert.Empty(t, r.scan()["a"])
+			assert.True(t, r.unsure["a"])
+			r.onOpen = func(string) {}
 			assert.Empty(t, r.scan()["a"])
 			assert.NotContains(t, r.unsure, "a")
 		})
@@ -336,59 +352,87 @@ func TestFullScan_ADiskThatGoesWhileTheTreeIsReadDeletesNothing(t *testing.T) {
 
 // Validates: R-2.4.12, R-6.2.15
 //
-// A folder is opened some time after the folder it is in was read. When its disk went in that
-// time, or came, or the user put another folder there, what is there by then may be an old copy
-// with the same names: it is not read as the folder that was met. The tree is read again, and
-// what a second reading could not tell either is not known.
-func TestFullScan_AFolderIsNotReadAsTheOneThatWasThereBefore(t *testing.T) {
+// A disk that goes between two readings of the folders changes nothing in the one it was in, so
+// what was read there still says that a disk is at its place. The folder itself says that none is.
+func TestFullScan_ADiskThatGoesBetweenTwoReadingsDeletesNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, c := range []struct {
-		name  string
-		at    string // what is exchanged, before the scan opens opens
-		opens string
-		times int
-	}{
-		{"once", "k", "a", 1},
-		{"in both readings", "k", "a", 2},
-		{"below", "k", "k/in", 1},
-		{"below, in both readings", "k", "k/in", 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
+	r := newRacedTree(t, "a", "k/in/b")
+	is, err := r.tree.IdentityNoFollow("k")
+	require.NoError(t, err)
+	shim := synctest.NewIdentityShim(synctest.IdentityRule{Path: "k", Inode: is.Inode + 1, IsMount: true})
+	r.tree = r.tree.Interpose(shim.Wrap)
+	disk, err := r.tree.IdentityNoFollow("k")
+	require.NoError(t, err)
+	r.isTop = func(info fs.FileInfo) bool {
+		folder, _ := synctree.IdentityFromFileInfo(info)
 
-			r := newRacedTree(t, "a/first", "k/f", "k/in/deep/g", "z/c")
-			other := filepath.Join(t.TempDir(), "other")
-			for _, file := range []string{"f", "in/deep/g", "in/old"} {
-				syncfixture.WriteTestFile(t, other, file, "an old copy")
-			}
-			left := c.times
-			r.onOpen = func(folder string) {
-				if folder != c.opens || left == 0 {
-					return
-				}
-				left--
-				at, aside := filepath.Join(r.root, c.at), filepath.Join(filepath.Dir(other), "aside")
-				assert.NoError(t, errors.Join(os.Rename(at, aside), os.Rename(other, at), os.Rename(aside, other)))
-			}
-
-			result, err := r.obs.FullScan(t.Context(), r.tree)
-
-			require.NoError(t, err)
-			require.Zero(t, left)
-			assert.Equal(t, c.times == 2, result.Replaced)
-			said := map[string]bool{}
-			for i := range result.Rows {
-				said[result.Rows[i].Path] = true
-			}
-			for _, item := range []string{"k/in/deep", "k/in/deep/g"} {
-				assert.True(t, result.Unsure["id "+item], "%s was met, or could not be", item)
-				assert.Equal(t, c.times == 1, said[item], item)
-			}
-			assert.Equal(t, c.times == 1, said["k/in/old"], "what is there now is read as such or not at all")
-			assert.True(t, said["a/first"] && said["z/c"], "the rest is read")
-		})
+		return folder.Device == disk.Device
 	}
+	for _, entry := range r.entries {
+		if entry.Path == "k" {
+			entry.LocalDevice, entry.LocalInode, entry.LocalBirthTime, entry.LocalMountTop = disk.Device, disk.Inode, disk.BirthTime, true
+		}
+	}
+	r.observeWithout("")
+	require.NoError(t, os.Remove(filepath.Join(r.root, "a")))
+	away, readings := filepath.Join(t.TempDir(), "in"), 0
+	r.onOpen = func(folder string) {
+		if folder != "k" {
+			return
+		}
+		readings++
+		if readings == 2 { // the sync folder has been read again
+			shim.Set(synctest.IdentityRule{Path: "k", Inode: is.Inode, BirthTime: is.BirthTime})
+			assert.NoError(t, os.Rename(filepath.Join(r.root, "k", "in"), away))
+		}
+	}
+
+	result, err := r.obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	assert.False(t, result.IsUnsettled)
+	stands := findRow(result.Rows, "k")
+	require.NotNil(t, stands)
+	stood, _ := stands.FileIdentity()
+	disk.MountTop = true
+	assert.False(t, stands.LocalMountTop)
+	assert.True(t, disk.MayHide(stood), "the folder at k is said to be another one: %+v", stands)
+}
+
+// Validates: R-2.4.17
+//
+// A followed link that leads elsewhere by the time the walk goes over what was read shows
+// what is there now, and not what was read of the folder it led to before.
+func TestFullScan_ALinkThatLeadsElsewhereShowsWhatIsThereNow(t *testing.T) {
+	t.Parallel()
+
+	before, now := t.TempDir(), t.TempDir()
+	r := &racedTree{t: t, root: t.TempDir(), onOpen: func(string) {}, synced: map[string]synctree.FileIdentity{}, follows: true}
+	link := filepath.Join(r.root, "k")
+	require.NoError(t, os.Symlink(before, link))
+	for _, file := range []string{"a", "m/f", "z/c"} {
+		syncfixture.WriteTestFile(t, r.root, file, file)
+	}
+	r.sync()
+	require.NoError(t, os.Remove(filepath.Join(r.root, "a")))
+	readings := 0
+	r.onOpen = func(folder string) {
+		if folder != "z" {
+			return
+		}
+		readings++
+		if readings == 1 { // the walk is past k and m
+			assert.NoError(t, os.Remove(link))
+			assert.NoError(t, os.Symlink(now, link))
+			assert.NoError(t, os.Rename(filepath.Join(r.root, "m", "f"), filepath.Join(now, "f")))
+		}
+	}
+
+	at := r.scan()
+
+	assert.Equal(t, []string{"k/f"}, at["m/f"])
+	assert.False(t, r.isUnsettled)
 }
 
 // Validates: R-6.2.12
@@ -416,19 +460,17 @@ func TestFullScan_ASyncFolderThatGoesWhileItIsReadEndsTheScan(t *testing.T) {
 
 // Validates: R-2.4.17
 //
-// What moves behind the back of a scan is not gone. While the tree is read once, it is
-// found when that is done again. While it is read again, the scan says that it does not
-// know. So it does of an item that it met on its way.
+// What moves behind the back of a scan is not gone. It is found where it went: while the tree
+// is read, while it is read again, and when the scan had met it on its way.
 func TestFullScan_WhatMovesBehindItsBackIsNotGone(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
 		steps map[int][2]string // what moves, from where to where, at which reading of z
-		want  []string
 	}{
-		"while the tree is read": {map[int][2]string{1: {"z/f", "m/f"}}, []string{"m/f"}},
-		"while it is read again": {map[int][2]string{2: {"z/f", "m/f"}}, nil},
-		"on its way":             {map[int][2]string{0: {"z/f", "n/f"}, 2: {"n/f", "m/f"}}, nil},
+		"while the tree is read": {map[int][2]string{1: {"z/f", "m/f"}}},
+		"while it is read again": {map[int][2]string{2: {"z/f", "m/f"}}},
+		"on its way":             {map[int][2]string{0: {"z/f", "n/f"}, 2: {"n/f", "m/f"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -447,12 +489,8 @@ func TestFullScan_WhatMovesBehindItsBackIsNotGone(t *testing.T) {
 					readings++
 				}
 			}
-			at := r.scan()
-			assert.Equal(t, c.want, at["z/f"])
-			assert.Equal(t, c.want == nil, r.unsure["z/f"])
-			assert.NotContains(t, r.unsure, "a")
-			r.onOpen = func(string) {}
 			assert.Equal(t, []string{"m/f"}, r.scan()["z/f"])
+			assert.Empty(t, r.unsure)
 		})
 	}
 }
@@ -472,8 +510,8 @@ func TestFullScan_WhatWasMetOnlyAtLastIsNotGone(t *testing.T) {
 		readings++
 		r.move([]string{"z/f", "m/f"}[readings-1], []string{"m/f", "n/f"}[readings-1])
 	}
-	assert.Empty(t, r.scan()["z/f"])
-	assert.Equal(t, map[string]bool{"z/f": true}, r.unsure)
+	assert.Equal(t, []string{"n/f"}, r.scan()["z/f"])
+	assert.Empty(t, r.unsure)
 }
 
 // Validates: R-2.4.17
@@ -497,8 +535,8 @@ func TestFullScan_WhatGaveItsPlaceToAnotherIsNotGone(t *testing.T) {
 	}
 	at := r.scan()
 	assert.Equal(t, []string{"z/f"}, at["y/e"])
-	assert.Empty(t, at["z/f"])
-	assert.Equal(t, map[string]bool{"z/f": true}, r.unsure)
+	assert.Equal(t, []string{"m/f"}, at["z/f"])
+	assert.Empty(t, r.unsure)
 }
 
 // Validates: R-2.4.17
@@ -540,8 +578,9 @@ func TestFullScan_WhatIsInAFolderThatMovedIsNotGone(t *testing.T) {
 			step++
 		}
 	}
-	r.scan()
-	assert.Subset(t, r.unsure, map[string]bool{"m/x": true, "m/x/f": true})
+	at := r.scan()
+	assert.Equal(t, []string{"b/x"}, at["m/x"])
+	assert.Equal(t, []string{"b/x/f"}, at["m/x/f"])
 }
 
 // Validates: R-2.4.17
@@ -619,10 +658,8 @@ func TestFullScan_WhatGetsAnotherNumberInEveryWalkIsThere(t *testing.T) {
 			os.Remove(folder), os.Rename(other, folder)))
 	}
 	renumber()
-	readings := 0
 	r.onOpen = func(folder string) {
 		if folder == "z" { // the last one: the walk has met them all
-			readings++
 			renumber()
 		}
 	}
@@ -636,7 +673,7 @@ func TestFullScan_WhatGetsAnotherNumberInEveryWalkIsThere(t *testing.T) {
 	}
 	assert.Equal(t, []string{"a", "k", "k/f", "z", "z/c"}, found)
 	assert.Empty(t, result.Unsure)
-	assert.Equal(t, 1, readings, "nothing is missing")
+	assert.False(t, result.IsUnsettled)
 }
 
 // Validates: R-2.4.12
@@ -672,7 +709,7 @@ func TestFullScan_AReusedNumberKeepsNoDeleteBack(t *testing.T) {
 		}
 	}
 	r.scan()
-	assert.Equal(t, 2, readings)
+	assert.GreaterOrEqual(t, readings, 2)
 	assert.Empty(t, r.unsure)
 }
 
@@ -713,9 +750,9 @@ func TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs(t *testing.T) {
 
 // Validates: R-2.4.12, R-2.4.17
 //
-// Whatever moves while the tree is read, what was deleted before is gone, and what is there
-// and moved at most once is found, in one place, or the scan says that it does not know. So
-// it does of what moved more often, but for what slipped past both walks.
+// Whatever moves while the tree is read, what is there is found, in one place, or the scan says
+// that it does not know, however often it moved. What was deleted before is gone, unless
+// the scan could not see the tree at one moment.
 func TestFullScan_RandomRaces(t *testing.T) {
 	t.Parallel()
 
@@ -733,7 +770,7 @@ func TestFullScan_RandomRaces(t *testing.T) {
 				names = append(names, fmt.Sprintf("d%d/stays", i))
 			}
 			r := newRacedTree(t, names...)
-			place, moved := map[string]string{}, map[string]int{}
+			place := map[string]string{}
 			for i, name := range names[:files] {
 				if rnd.IntN(3) == 0 {
 					require.NoError(t, os.Remove(filepath.Join(r.root, name)))
@@ -750,7 +787,7 @@ func TestFullScan_RandomRaces(t *testing.T) {
 					name := left[rnd.IntN(len(left))]
 					if to := path.Join(fmt.Sprintf("d%d", rnd.IntN(folders)), path.Base(name)); to != place[name] {
 						r.move(place[name], to)
-						place[name], moved[name] = to, moved[name]+1
+						place[name] = to
 					}
 				}
 			}
@@ -759,13 +796,113 @@ func TestFullScan_RandomRaces(t *testing.T) {
 				switch {
 				case place[name] == "":
 					assert.Empty(t, at[name], "%s was deleted", name)
-					assert.NotContains(t, r.unsure, name)
-				case moved[name] <= 1:
-					assert.True(t, r.unsure[name] || len(at[name]) == 1, "%s is at %s, and found at %v", name, place[name], at[name])
+					assert.Equal(t, r.isUnsettled, r.unsure[name])
+				case r.isUnsettled:
+					assert.True(t, len(at[name]) > 0 || r.unsure[name], "%s is at %s", name, place[name])
 				default:
-					assert.LessOrEqual(t, len(at[name]), 1, "%s is at %s, and found at %v", name, place[name], at[name])
+					assert.Len(t, at[name], 1, "%s is at %s", name, place[name])
 				}
 			}
+			r.onOpen = func(string) {}
+			at = r.scan()
+			assert.False(t, r.isUnsettled)
+			for _, name := range names[:files] {
+				assert.Equal(t, place[name], strings.Join(at[name], " and "), name)
+			}
 		})
+	}
+}
+
+// Validates: R-2.4.12, R-6.2.15
+//
+// A folder is opened some time after the folder it is in was read. When its disk went in that
+// time, or came, or the user put another folder there, what is there by then may be an old copy
+// with the same names: it is not read as the folder that was met. The folders are read again, and
+// all that the scan says is of what is there now.
+func TestFullScan_AFolderIsNotReadAsTheOneThatWasThereBefore(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name  string
+		at    string // what is exchanged, before the scan opens opens
+		opens string
+		times int
+	}{
+		{"once", "k", "a", 1},
+		{"in both readings", "k", "a", 2},
+		{"below", "k", "k/in", 1},
+		{"below, in both readings", "k", "k/in", 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newRacedTree(t, "a/first", "k/f", "k/in/deep/g", "z/c")
+			other := filepath.Join(t.TempDir(), "other")
+			for _, file := range []string{"f", "in/deep/g", "in/old"} {
+				syncfixture.WriteTestFile(t, other, file, "an old copy")
+			}
+			left := c.times
+			r.onOpen = func(folder string) {
+				if folder != c.opens || left == 0 {
+					return
+				}
+				left--
+				at, aside := filepath.Join(r.root, c.at), filepath.Join(filepath.Dir(other), "aside")
+				assert.NoError(t, errors.Join(os.Rename(at, aside), os.Rename(other, at), os.Rename(aside, other)))
+			}
+
+			result, err := r.obs.FullScan(t.Context(), r.tree)
+
+			require.NoError(t, err)
+			require.Zero(t, left)
+			assert.False(t, result.IsUnsettled)
+			said := map[string]bool{}
+			for i := range result.Rows {
+				row := &result.Rows[i]
+				said[row.Path] = true
+				is, _ := row.FileIdentity()
+				there, idErr := r.tree.IdentityNoFollow(row.Path)
+				require.NoError(t, idErr)
+				assert.Equal(t, there, is, "%s is what is there now", row.Path)
+			}
+			for _, item := range []string{"a/first", "k/f", "k/in/deep", "k/in/deep/g", "z/c"} {
+				assert.True(t, said[item], item)
+			}
+		})
+	}
+}
+
+// Validates: R-2.4.12
+//
+// A disk without birth times may number its folders anew at every look, so that only another disk
+// is another folder there.
+func TestFolderReading_IsAnother(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "k/f")
+	met, err := r.tree.IdentityNoFollow("k")
+	require.NoError(t, err)
+	for _, c := range []struct {
+		name      string
+		born      int64
+		inode     uint64
+		isMount   bool
+		isAnother bool
+	}{
+		{"the same", 1, met.Inode, false, false},
+		{"another", 1, met.Inode + 1, false, true},
+		{"another number without birth times", 0, met.Inode + 1, false, false},
+		{"another disk without birth times", 0, met.Inode, true, true},
+	} {
+		is := met
+		is.BirthTime = c.born
+		shim := synctest.NewIdentityShim(synctest.IdentityRule{Path: "k", Inode: c.inode, BirthTime: c.born, IsMount: c.isMount})
+		folder, err := folderAt(r.tree.Interpose(shim.Wrap), filepath.Join(r.root, "k"))
+		require.NoError(t, err)
+		reading := folderReading{folder: folder}
+		reading.read(readingsForTest().disk)
+		require.NoError(t, reading.err)
+		assert.Equal(t, c.isAnother, reading.isAnother(is), c.name)
+		assert.False(t, reading.isAnother(synctree.FileIdentity{}), "nobody knows which was met")
 	}
 }

@@ -361,7 +361,7 @@ func TestSteps_WhatMovedDuringTheScanIsNotDeletedForItsOtherName(t *testing.T) {
 // Validates: R-2.4.12
 //
 // A folder in which files come and go at every scan keeps no delete back.
-func TestSteps_AFolderThatNeverRestsKeepsNoDeleteBack(t *testing.T) {
+func TestSteps_AFolderThatChangesInEveryScanKeepsNoDeleteBack(t *testing.T) {
 	t.Parallel()
 
 	remote := sightRemote(t)

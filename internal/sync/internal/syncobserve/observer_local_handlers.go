@@ -332,7 +332,7 @@ func (o *LocalObserver) watchNewFolder(ctx context.Context, tree *synctree.Root,
 		in.synced = []syncdomain.SyncedEntry{*was}
 	}
 
-	return o.walkEntry(ctx, newFullScan(tree.Path(), 0), &in, fs.FileInfoToDirEntry(entry))
+	return o.walkEntry(ctx, newFullScan(tree.Path(), 0, newTreeReadings(o.disk)), &in, fs.FileInfoToDirEntry(entry))
 }
 
 // forgetWatchedSubtree removes the watch on a deleted or renamed-away

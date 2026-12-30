@@ -85,20 +85,20 @@ type currentObservation struct {
 // localLook is what a look at the sync folder found that is not in the store:
 // the shared folders whose folder it found nowhere, by record ID, the paths where it
 // met a shared folder's folder that no record has there, the partial files of downloads
-// it met, the IDs of the synced items it cannot say anything of, and whether a folder was
-// replaced while it ran.
+// it met, and what it cannot say anything of (syncdecide.Listing).
 type localLook struct {
 	goneFolders     map[string]bool
 	sharedFoldersAt []string
 	partials        []string
+	isUnsettled     bool
+	lost            []synctree.FileIdentity
 	unsure          map[string]bool
-	replaced        bool
 }
 
 func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
 	return localLook{
 		goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials,
-		unsure: scan.Unsure, replaced: scan.Replaced,
+		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure,
 	}
 }
 
@@ -500,6 +500,11 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		return nil, err
 	}
 
+	if localResult.IsUnsettled {
+		flow.deps.logger.Warn("The sync folder changed all the time while it was read, " +
+			"so this preview leaves out what may have been deleted there")
+	}
+
 	flow.deps.progress(Progress{Kind: ProgressPlanning})
 	scratchStore, cleanup, err := flow.deps.store.CreateScratchPlanningStore(ctx)
 	if err != nil {
@@ -530,7 +535,8 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	}
 
 	return flow.readCurrentObservation(ctx, scratchStore, localLook{
-		sharedFoldersAt: localResult.SharedFoldersAt, unsure: localResult.Unsure,
+		sharedFoldersAt: localResult.SharedFoldersAt,
+		isUnsettled:     localResult.IsUnsettled, lost: localResult.Lost, unsure: localResult.Unsure,
 	})
 }
 

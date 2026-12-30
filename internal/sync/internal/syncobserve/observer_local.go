@@ -132,6 +132,13 @@ func isOutOfFiles(err error) bool {
 	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)
 }
 
+// deviceInode is the number of an entry on its disk, without the birth time, so
+// that a side without one still finds it; SameIdentity then confirms the match.
+type deviceInode struct {
+	device uint64
+	inode  uint64
+}
+
 // watchedDir is one directory registration: the identity the directory had
 // when it was registered, so a repeated Create of the same directory can be
 // told apart from a new directory at the same path.
@@ -445,6 +452,8 @@ type LocalObserver struct {
 	// sleeps, and write-coalesce timers all read the same clock, so a test
 	// cannot advance one without the others.
 	clock syncdomain.SyncClock
+	// disk is the time that a scan goes by for what it reads.
+	disk diskTime
 
 	// scannedHash is LocalObserverInputs.ScannedHash, never nil.
 	scannedHash func(ctx context.Context, path string) (string, error)
@@ -577,6 +586,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		filesystemKind:     localFilesystemKind,
 		safetyScanInterval: in.SafetyScanInterval,
 		clock:              clock,
+		disk:               diskTime{now: diskClock, wait: waitForDisk},
 		scans:              in.Scans,
 		localWatchState:    newLocalWatchState(),
 	}

@@ -46,16 +46,22 @@ func (r *Root) Folder() (*Folder, error) {
 	return &Folder{resolved: resolved, tree: r, rel: "."}, nil
 }
 
+// Path is the folder's own path, with no link on the way.
+func (f *Folder) Path() string { return f.resolved }
+
 // IsBehindLink reports whether a followed link is on the way to the folder.
 func (f *Folder) IsBehindLink() bool { return f.behindLink }
 
 // ReadDir lists the folder.
 func (f *Folder) ReadDir() ([]fs.DirEntry, error) { return f.tree.ReadDir(f.rel) }
 
-// ReadDirOf lists the folder when it is the one that was seen there (Root.ReadDirOf).
-func (f *Folder) ReadDirOf(seen FileIdentity) ([]fs.DirEntry, error) {
-	return f.tree.ReadDirOf(f.rel, seen)
+// Read reads the folder and describes it as it was then (Root.ReadFolder).
+func (f *Folder) Read() (is fs.FileInfo, entries []fs.DirEntry, err error) {
+	return f.tree.ReadFolder(f.rel)
 }
+
+// Stat describes the folder that is there now.
+func (f *Folder) Stat() (fs.FileInfo, error) { return f.tree.Lstat(f.rel) }
 
 // Spelling is the name on disk of the entry that has name as its stored form.
 func (f *Folder) Spelling(name string) string {

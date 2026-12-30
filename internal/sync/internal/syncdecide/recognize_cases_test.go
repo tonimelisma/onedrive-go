@@ -322,9 +322,9 @@ func TestRecognize_ATemporaryNameThatWasLeft(t *testing.T) {
 
 // Validates: R-2.4.12, R-2.12.8
 //
-// A look lacks what stands under a name that sync gave it. That does not say that it is gone, and
-// nothing else is taken for it, or its name would be a new item once it is seen again. The next
-// look says what it is.
+// A look that is unsettled lacks what stands under a name that sync gave it. That does not say
+// that it is gone, and nothing else is taken for it, or its name would be a new item once it is
+// seen again. A look that is settled says what it is.
 func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing.T) {
 	t.Parallel()
 
@@ -365,6 +365,7 @@ func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing
 				look[OneDrive].drop(itself.Ref)
 			}
 			version := x.Sides[Here].Version
+			look[Here].IsUnsettled = true
 			seen, is := recognized(t, known, look, x)
 			require.Equal(t, Has, is.Sides[Here].Presence)
 			require.Equal(t, version, is.Sides[Here].Version)
@@ -384,6 +385,7 @@ func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing
 				}
 				next := *look
 				next[Here].Began++
+				next[Here].IsUnsettled = false
 				next[Here].Entries = slices.Clone(look[Here].Entries)
 
 				return Known{Items: items, NextKey: seen.known.NextKey}, &next
@@ -412,14 +414,13 @@ func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing
 
 // Validates: R-2.12.8
 //
-// What is known to be gone is not awaited once more, and what OneDrive's listing lacks is gone at
-// once, since that is no reading of folders that something can slip past.
+// What a settled look lacks under a temporary name is gone at once, on both sides.
 func TestRecognize_WhatIsNotAwaitedUnderATemporaryName(t *testing.T) {
 	t.Parallel()
 
-	for side, presence := range map[Side]Presence{Here: Gone, OneDrive: Has} {
+	for _, side := range []Side{Here, OneDrive} {
 		known, look, x, e := oneFile(side)
-		x.Sides[side].Aside, x.Sides[side].Presence = temporaryName, presence
+		x.Sides[side].Aside = temporaryName
 		if side == OneDrive {
 			look[OneDrive].Answers = map[Read]*Entry{{Ref: e.Ref}: nil}
 		}
@@ -433,7 +434,7 @@ func TestRecognize_WhatIsNotAwaitedUnderATemporaryName(t *testing.T) {
 
 // Validates: R-2.4.12, R-2.12.8
 //
-// A look lacks a folder under a temporary name, and the user has made another where it goes and
+// An unsettled look lacks a folder under a temporary name, and the user has made another where it goes and
 // moved a file into that. Where the file is has no name yet: it stays as it was until the next look.
 func TestRecognize_WhatIsInAFolderThatIsLeftAloneStaysAsItWas(t *testing.T) {
 	t.Parallel()
@@ -446,6 +447,7 @@ func TestRecognize_WhatIsInAFolderThatIsLeftAloneStaysAsItWas(t *testing.T) {
 	held.Aside, held.Begun = temporaryName, &Begun{Kind: Move, To: held.Place, Facts: held.Facts}
 	look[Here].Entries[folder].Facts.Identity.Inode += 1000
 	e.Parent = look[Here].Entries[folder].Ref
+	look[Here].IsUnsettled = true
 	was := x.Sides[Here]
 	_, is := recognized(t, known, look, x)
 	require.True(t, is.frozen)
@@ -907,4 +909,25 @@ func TestDecide_AFolderOneDriveLostIsMadeAgainWhereItWas(t *testing.T) {
 	require.Equal(t, was, made.Place)
 	inside, _ := d.Want(2)
 	require.Equal(t, told, inside.Place)
+}
+
+// Validates: R-2.4.12
+//
+// A look that is unsettled says nothing of what it lacks, but what was not here before it cannot
+// lack: a file that was only being made here, and one that is known to be gone, whose delete goes on.
+func TestRecognize_AnUnsettledLookLacksOnlyWhatWasThere(t *testing.T) {
+	t.Parallel()
+
+	for presence, waits := range map[Presence]bool{Has: true, Gone: false, None: false} {
+		known, look, x, e := oneFile(Here)
+		x.Sides[Here].Presence = presence
+		if presence == None {
+			x.Sides[Here].Begun = &Begun{Kind: Make, To: x.Sides[Here].Place, Facts: x.Sides[Here].Facts}
+		}
+		look[Here].drop(e.Ref)
+		look[Here].IsUnsettled = true
+		_, is := recognized(t, known, look, x)
+		require.Equal(t, waits, is.later, "presence %d", presence)
+		require.Equal(t, waits, is.frozen, "presence %d", presence)
+	}
 }

@@ -462,14 +462,15 @@ func TestModel_Seed410046982_WhatIsInAnUnknownFolderWaitsWithIt(t *testing.T) {
 
 // Validates: R-2.4.12, R-2.12.8
 //
-// A scan misses a file or a folder that stands under a temporary name: while the user puts another
-// file where it goes, while an equal file stands there, or when OneDrive never had it. What sync
-// named stays known by that name, so none is left.
+// A scan misses a file or a folder that stands under a temporary name, and says that it cannot say
+// where it is: while the user puts another file where it goes, while an equal file stands there, or
+// when OneDrive never had it. What sync named stays known by that name, so none is left.
 func TestModel_SeedsOfTemporaryNamesThatAScanMisses(t *testing.T) {
 	t.Parallel()
 
 	for _, seed := range []int64{
 		30000133, 5020133, 1000024556, 2000012139, 2000044592, 1000011715, 4000029143,
+		91000118877, 91000222820, // it is gone when it is to be hashed, and OneDrive had lost it
 	} {
 		playSeed(t, "slips and crashes", seed)
 	}
@@ -478,7 +479,7 @@ func TestModel_SeedsOfTemporaryNamesThatAScanMisses(t *testing.T) {
 // Validates: R-2.4.12, R-2.12.8
 //
 // Sync noted a delete of what stands under a temporary name, and a look lacks that name. The delete
-// is not taken for done at that look (reading.takeInAbsence asks isAwaited first).
+// is not taken for done at that look.
 func TestModel_Seed31000000968_AnAwaitedItemComesBeforeItsBegunDelete(t *testing.T) {
 	t.Parallel()
 
