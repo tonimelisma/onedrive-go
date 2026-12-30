@@ -1,6 +1,8 @@
 package sync
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -441,7 +444,7 @@ func (r *modelRun) resolveCaseVariant(label, name, synced, localContent string) 
 	data, err := os.ReadFile(r.localAbs(at))
 	require.NoError(r.t, err, "%s: the local case variant %s must survive the collision, in %v; %s", label, at, modelPaths(r.localTree()), r.failureContext())
 	assert.Equal(r.t, localContent, string(data), "%s: the local case variant %s was overwritten; %s", label, at, r.failureContext())
-	resolved := r.freeResolvedName(at)
+	resolved := freeResolvedName(at, r.localTree(), r.remote.tree())
 	require.NoError(r.t, os.Rename(r.localAbs(at), r.localAbs(resolved)))
 	r.logf("user renames the local case variant %s -> %s", at, resolved)
 
@@ -516,8 +519,7 @@ func (r *modelRun) findCaseVariant(name, content string) string {
 
 // freeResolvedName is a name for the user's rename of a colliding local
 // file that neither side holds.
-func (r *modelRun) freeResolvedName(name string) string {
-	local, remote := r.localTree(), r.remote.tree()
+func freeResolvedName(name string, local, remote map[string]string) string {
 	for i := 1; ; i++ {
 		candidate := path.Join(path.Dir(name), modelResolvedPrefix+strconv.Itoa(i)+"-"+path.Base(name))
 		if !modelTreeHasFold(local, candidate) && !modelTreeHasFold(remote, candidate) {
@@ -530,9 +532,15 @@ func (r *modelRun) freeResolvedName(name string) string {
 // them": a local entry whose name OneDrive treats as the same as a different
 // entry beside it (online, or locally) is a durable collision the engine
 // keeps out of sync by design, never overwrites. The model renames each such
-// local entry once sync is otherwise quiet, so the batch can converge.
+// local entry once sync is otherwise quiet, so the batch can converge. A watch
+// may still be changing the folder: what goes away meanwhile ends the turn
+// with the renames made so far, and the caller's next one goes on from there.
 func (r *modelRun) resolveNameCollisions() []syncfixture.ModelEdit {
-	local, remote := r.localTree(), r.remote.tree()
+	local, ok := r.liveLocalTree()
+	if !ok {
+		return nil
+	}
+	remote := r.remote.tree()
 	var edits []syncfixture.ModelEdit
 	for _, p := range append(modelEntriesOf(local, false), modelEntriesOf(local, true)...) {
 		if _, exists := local[p]; !exists {
@@ -542,11 +550,17 @@ func (r *modelRun) resolveNameCollisions() []syncfixture.ModelEdit {
 		if _, synced := remote[p]; synced || !r.collidesUnderFolding(p, local, remote) {
 			continue
 		}
-		resolved := r.freeResolvedName(p)
-		require.NoError(r.t, os.Rename(r.localAbs(p), r.localAbs(resolved)))
+		resolved := freeResolvedName(p, local, remote)
+		err := os.Rename(r.localAbs(p), r.localAbs(resolved))
+		if errors.Is(err, fs.ErrNotExist) {
+			return edits
+		}
+		require.NoError(r.t, err)
 		r.logf("user renames colliding local %s -> %s", p, resolved)
 		edits = append(edits, syncfixture.ModelEdit{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: p, To: resolved})
-		local = r.localTree()
+		if local, ok = r.liveLocalTree(); !ok {
+			return edits
+		}
 	}
 
 	return edits
@@ -672,4 +686,16 @@ func TestModel_ACaseVariantKeptApartInItsFoldersConflictCopyNeedsNoRename(t *tes
 		"photos.conflict-20000101-060600":       syncfixture.ModelFolderSentinel,
 		"photos.conflict-20000101-060600/a.txt": "local\n",
 	}, run.localTree())
+}
+
+// Validates: R-6.10.25
+//
+// The user renames what collides while a watch runs. What the watch takes away
+// while the user looks ends the user's turn, not the test: here all of it.
+func TestModelRun_WhatGoesAwayWhileTheUserLooksForCollisionsEndsTheTurn(t *testing.T) {
+	t.Parallel()
+
+	run := &modelRun{t: t, remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), syncRoot: filepath.Join(t.TempDir(), "gone")}
+
+	assert.Empty(t, run.resolveNameCollisions())
 }
