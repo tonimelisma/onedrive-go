@@ -23,7 +23,7 @@ const (
 	// An item counts where the side that has it has it now: here when it is here, and else
 	// on OneDrive. One that has gone to another name says nothing of what stands at the one
 	// both sides had it at.
-	sqlStandsThere = `(l_presence = 1 AND l_missed = 0 AND l_parent = agreed_parent AND l_name = agreed_name
+	sqlStandsThere = `(l_presence = 1 AND l_unseen = 0 AND l_parent = agreed_parent AND l_name = agreed_name
 		OR l_presence <> 1 AND r_parent = agreed_parent AND r_name = agreed_name)`
 
 	sqlOwnAt = sqlFolder + `SELECT EXISTS (SELECT 1 FROM items WHERE agreed = 1 AND ` + sqlInFolder + ` AND agreed_name = ?

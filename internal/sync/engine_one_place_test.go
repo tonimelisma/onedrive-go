@@ -3,8 +3,10 @@ package sync
 import (
 	"cmp"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -442,4 +444,62 @@ func TestRunOnce_AMissingFileIsNotGoneWithTheLinkAtItsName(t *testing.T) {
 
 	assert.Equal(t, map[string]string{"closed": "/", "closed/k": "of k", "closed/s": "of s"}, remote.tree())
 	assert.Empty(t, remote.deletes)
+}
+
+// folderReplaced is a drive whose folder k went into a folder that cannot be read, while a link
+// stands at its name. A sync has seen that.
+func folderReplaced(t *testing.T) (eng *testEngine, remote *moveScenarioRemote, at func(string) string, readable func()) {
+	t.Helper()
+
+	remote = newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	eng, root := newTestEngineInDir(t, t.Context(), remote.client(t), t.TempDir())
+	at = func(path string) string { return filepath.Join(root, path) }
+	syncfixture.WriteTestFile(t, root, "k/f", "of k/f")
+	syncfixture.WriteTestFile(t, root, "closed/s", "of s")
+	runScenarioPassTwice(t, eng)
+	readable = func() { require.NoError(t, os.Chmod(at("closed"), 0o700)) } //nolint:gosec // a folder has to be entered
+	require.NoError(t, os.Rename(at("k"), at("closed/k")))
+	t.Cleanup(readable)
+	require.NoError(t, os.Chmod(at("closed"), 0))
+	require.NoError(t, os.Symlink("closed", at("k")))
+	runScenarioPassTwice(t, eng)
+	require.NoError(t, os.Remove(at("k")))
+
+	return eng, remote, at, readable
+}
+
+// Validates: R-2.4.12
+//
+// What is in a folder that something else took the name of is missing with it. So a file made at
+// its name in a new folder does not go over it once OneDrive has it elsewhere, and it is not gone
+// when the new folder is empty.
+func TestRunOnce_WhatWasInAReplacedFolderIsMissingToo(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder without permissions")
+	}
+
+	t.Run("a new file at its name", func(t *testing.T) {
+		t.Parallel()
+
+		eng, remote, at, _ := folderReplaced(t)
+		remote.moveAt(t, "k/f", "k2")
+		syncfixture.WriteTestFile(t, at(""), "k/f", "new")
+		runScenarioPassTwice(t, eng)
+
+		assert.Equal(t, "of k/f", remote.tree()["k2"])
+		assert.Equal(t, "new", remote.tree()["k/f"])
+	})
+	t.Run("an empty folder", func(t *testing.T) {
+		t.Parallel()
+
+		eng, remote, at, readable := folderReplaced(t)
+		require.NoError(t, os.Mkdir(at("k"), 0o700))
+		runScenarioPassTwice(t, eng)
+		assert.Empty(t, remote.deletes)
+		assert.Equal(t, "of k/f", remote.tree()["k/f"])
+		readable()
+		runScenarioPassTwice(t, eng)
+		assert.Contains(t, slices.Collect(maps.Values(remote.tree())), "of k/f")
+	})
 }

@@ -145,6 +145,31 @@ func TestRunOnce_AFileSavedBesideItsBackupAndEditedOnOneDriveIsKeptTwice(t *test
 // A backup with a name that syncs is no backup to sync, but the item, which was renamed, and
 // the file at the item's old name is a new one.
 //
+// Validates: R-2.17.8, R-6.2.14
+//
+// A sync runs while the file has only a name that sync leaves alone, one that is ignored or one
+// that OneDrive refuses. What is saved at its own name then is the file, also once OneDrive
+// renamed it.
+func TestRunOnce_AFileSavedBesideItsBackupIsTheFileWhereverOneDriveHasIt(t *testing.T) {
+	t.Parallel()
+
+	for _, backup := range []string{"doc~", "a:doc"} {
+		t.Run(backup, func(t *testing.T) {
+			t.Parallel()
+
+			d := newSavedByApp(t, false, map[string]string{"doc": "0"})
+			d.rename("doc", backup)
+			runScenarioPass(t, d.eng)
+			d.remote.moveAt(t, "doc", "renamed")
+			d.write("doc", "1")
+			runScenarioPassTwice(t, d.eng)
+
+			d.requireSynced(map[string]string{"renamed": "1"})
+			assert.Equal(t, map[string]string{"renamed": "1", backup: "0"}, readTreeContents(t, d.root, true))
+		})
+	}
+}
+
 // Validates: R-2.17.8
 func TestRunOnce_ABackupWithANameThatSyncsIsTheItem(t *testing.T) {
 	t.Parallel()

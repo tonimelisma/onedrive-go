@@ -380,7 +380,7 @@ func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
 			require.NoError(t, err)
 			held := seen.by[file.Key].Sides[side]
 			require.Equal(t, c.want, held.Presence)
-			require.Equal(t, c.want == Has, held.Missed != 0)
+			require.Equal(t, c.want == Has, held.Unseen)
 			require.Equal(t, c.want == Has, seen.by[file.Key].frozen)
 			if file.Sides[OneDrive].Wrote != 0 {
 				require.Contains(t, look[OneDrive].Answers, Read{Ref: file.Sides[OneDrive].Facts.ID}, "it may have left the folder in time")
