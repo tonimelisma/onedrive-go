@@ -200,7 +200,7 @@ func (v *verifiedFile) check(displayName string, verify VerifyFunc) error {
 		return fmt.Errorf("stating %s: %w", displayName, err)
 	}
 	if !info.Mode().IsRegular() {
-		return unsupportedEntryf("%s is not a regular file", displayName)
+		return fmt.Errorf("%s is not a regular file", displayName)
 	}
 	info = withDescriptorBirthTime(info, v.file)
 	v.info = info

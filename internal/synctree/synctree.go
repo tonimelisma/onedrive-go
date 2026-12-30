@@ -225,30 +225,18 @@ func (r *Root) Interpose(wrap func(Handle) Handle) *Root {
 // errors.Is to tell a permanent path problem from a transient one.
 var ErrUnsafePath = errors.New("path is not safe to change inside the sync folder")
 
-// ErrUnsupportedTreeEntry classifies an entry the rooted tree cannot operate
-// on, such as a symbolic link or a device file.
-var ErrUnsupportedTreeEntry = errors.New("unsupported entry in the sync folder")
-
-// treeRefusalError is a refusal classified by one of the sentinels above. Its
-// message is the detail alone ("a/b is a symbolic link"), and it has no
-// Unwrap, so a renderer that reports the innermost error shows what is wrong
-// with which path instead of the bare sentinel text. errors.Is still matches
-// the sentinel through Is.
-type treeRefusalError struct {
-	kind   error
-	detail string
-}
+// treeRefusalError is a refusal classified by ErrUnsafePath. Its message is the
+// detail alone ("a/b is a symbolic link"), and it has no Unwrap, so a renderer
+// that reports the innermost error shows what is wrong with which path instead
+// of the bare sentinel text. errors.Is still matches the sentinel through Is.
+type treeRefusalError struct{ detail string }
 
 func (e *treeRefusalError) Error() string { return e.detail }
 
-func (e *treeRefusalError) Is(target error) bool { return target == e.kind }
+func (e *treeRefusalError) Is(target error) bool { return target == ErrUnsafePath }
 
 func unsafePathf(format string, args ...any) error {
-	return &treeRefusalError{kind: ErrUnsafePath, detail: fmt.Sprintf(format, args...)}
-}
-
-func unsupportedEntryf(format string, args ...any) error {
-	return &treeRefusalError{kind: ErrUnsupportedTreeEntry, detail: fmt.Sprintf(format, args...)}
+	return &treeRefusalError{detail: fmt.Sprintf(format, args...)}
 }
 
 type PathState struct {
@@ -546,9 +534,8 @@ type readEntry struct {
 
 func (e *readEntry) Info() (fs.FileInfo, error) { return e.info, e.err }
 
-// DirEmptyNoFollow reports whether rel is an empty directory. The final path
-// and every discovered child are inspected with Lstat so projection callers do
-// not follow symlinks while deciding whether a mount-root move is safe.
+// DirEmptyNoFollow reports whether the folder rel holds no entry of any kind. A
+// symbolic link at rel is refused, also one that leads to a folder.
 func (r *Root) DirEmptyNoFollow(rel string) (bool, error) {
 	info, err := r.Lstat(rel)
 	if err != nil {
@@ -562,22 +549,8 @@ func (r *Root) DirEmptyNoFollow(rel string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(entries) == 0 {
-		return true, nil
-	}
 
-	for _, entry := range entries {
-		child := filepath.Join(rel, entry.Name())
-		info, err := r.Lstat(child)
-		if err != nil {
-			return false, err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return false, unsupportedEntryf("%s is a symbolic link", child)
-		}
-	}
-
-	return false, nil
+	return len(entries) == 0, nil
 }
 
 // MkdirExact creates the folder rel inside the sync root, and any parent it

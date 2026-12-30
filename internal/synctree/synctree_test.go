@@ -639,17 +639,11 @@ func TestRootRefusals_KeepSentinelAndShowTheDetailAsInnermostError(t *testing.T)
 
 	_, err = root.Stat("../outside.txt")
 	require.ErrorIs(t, err, ErrUnsafePath)
-	require.NotErrorIs(t, err, ErrUnsupportedTreeEntry)
 	innermost := err
 	for unwrapped := errors.Unwrap(innermost); unwrapped != nil; unwrapped = errors.Unwrap(innermost) {
 		innermost = unwrapped
 	}
 	assert.Equal(t, `"../outside.txt" points outside the sync folder`, innermost.Error())
-
-	refusal := unsupportedEntryf("%s is a symbolic link", "a/link")
-	require.ErrorIs(t, refusal, ErrUnsupportedTreeEntry)
-	assert.Equal(t, "a/link is a symbolic link", refusal.Error())
-	assert.NoError(t, errors.Unwrap(refusal), "a refusal must not unwrap to its sentinel")
 }
 
 // failingCreateHandle fails every write-open and mkdir with errno, as a full
