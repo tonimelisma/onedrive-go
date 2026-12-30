@@ -195,14 +195,14 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root) (*fullSca
 		return nil, err
 	}
 	scan := newFullScan(syncRoot, o.scanLog.synced)
-	scan.startNano = o.clock.Now().UnixNano()
+	scan.startNano, scan.follows = o.clock.Now().UnixNano(), o.followsSymlinks()
 	var err error
-	if scan.chain, err = chainOf(syncRoot, syncRoot); err != nil {
+	if scan.folder, err = tree.Folder(); err != nil {
 		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
 	scan.folders = append(scan.folders, syncRoot)
 	scan.sharedFolders = o.protectedRoots()
-	root := &walkedFolder{fsPath: syncRoot, dbRelPath: ".", tree: tree, chain: scan.chain}
+	root := &walkedFolder{fsPath: syncRoot, dbRelPath: ".", folder: scan.folder}
 	if err := o.walkFolder(ctx, scan, root); err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("syncobserve: local scan canceled: %w", ctx.Err())
@@ -427,7 +427,7 @@ func (o *LocalObserver) processObservedInfo(
 	}
 	row := observedRow(dbRelPath, itemType, info)
 	found := &scan.paths[scan.at(dbRelPath)]
-	found.tree, found.moved = at.tree, at.was == nil || !sameSyncedIdentity(info, at.was)
+	found.folder, found.moved = at.folder, at.was == nil || !sameSyncedIdentity(info, at.was)
 	if found.moved && at.was != nil {
 		scan.displaced = append(scan.displaced, *at.was)
 	}
@@ -508,7 +508,7 @@ func (o *LocalObserver) classifyObservedInfo(
 		return
 	}
 
-	o.detectFileContentChange(fsPath, dbRelPath, info, at.was, scan)
+	o.detectFileContentChange(at, info, scan)
 }
 
 // detectFileContentChange compares a file against its synced entry to detect
@@ -519,9 +519,9 @@ func (o *LocalObserver) classifyObservedInfo(
 // are always hashed, because they may have been modified in the same clock
 // tick as the last sync (Git's "racily clean" problem).
 func (o *LocalObserver) detectFileContentChange(
-	fsPath, dbRelPath string, info fs.FileInfo, base *syncdomain.SyncedEntry,
-	scan *fullScan,
+	at *walkedFolder, info fs.FileInfo, scan *fullScan,
 ) {
+	dbRelPath, base := at.dbRelPath, at.was
 	row := scan.row(dbRelPath)
 
 	if CanReuseSyncedHash(info, base, scan.startNano) {
@@ -537,7 +537,7 @@ func (o *LocalObserver) detectFileContentChange(
 	}
 
 	// Slow path: metadata differs (or racily clean) — queue for hash phase.
-	scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row, synced: base.LocalHash})
+	scan.jobs = append(scan.jobs, hashJob{fsPath: at.fsPath, row: row, synced: base.LocalHash})
 }
 
 func dirEntryKind(d fs.DirEntry) syncdomain.ObservedKind {

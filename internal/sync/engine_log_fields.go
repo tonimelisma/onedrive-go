@@ -70,8 +70,7 @@ func plannedActionLogFields(work *syncexec.StepWork) []any {
 }
 
 // plannedActionReasonFields are the facts a step was decided from: what the
-// item is on OneDrive and here, and what took its place here. A side that is
-// left out does not hold the item.
+// item is on OneDrive and here. A side that is left out does not hold the item.
 func plannedActionReasonFields(work *syncexec.StepWork) []any {
 	fields := []any{slog.String("item_id", work.ItemID())}
 	step := &work.Step
@@ -92,15 +91,21 @@ func plannedActionReasonFields(work *syncexec.StepWork) []any {
 	}
 	seen("remote", there)
 	seen("local", here)
-	if work.StandsHere != nil {
-		fields = append(fields, slog.Group("replaced_by",
-			slog.String("path", work.StandsHere.Path),
-			slog.String("type", work.StandsHere.Type.String()),
-			slog.Uint64("inode", work.StandsHere.Facts.Identity.Inode),
-		))
-	}
 
 	return fields
+}
+
+// standingLogFields are what has the place here of an item that is deleted on OneDrive.
+func standingLogFields(work *syncexec.StepWork) []any {
+	if work.StandsHere == nil {
+		return nil
+	}
+
+	return []any{slog.Group("replaced_by",
+		slog.String("path", work.StandsHere.Path),
+		slog.String("type", work.StandsHere.Type.String()),
+		slog.Uint64("inode", work.StandsHere.Facts.Identity.Inode),
+	)}
 }
 
 // countsLogGroup is a plan's steps by kind, a kind it has none of left out.

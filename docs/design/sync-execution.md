@@ -54,6 +54,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Every step of an item is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
 | Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
+| What is deleted or renamed behind a followed link is so on OneDrive too, at the link's name, and nothing is deleted there because a link leads nowhere or elsewhere, or is not followed. | `TestRunOnce_AChangeBehindALinkReachesOneDrive`, `TestExecuteRemoteDelete_BehindAFollowedLink`, `TestRunOnce_ALinkThatLeadsNowhereDeletesNothingOnOneDrive`, `TestRunOnce_ALinkThatLeadsElsewhere`, `TestRunOnce_ALinkDeletedHereLeavesWhatItLedTo` |
 | Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
 | A recursive remote folder delete refuses to run while the folder holds anything; a remote delete re-checks local absence and the sync folder identity; a local folder delete over only ignored children converges and the folder stays deleted online until it holds something sync sees. | `TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale`, `TestExecuteRemoteDelete_AFolderIsListedUpToItsFirstChild`, `TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`, `TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded`, `TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath`, `TestDeleteLocalFolder_OnlyIgnoredChildrenConverges`, `TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges`, `TestRunOnce_FolderRecreatedWhereAKeptFolderWasIsCreatedOnline` |
 | Through the engine, a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
@@ -468,14 +469,8 @@ size/mtime, and hash facts when those facts are available. Symlink aliases
 admitted by local observation are validated against the followed target facts
 that observation persisted, not rejected merely because the alias directory
 entry is a symlink. That holds for a file beneath a symlinked directory as
-well as for a file symlink: when the source or any ancestor is a link
-(`SymlinkBoundaryForPath`, a rooted no-follow walk), the source is stated by
-following links, as observation did; otherwise it is stated through the rooted
-no-follow `synctree.Lstat`. The rooted capability is deliberately not asked
-about a followed source, because it refuses every name that resolves outside
-the sync root, which is right for a write and wrong for this read: an alias to
-another disk would otherwise never upload. The lexical containment check
-(`synctree.Abs`) still runs first. The transfer manager then reuses the executor-supplied
+well as for a file symlink: `findAsObserved` (Symlink Boundary Policy) finds
+the source, and its spelling on disk, as observation did. The transfer manager then reuses the executor-supplied
 callback before upload reads so a large file can abort if it changes
 mid-session. Expected source-hash mismatches are returned as
 `ErrActionPreconditionChanged`.
@@ -562,8 +557,14 @@ a path is read off the items' places, from the sync folder down
 (`syncdecide.Work.StandsHere`), so a folder that took the name of the deleted
 item's folder answers with its own file of that name, and a file that took it
 with itself, since nothing can be below a file. The entry is told by its
-identity, and by type, size and time on a disk that numbers no files
-(`Standing.isStill`), stated the way observation stated it. An entry the look
+identity, and a file by size and time on a disk that numbers no files
+(`Standing.isStill`), stated the way observation stated it. A folder without a
+number cannot be told from another, so it may be a deleted folder back again; it
+is never a deleted file (`TestExecuteRemoteDelete_AFolderWithoutANumberInTheItemsPlace`), unless
+the file is back in its place (`TestExecuteRemoteDelete_AFileBackInPlaceOfAFolderIsSuperseded`).
+What the look saw there can be the item itself: an empty folder that gives way to another one
+goes on both sides, and a run that changes nothing here leaves it
+(`TestRunOnce_AnUploadOnlyRunDeletesAnEmptyFolderThatGivesWay`). An entry the look
 did not see may be the item back again: it supersedes the delete
 (`TestRunOnce_AFolderReplacedByAnotherWithFilesOfTheSameNamesConverges`,
 `TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence`).
@@ -573,7 +574,9 @@ knows nothing at a path does not say that nothing is there. For that one the sto
 asked as the delete is handed out (`stepWork.findStanding`, `SyncStore.StandsAt`;
 `TestRunOnce_AFolderReplacedByOneInItGoesOnceOneDriveAnswers`). It answers as the
 decision does, with a file above the path too
-(`TestRunOnce_AFolderReplacedByOneWithAFileInItGoesOnceOneDriveAnswers`). It asks the items, which
+(`TestRunOnce_AFolderReplacedByOneWithAFileInItGoesOnceOneDriveAnswers`). It is asked for
+each folder above the path as well, which can be a followed link (`StepWork.StandsAbove`;
+`TestRunOnce_AFolderReplacedByALinkInItGoesOnceOneDriveAnswers`). It asks the items, which
 are written with the plan and by its steps, and not the rows of the scan: a scan can have
 found the deleted item back since, and that would then seem to be known.
 
@@ -979,17 +982,14 @@ record content at the alias path. The executor treats that alias as a
 
 Every mutating local action asserts `validateNoSymlinkBoundary` before acting
 (in `validateLocalWritePath`, which also refuses a write into a shared folder's
-local folder, R-2.4.21, as a stale plan: sync-shortcut.md). A delete on OneDrive
-asks the same (`sharedFolderOver`): what is here at the path of a deleted item is
-not that item come back when a shared folder's folder has the path or holds it
-(`TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem`).
+local folder, R-2.4.21, as a stale plan: sync-shortcut.md).
 The check walks the target path one component at a time and refuses the action
 if any ancestor is a symbolic link, reporting
-`won't <verb> <path>: <ancestor> is a symbolic link, and sync never writes
-through one` (local delete says "deletes") and classifying
-the failure as `PermissionCapabilityLocalWrite` so it lands in the durable
-blocked-scope projection and is explained by `status` rather than retried as a
-transient error.
+`won't <verb> <path>: <ancestor> is a symbolic link, and sync never changes
+anything through one` (`ErrBehindLink`). The engine records it with the step's
+retry row as the per-item condition `local_behind_link`: a file that waits for
+the user, which `status` explains, and no transient failure
+(`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`).
 
 Covered actions: download, local move (both endpoints), conflict copy, local
 folder create, and local delete. Local delete reaches the policy through
@@ -999,13 +999,53 @@ removes only the symlink and never target content.
 Two deliberate exclusions:
 
 - **Upload is not blocked.** Uploading reads through the alias, and observing
-  plus uploading target content is the entire purpose of the setting. The
-  upload source precondition follows the alias for its stat (see the upload
-  paragraph above) instead of going through the rooted `synctree` capability,
-  which would refuse an alias whose target is outside the sync root. Allowing
-  that read opens no write path: every local mutation beneath the alias still
-  hits `validateNoSymlinkBoundary` and, below it, `synctree` containment.
-- **Reads are not blocked** for the same reason.
+  plus uploading target content is the entire purpose of the setting, for a
+  target outside the sync root too. That read opens no write path: every local
+  mutation beneath the alias still hits `validateNoSymlinkBoundary` and, below
+  it, `synctree` containment.
+- **A change on OneDrive is not blocked.** It touches nothing here. A move asks
+  nothing of this side, and a delete only reads its path.
+
+`findAsObserved` is the one way to read a path for a step that changes nothing
+here: the source of an upload, and the last check before a delete on OneDrive
+(`validateRemoteDeleteLocalAbsence`). It goes down the path name by name with
+`synctree.Folder`, as the scan does, so that what a link is, where it leads back and
+what cannot be read is said once:
+
+| At a name | The scan | The answer |
+| --- | --- | --- |
+| missing | finds nothing | not there |
+| a link, not followed (`follow_symlinks=false`) | keeps what was synced there | stale plan |
+| a followed link whose target cannot be read | records a read boundary (R-2.4.12) | stale plan |
+| a followed link | records what it leads to, spelled as it is there | goes on in the target |
+| a folder that leads back to one it is in | does not go into it | nothing is below it |
+| a shared folder's folder | leaves it to that folder's engine | not there (`TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem`) |
+| a file, with more of the path to come | has nothing below it | stale plan |
+
+A stale plan supersedes the step, and the next look decides. So nothing is
+deleted on OneDrive because a link broke. For a delete, each link on the way must
+also lead to the folder that the look saw there (`StepWork.StandsAbove`, by
+identity): a link can lead elsewhere since the look, and an unmounted disk leaves
+an empty folder in which everything is missing
+(`TestExecuteRemoteDelete_BehindAFollowedLink`, `TestRealMounts_ADiskInsideAnotherBehindALink`,
+`TestRunOnce_ALinkThatLeadsNowhereDeletesNothingOnOneDrive`). The link is resolved
+once: the folder is opened first, what was opened is compared, and the rest of the
+path is looked up in it (`synctree.Folder.Hold`), so an exchange after the comparison
+changes no answer (`TestFindAsObserved_LooksInTheFolderThatWasCompared`). Where the disk
+numbers no folders that cannot be known, and the delete waits
+(`TestExecuteRemoteDelete_BehindALinkToAFolderWithoutANumber`). What a link led to and
+goes away while the path is read is unknown too
+(`TestFindAsObserved_AFolderThatGoesAwayWhileItIsReadIsUnknown`), and so is what is below
+a file or in a sync folder that cannot be read
+(`TestFindAsObserved_WhatCannotHoldTheEntryTellsNothing`).
+
+`TestFollowSymlinks_RandomHistories` plays random histories with links into the
+sync folder and out of it, disks that come and go, changes between the look and the
+delete, and deletes that OneDrive does not answer. It judges each delete on OneDrive by a
+walk of its own, demands that no sync takes away anything here, and that both sides end
+alike once every link leads somewhere. What stays different then is only what sync would
+have to change here through a link, which waits for the user. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
+`ONEDRIVE_GO_LINK_SEED_START` a run of them.
 
 This policy is redundant with `synctree`, which already fails such calls closed
 at the rooted descriptor, and that redundancy is intentional in exactly one

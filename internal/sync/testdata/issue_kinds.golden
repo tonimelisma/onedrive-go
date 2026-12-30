@@ -182,6 +182,29 @@ hides what is here: true, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 
+== "local_behind_link"
+member: true
+condition: "local_behind_link" true
+condition under a service scope: local_behind_link
+label: file behind a symbolic link | files behind a symbolic link
+skipped, one detail: 2 files: why
+skipped, two details: 2 files behind a symbolic link
+scope line: Paused syncing Shared/A (local behind link); checking again in 1m
+scope line at Info: false
+clears by itself: false
+a new one makes the watch summary a warning: true
+a refusal awaits the user: true
+leaves a file unsynced: true
+root read failure: false
+probe's scope at a folder: 
+first retry on the durable curve: false
+truth at its path: {Local: Remote:}
+truth beneath it: {Local: Remote:}
+blocks local truth: false
+hides what is here: false, with a read boundary false
+cleared by a full local scan: false
+cleared by a root observation: false
+
 == "local_busy"
 member: true
 condition: "local_busy" true
@@ -971,6 +994,7 @@ cleared by a root observation: false
 "local_busy"
 "local_call_abandoned"
 "local_cross_device"
+"local_behind_link"
 "unsupported_operation"
 "malware_detected"
 "local_database_open"

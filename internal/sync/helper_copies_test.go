@@ -92,7 +92,7 @@ func tryNewFile(
 	ctx context.Context, e *syncexec.Executor, action *syncexec.StepForTest, driveID driveid.ID, local string,
 ) (*driveops.UploadResult, error) {
 	work := action.Work()
-	result, err := e.UploadNewFileForTest(ctx, work, driveID, syncexec.GraphRootID, action.Path, local)
+	result, err := e.UploadNewFileForTest(ctx, work, driveID, syncexec.GraphRootID, local)
 	action.Begun = work.Step.Before.Begun
 
 	return result, err

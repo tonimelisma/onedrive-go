@@ -2295,7 +2295,8 @@ reconstruct a run without repeating it (R-6.6.42):
 - A planned action is followed by its `run_id` and `action_id`: `action planned`
   carries the facts of each side the plan decided it from, then `action
   admitted` or the scheduler's `holding action` with the reason, then `action
-  dispatched`, the worker's own records, and `action completed` with its class
+  dispatched`, which names what has the place here of an item deleted on OneDrive
+  (`replaced_by`), the worker's own records, and `action completed` with its class
   and error; a failure's `retry_work
   recorded` says when it is due. An action that never runs is named with what
   stopped it: a new plan, the shutdown, or the action it waited for

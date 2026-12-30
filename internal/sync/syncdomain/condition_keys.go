@@ -34,6 +34,7 @@ const (
 	ConditionLocalBusy              ConditionKey = "local_busy"
 	ConditionLocalCallAbandoned     ConditionKey = "local_call_abandoned"
 	ConditionLocalCrossDevice       ConditionKey = "local_cross_device"
+	ConditionLocalBehindLink        ConditionKey = "local_behind_link"
 	ConditionUnsupportedOperation   ConditionKey = "unsupported_operation"
 	ConditionMalwareDetected        ConditionKey = "malware_detected"
 	ConditionLocalDatabaseOpen      ConditionKey = "local_database_open"

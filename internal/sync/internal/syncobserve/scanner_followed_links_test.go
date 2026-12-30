@@ -35,7 +35,7 @@ func scanFollowingLinks(t *testing.T, dir string, synced *syncfixture.SyncedSnap
 func syncedEntryAt(t *testing.T, dir, relPath string, itemType syncdomain.ItemType) *syncdomain.SyncedEntry {
 	t.Helper()
 
-	info, _, err := statObservedPath(filepath.Join(dir, relPath))
+	info, _, err := synctree.StatFollowed(filepath.Join(dir, relPath))
 	require.NoError(t, err)
 	identity, ok := synctree.IdentityFromFileInfo(info)
 	require.True(t, ok)

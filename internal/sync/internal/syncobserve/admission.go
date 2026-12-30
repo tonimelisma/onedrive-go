@@ -195,7 +195,7 @@ func (o *LocalObserver) ownStandsAt(reserved string) bool {
 	if o.isOwn == nil || o.syncRootPath == "" {
 		return false
 	}
-	info, isSymlink, err := statObservedPath(filepath.Join(o.syncRootPath, filepath.FromSlash(reserved)))
+	info, isSymlink, err := synctree.StatFollowed(filepath.Join(o.syncRootPath, filepath.FromSlash(reserved)))
 	if err != nil || isSymlink {
 		return false
 	}
