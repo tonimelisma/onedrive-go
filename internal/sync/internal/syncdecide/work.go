@@ -57,7 +57,8 @@ type Work struct {
 	// content. Without one a file is forgotten once both sides are as decided:
 	// a first sync has one for every file of the drive.
 	deletes bool
-	// unwritten are the living files by content that a side has yet to get.
+	// unwritten are the living files by content that a side has yet to get. One whose delete is held
+	// is not among them: the side that lost it gets nothing (row.isDone), and the other keeps its copy.
 	unwritten [sides]map[string][]Key
 	open      map[ItemSide]state
 	waiters   map[ItemSide][]ItemSide
@@ -150,7 +151,7 @@ func (w *Work) index() {
 		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]Key, len(w.rows)), map[Key]map[Key]bool{}, map[string][]Key{}
 		for _, x := range w.rows {
 			w.stand(x, side)
-			waits := w.deletes && x.lives && !x.elsewhere[Here] && x.isFile() && !x.isWritten(side)
+			waits := w.deletes && x.lives && !x.elsewhere[Here] && x.isFile() && !x.isDone(side) && !x.isWritten(side)
 			if source := &x.Sides[side.Other()].Facts; waits && source.Hash != "" {
 				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x.Key)
 			}

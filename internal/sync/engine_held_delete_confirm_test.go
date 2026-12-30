@@ -3,11 +3,14 @@ package sync
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -189,4 +192,72 @@ func TestEngine_ConfirmHeldDeletes_WithoutARunningWatchIsNotTaken(t *testing.T) 
 
 	err := eng.ConfirmHeldDeletes(ctx, syncdomain.HeldDeleteConfirmation{Count: 1, Token: "0123456789abcdef"})
 	require.ErrorIs(t, err, ErrConfirmationNotTaken)
+}
+
+// Each file has a copy of the same content. One side deletes the files, and the deletes on the
+// other side are held; then the other side deletes the copies. Confirming the first deletes does
+// them, and does not touch the copies, whose deletes nobody confirmed. Confirming those does them.
+//
+// Validates: R-2.17.11, R-6.2.5
+func TestRunOnce_AConfirmedDeleteDoesNotWaitForACopyWhoseDeleteIsHeld(t *testing.T) {
+	t.Parallel()
+
+	const files = 60
+	for name, hereFirst := range map[string]bool{"deleted here first": true, "deleted on OneDrive first": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			eng, root := newTestEngine(t, remote.client(t))
+			for i := range files {
+				for _, folder := range []string{"file", "copy"} {
+					syncfixture.WriteTestFile(t, root, folder+"/"+strconv.Itoa(i), "content "+strconv.Itoa(i))
+				}
+			}
+			runScenarioPass(t, eng)
+			// has is whether the side has the folder, with everything in it.
+			has := func(here bool, folder string) bool {
+				t.Helper()
+				tree := remote.tree()
+				if here {
+					tree = readTreeContents(t, root, true)
+				}
+				n := 0
+				for i := range files {
+					if tree[folder+"/"+strconv.Itoa(i)] == "content "+strconv.Itoa(i) {
+						n++
+					}
+				}
+				require.Contains(t, []int{0, files}, n)
+
+				return n == files
+			}
+			remove := func(here bool, folder string) {
+				if here {
+					require.NoError(t, os.RemoveAll(filepath.Join(root, folder)))
+				} else {
+					remote.deleteAt(t, folder)
+				}
+			}
+			confirm := func() *Report {
+				report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{ConfirmDeletes: true})
+				require.NoError(t, err)
+
+				return report
+			}
+
+			remove(hereFirst, "file")
+			runScenarioPass(t, eng)
+			require.True(t, has(!hereFirst, "file"), "held")
+			remove(!hereFirst, "copy")
+			report := confirm()
+			assert.False(t, has(!hereFirst, "file"), "confirmed")
+			assert.True(t, has(hereFirst, "copy"), "the last copy, whose delete is not confirmed")
+			assert.Equal(t, files+1, report.HeldLocalDeletes+report.HeldRemoteDeletes)
+
+			report = confirm()
+			assert.False(t, has(hereFirst, "copy"))
+			assert.Zero(t, report.HeldLocalDeletes+report.HeldRemoteDeletes)
+		})
+	}
 }
