@@ -428,3 +428,59 @@ func TestModel_Seed134_AFolderLetGoKeepsItsPlace(t *testing.T) {
 
 	playSeed(t, "lost and let go", 134)
 }
+
+// Validates: R-2.4.12, R-6.2.14
+//
+// The user moves a file out of a folder and deletes that, and the next two scans miss the file.
+// The folder is not made again for it.
+func TestModel_Seed2533_AFolderWaitsWithWhatWasInIt(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "one side, slips", 2533)
+}
+
+// Validates: R-2.4.12, R-2.3.1
+//
+// The next scan misses what the user moved away, and something else has its name. That waits,
+// and gets no conflict name.
+func TestModel_Seeds850And1306_WhatTakesAnUnknownNameWaits(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "one side, slips", 850)
+	playSeed(t, "one side, slips", 1306)
+}
+
+// Validates: R-2.4.12
+//
+// The next scan misses a folder that another one is moved into, which was deleted here. What is
+// in it waits with it.
+func TestModel_Seed410046982_WhatIsInAnUnknownFolderWaitsWithIt(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "slips and crashes", 410046982)
+}
+
+// Validates: R-2.4.12, R-2.12.8
+//
+// A scan misses a file or a folder that stands under a temporary name: while the user puts another
+// file where it goes, while an equal file stands there, or when OneDrive never had it. What sync
+// named stays known by that name, so none is left.
+func TestModel_SeedsOfTemporaryNamesThatAScanMisses(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []int64{
+		30000133, 5020133, 1000024556, 2000012139, 2000044592, 1000011715, 4000029143,
+	} {
+		playSeed(t, "slips and crashes", seed)
+	}
+}
+
+// Validates: R-2.4.12, R-2.12.8
+//
+// Sync noted a delete of what stands under a temporary name, and a look lacks that name. The delete
+// is not taken for done at that look (reading.takeInAbsence asks isAwaited first).
+func TestModel_Seed31000000968_AnAwaitedItemComesBeforeItsBegunDelete(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "swaps cut short", 31000000968)
+}

@@ -52,8 +52,8 @@ type ScanResult struct {
 	// Partials are the partial files of the client's downloads the scan met, by
 	// their stored paths.
 	Partials []string
-	// Unsure are the IDs of the synced items that went missing while the scan ran: they may
-	// have moved behind its back.
+	// Unsure are the IDs of the synced items that went missing while the scan ran, the files
+	// that were gone when they were to be hashed among them: they may have moved behind its back.
 	Unsure map[string]bool
 	// Replaced says that a folder was replaced while the scan ran, so that what is in it is
 	// not known: only another scan can say.
@@ -119,6 +119,12 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 			scan.setRow(&hashed.rows[i])
 		}
 		scan.skipped = append(scan.skipped, hashed.skipped...)
+		if len(hashed.gone) > 0 {
+			if rootErr := CheckSyncRoot(syncRoot); rootErr != nil {
+				return ScanResult{}, rootErr
+			}
+		}
+		scan.lose(hashed.gone)
 	}
 
 	// Phase 3: Case collision detection, after hashing (changed is complete),
@@ -496,7 +502,7 @@ func (o *LocalObserver) classifyObservedInfo(
 				slog.Int64("size", row.Size), slog.String("hash", hash), slog.Bool("hash_from_earlier_scan", true))
 		} else {
 			// New file — needs hashing in phase 2.
-			scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row, isNew: true})
+			scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, folder: at.folder, row: row})
 		}
 
 		return
@@ -537,7 +543,7 @@ func (o *LocalObserver) detectFileContentChange(
 	}
 
 	// Slow path: metadata differs (or racily clean) — queue for hash phase.
-	scan.jobs = append(scan.jobs, hashJob{fsPath: at.fsPath, row: row, synced: base.LocalHash})
+	scan.jobs = append(scan.jobs, hashJob{fsPath: at.fsPath, folder: at.folder, row: row, was: base})
 }
 
 func dirEntryKind(d fs.DirEntry) syncdomain.ObservedKind {

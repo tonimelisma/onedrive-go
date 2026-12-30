@@ -68,8 +68,12 @@ type Listing struct {
 type Look [sides]Listing
 
 // Read is a question to OneDrive that a listing cannot answer: the item Ref,
-// or, without one, what is called Name in the folder Parent.
-type Read struct{ Ref, Parent, Name string }
+// or, without one, what is called Name in the folder Parent. One of an item that only
+// another look at the disk can find names the item, Here, and nothing else (Seen.Lacks).
+type Read struct {
+	Ref, Parent, Name string
+	Here              Key
+}
 
 // Known is what is remembered between looks. It and the look may be a part of
 // the drive: every item that is not settled, what else has a name in the
@@ -116,6 +120,10 @@ type row struct {
 	// frozen says that a side did not show the item clearly: no step touches
 	// it or anything in it.
 	frozen bool
+	// later says that this look cannot say where the item is (Listing.Unsure, isAwaited). Until the next
+	// one it takes no part in names and keeps no folder. That is more than frozen, which an item
+	// on a disk that is away is for weeks.
+	later bool
 	// anew says that OneDrive has the item under another ID than before.
 	anew bool
 	// leftAlone says on which side the item's entry is one sync leaves alone.
@@ -361,9 +369,25 @@ func (r *reading) pair(x *row, n *node) bool {
 	if n == nil || n.row != nil || r.of[x.Key] != nil || n.Type != x.Type {
 		return false
 	}
+	if r.isAwaited(x) && isAnotherEntry(&x.Sides[Here].Facts, &n.Facts) {
+		unclear := *n.Entry
+		unclear.LeftAlone, n.Entry = true, &unclear
+
+		return false
+	}
 	n.row, r.of[x.Key] = x, n
 
 	return true
+}
+
+// isAwaited reports whether the item stands here under a name that sync gave it, and no look
+// before this one lacked it. A look that lacks it does not say that it is gone: only the next
+// one does. Else that name would be taken for a new item of the user's once it is seen again.
+func (r *reading) isAwaited(x *row) bool {
+	held := &x.Sides[Here]
+
+	return r.side == Here && held.Presence == Has && held.Missed == 0 &&
+		(held.Aside != "" || held.Begun != nil && held.Begun.Kind == SetAside)
 }
 
 // places are the items by the names they stood at or were being given, temporary
@@ -388,7 +412,9 @@ func (r *reading) places() map[slot][]*row {
 	return at
 }
 
-// matchPlace gives n the item whose name it has.
+// matchPlace gives n the item whose name it has. Where an item goes that is awaited
+// (isAwaited), the next look says whether that is the item, saved anew, or something else, so
+// this one leaves it alone.
 func (r *reading) matchPlace(n *node, at map[slot][]*row) {
 	place, _ := n.place()
 	for _, x := range at[slotOf(place)] {
@@ -475,7 +501,7 @@ func (r *reading) takeIn() {
 			continue
 		}
 		place, known := n.place()
-		if n.LeftAlone {
+		if n.LeftAlone || !known {
 			n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere = true, true, n.Elsewhere
 			// An entry that only has the name of what was deleted says nothing of that.
 			held := &n.row.Sides[r.side]
@@ -573,6 +599,7 @@ func (r *reading) letsGo() bool { return r.side == Here && r.known.Releasing }
 func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
 	hidden, in := r.hides(held)
+	x.later = !r.letsGo() && r.Unsure[x.was.Sides[OneDrive].Facts.ID]
 	switch {
 	case r.letsGo():
 		x.NeverHad(r.side)
@@ -582,13 +609,15 @@ func (r *reading) takeInAbsence(x *row) {
 		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
 			held.Begun = nil
 		}
-	case begun != nil && begun.Kind == Delete:
+	case r.isAwaited(x) && !x.later:
+		held.Missed, x.frozen, x.later = r.Began, true, true
+	case begun != nil && begun.Kind == Delete && !x.later: // or the scan met it
 		id := held.Facts.ID
 		held = x.empty(r.side)
 		held.Facts.ID, held.Wrote = id, begun.At
 	case hidden:
 		held.Missed, x.frozen = r.missed(held), true
-	case r.Unsure[x.was.Sides[OneDrive].Facts.ID]:
+	case x.later:
 		x.frozen = true
 	default:
 		held.Presence, held.Missed, held.Begun = Gone, 0, nil
@@ -637,17 +666,22 @@ func (r *reading) mayLack(held *Held) bool {
 	return held.ChangedSince(r.began) && !held.ChangedSince(r.TakenAt+r.Lag+1)
 }
 
-// Late are the IDs of the items OneDrive did not find, also when asked, which it
-// may only not show yet: that answer is none, and what is known of them stands.
-func (s *Seen) Late() map[string]bool {
-	late := map[string]bool{}
+// Lacks are the items that only another look can say something of, though nothing need
+// change for that. OneDrive did not find one, also when asked, and may only not show it yet:
+// that answer is none, and what is known of the item stands. Or the scan here cannot say
+// where it is (row.later).
+func (s *Seen) Lacks() map[Read]bool {
+	lacks := map[Read]bool{}
 	for _, x := range s.rows {
 		if held := &x.Sides[OneDrive]; held.Missed != 0 {
-			late[held.Facts.ID] = true
+			lacks[Read{Ref: held.Facts.ID}] = true
+		}
+		if x.later {
+			lacks[Read{Here: x.Key}] = true
 		}
 	}
 
-	return late
+	return lacks
 }
 
 // missed is the first look that lacked the item, this one if none did before.

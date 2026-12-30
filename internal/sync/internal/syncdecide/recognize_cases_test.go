@@ -135,7 +135,8 @@ func TestRecognize_AStepShownCountsAsWrittenWhenItBegan(t *testing.T) {
 //
 // Sync died deleting an item. The delete was carried out, and counts as written
 // when it began, so that an older listing does not bring the item back. Has the
-// other side the item again, it is not deleted there too.
+// other side the item again, it is not deleted there too. A scan that met the item before it
+// missed it (Listing.Unsure) proves that the delete was not carried out.
 func TestRecognize_ABegunDeleteThatWasDone(t *testing.T) {
 	t.Parallel()
 
@@ -153,6 +154,16 @@ func TestRecognize_ABegunDeleteThatWasDone(t *testing.T) {
 		require.Empty(t, d.Removed, "an older listing can still show it")
 		_, is := recognized(t, known, look, x)
 		require.Equal(t, Held{Facts: Facts{ID: e.Ref}, Wrote: at}, is.Sides[OneDrive])
+	})
+	t.Run("the scan met it", func(t *testing.T) {
+		t.Parallel()
+
+		known, look, x, e := oneFile(Here)
+		x.Sides[Here].Begun = &Begun{Kind: Delete, To: x.Agreed.Place, Facts: x.Sides[Here].Facts, At: look[Here].Began}
+		look[Here].drop(e.Ref)
+		look[Here].Unsure = map[string]bool{x.Sides[OneDrive].Facts.ID: true}
+		_, is := recognized(t, known, look, x)
+		require.Equal(t, Has, is.Sides[Here].Presence, "it was not carried out")
 	})
 	t.Run("OneDrive has it again", func(t *testing.T) {
 		t.Parallel()
@@ -272,7 +283,7 @@ func TestRecognize_WhatIsShownAgainIsNotMissing(t *testing.T) {
 	x.Sides[OneDrive].Missed = 5
 	seen, is := recognized(t, known, look, x)
 	require.Zero(t, is.Sides[OneDrive].Missed)
-	require.Empty(t, seen.Late())
+	require.Empty(t, seen.Lacks())
 }
 
 // Validates: R-2.17.13
@@ -307,6 +318,153 @@ func TestRecognize_ATemporaryNameThatWasLeft(t *testing.T) {
 	_, is := recognized(t, known, look, x)
 	require.Equal(t, x.Agreed.Place, is.Sides[Here].Place)
 	require.Equal(t, temporaryName, is.Sides[Here].Aside)
+}
+
+// Validates: R-2.4.12, R-2.12.8
+//
+// A look lacks what stands under a name that sync gave it. That does not say that it is gone, and
+// nothing else is taken for it, or its name would be a new item once it is seen again. The next
+// look says what it is.
+func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		changes func(x *Item, e *Entry)
+		// stands says that something is where the item goes, and saved that it is the item,
+		// saved anew, when the next look lacks the name too.
+		stands, saved bool
+		isOnlyHere    bool
+	}{
+		"nothing stands where it goes": {changes: func(*Item, *Entry) {}},
+		"OneDrive never had it": {changes: func(x *Item, e *Entry) {
+			x.Agreed, x.Sides[OneDrive] = nil, Held{}
+		}, isOnlyHere: true},
+		"a file with its content stands where it goes": {changes: func(*Item, *Entry) {}, stands: true, saved: true},
+		"a file stands where sync was moving it": {changes: func(x *Item, e *Entry) {
+			held := &x.Sides[Here]
+			held.Begun, e.Facts.Hash = &Begun{Kind: Move, To: held.Place, Facts: held.Facts, Version: held.Version}, otherContent
+		}, stands: true, saved: true},
+		"a file stands where sync was taking it from": {changes: func(x *Item, e *Entry) {
+			held := &x.Sides[Here]
+			held.Aside, e.Facts.Hash = "", otherContent
+			held.Begun = &Begun{Kind: SetAside, To: Place{Parent: held.Place.Parent, Name: temporaryName}, Facts: held.Facts, Version: held.Version}
+		}, stands: true, saved: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look, x, e := oneFile(Here)
+			itself := *e
+			x.Sides[Here].Aside = temporaryName
+			c.changes(x, e)
+			e.Facts.Identity.Inode += 1000
+			if !c.stands {
+				look[Here].drop(e.Ref)
+			}
+			if c.isOnlyHere {
+				look[OneDrive].drop(itself.Ref)
+			}
+			version := x.Sides[Here].Version
+			seen, is := recognized(t, known, look, x)
+			require.Equal(t, Has, is.Sides[Here].Presence)
+			require.Equal(t, version, is.Sides[Here].Version)
+			require.True(t, is.frozen)
+			fresh := 0
+			for _, r := range seen.rows {
+				if r.was == nil {
+					fresh++
+				}
+			}
+			require.Equal(t, c.stands && !c.saved, fresh == 1, "what cannot be the item is a new one")
+
+			again := func() (Known, *Look) {
+				items := make([]Item, 0, len(seen.rows))
+				for _, r := range seen.rows {
+					items = append(items, r.Item)
+				}
+				next := *look
+				next[Here].Began++
+				next[Here].Entries = slices.Clone(look[Here].Entries)
+
+				return Known{Items: items, NextKey: seen.known.NextKey}, &next
+			}
+			require.Equal(t, map[Read]bool{{Here: x.Key}: true}, seen.Lacks(), "the engine is told to look again")
+
+			after, next := again()
+			seen2, is2 := recognized(t, after, next, x)
+			require.Equal(t, c.saved, is2.Sides[Here].Presence == Has, "the next look lacks it too")
+			require.False(t, is2.frozen)
+			require.Empty(t, seen2.Lacks())
+			if c.saved {
+				require.GreaterOrEqual(t, is2.Sides[Here].Version, version)
+			}
+
+			after, next = again()
+			itself.Ref, itself.Name = "seen again", temporaryName
+			next[Here].Entries = append(next[Here].Entries, itself)
+			_, is2 = recognized(t, after, next, x)
+			require.Equal(t, Has, is2.Sides[Here].Presence)
+			require.Equal(t, temporaryName, is2.Sides[Here].Aside)
+			require.Equal(t, version, is2.Sides[Here].Version)
+		})
+	}
+}
+
+// Validates: R-2.12.8
+//
+// What is known to be gone is not awaited once more, and what OneDrive's listing lacks is gone at
+// once, since that is no reading of folders that something can slip past.
+func TestRecognize_WhatIsNotAwaitedUnderATemporaryName(t *testing.T) {
+	t.Parallel()
+
+	for side, presence := range map[Side]Presence{Here: Gone, OneDrive: Has} {
+		known, look, x, e := oneFile(side)
+		x.Sides[side].Aside, x.Sides[side].Presence = temporaryName, presence
+		if side == OneDrive {
+			look[OneDrive].Answers = map[Read]*Entry{{Ref: e.Ref}: nil}
+		}
+		look[side].drop(e.Ref)
+		seen, is := recognized(t, known, look, x)
+		require.Equal(t, Gone, is.Sides[side].Presence)
+		require.False(t, is.frozen)
+		require.Empty(t, seen.Lacks())
+	}
+}
+
+// Validates: R-2.4.12, R-2.12.8
+//
+// A look lacks a folder under a temporary name, and the user has made another where it goes and
+// moved a file into that. Where the file is has no name yet: it stays as it was until the next look.
+func TestRecognize_WhatIsInAFolderThatIsLeftAloneStaysAsItWas(t *testing.T) {
+	t.Parallel()
+
+	known, look, x, e := oneFile(Here)
+	folder := slices.IndexFunc(known.Items, func(up Item) bool {
+		return up.Type == syncdomain.ItemTypeFolder && up.Agreed.Place.Parent != Root && up.Key != x.Agreed.Place.Parent
+	})
+	held := &known.Items[folder].Sides[Here]
+	held.Aside, held.Begun = temporaryName, &Begun{Kind: Move, To: held.Place, Facts: held.Facts}
+	look[Here].Entries[folder].Facts.Identity.Inode += 1000
+	e.Parent = look[Here].Entries[folder].Ref
+	was := x.Sides[Here]
+	_, is := recognized(t, known, look, x)
+	require.True(t, is.frozen)
+	require.Equal(t, was, is.Sides[Here])
+}
+
+// Validates: R-2.1.7
+//
+// What a look cannot say anything of asks for no other one where the tree here is let go.
+func TestRecognize_WhatIsLetGoIsNotLookedForAgain(t *testing.T) {
+	t.Parallel()
+
+	known, look, x, e := oneFile(Here)
+	known.Releasing = true
+	look[Here].Unsure = map[string]bool{x.Sides[OneDrive].Facts.ID: true}
+	look[Here].drop(e.Ref)
+	seen, is := recognized(t, known, look, x)
+	require.Equal(t, None, is.Sides[Here].Presence)
+	require.Empty(t, seen.Lacks())
 }
 
 // Validates: R-2.17.10
@@ -498,7 +656,7 @@ func TestRecognize_WhatIsGoneStaysGone(t *testing.T) {
 	seen, is := recognized(t, known, look, x)
 	require.Equal(t, x.Sides[OneDrive], is.Sides[OneDrive])
 	require.False(t, is.frozen)
-	require.Empty(t, seen.Late())
+	require.Empty(t, seen.Lacks())
 }
 
 // Validates: R-2.4.17

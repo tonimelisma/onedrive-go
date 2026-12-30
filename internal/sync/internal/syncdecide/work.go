@@ -395,7 +395,7 @@ func (w *Work) weigh(at ItemSide) {
 	x := w.by[at.Item]
 	if x == nil || x.isDone(at.Side) {
 		delete(w.open, at)
-		if x != nil && !w.deletes && x.isFile() && x.isDone(at.Side.Other()) {
+		if x != nil && !w.deletes && !x.later && x.isFile() && x.isDone(at.Side.Other()) {
 			w.leave(x, Here)
 			w.leave(x, OneDrive)
 			delete(w.by, x.Key)

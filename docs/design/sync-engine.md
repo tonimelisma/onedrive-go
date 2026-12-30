@@ -963,7 +963,8 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   step that ends without its result frees nothing: what waited for it stays for
   the next look.
 - **Another look** (`lookAgain`). When OneDrive did not answer about every
-  item, or does not show yet one that sync has just written (`Seen.Late`), or when
+  item, or does not show yet one that sync has just written, or the scan here cannot say
+  what became of an item (`Seen.Lacks`), or when
   another engine's folder stands at an item's name here (`lookGaps.blocked`), a
   watch looks again by itself after a growing delay, since no event need come,
   and a one-shot run reports work left for the next sync.

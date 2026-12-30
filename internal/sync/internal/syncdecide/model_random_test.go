@@ -26,9 +26,12 @@ type mix struct {
 	// user changes something then.
 	crash, meddle float64
 	modes, holds, holes, stale, refuses, alters, losesStore,
-	links, reuses, noBirthTimes, noIdentity bool
+	links, reuses, noBirthTimes, noIdentity, slips bool
 	// forgets has OneDrive lose things of its own, and the tree here let go and synced again.
 	forgets bool
+	// cuts has the user swap things often, sync die while something stands aside here, and
+	// the scans that lack something lack just that.
+	cuts bool
 	// follows has links to folders made here, which sync follows. Only the user
 	// here changes anything then: what each such history ends as is known, while two
 	// names of one file that OneDrive changes apart have no end.
@@ -64,11 +67,14 @@ func mixes() []mix {
 		{name: "nested followed links", oneSide: true, follows: true, nests: true},
 		{name: "one side, altered", oneSide: true, alters: true},
 		{name: "clock set back", crash: 0.05, meddle: 0.1, stale: true, setsBack: true},
+		{name: "one side, slips", oneSide: true, slips: true},
+		{name: "slips and crashes", slips: true, crash: 0.05, meddle: 0.1, stale: true, refuses: true},
+		{name: "swaps cut short", slips: true, cuts: true, crash: 0.05, meddle: 0.1, refuses: true},
 	}
 }
 
 func (m *mix) isCalm() bool {
-	return m.crash+m.meddle == 0 && !m.modes && !m.holds && !m.holes && !m.stale && !m.refuses && !m.losesStore
+	return m.crash+m.meddle == 0 && !m.modes && !m.holds && !m.holes && !m.stale && !m.refuses && !m.losesStore && !m.slips
 }
 
 // ending is what one random history came to.
@@ -108,6 +114,7 @@ const (
 	pLoseThing   = 0.2
 	pLetGo       = 0.2
 	pLetGoOne    = 0.8
+	pCut         = 0.4
 	clockSetBack = 100 * maxRounds
 )
 
@@ -125,6 +132,7 @@ func newRandomRun(m *mix, seed int64) *randomRun {
 		r.rounds = forgetRounds // what is forgotten is named by what several rounds moved
 	}
 	r.user.links, r.user.follows, r.user.nests, r.sync.wide = m.links, m.follows, m.nests, true
+	r.user.swaps, r.sync.cuts = m.cuts, m.cuts
 	r.sync.destroyed = r.mayDestroy
 	r.sync.onMove = func(s *fakeSide, t *thing) { noteAllIn(r.user.carried[s.side], s, t) }
 	r.sync.onWrite = r.user.becomes
@@ -216,12 +224,19 @@ func (r *randomRun) round(last bool) error {
 			}
 		}
 	}
-	r.sync.confirm, r.sync.stale = last, r.stale && noisy
+	r.sync.confirm, r.sync.stale, r.sync.slips = last, r.stale && noisy, r.slips && (noisy || r.cuts)
 	r.sync.refuses = func(*Step) bool { return r.refuses && noisy && r.w.rnd.Float64() < pRefuse }
 	if r.forgets && noisy {
 		r.refuseFolders()
 	}
-	r.sync.crash = func() bool { return noisy && r.w.rnd.Float64() < r.crash }
+	r.sync.crash = func() bool {
+		p := r.crash
+		if r.cuts && r.w.sides[Here].aside() != "" {
+			p = pCut
+		}
+
+		return noisy && r.w.rnd.Float64() < p
+	}
 	r.sync.between = func() {
 		if noisy && r.w.rnd.Float64() < r.meddle {
 			r.user.act(Side(r.w.rnd.Intn(int(sides))))
@@ -291,18 +306,18 @@ func (r *randomRun) settle(noisy bool) error {
 		if len(r.sync.breaches) > 0 {
 			return fmt.Errorf("breach: %s", r.sync.breaches[0])
 		}
-		if err == nil && tried == 0 {
+		if err == nil && tried == 0 && (noisy || !r.sync.slipped) { // what moved while it was read is seen to change
 			left := r.sync.work.Left()
-			if noisy || len(left) == 0 {
+			switch {
+			case noisy:
 				return nil
+			case len(r.sync.decision.seen.Lacks()) > 0: // what else the engine looks again for by itself
+				r.w.clock++
+			case len(left) == 0:
+				return nil
+			default:
+				return &stuckError{left: left}
 			}
-			if slices.ContainsFunc(left, func(l Left) bool { return r.sync.work.Item(l.Item).Sides[OneDrive].Missed != 0 }) {
-				r.w.clock++ // the engine looks again once OneDrive must show what sync wrote
-
-				continue
-			}
-
-			return &stuckError{left: left}
 		}
 	}
 	if noisy {
@@ -495,7 +510,7 @@ func (r *randomRun) oneSideRound() error {
 	}
 	r.edits(s.side)
 	want := s.tree()
-	r.sync.confirm = true
+	r.sync.confirm, r.sync.slips = true, r.slips
 	err := r.settle(false)
 	if err != nil && !r.waitsForLinks(err) {
 		return err
@@ -512,7 +527,7 @@ func (r *randomRun) oneSideRound() error {
 	if err := r.sameTrees(items); err != nil {
 		return err
 	}
-	if s.side == OneDrive {
+	if s.side == OneDrive || r.slips { // a new file where a missing one was is that file, saved
 		return nil
 	}
 

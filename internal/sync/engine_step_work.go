@@ -49,8 +49,8 @@ func (flow *engineFlow) readItemLook(
 			return nil, err
 		}
 		if len(reads) == 0 {
-			late := seen.Late()
-			forgot, err := flow.saveLearned(ctx, store, learned, late)
+			lacks := seen.Lacks()
+			forgot, err := flow.saveLearned(ctx, store, learned, lacks)
 			if err != nil {
 				return nil, err
 			}
@@ -63,9 +63,7 @@ func (flow *engineFlow) readItemLook(
 			if err := flow.saveOutOfSight(ctx, store, options.OutOfSight); err != nil {
 				return nil, err
 			}
-			for itemID := range late {
-				missed[syncdecide.Read{Ref: itemID}] = true
-			}
+			maps.Copy(missed, lacks)
 
 			gaps := gapsOf(missed, protected, look)
 			gaps.replaced = local.replaced
@@ -160,10 +158,10 @@ func (flow *engineFlow) noteAnswer(read syncdecide.Read, found *syncdecide.Entry
 // which may only be late is no answer, and where a shortcut is, the record of its
 // shared folder says.
 func (flow *engineFlow) saveLearned(
-	ctx context.Context, store *syncstore.SyncStore, learned map[syncdecide.Read]*syncdecide.Entry, late map[string]bool,
+	ctx context.Context, store *syncstore.SyncStore, learned map[syncdecide.Read]*syncdecide.Entry, lacks map[syncdecide.Read]bool,
 ) (forgot bool, err error) {
 	maps.DeleteFunc(learned, func(read syncdecide.Read, found *syncdecide.Entry) bool {
-		return found == nil && late[read.Ref] || found != nil && found.Shared
+		return found == nil && lacks[syncdecide.Read{Ref: read.Ref}] || found != nil && found.Shared
 	})
 	if len(learned) == 0 {
 		return false, nil
