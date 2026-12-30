@@ -370,6 +370,40 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	assert.Equal(t, []string{"item-a"}, deleted, "the planned item holds the path, so the replaced file goes")
 }
 
+// Validates: R-2.8.10
+//
+// A folder took the file's place, which says that the file is gone only while it is there.
+func TestExecuteRemoteDelete_AFileBackInPlaceOfAFolderIsSuperseded(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	var deleted []string
+	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, Name: "a.txt", ParentID: "root", DriveID: driveID, ETag: "etag-a", QuickXorHash: "hash-a"}, nil
+		},
+		DeleteItemIfMatchFn: func(_ context.Context, _ driveid.ID, itemID, _ string) error {
+			deleted = append(deleted, itemID)
+			return nil
+		},
+	}
+	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	at := filepath.Join(syncRoot, "a.txt")
+	require.NoError(t, os.Mkdir(at, 0o700))
+	action := &StepForTest{
+		Does: RemoteDeleteForTest, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
+		ReplacedBy: seenHere(t, syncRoot, "a.txt"),
+		Remote:     &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+	}
+	require.NoError(t, os.Remove(at))
+	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
+
+	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	assert.Empty(t, deleted)
+}
+
 func remoteFolderDelete() *StepForTest {
 	const (
 		path   = "X"

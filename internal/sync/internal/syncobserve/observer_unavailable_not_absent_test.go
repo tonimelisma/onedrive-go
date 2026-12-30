@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // failingInfoDirEntry is a directory entry whose stat fails with err.
@@ -90,7 +91,7 @@ func TestAdmitScannedFolder_GoesIntoAMountOnlyWhenItMay(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	info, _, err := statObservedPath(dir)
+	info, _, err := synctree.StatFollowed(dir)
 	require.NoError(t, err)
 
 	for name, tc := range map[string]struct {

@@ -20,12 +20,9 @@ type walkedFolder struct {
 	// fsPath is the path the walk came to it by, links on the way included, and
 	// dbRelPath the stored path that has, "." for the sync folder.
 	fsPath, dbRelPath string
-	// tree is what it is read through, so that no folder exchanged for a link
-	// meanwhile leads the walk elsewhere: the sync folder, or what the last
-	// followed link on the way leads to.
-	tree *synctree.Root
-	// chain is that of the folder it is in until the walk goes into it.
-	chain *folderChain
+	// folder is what the walk reads it through, and the folder it is in until the walk
+	// goes into it.
+	folder *synctree.Folder
 	// was is the synced item at the stored path, nil when there is none, and synced those
 	// in the folder, read before the folder is: what sync adds meanwhile is not missed.
 	was    *syncdomain.SyncedEntry
@@ -58,11 +55,7 @@ func (f *walkedFolder) storedPath() string {
 }
 
 func (f *walkedFolder) entries() ([]fs.DirEntry, error) {
-	rel, err := f.tree.Rel(f.fsPath)
-	if err != nil {
-		return nil, fmt.Errorf("locate folder to read: %w", err)
-	}
-	entries, err := f.tree.ReadDirOf(rel, f.seen)
+	entries, err := f.folder.ReadDirOf(f.seen)
 	if err != nil {
 		return nil, fmt.Errorf("read folder: %w", err)
 	}
@@ -120,13 +113,13 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walkedFolder, entry fs.DirEntry) error {
 	at := walkedFolder{
 		fsPath: filepath.Join(in.fsPath, entry.Name()), dbRelPath: joinObservedPath(in.dbRelPath, namekey.Stored(entry.Name())),
-		tree: in.tree, chain: in.chain,
+		folder: in.folder,
 	}
 	at.was = in.syncedAt(at.dbRelPath)
 	isSymlink := entry.Type()&fs.ModeSymlink != 0
 	kind, stat := dirEntryKind(entry), entry.Info
 	if isSymlink && o.followsSymlinks() {
-		target, isStillLink, err := statObservedPath(at.fsPath)
+		target, isStillLink, err := in.folder.Entry(entry.Name(), true)
 		if err != nil {
 			detail := unreadableEntryDetail
 			if isStillLink {
@@ -137,15 +130,12 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 			return nil
 		}
 		kind, stat = observedKindFromInfo(target), knownInfo(target)
-		if at.tree, err = synctree.Open(at.fsPath); err != nil {
-			return fmt.Errorf("open folder behind link: %w", err)
-		}
 	}
 
 	if enters, err := o.recordEntry(ctx, scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
 		return err
 	}
-	chain, enters, err := o.enterFolder(in.chain, at.fsPath, at.dbRelPath, isSymlink)
+	folder, enters, err := o.enterFolder(in.folder, entry.Name(), at.dbRelPath, isSymlink)
 	if err != nil {
 		o.recordUnreadable(scan, at.dbRelPath, err, unreadableSymlinkTargetDetail)
 
@@ -154,7 +144,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 	if !enters {
 		return nil
 	}
-	at.chain = chain
+	at.folder = folder
 	if info, err := stat(); err == nil {
 		at.seen, _ = synctree.IdentityFromFileInfo(info)
 	}
