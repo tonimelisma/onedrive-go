@@ -70,10 +70,19 @@ func (r *reading) isReplaced(link *row) bool {
 func (s *Seen) linkAbove(folder Key) *row {
 	up := s.by[folder]
 	for n := 0; up != nil && up.link() == synctree.NoLink && n < maxFolders; n++ {
-		up = s.by[up.Sides[Here].Place.Parent]
+		up = s.by[up.folderHere()]
 	}
 
 	return up
+}
+
+// folderHere is the folder that it is in here, or the one that it is to be made in when it is not here.
+func (x *row) folderHere() Key {
+	if x.Sides[Here].Presence == Has {
+		return x.Sides[Here].Place.Parent
+	}
+
+	return x.want.Place.Parent
 }
 
 // linkIn is the link that keeps a step from being taken here, nil when none does: the step
