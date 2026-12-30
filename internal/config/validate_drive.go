@@ -30,8 +30,7 @@ func validateDrives(cfg *Config) []error {
 		drive, id := cfg.Drives[cid], cid.String()
 		errs = append(errs, validateDriveFilterConfig(id, drive.DriveFilterConfig)...)
 		errs = append(errs, validatePausedUntil(id, drive.PausedUntil)...)
-		// A section without a sync_dir syncs into its default folder
-		// (buildResolvedDrive).
+		// A drive without a sync_dir does not sync (ValidateResolvedForSync).
 		if drive.SyncDir != "" {
 			folders = append(folders, syncFolder{drive: id, path: canonicalSyncDirPath(drive.SyncDir)})
 		}
@@ -205,30 +204,6 @@ func managedFolders() []managedFolder {
 		{path: dataDir, holds: "the folder onedrive-go keeps its own data in (sign-ins, sync state)"},
 		{path: configDir, holds: "the folder onedrive-go keeps its configuration in"},
 	}
-}
-
-// checkDefaultSyncDirsMeetNoManagedFolder runs checkSyncDirMeetsNoManagedFolder
-// on the default folder (defaultSyncDir, from catalog) of every drive whose
-// section sets no sync_dir; validateDrives checks the configured ones, so each drive is checked once. A default that is not an
-// absolute path, as when the home folder is unknown, could not be computed and
-// is not checked.
-func checkDefaultSyncDirsMeetNoManagedFolder(cfg *Config, catalog *Catalog) []error {
-	var errs []error
-
-	for _, cid := range sortedDriveIDs(cfg) {
-		if cfg.Drives[cid].SyncDir != "" {
-			continue
-		}
-
-		syncDir := ExpandTilde(defaultSyncDir(cfg, catalog, cid))
-		if !filepath.IsAbs(syncDir) {
-			continue
-		}
-
-		errs = append(errs, checkSyncDirMeetsNoManagedFolder(cid.String(), canonicalSyncDirPath(syncDir))...)
-	}
-
-	return errs
 }
 
 // sortedDriveIDs returns the config's drive IDs in canonical ID order, so a

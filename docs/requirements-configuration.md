@@ -62,10 +62,9 @@ The system shall resolve settings with a four-layer override chain: defaults →
   (e.g. poll_interval >= 30s), enum fields (e.g. log_level, log_format),
   and size formats (e.g. min_free_space). [verified]
 - R-4.8.3: The system shall prevent overlapping or duplicate sync directories
-  across drives, and a drive's sync directory, configured or default, and a
-  folder the client manages for itself (its data directory, which holds the
-  sync state and the sign-ins, and its configuration directory)
-  that are the same folder or contain one another, with a message that names
+  across drives, and a drive's sync directory and a folder the client manages
+  for itself (its data directory, which holds the sync state and the sign-ins,
+  and its configuration directory) that are the same folder or contain one another, with a message that names
   both paths, says which holds which and says what to change. [verified]
 - R-4.8.4: Informational commands (`drive list`, `status`, `shared`) shall
   tolerate config validation errors, parsing what they can and reporting
@@ -75,6 +74,9 @@ The system shall resolve settings with a four-layer override chain: defaults →
   token. They shall NOT require `sync_dir` or any sync-related settings.
   [verified]
 - R-4.8.6: The `sync` command shall require `sync_dir` to be set and absolute.
+  It shall derive no folder for a drive section without one: that drive is not
+  synced, and the message says how to give it a folder (`drive add`, or the
+  line to write).
   Sync shall not create a missing sync root at one-shot startup, watch startup,
   dry-run startup, or control-socket reload. A missing root is a per-mount
   engine startup failure (`ErrMountRootUnavailable`); other runnable mounts and
@@ -89,11 +91,9 @@ The system shall resolve settings with a four-layer override chain: defaults →
 - R-4.9.2: For file operation commands, a drive section header
   (`["type:accountID"]`) must exist in config. No fields inside the section are
   required. [verified]
-- R-4.9.3: For the `sync` command, each resolved drive must have an effective
-  `sync_dir` before sync starts. An explicit per-drive `sync_dir` is optional:
-  when omitted, configuration resolution shall derive the deterministic default
-  local path for that drive before sync-specific validation runs. All other
-  per-drive fields (filters, paused state, display metadata) are optional with
+- R-4.9.3: For the `sync` command, a drive section must set `sync_dir`, which
+  `login` and `drive add` write. All other per-drive fields (filters, paused
+  state, display metadata) are optional with
   documented defaults. [verified]
 - R-4.9.4: The config design doc shall contain a complete field reference:
   every global and per-drive field, its type, default value, valid range, and

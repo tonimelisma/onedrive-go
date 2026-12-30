@@ -27,8 +27,10 @@ func removeDrive(ctx context.Context, w io.Writer, cfgPath string, driveID drive
 	if err := writef(w, "Token and state database kept for %s.\n", idStr); err != nil {
 		return err
 	}
-	if err := writef(w, "Sync directory untouched: %s\n", syncDir); err != nil {
-		return err
+	if syncDir != "" {
+		if err := writef(w, "Sync directory untouched: %s\n", syncDir); err != nil {
+			return err
+		}
 	}
 
 	return writeln(w, "Run 'onedrive-go drive add "+idStr+"' to re-add.")

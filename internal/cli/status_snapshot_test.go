@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"log/slog"
 	"testing"
 
@@ -67,6 +69,41 @@ func TestFilterStatusSnapshot_ADriveSelectorShowsOnlyThatDrive(t *testing.T) {
 	assert.Len(t, snapshot.Accounts[0].ConfiguredDriveIDs, 2, "the snapshot itself is left alone")
 }
 
+// A drive without a sync folder cannot sync, paused or not and whatever an
+// earlier sync recorded: status says so and how to give it one, never to run a
+// sync that would refuse it.
+//
+// Validates: R-2.10.4, R-3.3.2, R-4.8.6
+func TestConfiguredDriveState_ADriveWithoutASyncFolderSaysHowToGiveItOne(t *testing.T) {
+	setTestDriveHome(t)
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
+
+	for name, paused := range map[string]bool{"syncing": false, "paused": true} {
+		for state, recorded := range map[string]*syncStateInfo{
+			"never synced": {NeverSynced: true}, "synced before": {FileCount: 7}, "with issues": {ConditionCount: 1},
+		} {
+			t.Run(name+" "+state, func(t *testing.T) {
+				drive := config.Drive{Paused: &paused}
+				querier := &mockSyncStateQuerier{state: recorded}
+				assert.Equal(t, driveStateUnavailable, configuredDriveState(t.Context(), cid, &drive, querier).State)
+
+				shown := buildConfiguredStatusDrive(t.Context(), config.DefaultCatalog(), cid, &drive, querier)
+				var out bytes.Buffer
+				require.NoError(t, printDriveStatus(&out, &shown, 0))
+				assert.Contains(t, out.String(), "Status: Unavailable\n")
+				assert.Contains(t, out.String(), "Reason: Cannot sync: it has no sync folder.\n")
+				assert.Contains(t, out.String(), "Action: To give it one, run 'onedrive-go drive add "+cid.String()+
+					"', or write sync_dir = \"/path/to/folder\" in its section of the config file.\n")
+				assert.NotContains(t, out.String(), "onedrive-go sync'")
+
+				document, err := json.Marshal(shown)
+				require.NoError(t, err)
+				assert.NotContains(t, string(document), cid.String(), "R-3.1.6")
+			})
+		}
+	}
+}
+
 // Validates: R-2.10.4, R-3.3.2
 //
 // `status` and `drive list` say the same of a paused drive whose sync state
@@ -75,11 +112,11 @@ func TestConfiguredDriveState_APausedDriveWithAnUnreadableStoreIsUnavailable(t *
 	setTestDriveHome(t)
 	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	paused := true
-	drive := config.Drive{Paused: &paused}
+	drive := config.Drive{Paused: &paused, SyncDir: "~/OneDrive"}
 	querier := &mockSyncStateQuerier{state: &syncStateInfo{ReadError: "file is not a database"}}
 
 	listed := configuredDriveState(t.Context(), cid, &drive, querier)
-	shown := buildConfiguredStatusDrive(t.Context(), config.DefaultConfig(), config.DefaultCatalog(), cid, &drive, querier)
+	shown := buildConfiguredStatusDrive(t.Context(), config.DefaultCatalog(), cid, &drive, querier)
 
 	assert.Equal(t, driveStateUnavailable, listed.State)
 	assert.Equal(t, driveStateUnavailable, shown.State)

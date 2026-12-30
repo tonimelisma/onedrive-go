@@ -150,11 +150,11 @@ func testShortcutStatusChildFromRecord(
 		[]syncshortcut.ShortcutRootRecord{*record}, parentCID.String(), "/tmp/sync-root")[0]
 }
 
-// A shared folder's row names its folder also when the drive that holds it
-// leaves sync_dir to the default.
+// A shared folder's row names its folder in the form the config gives the
+// folder of the drive that holds it.
 //
 // Validates: R-2.10.1
-func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDefaultSyncDir(t *testing.T) {
+func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDrivesSyncDir(t *testing.T) {
 	setTestDriveHome(t)
 	cid := driveid.MustCanonicalID("personal:user-example-com")
 	store, err := syncstore.NewSyncStore(t.Context(), config.DriveStatePath(cid), testDriveLogger(t))
@@ -164,7 +164,7 @@ func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDefaultSyncDir(t 
 	require.NoError(t, store.Close(t.Context()))
 
 	cfg := config.DefaultConfig()
-	cfg.Drives[cid] = config.Drive{}
+	cfg.Drives[cid] = config.Drive{SyncDir: "~/OneDrive"}
 	views := loadShortcutRootStatusSnapshots(cfg, testDriveLogger(t))[cid]
 
 	require.Len(t, views, 1)
@@ -668,8 +668,7 @@ func TestBuildStatusAccountsFromViews_EmptySyncDir(t *testing.T) {
 		[]accountView{statusAccountView("", cid)}, &mockSyncStateQuerier{})
 
 	require.Len(t, accounts, 1)
-	// An empty sync_dir does not change the drive's state: it has not synced.
-	assert.Equal(t, driveStateNotSynced, accounts[0].Drives[0].State)
+	assert.Equal(t, driveStateUnavailable, accounts[0].Drives[0].State, "it cannot sync")
 }
 
 // A business account with SharePoint libraries is listed once, as the
@@ -764,7 +763,7 @@ func TestBuildStatusAccountsFromViews_DisplayNameNamesTheDrive(t *testing.T) {
 			seedConfiguredStatusDrives(t, cfg)
 
 			accounts := statusAccountsThroughViews(t, cfg)
-			listed := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+			listed := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 
 			require.Len(t, accounts, 1)
 			require.Len(t, accounts[0].Drives, 1)
@@ -2004,75 +2003,51 @@ func createTestStateDB(t *testing.T, dbPath string) {
 
 // Validates: R-3.5.1, R-4.1
 //
-// A drive that relies on the default sync_dir has an empty sync_dir in config.
-// Reporting that raw value would tell the user their files sync nowhere; the
-// live TestE2E_FileOps_RoundTrip/status_json checks the same on an account.
-func TestBuildConfiguredStatusDrive_ReportsDefaultSyncDirWhenUnset(t *testing.T) {
+// status shows the folder as the config writes it, and none for a section
+// without one: that drive does not sync (R-4.8.6).
+func TestBuildConfiguredStatusDrive_ReportsTheConfiguredSyncDir(t *testing.T) {
 	t.Parallel()
 
 	cid := driveid.MustCanonicalID("personal:user-example-com")
-	cfg := config.DefaultConfig()
-	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {}}
+	for _, syncDir := range []string{"~/explicit/path", ""} {
+		cfg := config.DefaultConfig()
+		cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {SyncDir: syncDir}}
 
-	drive := cfg.Drives[cid]
-	got := buildConfiguredStatusDrive(t.Context(), cfg, config.DefaultCatalog(), cid, &drive, &mockSyncStateQuerier{})
+		drive := cfg.Drives[cid]
+		got := buildConfiguredStatusDrive(t.Context(), config.DefaultCatalog(), cid, &drive, &mockSyncStateQuerier{})
 
-	assert.Equal(t, "~/OneDrive", got.Folder, "the default is shown in the form login writes to the config")
-}
-
-// Validates: R-3.5.1, R-4.1
-func TestBuildConfiguredStatusDrive_PrefersConfiguredSyncDir(t *testing.T) {
-	t.Parallel()
-
-	cid := driveid.MustCanonicalID("personal:user-example-com")
-	cfg := config.DefaultConfig()
-	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "/explicit/path"}}
-
-	drive := cfg.Drives[cid]
-	got := buildConfiguredStatusDrive(t.Context(), cfg, config.DefaultCatalog(), cid, &drive, &mockSyncStateQuerier{})
-
-	assert.Equal(t, "/explicit/path", got.Folder)
+		assert.Equal(t, syncDir, got.Folder)
+	}
 }
 
 // Validates: R-4.8.3, R-4.8.4
 //
 // A drive whose sync folder holds the data folder is refused by sync, and
 // status says so before sync runs: one warning on the console naming the
-// config file, the drive and both folders, whether the sync folder is the
-// drive's default (~/OneDrive here) or configured.
+// config file, the drive and both folders.
 func TestStatusCommand_WarnsOnceAboutASyncDirHoldingTheDataFolder(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		section string // the drive's keys in config.toml
-	}{
-		{name: "default sync_dir"},
-		{name: "configured sync_dir", section: "sync_dir = \"~/OneDrive\"\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			setTestDriveHome(t)
-			home, err := os.UserHomeDir()
-			require.NoError(t, err)
-			t.Setenv("XDG_DATA_HOME", filepath.Join(home, "OneDrive", "data"))
-			cid := driveid.MustCanonicalID("personal:status-warning-example-com")
-			seedCatalogAccount(t, cid, nil)
-			seedCatalogDrive(t, cid, nil)
-			cfgPath := filepath.Join(t.TempDir(), "config.toml")
-			require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\n"+tc.section), 0o600))
-			resolvedHome, err := filepath.EvalSymlinks(home)
-			require.NoError(t, err)
-			dataDir, err := filepath.EvalSymlinks(config.DefaultDataDir())
-			require.NoError(t, err)
+	setTestDriveHome(t)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "OneDrive", "data"))
+	cid := driveid.MustCanonicalID("personal:status-warning-example-com")
+	seedCatalogAccount(t, cid, nil)
+	seedCatalogDrive(t, cid, nil)
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\nsync_dir = \"~/OneDrive\"\n"), 0o600))
+	resolvedHome, err := filepath.EvalSymlinks(home)
+	require.NoError(t, err)
+	dataDir, err := filepath.EvalSymlinks(config.DefaultDataDir())
+	require.NoError(t, err)
 
-			var out, console bytes.Buffer
-			cc := newCommandContext(&out, cfgPath)
-			cc.Logger = slog.New(newConsoleLogHandler(&console, slog.LevelWarn, consoleLogHuman))
-			require.NoError(t, runStatusCommand(t.Context(), cc, false))
+	var out, console bytes.Buffer
+	cc := newCommandContext(&out, cfgPath)
+	cc.Logger = slog.New(newConsoleLogHandler(&console, slog.LevelWarn, consoleLogHuman))
+	require.NoError(t, runStatusCommand(t.Context(), cc, false))
 
-			warning := "Warning: " + cfgPath + `: drive "` + cid.String() + `" sync_dir ` +
-				filepath.Join(resolvedHome, "OneDrive") + " contains " + dataDir + ", "
-			assert.Equal(t, 1, strings.Count(console.String(), warning), console.String())
-		})
-	}
+	warning := "Warning: " + cfgPath + `: drive "` + cid.String() + `" sync_dir ` +
+		filepath.Join(resolvedHome, "OneDrive") + " contains " + dataDir + ", "
+	assert.Equal(t, 1, strings.Count(console.String(), warning), console.String())
 }
 
 // Validates: R-3.1.6

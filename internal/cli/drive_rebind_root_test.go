@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,6 +29,22 @@ func TestRunDriveRebindRoot_RequiresDrive(t *testing.T) {
 	err := runDriveRebindRootWithInput(t.Context(), cc, bytes.NewBufferString(""), true)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--drive is required")
+}
+
+// Validates: R-4.8.6
+func TestRunDriveRebindRoot_ADriveWithoutASyncDirSaysHowToGiveItOne(t *testing.T) {
+	setTestDriveHome(t)
+
+	cid := driveid.MustCanonicalID("personal:rebind-no-folder-example-com")
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\n"), 0o600))
+	cc := newCommandContext(&bytes.Buffer{}, cfgPath)
+	cc.Flags.Drive = []string{cid.String()}
+
+	err := runDriveRebindRootWithInput(t.Context(), cc, strings.NewReader(""), true)
+
+	require.EqualError(t, err, (&config.NoSyncDirError{Drive: cid}).Error())
+	require.ErrorContains(t, err, "onedrive-go drive add "+cid.String())
 }
 
 // Validates: R-6.2.12
