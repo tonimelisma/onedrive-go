@@ -352,13 +352,7 @@ func (c *Client) RestoreItem(
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	var dir driveItemResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dir); err != nil {
-		return nil, fmt.Errorf("graph: decoding restore response: %w", err)
-	}
-
-	item := dir.toItem(c.logger)
-	c.logItem("restored item", &item)
-
-	return &item, nil
+	return c.decodeMutatedItem(ctx, resp.Body, "restore", func(ctx context.Context) (*Item, error) {
+		return c.GetItem(ctx, driveID, itemID)
+	})
 }

@@ -518,6 +518,30 @@ func NotShownYet(err error) bool {
 	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrPathAnswersDisagree)
 }
 
+// ChangeNotReadBackError is a change OneDrive accepted without answering the
+// item, which it then did not find when asked for it. That says nothing of
+// anything the request named, such as the folder the item goes into, so it is
+// not ErrNotFound and Answer is not in its chain.
+type ChangeNotReadBackError struct {
+	// Change names the change, and Answer is what the read answered.
+	Change string
+	Answer error
+}
+
+func (e *ChangeNotReadBackError) Error() string {
+	return fmt.Sprintf("graph: OneDrive accepted a change (%s), but its item is not found when read back: %s", e.Change, e.Answer)
+}
+
+// readBackFailure is the failure err of reading back the item of a change that
+// OneDrive accepted: a ChangeNotReadBackError when the item is not found.
+func readBackFailure(change string, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return &ChangeNotReadBackError{Change: change, Answer: err}
+	}
+
+	return fmt.Errorf("graph: reading back item after %s: %w", change, err)
+}
+
 // classifyStatus maps an HTTP status code to a sentinel error.
 // Returns nil for 2xx success codes.
 func classifyStatus(code int) error {

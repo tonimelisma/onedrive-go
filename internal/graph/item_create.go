@@ -179,7 +179,7 @@ func createOutcomeUnknown(err error) bool {
 func (c *Client) readCreatedFileByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*Item, error) {
 	seek, err := SeekChild(ctx, c, driveID, parentID, name)
 	if err != nil {
-		return nil, fmt.Errorf("graph: reading back created file %q: %w: %w", name, ErrCreateOutcomeUnknown, err)
+		return nil, fmt.Errorf("%w: %w", ErrCreateOutcomeUnknown, readBackFailure("create file", err))
 	}
 	item, match := seek.Match()
 	if match.Ambiguous {

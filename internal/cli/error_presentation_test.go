@@ -56,6 +56,10 @@ func TestCommandErrorText_RemoteFailureClasses(t *testing.T) {
 	}{
 		{"forbidden", newRemoteOpError("listing", "/team", &graph.GraphError{StatusCode: 403, Err: graph.ErrForbidden}), "OneDrive denied access to /team."},
 		{"locked", newRemoteOpError("deleting", "/a.docx", &graph.GraphError{StatusCode: 423, Err: graph.ErrLocked}), "/a.docx is locked on OneDrive"},
+		{
+			"accepted, not shown", newRemoteOpError("moving", "/a.txt", &graph.ChangeNotReadBackError{Change: "move", Answer: graphNotFound()}),
+			"OneDrive accepted the change to /a.txt but does not show it.",
+		},
 		{"throttled", &graph.GraphError{StatusCode: 429, Err: graph.ErrThrottled}, "OneDrive is limiting requests right now."},
 		{"server", &graph.GraphError{StatusCode: 503, Err: graph.ErrServerError}, "temporary server problem"},
 		{"quota", newRemoteOpError("uploading", "/big.iso", &graph.GraphError{StatusCode: http.StatusInsufficientStorage, Err: graph.ErrServerError}), "Your OneDrive storage is full."},
