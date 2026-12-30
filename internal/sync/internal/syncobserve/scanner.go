@@ -220,6 +220,7 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root, readings 
 	if err := o.findMissing(ctx, scan); err != nil {
 		return nil, fmt.Errorf("syncobserve: %w", err)
 	}
+	o.recordMovedOutOfReach(scan)
 
 	return scan, nil
 }
@@ -274,7 +275,7 @@ func (o *LocalObserver) setAsideFilteredEntry(
 		o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
 	}
 
-	return o.recordSyncedItemMovedOutOfReach(ctx, scan, dbRelPath, info)
+	return o.noteOutOfReach(ctx, scan, dbRelPath, info)
 }
 
 // admitSyncedEntry reports whether the walk classifies an entry as the entry

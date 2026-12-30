@@ -97,7 +97,13 @@ out.
    (`TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere`).
    Then by name. On a disk without file identities, one missing file and one new
    file with its content are one item. An identity at two names stays with the name it had
-   (R-2.17.8). Folders share one too: a link that sync follows has that of the folder it
+   (R-2.17.8). An entry elsewhere that sync leaves alone, as one whose name another item has but
+   for the case, gets an item only when the item's place is empty: a file or folder there is the
+   item, saved anew, and the other its backup, unless it is another item that was moved there
+   (`savedAnew`, `matchAtItsPlace`, `TestRunOnce_ABackupThatCollidesIsNotTheItem`,
+   `TestRunOnce_AnItemThatCollidesOutlivesAnotherAtItsPlace`). A backup with a name that syncs
+   is the item, renamed, and the file at the old name a new one
+   (`TestRunOnce_ABackupWithANameThatSyncsIsTheItem`). Folders share one too: a link that sync follows has that of the folder it
    leads to, and so has everything in it, as with a folder mounted a second time on its
    own filesystem. Where a folder stands is known only once the one it is in is
    recognized, so folders are taken from the top down: first each that

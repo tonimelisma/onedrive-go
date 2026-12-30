@@ -48,6 +48,8 @@ type fullScan struct {
 	// synced items that it did not enter (findMissing).
 	missing []syncdomain.SyncedEntry
 	unread  []string
+	// outOfReach are the synced items that skipped entries have the identity of.
+	outOfReach []outOfReach
 	// isUnsettled is ScanResult.IsUnsettled, unsure ScanResult.Unsure and lost ScanResult.Lost.
 	isUnsettled bool
 	unsure      map[string]bool
@@ -298,6 +300,20 @@ func (o *LocalObserver) findMissing(ctx context.Context, scan *fullScan) error {
 	scan.missing = slices.CompactFunc(scan.missing, func(a, b syncdomain.SyncedEntry) bool { return a.Path == b.Path })
 
 	return nil
+}
+
+// isAtItsPlace reports whether the walk met something of a synced item's kind at its path. If that
+// is another folder than the synced one, it has to have met each item synced in that so too.
+func (s *fullScan) isAtItsPlace(entry *syncdomain.SyncedEntry) bool {
+	i, came := s.byPath[entry.Path]
+	if !came || !s.paths[i].hasRow || s.rows[i].ItemType != entry.ItemType {
+		return false
+	}
+	was, _ := entry.FileIdentity()
+	is, _ := s.rows[i].FileIdentity()
+
+	return entry.ItemType == syncdomain.ItemTypeFile || synctree.SameIdentity(is, was) ||
+		!slices.ContainsFunc(s.missing, func(in syncdomain.SyncedEntry) bool { return strings.HasPrefix(in.Path, entry.Path+"/") })
 }
 
 // meetsTwice reports whether the walk met a file or a folder in two places: it moved
