@@ -701,6 +701,46 @@ func TestRunOnce_OnlyTheLinkThatWasLookedAtIsChangedHere(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.6, R-6.4.9
+//
+// OneDrive deletes a file or a folder, and the user puts a link in its place after sync has looked
+// and before it deletes that here. The link stays, whether sync follows links or not.
+func TestRunOnce_ALinkPutInTheWayOfADeleteStays(t *testing.T) {
+	t.Parallel()
+
+	for kind, in := range map[string]string{"a file": "", "a folder": "/f"} {
+		for _, follows := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, follows links %v", kind, follows), func(t *testing.T) {
+				t.Parallel()
+
+				l := newLinkedFolder(t, follows)
+				k := filepath.Join(l.root, "k")
+				syncfixture.WriteTestFile(t, l.root, "k"+in, "of k")
+				syncfixture.WriteTestFile(t, l.root, "other", "of other")
+				runScenarioPass(t, l.eng)
+				target := readTreeContents(t, l.target, true)
+				l.remote.deleteAt(t, "k")
+				events := 0
+				attachDebugEventRecorderWithHook(l.eng, func(syncdomain.EngineDebugEvent) {
+					events++
+					if events == 2 { // both sides are looked at, and no step is taken
+						assert.NoError(t, os.RemoveAll(k))
+						assert.NoError(t, os.Symlink(l.target, k))
+					}
+				})
+
+				_, err := l.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+
+				leadsTo, err := os.Readlink(k)
+				require.NoError(t, err)
+				assert.Equal(t, l.target, leadsTo)
+				assert.Equal(t, target, readTreeContents(t, l.target, true))
+			})
+		}
+	}
+}
+
 // Validates: R-2.4.6
 //
 // l is a followed link to x, and OneDrive moves it to x/l. There it leads back to the folder that
