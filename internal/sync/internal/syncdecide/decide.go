@@ -425,7 +425,7 @@ func (x *row) refolder(from, to Key) {
 }
 
 // givePlaces takes the name here from each item that the look did not show, once the look shows
-// another item or a shared folder there, or once another item belongs there and the first is known
+// another item or anything else there, or once another item belongs there and the first is known
 // not to be there (row.elsewhere): a place here is one item's, and the next look would not know
 // whose the entry there is. Places are compared by slot, as in recognition, so a name in another
 // case is that place too. An item that belongs at the place keeps it: the other one gets another
@@ -460,9 +460,9 @@ func (d *decider) givePlaces() {
 	}
 }
 
-// standing are the places here at which the look shows an item or a shared folder.
+// standing are the places here at which the look shows an item or anything else.
 func (d *decider) standing() map[slot]bool {
-	stands := maps.Clone(d.guests)
+	stands := maps.Clone(d.foreign)
 	for _, y := range d.rows {
 		if held := &y.Sides[Here]; held.Presence == Has && !y.unmet && !y.leftAlone[Here] {
 			stands[slotOf(held.On())] = true

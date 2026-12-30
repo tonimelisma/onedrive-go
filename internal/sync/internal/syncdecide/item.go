@@ -104,7 +104,8 @@ func (b *Begun) moves() bool { return b != nil && (b.Kind == Move || b.Kind == S
 type Held struct {
 	Presence Presence
 	// Missed is the Began of the first look that lacked the item without
-	// proving it gone (reading.hides), zero when the last look showed it.
+	// proving it gone (reading.hides), zero when the last look showed it. What comes to its
+	// name here after that can be another item (reading.isAnother).
 	Missed int64
 	// OutOfSight says that the item was last seen as, or in, a folder that stands in front of
 	// the synced one (Entry.InFront), and has not been found since (synctree.IsOutOfSight).

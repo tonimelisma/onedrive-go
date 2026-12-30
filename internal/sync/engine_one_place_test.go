@@ -2,8 +2,11 @@ package sync
 
 import (
 	"cmp"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -300,4 +303,143 @@ func TestRunOnce_ASharedFolderInThePlaceOfAMissingFolder(t *testing.T) {
 	assert.Equal(t, "Team", onlyShortcutRoot(t, eng).LocalPath)
 	assert.Empty(t, remote.deletes)
 	assertNothingSharedChanged(t, remote)
+}
+
+// comesToTheName is what stands for a while at the name of a missing item, and the way to there.
+type comesToTheName struct {
+	put func(at string) error // nil for nothing
+	// as is what the name is on disk by then, k when empty, and in what is in the item, which
+	// is a file when that is empty.
+	as, in string
+}
+
+// The item is renamed on OneDrive while the thing stands there, or after a sync had seen it stand
+// there. In the last case no sync saw the place empty before.
+const renamedMeanwhile, renamedLater, renamedLaterAndNeverEmpty = "meanwhile", "later", "later, never empty"
+
+func (c *comesToTheName) play(t *testing.T, when string) {
+	t.Helper()
+
+	remote, as := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), cmp.Or(c.as, "k")
+	eng, root := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+		in.ContentFilter.IgnoreJunkFiles = true // which leaves out the file k~, and not the folder
+		in.hooks.observe.MountTop = func(info fs.FileInfo) bool { return info.IsDir() && info.Mode().Perm() == mountMode }
+	})
+	at := func(path string) string { return filepath.Join(root, path) }
+	item := strings.ToLower(as)
+	syncfixture.WriteTestFile(t, root, item+c.in, "of k")
+	syncfixture.WriteTestFile(t, root, "closed/s", "of s")
+	runScenarioPassTwice(t, eng)
+	if as != item && !localFSIsCaseSensitive(t.TempDir()) {
+		t.Skip("the disk takes both names for one")
+	}
+
+	readable := func() { require.NoError(t, os.Chmod(at("closed"), 0o700)) } //nolint:gosec // a folder has to be entered
+	require.NoError(t, os.Rename(at(item), at("closed/k")))
+	t.Cleanup(readable)
+	require.NoError(t, os.Chmod(at("closed"), 0))
+	if when != renamedLaterAndNeverEmpty {
+		runScenarioPass(t, eng)
+	}
+	if c.put != nil {
+		require.NoError(t, c.put(at(as)))
+	}
+	if when == renamedMeanwhile {
+		remote.moveAt(t, item, "k2")
+	}
+	runScenarioPass(t, eng)
+	if when != renamedMeanwhile {
+		remote.moveAt(t, item, "k2")
+	}
+	require.NoError(t, os.RemoveAll(at(as)))
+	syncfixture.WriteTestFile(t, root, as+c.in, "new")
+	runScenarioPassTwice(t, eng)
+	assert.Equal(t, "of k", remote.tree()["k2"+c.in], "while nobody can look for it")
+	readable()
+	runScenarioPassTwice(t, eng)
+
+	tree := remote.tree()
+	assert.Equal(t, "new", tree[as+c.in])
+	kept := 0
+	for _, content := range tree {
+		if content == "of k" {
+			kept++
+		}
+	}
+	assert.Positive(t, kept, "%v", tree)
+	assert.Equal(t, "new", readTreeContents(t, root, false)[as+c.in])
+}
+
+// mountMode are the permissions by which a folder counts as the top of a mount in these tests.
+const mountMode fs.FileMode = 0o711
+
+// Validates: R-2.17.1, R-2.4.12
+//
+// While a folder cannot be read, an item that is missing may be in it. Once OneDrive has it under
+// another name, what the user makes at its old name is new, whatever stood there meanwhile, and
+// does not go over the item.
+func TestRunOnce_WhatComesToTheNameOfAMissingItemIsNew(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder without permissions")
+	}
+
+	link := func(at string) error { return os.Symlink("closed", at) }
+	pipe := func(at string) error { return syscall.Mkfifo(at, 0o600) }
+	mount := func(at string) error { return os.Mkdir(at, mountMode) }
+	ignored := func(at string) error { return os.WriteFile(at, nil, 0o600) }
+	for name, c := range map[string]comesToTheName{
+		"nothing":                              {},
+		"nothing, for a folder":                {in: "/f"},
+		"a link":                               {put: link},
+		"a link, for a folder":                 {put: link, in: "/f"},
+		"a link in another case":               {put: link, as: "K"},
+		"a link in another case, for a folder": {put: link, as: "K", in: "/f"},
+		"a pipe":                               {put: pipe},
+		"a pipe in another case":               {put: pipe, as: "K"},
+		"a disk for a file":                    {put: mount},
+		"a disk in another case":               {put: mount, as: "K"},
+		"an ignored file, for a folder":        {put: ignored, as: "k~", in: "/f"},
+	} {
+		for _, when := range []string{renamedMeanwhile, renamedLater, renamedLaterAndNeverEmpty} {
+			t.Run(name+", renamed "+when, func(t *testing.T) {
+				t.Parallel()
+
+				c.play(t, when)
+			})
+		}
+	}
+}
+
+// Validates: R-2.4.12
+//
+// A link stands at the name of a file that the user moved to where a sync cannot look. When the
+// link is gone, the file may still be there, so OneDrive keeps it.
+func TestRunOnce_AMissingFileIsNotGoneWithTheLinkAtItsName(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a folder without permissions")
+	}
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	eng, root := newTestEngineInDir(t, t.Context(), remote.client(t), t.TempDir())
+	at := func(path string) string { return filepath.Join(root, path) }
+	syncfixture.WriteTestFile(t, root, "k", "of k")
+	syncfixture.WriteTestFile(t, root, "closed/s", "of s")
+	runScenarioPassTwice(t, eng)
+
+	readable := func() { require.NoError(t, os.Chmod(at("closed"), 0o700)) } //nolint:gosec // a folder has to be entered
+	require.NoError(t, os.Rename(at("k"), at("closed/k")))
+	t.Cleanup(readable)
+	require.NoError(t, os.Chmod(at("closed"), 0))
+	require.NoError(t, os.Symlink("closed", at("k")))
+	runScenarioPassTwice(t, eng)
+	require.NoError(t, os.Remove(at("k")))
+	runScenarioPassTwice(t, eng)
+	assert.Equal(t, "of k", remote.tree()["k"])
+	readable()
+	runScenarioPassTwice(t, eng)
+
+	assert.Equal(t, map[string]string{"closed": "/", "closed/k": "of k", "closed/s": "of s"}, remote.tree())
+	assert.Empty(t, remote.deletes)
 }
