@@ -23,7 +23,7 @@ import (
 // synced state by path (status, the observers) reads them.
 
 const itemSideColumns = `@presence, @missed, @out_of_sight, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
-	@mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @begun, @wrote`
+	@mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @link, @begun, @wrote`
 
 // itemColumns are the columns of items in the order itemArgs binds and
 // scanItem reads them.
@@ -33,7 +33,7 @@ func itemColumns() string {
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 6 + 2*21
+const itemColumnCount = 6 + 2*22
 
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
@@ -223,7 +223,7 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 			held.Place.Parent, held.Place.Name, held.Version, held.Aside,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
-			boolInt(f.Identity.MountTop), begun, held.Wrote)
+			boolInt(f.Identity.MountTop), f.Identity.Link, begun, held.Wrote)
 	}
 
 	return args, nil
@@ -260,7 +260,8 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 		held, f := &item.Sides[i], &item.Sides[i].Facts
 		into = append(into, &held.Presence, &held.Missed, &held.OutOfSight, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
-			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &begun[i], &held.Wrote)
+			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &f.Identity.Link,
+			&begun[i], &held.Wrote)
 	}
 	if err := row.Scan(into...); err != nil {
 		return item, fmt.Errorf("syncstore: reading an item: %w", err)

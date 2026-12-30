@@ -41,8 +41,14 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 
 	// Both endpoints matter: an unchecked destination would move the entry
 	// out of the sync root.
+	// A link that is moved itself is moved by its own folder.
+	for _, folder := range []string{filepath.Dir(source), dest} {
+		if err := e.validateNoSymlinkBoundary(folder, "move"); err != nil {
+			return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+		}
+	}
 	for _, endpoint := range []string{source, dest} {
-		if err := e.validateLocalWritePath(endpoint, "move"); err != nil {
+		if err := e.validateOutsideSharedFolders(endpoint, "move"); err != nil {
 			return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 		}
 	}

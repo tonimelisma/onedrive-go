@@ -582,8 +582,16 @@ func (e *Executor) validateLocalMoveSource(
 	info os.FileInfo,
 	work *StepWork,
 ) error {
-	if info.IsDir() != (work.Step.Type == syncdomain.ItemTypeFolder) {
-		return stalePreconditionError("local move source %s changed type", source)
+	isLookedAt, err := e.isLinkLookedAt(work, source)
+	if err != nil {
+		return err
+	}
+	isLink := info.Mode()&os.ModeSymlink != 0
+	if !isLookedAt || !isLink && info.IsDir() != (work.Step.Type == syncdomain.ItemTypeFolder) {
+		return stalePreconditionError("local move source %s is not what sync looked at", source)
+	}
+	if isLink { // what it leads to is not moved
+		return nil
 	}
 	other := work.otherFile(info)
 	if other == "" {
@@ -608,6 +616,17 @@ func (e *Executor) validateLocalMoveSource(
 	default:
 		return work.holdsOtherContent("local move source", known.Hash, current)
 	}
+}
+
+// isLinkLookedAt reports whether rel is the link that the look saw there, or no link when it
+// saw none. What a link leads to does not matter, since a step here changes the link alone.
+func (e *Executor) isLinkLookedAt(work *StepWork, rel string) (bool, error) {
+	link, err := e.syncTree.LinkAt(rel)
+	if err != nil {
+		return false, normalizeSyncTreePathError(err)
+	}
+
+	return link == work.Step.Before.Facts.Identity.Link, nil
 }
 
 // localFileHash is the hash of the file at source, empty when it cannot be read.
@@ -670,10 +689,8 @@ func (e *Executor) SymlinkBoundaryForPath(relPath string) (string, bool, error) 
 // R-2.4.6: when follow_symlinks is enabled the sync tree observes content
 // through an alias, but the alias is the only thing it may mutate. Writing
 // through it would modify — and, for rename, silently replace — content the
-// sync tree never owned. synctree fails such calls closed on its own; this
-// check exists so the refusal is a stated policy with an actionable message
-// and a condition of its own (ErrBehindLink), rather than a rooted-descriptor
-// error leaking through.
+// sync tree never owned. The decision plans no such step (syncdecide.BehindLink),
+// so a link found here came after the look, and the next look decides again.
 //
 // Deletes do not route through here: ExecuteLocalDelete has to special-case
 // the alias itself, which it removes without following.
@@ -687,19 +704,38 @@ func (e *Executor) validateNoSymlinkBoundary(relPath string, verb string) error 
 		return nil
 	}
 
-	return &behindLinkError{verb: verb, path: relPath, link: boundary}
+	return stalePreconditionError("won't %s %s: %s is a symbolic link now", verb, relPath, boundary)
 }
 
-// ErrBehindLink means that a change here would go through a symbolic link: it
-// is refused until the user removes the link or makes the change (R-2.4.6).
+// ErrBehindLink means that a change here would go through a symbolic link, or lead one
+// elsewhere: it waits until the user makes it or removes the link (R-2.4.6). The decision
+// says so (syncdecide.BehindLink), and no step for it runs.
 var ErrBehindLink = errors.New("sync never changes anything through a symbolic link")
 
-// behindLinkError is ErrBehindLink for one path.
-type behindLinkError struct{ verb, path, link string }
+// behindLinkError is ErrBehindLink for one step.
+type behindLinkError struct{ text string }
 
-func (e *behindLinkError) Error() string {
-	return fmt.Sprintf("won't %s %s: %s is a symbolic link, and sync never changes anything through one", e.verb, e.path, e.link)
+// NewBehindLinkError is the error of a step here that the link at the path link keeps
+// from being taken; isLink says that the link is what the step is about.
+func NewBehindLinkError(work *StepWork, link string, isLink bool) error {
+	if isLink && work.Step.Kind == syncdecide.Move {
+		return &behindLinkError{text: fmt.Sprintf(
+			"won't move %s to %s: it is a relative symbolic link, which would lead elsewhere from there", work.OldPath, work.Path)}
+	}
+	verb, path := "write", work.Path
+	switch work.Step.Kind {
+	case syncdecide.Move, syncdecide.SetAside:
+		verb, path = "move", work.OldPath+" to "+work.Path
+	case syncdecide.Delete:
+		verb = "delete"
+	case syncdecide.Make, syncdecide.Write:
+	}
+
+	return &behindLinkError{text: fmt.Sprintf(
+		"won't %s %s: %s is a symbolic link, and sync never changes anything through one", verb, path, link)}
 }
+
+func (e *behindLinkError) Error() string { return e.text }
 
 func (e *behindLinkError) Is(target error) bool { return target == ErrBehindLink }
 

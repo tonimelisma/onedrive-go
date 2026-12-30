@@ -283,8 +283,9 @@ func TestExecuteLocalDelete_SymlinkAliasDeletesOnlyLink(t *testing.T) {
 	require.NoError(t, os.WriteFile(targetPath, []byte("target"), 0o600))
 	require.NoError(t, os.Symlink(targetPath, filepath.Join(syncRoot, "link.txt")))
 
-	action := &StepForTest{Does: LocalDeleteForTest, Path: "link.txt", ItemID: "id-link"}
-	outcome := e.ExecuteLocalDelete(t.Context(), action.Work())
+	work := (&StepForTest{Does: LocalDeleteForTest, Path: "link.txt", ItemID: "id-link"}).Work()
+	work.Step.Before.Facts.Identity.Link = synctree.Link(targetPath)
+	outcome := e.ExecuteLocalDelete(t.Context(), work)
 
 	require.NoError(t, outcome.Err)
 	_, linkErr := os.Lstat(filepath.Join(syncRoot, "link.txt"))

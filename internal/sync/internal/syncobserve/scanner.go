@@ -396,6 +396,7 @@ func syncedLocalStateRow(base *syncdomain.SyncedEntry) syncdomain.LocalStateRow 
 		LocalBirthTime:   base.LocalBirthTime,
 		LocalHasIdentity: base.LocalHasIdentity,
 		LocalMountTop:    base.LocalMountTop,
+		LocalLink:        base.LocalLink,
 	}
 }
 
@@ -432,6 +433,7 @@ func (o *LocalObserver) processObservedInfo(
 		return false, fmt.Errorf("walk observed entry %s: unknown observed kind", dbRelPath)
 	}
 	row := observedRow(dbRelPath, itemType, info)
+	row.LocalLink = at.link
 	if itemType == syncdomain.ItemTypeFolder {
 		o.recordFolder(scan, at, &row)
 	}

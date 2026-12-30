@@ -1,6 +1,6 @@
 # Sync Decision
 
-GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go, internal/sync/internal/syncdecide/leaving.go, internal/sync/internal/syncdecide/out_of_sight.go, internal/sync/internal/syncdecide/standing.go
+GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go, internal/sync/internal/syncdecide/leaving.go, internal/sync/internal/syncdecide/out_of_sight.go, internal/sync/internal/syncdecide/links.go, internal/sync/internal/syncdecide/standing.go
 
 Implements: R-2.1.3, R-2.1.4, R-2.1.7, R-2.2, R-2.3.1, R-2.12.9, R-2.14.2, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.17.12, R-2.17.13, R-6.2.1, R-6.2.5, R-6.2.11, R-6.2.15, R-6.2.16, R-6.4.2
 
@@ -35,6 +35,7 @@ runs.
 | `believe.go` | when OneDrive's listing is no evidence and needs a direct read |
 | `decide.go`, `clash.go` | place, content, deletes, folders; two items at one name |
 | `hold.go` | deletes that wait for the user |
+| `links.go` | what follows from a symbolic link here |
 | `check.go` | the last check, and the check that enough was passed |
 | `work.go` | steps, what each waits for, rings, temporary names |
 | `leaving.go` | the decision carried out in thought, to say whether a name becomes free |
@@ -374,7 +375,8 @@ out.
    comes to the new one all the same when a shared folder is in that, since the
    shared folder cannot follow a new name, unless something left alone could not
    come along (`goesInto`). A folder with nothing in it gives
-   way to another folder. Otherwise the one that has the name on OneDrive keeps
+   way to another folder, but a link never does: with it would go where it leads
+   (`TestRunOnce_NothingIsPlannedThatALinkForbids`). Otherwise the one that has the name on OneDrive keeps
    it and the other gets a conflict name (R-2.3.1). The folder of a disk that is mounted here
    keeps it before that one and never gives way, since the system neither renames nor removes the folder of a
    mounted disk (`hasDisk`): one that was synced elsewhere can be mounted on a folder that was
@@ -397,7 +399,8 @@ out.
    Otherwise `ErrBroken`: nothing is saved and no step runs.
 9. **One place, one item.** What the look here did not find stays remembered, and may
    be anywhere, such as in a folder that cannot be read, but not where the look shows another item or a shared folder. It
-   gives up its name there (`givePlaces`), unless it belongs there: then the other one
+   gives up its name there, and so does what is known not to be at its place once another item belongs
+   there (`givePlaces`). One that belongs there itself keeps it: then the other one
    gets another name, and what the user puts there next is an edit of the first. That is done in the same sync,
    but for an item that the scan is unsure of, as in a folder that never rests (`row.later`): until a scan is
    sure, both stay at the place. A name in another case is the same place, as it is when items are
@@ -476,7 +479,7 @@ therefore leaves a conflict as it found it: the copy cannot be renamed here, and
 a make waits for that. When OneDrive has the name in another spelling, which no
 later run in that direction changes, `Work.Left` says `NameTaken` and which item
 has it (`TestWork_LeftSaysWhoHasTheName`), and the engine reports the create as
-failed with both names (`stepWork.takenNames`, R-5.6.14). A synced item renamed here
+failed with both names (`stepWork.impossible`, R-5.6.14). A synced item renamed here
 onto such a name gets the conflict name on OneDrive, because two items there
 cannot have the one name and the other has it. The rename to the conflict name
 here waits for a run that may change this side.
@@ -629,6 +632,46 @@ decided in `syncshortcut` ([sync-shortcut.md](sync-shortcut.md)).
 A shared folder that is read-only at OneDrive is not the decision's business:
 its writes are decided, and the engine keeps them back
 ([sync-engine.md](sync-engine.md), Permission recovery, R-2.14.2).
+
+## Symbolic Links
+
+With `follow_symlinks` the scan shows what a link leads to under the link's name too. The link
+is the drive's own, and what is behind it is not: sync reads through a link and changes nothing
+through it (R-2.4.6). The scan says once that a link stands somewhere, and what its text is
+(`synctree.FileIdentity.Link`). The store keeps that with the item, and `links.go`
+has everything that follows from it:
+
+- **No step goes through a link.** `Work.linkIn` finds the link that a step here would change something
+  behind, or write through. A relative link leads elsewhere from another folder, so it is not
+  moved to one either: to write it anew takes two steps, and between them there are two links or a
+  broken one. Such a step is left as `BehindLink`. It waits for no name, so two files that
+  swap theirs behind a link are reported and not taken for a ring. The engine reports it as failed without asking anybody (`stepWork.impossible`), as
+  the condition `local_behind_link`, and it counts as left in every sync
+  (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`,
+  `TestRunOnce_WhatALinkForbidsWaitsAndIsNotTried`).
+- **A link goes alone.** Deleted on OneDrive, the link is deleted here, and everything behind it is
+  gone with that one step (`Work.goWithLinks`). What sync ignores behind it keeps it as little.
+  What lives on elsewhere on OneDrive, or was edited here, keeps the link until the
+  user has seen to it.
+- **What moved is where it stands itself.** A folder that the user moves into the one a link leads to
+  shows at two new places with one identity. Its item is the one that is not behind the link
+  (`linkedLast`), so that what OneDrive did to it meanwhile can be done here. The other is new.
+- **A link that is not followed any more says nothing.** With the setting off, the look tells
+  nothing of what was behind a link (`Listing.LinksUnfollowed`), so neither that nor the link's own item
+  is gone when it is not met, wherever the link or its folder went: it counts as an
+  item that is not at its place here (Recognize 3), and OneDrive keeps it. Such an item has no name
+  here either, so another one that OneDrive has under that name comes (`Work.stand`) and has the
+  place from then on (Decide 9,
+  `TestDecide_ALinkThatIsGoneGivesItsPlaceAway`). A folder in
+  the place of a folder's link never had what was behind the link, and gets it
+  (`reading.unfollowed`). A file that is in that folder already is an edit of the one that was seen
+  under its path, as wherever a file is replaced, whether sync ignored the place meanwhile or not:
+  an edit on OneDrive too makes a conflict copy. A file in the place of a folder's link, or the
+  reverse, gets a conflict name. Once links are followed again, a link that is gone was
+  deleted by the user, and one that leads nowhere is not gone.
+
+`TestRunOnce_NothingIsPlannedThatALinkForbids` has a scene for each, and
+`TestFollowSymlinks_RandomHistories` plays histories.
 
 ## A Tree Being Released Gets Nothing New
 

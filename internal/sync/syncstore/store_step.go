@@ -348,6 +348,7 @@ func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was s
 		LocalDevice: f.Identity.Device, LocalInode: f.Identity.Inode, LocalBirthTime: f.Identity.BirthTime,
 		LocalHasIdentity: f.HasIdentity,
 		LocalMountTop:    f.Identity.MountTop,
+		LocalLink:        f.Identity.Link,
 	})
 }
 

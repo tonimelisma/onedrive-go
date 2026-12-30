@@ -825,7 +825,8 @@ Built-in local observation policy remains:
   a collider; the decision orders the remote delete or move of the old name
   before the create of the new one
 - skip symlinks by default; when `follow_symlinks=true`, observe at the alias
-  path with cycle protection and executor no-follow delete safety; observed
+  path with cycle protection, and record the text of the link that stands there
+  (`LocalLink`, `synctree.Folder.LinkAt`; [sync-decision.md](sync-decision.md#symbolic-links)); observed
   facts are the followed target's, and the executor's upload precondition
   re-reads them the same followed way (`sync-execution.md`, Symlink Boundary
   Policy), so with `cross_filesystems` a file beneath a directory alias to

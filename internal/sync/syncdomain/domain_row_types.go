@@ -76,6 +76,7 @@ type LocalStateRow struct {
 	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
 	LocalHasIdentity bool
 	LocalMountTop    bool // synctree.FileIdentity.MountTop
+	LocalLink        synctree.Link
 	// LeadsBack says that it is a followed link to a folder it is in, which no scan goes
 	// into (synctree.ErrLeadsBack).
 	LeadsBack bool
@@ -84,7 +85,7 @@ type LocalStateRow struct {
 // FileIdentity is the row's filesystem identity, compared only through
 // synctree.SameIdentity so the birth-time rule applies everywhere (R-2.17.1).
 func (r *LocalStateRow) FileIdentity() (synctree.FileIdentity, bool) {
-	return localFileIdentity(r.LocalDevice, r.LocalInode, r.LocalBirthTime, r.LocalHasIdentity, r.LocalMountTop)
+	return localFileIdentity(r.LocalDevice, r.LocalInode, r.LocalBirthTime, r.LocalHasIdentity, r.LocalMountTop, r.LocalLink)
 }
 
 // RecordIdentity sets the row's filesystem identity from info, when the
@@ -102,13 +103,13 @@ func (r *LocalStateRow) RecordIdentity(info fs.FileInfo) {
 
 // FileIdentity is the identity the synced state recorded for the synced item.
 func (b *SyncedEntry) FileIdentity() (synctree.FileIdentity, bool) {
-	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity, b.LocalMountTop)
+	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity, b.LocalMountTop, b.LocalLink)
 }
 
-func localFileIdentity(device, inode uint64, birthTime int64, known, mountTop bool) (synctree.FileIdentity, bool) {
+func localFileIdentity(device, inode uint64, birthTime int64, known, mountTop bool, link synctree.Link) (synctree.FileIdentity, bool) {
 	if !known {
 		return synctree.FileIdentity{}, false
 	}
 
-	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime, MountTop: mountTop}, true
+	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime, MountTop: mountTop, Link: link}, true
 }

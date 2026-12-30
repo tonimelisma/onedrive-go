@@ -927,7 +927,7 @@ func TestWork_AHalfDoneMoveIsFinished(t *testing.T) {
 				p.step("onedrive: mv a b")
 				require.NoError(t, p.sync.decide())
 				step := p.sync.work.Ready()[0]
-				p.sync.note(&runningStep{Step: step}, step.Before.Facts, p.w.clock)
+				p.sync.note(&runningStep{Step: step}, &step.Before.Facts, p.w.clock)
 				p.step("here: ln a b")
 				if c.then != "" {
 					p.step(c.then)
