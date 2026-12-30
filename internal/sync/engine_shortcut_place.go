@@ -485,7 +485,7 @@ func (p *placement) otherFolderAt(i int, localPath string) int {
 // otherShortcutAt is another shared folder whose shortcut is at place, or -1.
 func (p *placement) otherShortcutAt(i int, place syncshortcut.Place) int {
 	for j := range p.records {
-		if j != i && !p.records[j].Removed() && p.records[j].Online == place {
+		if j != i && !p.records[j].Removed() && p.records[j].Online.IsSameOnOneDrive(place) {
 			return j
 		}
 	}
@@ -534,7 +534,7 @@ func (p *placement) folderPathIsWanted(ctx context.Context, i int) (bool, error)
 			continue
 		}
 		online, _, err := p.roots.onlinePath(ctx, p.records[j].Online)
-		if err != nil || online == at {
+		if err != nil || namekey.OfPath(online) == namekey.OfPath(at) {
 			return err == nil, err
 		}
 	}
