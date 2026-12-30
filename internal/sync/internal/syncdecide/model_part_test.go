@@ -215,7 +215,7 @@ func asTakenIn(look *Look) (_ *Look, differs bool) {
 
 func isAsAgreed(x *Item) bool {
 	for side := range x.Sides {
-		if held := &x.Sides[side]; x.Agreed == nil || held.Presence != Has || held.Place != x.Agreed.Place || held.Missed != 0 {
+		if held := &x.Sides[side]; x.Agreed == nil || held.Presence != Has || held.Place != x.Agreed.Place || held.Unseen {
 			return false
 		}
 	}

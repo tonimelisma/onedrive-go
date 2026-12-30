@@ -1419,7 +1419,7 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 	t.Parallel()
 
 	for _, mark := range []string{
-		`UPDATE items SET l_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET r_missed = 1 WHERE item_type = 'file'`,
+		`UPDATE items SET l_unseen = 1 WHERE item_type = 'file'`, `UPDATE items SET r_unseen = 1 WHERE item_type = 'file'`,
 	} {
 		d := newItemDrive(t, 1)
 		d.observe(folderThere("dir", "", "dir"), fileThere("file", "dir", "file"))
@@ -1430,7 +1430,7 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 		require.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
 		var marked int
 		require.NoError(t, d.db.QueryRowContext(t.Context(),
-			`SELECT count(*) FROM items WHERE l_missed + r_missed > 0`).Scan(&marked))
+			`SELECT count(*) FROM items WHERE l_unseen + r_unseen > 0`).Scan(&marked))
 		assert.Zero(t, marked, mark)
 	}
 }
@@ -1521,6 +1521,36 @@ func TestReadLook_WhatAScanCannotSayIsNotGone(t *testing.T) {
 			assert.Equal(t, want, d.syncOnce(&LookOptions{Began: d.tick()}))
 		})
 	}
+}
+
+// Validates: R-2.4.12
+//
+// The numbers of looks begin anew once everything can be read. An item that was missing before
+// that, and that the scan then cannot say anything of, is not gone when a folder that it may be
+// in goes out of sight next.
+func TestReadLook_SinceWhenAnItemIsMissingBeginsAnewOnceAllCanBeRead(t *testing.T) {
+	t.Parallel()
+
+	d := newItemDrive(t, 1)
+	d.observe(fileThere("moves", "", "moves"), folderThere("one", "", "one"), folderThere("two", "", "two"))
+	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+	}
+	exec := func(query string) {
+		_, err := d.db.ExecContext(t.Context(), query)
+		require.NoError(t, err)
+	}
+	const cannotRead = `INSERT INTO observation_issues (path, issue_type, scope_key) VALUES `
+	exec(cannotRead + `('one', 'local_read_denied', 'perm:dir:read:one')`)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
+	exec(cannotRead + `('two', 'local_read_denied', 'perm:dir:read:two')`)
+	exec(`DELETE FROM local_state WHERE path = 'moves'`)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
+	exec(`DELETE FROM observation_issues`)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), Unsure: map[string]bool{"moves": true}}))
+	exec(cannotRead + `('one', 'local_read_denied', 'perm:dir:read:one')`)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}), "it may be in that folder")
+	exec(`DELETE FROM observation_issues`)
+	assert.Equal(t, 1, d.syncOnce(&LookOptions{Began: d.tick()}))
 }
 
 // An item can have two steps of one kind on a side, a move out of the way and

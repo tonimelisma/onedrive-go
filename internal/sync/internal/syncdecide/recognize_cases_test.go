@@ -280,9 +280,9 @@ func TestRecognize_WhatIsShownAgainIsNotMissing(t *testing.T) {
 	t.Parallel()
 
 	known, look, x, _ := oneFile(OneDrive)
-	x.Sides[OneDrive].Missed = 5
+	x.Sides[OneDrive].Unseen = true
 	seen, is := recognized(t, known, look, x)
-	require.Zero(t, is.Sides[OneDrive].Missed)
+	require.False(t, is.Sides[OneDrive].Unseen)
 	require.Empty(t, seen.Lacks())
 }
 
@@ -671,7 +671,7 @@ func TestRecognize_AFileOutOfSightDoesNotGoWithItsFolder(t *testing.T) {
 	known, look, x, _ := oneFile(Here)
 	folder := look[Here].Entries[benchFolder].Ref
 	look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool { return e.Ref == folder || e.Parent == folder })
-	x.Sides[Here].Missed, look[Here].Unread = 5, 7
+	x.Sides[Here].Unseen, x.Sides[Here].Missed, look[Here].Unread = true, 5, 7
 	seen, is := recognized(t, known, look, x)
 	require.Equal(t, x.Sides[Here], is.Sides[Here])
 	require.Equal(t, Gone, seen.by[known.Items[benchFolder].Key].Sides[Here].Presence)

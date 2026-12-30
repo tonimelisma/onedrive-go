@@ -254,6 +254,38 @@ func TestRunOnce_AFileSavedByARenameBetweenTwoReadingsIsTheSameFile(t *testing.T
 	}
 }
 
+// Validates: R-2.4.12, R-2.17.10
+//
+// An app saves a file by a rename as a scan is about to hash it. It is the same file, also when
+// OneDrive renamed it before the sync or just then.
+func TestRunOnce_AFileSavedAsItIsHashedIsTheFileWhereverOneDriveHasIt(t *testing.T) {
+	t.Parallel()
+
+	for _, isRenamedBefore := range []bool{false, true} {
+		t.Run(fmt.Sprintf("renamed before %v", isRenamedBefore), func(t *testing.T) {
+			t.Parallel()
+
+			d := newHashedDrive(t)
+			if isRenamedBefore {
+				d.remote.moveAt(t, "d/f", "d/k2")
+			}
+			d.touch("d/f")
+			d.atHash = func(string) {
+				if !isRenamedBefore {
+					d.remote.moveAt(t, "d/f", "d/k2")
+				}
+				syncfixture.WriteTestFile(t, d.root, "z/new", "saved\n")
+				d.rename("z/new", "d/f")
+			}
+			d.sync()
+			runScenarioPassTwice(t, d.eng)
+
+			d.requireItem("item-f", "d/k2", "saved\n")
+			assert.NotContains(t, d.remote.tree(), "d/f")
+		})
+	}
+}
+
 // takesThePlace are ways in which something else comes to d/f, from which the synced file has
 // moved to z/f.
 func takesThePlace() map[string]func(d *hashedDrive) {
@@ -661,8 +693,10 @@ func TestRunOnce_WhatIsNoMoreUnderATemporaryNameIsGone(t *testing.T) {
 
 // neverRest has a file go to and fro between two folders whenever a scan opens one, until rest
 // is called: what is missing can be in one of them all the time.
-func (d *hashedDrive) neverRest() (rest func()) {
-	from, to := "d/f", "s/f"
+func (d *hashedDrive) neverRest() (rest func()) { return d.neverRests("d/f", "s/f") }
+
+// neverRests has the file at from do so between there and to.
+func (d *hashedDrive) neverRests(from, to string) (rest func()) {
 	var rests atomic.Bool // a watch opens folders while the test goes on
 	d.atOpen = func(string) {
 		if rests.Load() {
@@ -707,6 +741,47 @@ func TestRunOnce_ADeleteWaitsWhileTwoFoldersNeverRest(t *testing.T) {
 			assert.Equal(t, []string{"item-keep"}, d.remote.deletes)
 			assert.Equal(t, d.remote.tree(), nfcLocalTree(t, d.root))
 		})
+	}
+}
+
+// Validates: R-2.4.12, R-2.17.1
+//
+// What no scan finds while folders never rest may be anywhere. Once OneDrive has it under another
+// name, what the user makes at its old name is new, and does not go over it: whether a sync ran
+// between the two, and whether the folders rest by then.
+func TestRunOnce_WhatComesToTheNameOfAnUnknownItemIsNew(t *testing.T) {
+	t.Parallel()
+
+	for item, in := range map[string]string{"keep": "", "s/t": "", "s": "/t"} {
+		for i := range 4 {
+			syncsBetween, restsBefore := i&1 != 0, i&2 != 0
+			t.Run(fmt.Sprintf("%s, a sync between %v, at rest %v", item, syncsBetween, restsBefore), func(t *testing.T) {
+				t.Parallel()
+
+				d := newHashedDrive(t)
+				was := d.remote.tree()[item+in]
+				require.NoError(t, os.RemoveAll(d.at(item)))
+				rest := d.neverRests("d/f", "z/f")
+				runScenarioPass(t, d.eng)
+				d.remote.moveAt(t, item, "k2")
+				if syncsBetween {
+					runScenarioPass(t, d.eng)
+				}
+				syncfixture.WriteTestFile(t, d.root, item+in, "new\n")
+				if restsBefore {
+					rest()
+				}
+				runScenarioPass(t, d.eng)
+				assert.Equal(t, was, d.remote.tree()["k2"+in])
+				rest()
+				runScenarioPassTwice(t, d.eng)
+
+				tree := d.remote.tree()
+				assert.Equal(t, was, tree["k2"+in])
+				assert.Equal(t, "new\n", tree[item+in])
+				assert.Equal(t, tree, nfcLocalTree(t, d.root))
+			})
+		}
 	}
 }
 
