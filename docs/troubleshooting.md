@@ -42,7 +42,7 @@ them on later passes, and `sync --watch` keeps trying in the background.
 | Two OneDrive items, one name here | OneDrive has two items this computer would store under one name. Neither syncs. | Rename one of them on OneDrive. |
 | Disk full | Free local space is below `min_free_space` (1 GB by default). Downloads are paused. | Free up space, or lower `min_free_space`. |
 | File too large for available space | This file would not fit in the free space. | Free up space. |
-| Name too long for this computer | A OneDrive name is longer than your filesystem allows (255 bytes per name; fewer characters for accented or non-Latin names). | Rename the item on OneDrive. |
+| Name too long for this computer | A OneDrive name is longer than your filesystem allows (on Linux 255 bytes per name, which is fewer characters for accented or non-Latin names; on a Mac 255 characters). | Rename the item on OneDrive. |
 | Hash error | Hashing a local file failed unexpectedly. | Check the file and the disk; it is retried. |
 | Deletes held for confirmation | More was deleted on one side than looks intended (an empty side, over 50 items and 30 % of the drive counting the last 24 hours of deletes, or the files of a disk that was synced and whose folder is gone). Nothing is deleted; everything else keeps syncing. | Check the folder. If the deletes are right, `onedrive-go sync --confirm-deletes`; if not, restore the files and the hold clears. |
 | Another filesystem inside the sync folder | A folder inside the sync folder is a mount point for another filesystem. Sync does not enter it unless `cross_filesystems = true`, so a disk that is not mounted never looks like deleted files. | Move the mount outside the sync folder, or set `cross_filesystems`. |

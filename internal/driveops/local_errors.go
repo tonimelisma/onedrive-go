@@ -46,7 +46,7 @@ const (
 	// inside the sync folder.
 	LocalErrorCrossDevice
 	// LocalErrorNameTooLong is ENAMETOOLONG: OneDrive accepts names longer
-	// than the 255 bytes a Linux or macOS filesystem can store.
+	// than the local filesystem can store (255 bytes on Linux).
 	LocalErrorNameTooLong
 )
 
