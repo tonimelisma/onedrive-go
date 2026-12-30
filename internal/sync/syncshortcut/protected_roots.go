@@ -40,7 +40,7 @@ func ProtectedRootPathReservation(observedPath string, protectedRoots []Protecte
 // certain: a folder number is used again after a delete, so where the filesystem
 // keeps no birth times it proves nothing except on the filesystem recorded, where
 // the folder was last seen and where this client itself moves it, to its
-// shortcut's place or under a temporary name.
+// shortcut's place or under a temporary name of that very folder.
 type FoundRoot struct {
 	Root     ProtectedRoot
 	Identity synctree.RootIdentity
@@ -69,7 +69,7 @@ func ProtectedRootOfDirectory(
 			continue
 		}
 		proven := synctree.SameFolder(*root.Identity, identity) && (root.Identity.BirthTime != 0 && identity.BirthTime != 0 ||
-			observedPath == root.LocalPath || observedPath == root.OnlinePath || isTemporaryName(path.Base(observedPath)))
+			observedPath == root.LocalPath || observedPath == root.OnlinePath || isTemporaryName(path.Base(observedPath), root.BindingID))
 
 		return FoundRoot{Root: *root, Identity: identity, Proven: proven}, true
 	}

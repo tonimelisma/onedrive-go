@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // Validates: R-2.4.8, R-2.4.19, R-2.4.26
@@ -25,6 +27,17 @@ func TestRunOnce_ASharedFolderDeletedHereAndChangedOnOneDrive(t *testing.T) {
 		"renamed": {
 			online:     func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") },
 			wantOnline: "Blue-> Team-> " + own, wantHere: "Blue/ Blue/blue.txt=of-blue Team/ Team/red.txt=of-red " + own,
+		},
+		"renamed to a name like the temporary ones": {
+			online:     func(c *friendsCloud) { c.move(redLink, ownRoot, ".shared-folder-set-aside-0") },
+			wantOnline: ".shared-folder-set-aside-0-> Blue-> " + own,
+			wantHere:   ".shared-folder-set-aside-0/ .shared-folder-set-aside-0/red.txt=of-red Blue/ Blue/blue.txt=of-blue " + own,
+		},
+		"under the temporary name of its own": {
+			online: func(c *friendsCloud) {
+				c.move(redLink, ownRoot, (&syncshortcut.ShortcutRootRecord{BindingItemID: redLink}).TemporaryPlace(0).Name)
+			},
+			wantOnline: "Blue-> " + own, wantHere: "Blue/ Blue/blue.txt=of-blue " + own,
 		},
 		"moved to another folder": {
 			online:     func(c *friendsCloud) { c.move(redLink, ownFolder, "Red") },

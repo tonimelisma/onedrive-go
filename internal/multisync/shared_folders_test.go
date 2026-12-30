@@ -579,7 +579,8 @@ func TestRunOnce_AMovedSyncFolderTakesNoFolderByItsPath(t *testing.T) {
 // The store is lost while the shortcut has a temporary name of sync's own.
 func TestRunOnce_ATemporaryNameIsNoPlaceOnceTheStoreIsLost(t *testing.T) {
 	s := newSyncedSharedFolders(t)
-	s.cloud.edit(func() { s.cloud.move(redLink, ownRoot, ".shared-folder-set-aside-0") })
+	aside := (&syncshortcut.ShortcutRootRecord{BindingItemID: redLink}).TemporaryPlace(0)
+	s.cloud.edit(func() { s.cloud.move(redLink, ownRoot, aside.Name) })
 	s.loseStores()
 
 	s.sync()
@@ -587,6 +588,42 @@ func TestRunOnce_ATemporaryNameIsNoPlaceOnceTheStoreIsLost(t *testing.T) {
 	assert.Equal(t, "Blue/ Blue/blue.txt=of-blue Red/ Red/red.txt=of-red docs/ docs/a.txt=own", s.here())
 	assert.Equal(t, "red.txt=of-red", s.cloud.tree("red"))
 	assert.NotContains(t, s.cloud.tree(ownRoot), "red.txt", "a friend's file is not the user's own")
+}
+
+// Validates: R-2.4.19, R-2.4.22
+//
+// The user gives a shared folder a name like the temporary ones, on either side, or has a
+// folder of their own with one: it is a name like any other.
+func TestRunOnce_ANameLikeATemporaryOneIsTheUsers(t *testing.T) {
+	const name = ".shared-folder-set-aside-0"
+	const online = name + "-> Blue-> docs/ docs/a.txt=own"
+	for side, tc := range map[string]struct {
+		rename func(s *sharedFolders)
+		online string
+	}{
+		"renamed here":        {rename: func(s *sharedFolders) { s.move("Red", name) }, online: online},
+		"renamed on OneDrive": {rename: func(s *sharedFolders) { s.cloud.edit(func() { s.cloud.move(redLink, ownRoot, name) }) }, online: online},
+		"renamed here, and a folder of the user's own is where it was": {
+			rename: func(s *sharedFolders) {
+				s.move("Red", name)
+				s.write("Red/mine.txt", "own-new")
+			},
+			online: name + "-> Blue-> Red/ Red/mine.txt=own-new docs/ docs/a.txt=own",
+		},
+	} {
+		t.Run(side, func(t *testing.T) {
+			s := newSyncedSharedFolders(t)
+			tc.rename(s)
+
+			s.sync()
+			s.sync()
+
+			assert.Equal(t, tc.online, s.cloud.tree(ownRoot))
+			assert.Contains(t, s.here(), name+"/red.txt=of-red")
+			assert.Equal(t, "red.txt=of-red", s.cloud.tree("red"))
+			assert.Empty(t, s.told(name))
+		})
+	}
 }
 
 // Validates: R-2.4.19

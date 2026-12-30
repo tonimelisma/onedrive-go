@@ -63,8 +63,11 @@ folder:
   the same case, with no place agreed. It is not at that place: move it. The
   shortcut is not at that place: move the shortcut. Else both are, and it is
   the agreed one.
-- A temporary name (`.shared-folder-set-aside-N`) is no place. On either side it
-  reads as the agreed one, in this function and nowhere else.
+- A temporary name (`.shared-folder-set-aside-…-N`) is no place. On either side it
+  reads as the agreed one, in this function and nowhere else. It has a part made of the
+  shortcut's item ID, so it is known when the sync stores are lost, and what a user calls a folder
+  is never taken for it (`TestProtectedRootOfDirectory_ANameLikeATemporaryOneProvesNothing`,
+  `TestRunOnce_ANameLikeATemporaryOneIsTheUsers`).
 
 The sync mode says which side may change (`PlaceStep.AllowedIn`): download-only
 moves and removes no shortcut, upload-only makes, moves and removes no folder
