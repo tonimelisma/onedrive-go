@@ -109,16 +109,7 @@ func TestRunVerifyPublicRunsTheUnitTierWithCoverage(t *testing.T) {
 		},
 		runner.runCommands[cmdUnitTests].args,
 	)
-	assert.Equal(t, "test", runner.runCommands[cmdE2EFullCompile].args[0])
-	assert.Equal(t, "-c", runner.runCommands[cmdE2EFullCompile].args[1])
-	assert.Equal(t, "-race", runner.runCommands[cmdE2EFullCompile].args[2])
-	assert.Equal(t, "-tags=e2e e2e_full", runner.runCommands[cmdE2EFullCompile].args[3])
-	assert.Equal(t, "-o", runner.runCommands[cmdE2EFullCompile].args[4])
-	assert.Contains(t,
-		filepath.Base(runner.runCommands[cmdE2EFullCompile].args[5]),
-		strings.TrimSuffix(fullE2ECompileArtifactName, ".test"),
-	)
-	assert.Equal(t, "./e2e", runner.runCommands[cmdE2EFullCompile].args[6])
+	assertCompilesTheFullLiveSuite(t, runner.runCommands[cmdE2EFullCompile])
 	require.Len(t, runner.outputCommands, 1)
 	assert.Contains(t, stdout.String(), "==> coverage")
 }
@@ -197,28 +188,45 @@ func TestResolveUnitTestTimeoutPrefersTheExplicitValue(t *testing.T) {
 	assert.Equal(t, 70*time.Minute, resolveUnitTestTimeout(0, 8))
 }
 
-func TestRunE2EFullCompileCheck_UsesUniqueArtifactPath(t *testing.T) {
-	t.Parallel()
+// assertCompilesTheFullLiveSuite asserts that command builds the whole live
+// suite, race detector included, without running it.
+func assertCompilesTheFullLiveSuite(t *testing.T, command recordedCommand) {
+	t.Helper()
 
-	runner := &fakeRunner{}
+	assert.Equal(t, []string{"test", "-c", "-race", "-tags=e2e e2e_full"}, command.args[:4])
+	assert.Equal(t, "./e2e", command.args[len(command.args)-1])
+}
 
-	err := runE2EFullCompileCheck(
-		context.Background(),
-		runner,
-		t.TempDir(),
-		nil,
-		&bytes.Buffer{},
-		&bytes.Buffer{},
-	)
-	require.NoError(t, err)
+// The check wants to know that the suite compiles, not its binary: none is left
+// in the checkout or among the temporary files.
+func TestRunE2EFullCompileCheck_LeavesNoBinary(t *testing.T) {
+	repoRoot, tempDir := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+
+	runner := &fakeRunner{runStdoutFunc: func(args []string) string {
+		if !slices.Contains(args, "-c") {
+			return ""
+		}
+		// go test -c writes the binary to -o, or beside the caller without one.
+		binary := filepath.Join(repoRoot, "e2e.test")
+		if i := slices.Index(args, "-o"); i >= 0 {
+			binary = args[i+1]
+		}
+		assert.NoError(t, os.WriteFile(binary, []byte("binary"), 0o600))
+
+		return ""
+	}}
+
+	require.NoError(t, runE2EFullCompileCheck(t.Context(), runner, repoRoot, nil, &bytes.Buffer{}, &bytes.Buffer{}))
+
 	// compile, then one tagged vet per build-tagged source set
 	require.Len(t, runner.runCommands, 1+taggedVetTargetCount)
-
-	args := runner.runCommands[0].args
-	require.Len(t, args, 7)
-	assert.Equal(t, "-o", args[4])
-	assert.NotEqual(t, filepath.Join(os.TempDir(), fullE2ECompileArtifactName), args[5])
-	assert.Contains(t, filepath.Base(args[5]), strings.TrimSuffix(fullE2ECompileArtifactName, ".test"))
+	assertCompilesTheFullLiveSuite(t, runner.runCommands[0])
+	for _, dir := range []string{repoRoot, tempDir} {
+		left, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		assert.Empty(t, left)
+	}
 }
 
 // Validates: R-6.10.1
@@ -274,12 +282,7 @@ func TestRunVerifyPublicRunsExpectedSteps(t *testing.T) {
 		"go vet -tags=race",
 	}, gotSequence)
 
-	e2eCompile := runner.runCommands[cmdE2EFullCompile]
-	assert.Equal(t, "-race", e2eCompile.args[2])
-	assert.Equal(t, "-tags=e2e e2e_full", e2eCompile.args[3])
-	assert.Equal(t, "-o", e2eCompile.args[4])
-	assert.Contains(t, filepath.Base(e2eCompile.args[5]), strings.TrimSuffix(fullE2ECompileArtifactName, ".test"))
-	assert.Equal(t, "./e2e", e2eCompile.args[6])
+	assertCompilesTheFullLiveSuite(t, runner.runCommands[cmdE2EFullCompile])
 }
 
 func TestRunVerifyE2EFullRunsPreflightsBeforeSuites(t *testing.T) {
