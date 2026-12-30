@@ -195,9 +195,14 @@ out.
    counts as never having had goes with the folder (`reading.isInNoFolder`), or it would be missing
    and deleted on OneDrive once the folder is made anew
    (`TestRunOnce_WhatAFolderHadHereGoesWithItWhenItComesAnew`). What was seen gone in it stays
-   gone, as a delete of the user's. A look that cannot say
-   where the item is leaves that to the next one
-   (`TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet`). An item that is not at its place
+   gone, as a delete of the user's. What only the present look lacks is not: the folder is not
+   there to miss it in. A look that cannot say
+   where the item is (`row.later`), such as a file that an app saved by a rename as it was to be hashed, leaves
+   that to the next one, and a folder that such an item is remembered in is not made here before
+   (`Work.nextPlace`, `TestRunOnce_AFileSavedAsItIsHashedComesBackWithTheFolderItWasIn`). One that an
+   earlier look missed in the folder still waits there
+   (`TestRunOnce_AFileMissedInAFolderDoesNotComeBackWithIt`,
+   `TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet`). An item that is not at its place
    here and that OneDrive never had is forgotten, so that no delete waits for it
    (`TestRecognize_WhatNoSideHasBehindALinkIsForgotten`).
    Of an item whose name or place the user changed to one sync leaves alone, the
