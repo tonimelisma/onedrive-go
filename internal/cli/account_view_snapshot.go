@@ -119,7 +119,7 @@ func loadDriveListSnapshot(
 	logger := cc.Logger
 	configured := buildConfiguredDriveEntries(ctx, viewSnapshot.Config, viewSnapshot.Stored, &liveSyncStateQuerier{
 		logger: logger,
-	}, logger)
+	})
 	configuredAuth := accountViewAuthByDrive(viewSnapshot.Accounts)
 	annotateConfiguredDriveAuth(configured, configuredAuth)
 

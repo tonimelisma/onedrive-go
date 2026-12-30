@@ -6,12 +6,12 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
 // validateResolved checks the folder of a resolved drive, the config file's
-// after the override chain (defaults -> file -> env -> CLI) and its default
-// were applied. A folder that is not there yet is fine: the engine's startup
+// after the override chain (defaults -> file -> env -> CLI) was applied. A folder that is not there yet is fine: the engine's startup
 // owns whether the root is available, and reports that per mount.
 func validateResolved(rd *ResolvedDrive) error {
 	if rd.SyncDir == "" {
@@ -29,23 +29,52 @@ func validateResolved(rd *ResolvedDrive) error {
 	return MarkFailedRead(fmt.Errorf("drive %q sync_dir: %w", rd.CanonicalID.String(), err))
 }
 
-// ValidateResolvedForSync is validateResolved for a drive that is about to
-// sync: it needs a folder, and never one that meets a folder the client keeps
-// for itself. Config load refuses a configured sync_dir that does. The config
-// holds no default, so sync refuses a default here, on the resolved drive;
-// LoadValidatedState computes the same default (defaultSyncDir) and warns
-// about it.
+// ValidateResolvedForSync is validateResolved for a drive that a sync takes up:
+// it needs a folder, and a paused one is asked no more, since what its settings
+// lead to is not touched before it is resumed. Whether the folder lies apart
+// from the other drives' folders and the client's own is the config load's to
+// say (validateDrives).
 func ValidateResolvedForSync(rd *ResolvedDrive) error {
-	if rd.SyncDir == "" {
-		return invalidDrive(rd, fmt.Sprintf("has no sync_dir — set sync_dir in config or run 'drive add %s'", rd.CanonicalID))
-	}
-	if err := validateResolved(rd); err != nil {
+	if _, err := namedSyncDir(rd.CanonicalID, rd.SyncDir); err != nil {
 		return err
 	}
+	if rd.Paused {
+		return nil
+	}
 
-	errs := checkSyncDirMeetsNoManagedFolder(rd.CanonicalID.String(), canonicalSyncDirPath(rd.SyncDir))
+	return validateResolved(rd)
+}
 
-	return markInvalidConfig(errors.Join(errs...))
+// NoSyncDirError is the config's answer for a drive whose section has no
+// sync_dir, for whatever needs or shows the drive's folder. No folder is computed
+// for it: only the config's own folders are held apart (R-4.8.3).
+type NoSyncDirError struct{ Drive driveid.CanonicalID }
+
+func (e *NoSyncDirError) Error() string {
+	return fmt.Sprintf("drive %q has no sync folder. %s", e.Drive.String(), e.Action())
+}
+
+// Cause is why the drive cannot sync, without its ID.
+func (e *NoSyncDirError) Cause() string { return "it has no sync folder" }
+
+// Action says how to give the drive a folder.
+func (e *NoSyncDirError) Action() string {
+	return "To give it one, run 'onedrive-go drive add " + e.Drive.String() +
+		"', or write sync_dir = \"/path/to/folder\" in its section of the config file."
+}
+
+// SyncFolder is the folder the section of the drive id names, as it is written
+// there, or the NoSyncDirError of one that names none.
+func (d *Drive) SyncFolder(id driveid.CanonicalID) (string, error) {
+	return namedSyncDir(id, d.SyncDir)
+}
+
+func namedSyncDir(id driveid.CanonicalID, syncDir string) (string, error) {
+	if syncDir == "" {
+		return "", markInvalidConfig(&NoSyncDirError{Drive: id})
+	}
+
+	return syncDir, nil
 }
 
 // invalidDrive is the refusal of a resolved drive; problem completes "drive ...".

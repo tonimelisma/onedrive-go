@@ -402,7 +402,8 @@ func debugLogPath(testName string) string {
 	return filepath.Join(logDir, debugLogFileName(testName))
 }
 
-// writeMinimalConfig writes a config file with drive but no sync_dir (uses defaults).
+// writeMinimalConfig writes a config file with drive but no sync_dir: enough for
+// every command but sync.
 func writeMinimalConfig(t *testing.T) string {
 	t.Helper()
 

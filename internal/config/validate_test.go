@@ -234,8 +234,10 @@ func TestValidateResolvedForSync_EmptySyncDir(t *testing.T) {
 	}
 	err := ValidateResolvedForSync(rd)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no sync_dir")
-	assert.Contains(t, err.Error(), "personal:user-example-com")
+	require.ErrorIs(t, err, ErrInvalidConfig)
+	assert.Contains(t, err.Error(), `drive "personal:user-example-com" has no sync folder`)
+	assert.Contains(t, err.Error(), "onedrive-go drive add personal:user-example-com")
+	assert.Contains(t, err.Error(), `sync_dir = "/path/to/folder"`, "the line to write")
 }
 
 // Validates: R-4.8.6

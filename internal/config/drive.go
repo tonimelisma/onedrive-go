@@ -22,7 +22,7 @@ type ResolvedDrive struct {
 	DisplayName            string
 	Paused                 bool
 	PausedUntil            string // RFC3339 timestamp; empty when not timed
-	SyncDir                string // absolute path after tilde expansion
+	SyncDir                string // absolute path after tilde expansion; empty when the section has none
 	DriveID                driveid.ID
 	RemoteRootItemID       string // configured remote root item for standalone mount-root drives; empty = drive root
 	RemoteRootDeltaCapable bool   // true when folder delta is supported for the configured remote root
@@ -220,9 +220,6 @@ func buildResolvedDrive(
 		LoggingConfig:     cfg.LoggingConfig,
 		DriveFilterConfig: drive.DriveFilterConfig,
 	}
-	if resolved.SyncDir == "" {
-		resolved.SyncDir = ExpandTilde(defaultSyncDir(cfg, catalog, canonicalID))
-	}
 
 	if canonicalID.IsShared() {
 		resolved.DriveID = driveid.New(canonicalID.SourceDriveID())
@@ -276,91 +273,17 @@ func RemoteRootDeltaCapableForTokenOwner(ownerCID driveid.CanonicalID) bool {
 }
 
 // otherSyncDirs are the folders of every configured drive but excludeID (the
-// zero ID excludes none). A drive without sync_dir counts with the base name
-// of its default, before any collision suffix, so every collision is seen.
-// catalog gives the accounts' names; nil only costs the base names those.
-func otherSyncDirs(cfg *Config, catalog *Catalog, excludeID driveid.CanonicalID) []string {
+// zero ID excludes none), as the config holds them.
+func otherSyncDirs(cfg *Config, excludeID driveid.CanonicalID) []string {
 	var dirs []string
 
 	for id := range cfg.Drives {
-		if id == excludeID {
-			continue
-		}
-
-		dir := cfg.Drives[id].SyncDir
-		if dir == "" {
-			orgName, displayName := syncDirNames(cfg, catalog, id)
-			dir = baseSyncDir(id, orgName, displayName)
-		}
-
-		if dir != "" {
+		if dir := cfg.Drives[id].SyncDir; id != excludeID && dir != "" {
 			dirs = append(dirs, dir)
 		}
 	}
 
 	return dirs
-}
-
-// EffectiveSyncDir returns the directory a drive will actually sync into, in
-// the form the config holds or would hold: configuredSyncDir as written when
-// the user set one, otherwise the default as login and drive add write it,
-// "~/...". A caller that opens the folder expands it (ExpandTilde).
-//
-// Read surfaces must use this rather than the raw configured value. A drive
-// that relies on the default has an empty sync_dir in config, so reporting the
-// raw field tells the user their files go nowhere; the live
-// TestE2E_FileOps_RoundTrip/status_json holds `status --json` to a folder.
-func EffectiveSyncDir(
-	cfg *Config,
-	canonicalID driveid.CanonicalID,
-	configuredSyncDir string,
-	logger *slog.Logger,
-) string {
-	if configuredSyncDir != "" {
-		return configuredSyncDir
-	}
-
-	catalog, err := LoadCatalog()
-	if err != nil {
-		// An unreadable catalog (nil here) only costs the default the names
-		// it records.
-		logger.Debug("could not load catalog for the default sync_dir",
-			"canonical_id", canonicalID.String(), "error", err)
-	}
-	syncDir := defaultSyncDir(cfg, catalog, canonicalID)
-
-	logger.Debug("using default sync_dir",
-		"sync_dir", syncDir,
-		"canonical_id", canonicalID.String(),
-	)
-
-	return syncDir
-}
-
-// defaultSyncDir is the folder a drive whose section sets no sync_dir syncs
-// into, as "~/...": chooseDefaultSyncDir from the account's names and the other
-// drives' folders, over a catalog already in hand (nil for none).
-// EffectiveSyncDir reads the catalog for it; LoadValidatedState passes the one
-// it has validated.
-func defaultSyncDir(cfg *Config, catalog *Catalog, canonicalID driveid.CanonicalID) string {
-	orgName, displayName := syncDirNames(cfg, catalog, canonicalID)
-
-	return chooseDefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID))
-}
-
-// syncDirNames are the names a drive's default folder is computed from, the
-// one place both its own default (defaultSyncDir) and the other drives'
-// collision list (otherSyncDirs) read them, so the two can never name two
-// folders for one drive. A drive with an account reads its account's names
-// in the catalog. A shared drive has no account record of its own: its name
-// is its section's display_name, which drive add writes with the shared
-// folder's name.
-func syncDirNames(cfg *Config, catalog *Catalog, cid driveid.CanonicalID) (orgName, displayName string) {
-	if cid.IsShared() {
-		return "", cfg.Drives[cid].DisplayName
-	}
-
-	return accountNames(catalog, cid)
 }
 
 // accountNames returns the organization's and the account holder's name on the

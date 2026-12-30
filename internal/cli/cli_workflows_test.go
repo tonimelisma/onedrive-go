@@ -263,22 +263,24 @@ func TestLogoutCommand_PurgeRemovesCatalogAccountAndDrive(t *testing.T) {
 }
 
 // Validates: R-3.1.3
-func TestLogoutCommand_ListsTheFolderOfADriveOnItsDefaultFolder(t *testing.T) {
+func TestLogoutCommand_ListsEachDriveWithTheFolderItHas(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:default-folder-example-com")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(`["personal:default-folder-example-com"]
-`), 0o600))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_default-folder-example-com.json")
-	seedCatalogDrive(t, cid, nil)
+	withFolder := driveid.MustCanonicalID("business:folder-example-com")
+	without := driveid.MustCanonicalID("sharepoint:folder-example-com:site:Documents")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(
+		"[\""+withFolder.String()+"\"]\nsync_dir = \"~/Work\"\n\n[\""+without.String()+"\"]\n"), 0o600))
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_folder-example-com.json")
+	seedCatalogDrive(t, withFolder, nil)
+	seedCatalogDrive(t, without, nil)
 
 	var out bytes.Buffer
 	cc := newCommandContext(&out, cfgPath)
 	require.NoError(t, runLogoutWithContext(t.Context(), cc, false))
 
-	assert.Contains(t, out.String(), cid.String()+" (~/OneDrive)",
-		"a drive on its default folder is listed with that folder, not an empty setting")
+	assert.Contains(t, out.String(), "  "+withFolder.String()+" (~/Work)\n")
+	assert.Contains(t, out.String(), "  "+without.String()+"\n", "a section without sync_dir has no folder to name")
 }
 
 func TestLogoutCommand_PurgeFallsBackWhenValidatedStateIsBroken(t *testing.T) {

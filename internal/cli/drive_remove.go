@@ -49,7 +49,7 @@ func runDriveRemoveWithContext(ctx context.Context, cc *CLIContext, purge bool) 
 		// The catalog keeps the drive's record until its state is gone: a
 		// purge that kept the store is finished by the orphaned-state path
 		// above, which prunes it then.
-		if err := purgeConfiguredDrive(ctx, cc, cid, driveSyncDir(cfg, cid, logger)); err != nil {
+		if err := purgeConfiguredDrive(ctx, cc, cid, config.ExpandTilde(cfg.Drives[cid].SyncDir)); err != nil {
 			return err
 		}
 		if err := config.PruneDriveAfterPurge(ctx, config.DefaultDataDir(), cid); err != nil {
@@ -58,9 +58,7 @@ func runDriveRemoveWithContext(ctx context.Context, cc *CLIContext, purge bool) 
 		return reportDriveRemove(cc, driveRemoveJSONOutput{Drive: cid.String(), RemovedFromConfig: true, Purged: true})
 	}
 
-	// The folder named is the one the drive synced: the configured sync_dir
-	// is empty for a drive on its default folder.
-	if err := removeDrive(ctx, cc.resultWriter(), cc.CfgPath, cid, shownSyncDir(cfg, cid, logger), logger); err != nil {
+	if err := removeDrive(ctx, cc.resultWriter(), cc.CfgPath, cid, cfg.Drives[cid].SyncDir, logger); err != nil {
 		return err
 	}
 	notifyDaemonIfRunning(ctx, cc)

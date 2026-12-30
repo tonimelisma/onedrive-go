@@ -134,7 +134,7 @@ func executeLogout(
 		return result, err
 	}
 
-	if err := printAffectedDrives(w, cfg, affected, logger); err != nil {
+	if err := printAffectedDrives(w, cfg, affected); err != nil {
 		return result, err
 	}
 
@@ -142,7 +142,7 @@ func executeLogout(
 	// forgets it, for the purge's lock.
 	syncDirs := make(map[driveid.CanonicalID]string, len(affected))
 	for _, cid := range affected {
-		syncDirs[cid] = driveSyncDir(cfg, cid, logger)
+		syncDirs[cid] = config.ExpandTilde(cfg.Drives[cid].SyncDir)
 	}
 
 	removedDrives, configErr := removeAccountDriveConfigs(ctx, cc.CfgPath, affected, logger)
@@ -304,9 +304,8 @@ func purgeOrphanedFiles(
 }
 
 // printAffectedDrives lists drives that can no longer sync after logout, each
-// with the folder it synced, also when its section left sync_dir to the
-// default.
-func printAffectedDrives(w io.Writer, cfg *config.Config, affected []driveid.CanonicalID, logger *slog.Logger) error {
+// with its sync folder when it has one.
+func printAffectedDrives(w io.Writer, cfg *config.Config, affected []driveid.CanonicalID) error {
 	if len(affected) == 0 {
 		return nil
 	}
@@ -316,7 +315,11 @@ func printAffectedDrives(w io.Writer, cfg *config.Config, affected []driveid.Can
 	}
 
 	for _, id := range affected {
-		if err := writef(w, "  %s (%s)\n", id.String(), shownSyncDir(cfg, id, logger)); err != nil {
+		line := "  " + id.String()
+		if syncDir := cfg.Drives[id].SyncDir; syncDir != "" {
+			line += " (" + syncDir + ")"
+		}
+		if err := writeln(w, line); err != nil {
 			return err
 		}
 	}

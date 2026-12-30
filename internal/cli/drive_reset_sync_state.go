@@ -108,7 +108,7 @@ func runDriveResetSyncStateWithInput(
 	cc.Logger.Info("drive state change confirmed", "drive", cid.String(), "action", resetSyncStateAction, "yes_flag", yes)
 
 	dbPath := config.DriveStatePath(cid)
-	syncDir := driveSyncDir(cfg, cid, cc.Logger)
+	syncDir := config.ExpandTilde(cfg.Drives[cid].SyncDir)
 	if err := changeDriveStateUnderLock(ctx, syncDir, dbPath, refuseOfflineChange(resetSyncStateAction), cc.Logger,
 		func() error {
 			if resetErr := syncstore.ResetStateDB(ctx, dbPath, cc.Logger); resetErr != nil {
@@ -141,24 +141,10 @@ type driveResetSyncStateJSONOutput struct {
 // resetSyncStateAction completes "cannot ..." in the reset's refusals.
 const resetSyncStateAction = "reset sync state"
 
-// driveSyncDir is the folder a configured drive syncs into, the way its
-// engine resolves it, for a command that opens or locks it. A "~/..." path is
-// expanded: unexpanded it names no folder, and the rebind would count no
-// files in a full one.
-func driveSyncDir(cfg *config.Config, cid driveid.CanonicalID, logger *slog.Logger) string {
-	return config.ExpandTilde(shownSyncDir(cfg, cid, logger))
-}
-
-// shownSyncDir is the same folder in the form every command shows it, the one
-// the config holds or would hold (config.EffectiveSyncDir).
-func shownSyncDir(cfg *config.Config, cid driveid.CanonicalID, logger *slog.Logger) string {
-	return config.EffectiveSyncDir(cfg, cid, cfg.Drives[cid].SyncDir, logger)
-}
-
 // changeDriveStateUnderLock runs change, an offline change to the drive's
 // state store at dbPath, while holding the locks an engine with that store
 // open holds (syncengine.LockDriveForOfflineChange): the folder now at
-// syncDir ("" when the drive's folder is no longer known), then the store.
+// syncDir ("" for a drive that has no folder), then the store.
 // The owner probe only sees an owner that holds the control socket; an
 // engine still draining or closing its store after its owner stopped
 // answering, one run by another configuration sharing the data directory,
