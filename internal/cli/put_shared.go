@@ -43,6 +43,7 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		args[0],
 		driveops.UploadOpts{
 			Mtime:    fi.ModTime(),
+			IfMatch:  item.ETag,
 			Progress: cc.fileProgress("Uploading"),
 		},
 	)
