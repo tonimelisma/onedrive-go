@@ -409,7 +409,12 @@ out.
    same file put back. When this side deleted or moved it, that was the one that
    is gone (`TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`). It
    keeps the ID it had, which a confirmation of its delete is bound to
-   (`TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad`).
+   (`TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad`). What sync leaves alone under
+   another ID there, such as a notebook, is never the item, folder or file: the item is gone, and
+   what waits for the name says so
+   (`TestRunOnce_WhatIsLeftAloneAtTheNameOfADeletedItemIsAnother`). Only where an ID is not
+   known, as when the answer to a create was lost or what is there could not be read, may that be the item
+   (`TestRecognize_ACreateIsNotGivenUpWithoutAnAnswer`).
 
 ### Decide
 

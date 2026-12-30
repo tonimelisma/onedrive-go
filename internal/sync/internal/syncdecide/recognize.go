@@ -484,7 +484,7 @@ func (r *reading) takeNew(n *node) {
 }
 
 // isItemAt reports whether the entry at an item's name is the item. Here a
-// file saved anew at its name is; on OneDrive, where an ID is proof, another
+// file saved anew at its name is. On OneDrive, where an ID is proof, another
 // ID is another file unless it holds the same content. What sync was making is
 // there with the content meant for it, or on OneDrive with none yet. What was
 // put here after a look had seen the item deleted on OneDrive is newer than
@@ -498,7 +498,7 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 		return false
 	}
 	if n.LeftAlone {
-		return !r.letsGo()
+		return r.isLeftAloneNow(held, n)
 	}
 	if r.side == Here && r.isAnother(x, n) {
 		return false
@@ -511,6 +511,17 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 	}
 
 	return r.side == Here || sameKnownContent(&held.Facts, &n.Facts)
+}
+
+// isLeftAloneNow reports whether an entry at the item's name that sync leaves alone is the item.
+// On OneDrive one under another ID is another item, of whatever kind. Where either ID is not known,
+// as that of a create whose answer was lost, or of what could not be read, it may be the item.
+func (r *reading) isLeftAloneNow(held *Held, n *node) bool {
+	if r.side == OneDrive {
+		return held.ID() == "" || n.Facts.ID == ""
+	}
+
+	return !r.letsGo()
 }
 
 // isAnother reports whether an entry came to the name of an item that the last look here did
