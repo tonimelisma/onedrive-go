@@ -218,22 +218,30 @@ func TestRecognize_ACreateOlderThanTheListingMayStillCome(t *testing.T) {
 // Validates: R-2.12.9
 //
 // A create whose answer was lost, and what it made gone here since, is not given
-// up by a look that OneDrive did not answer: what it made may be there.
+// up by a look that OneDrive did not answer: what it made may be there. That holds too
+// when a try before it had an ID, under which OneDrive has nothing now.
 func TestRecognize_ACreateIsNotGivenUpWithoutAnAnswer(t *testing.T) {
 	t.Parallel()
 
-	known, look, x, e := oneFile(OneDrive)
-	x.Sides[OneDrive] = Held{Begun: &Begun{Kind: Make, To: x.Agreed.Place, Version: 1, At: look[OneDrive].Began - 1}}
-	x.Agreed = nil
-	look[OneDrive].Answers = map[Read]*Entry{{Parent: e.Parent, Name: e.Name}: {
-		Ref: "unread", Parent: e.Parent, Name: e.Name, Type: e.Type, LeftAlone: true,
-	}}
-	look[OneDrive].drop(e.Ref)
-	look[Here].drop(look[Here].Entries[benchFile].Ref)
-	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
-	require.NoError(t, err)
-	require.Empty(t, d.Removed)
-	require.NotNil(t, d.seen.by[x.Key].Sides[OneDrive].Begun)
+	for _, tried := range []string{"", "tried"} {
+		known, look, x, e := oneFile(OneDrive)
+		x.Sides[OneDrive] = Held{Begun: &Begun{
+			Kind: Make, To: x.Agreed.Place, Version: 1, At: look[OneDrive].Began - 1, Facts: Facts{ID: tried},
+		}}
+		x.Agreed = nil
+		look[OneDrive].Answers = map[Read]*Entry{{Parent: e.Parent, Name: e.Name}: {
+			Ref: "unread", Parent: e.Parent, Name: e.Name, Type: e.Type, LeftAlone: true,
+		}}
+		if tried != "" {
+			look[OneDrive].Answers[Read{Ref: tried}] = nil
+		}
+		look[OneDrive].drop(e.Ref)
+		look[Here].drop(look[Here].Entries[benchFile].Ref)
+		d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+		require.NoError(t, err)
+		require.Empty(t, d.Removed)
+		require.NotNil(t, d.seen.by[x.Key].Sides[OneDrive].Begun)
+	}
 }
 
 // Validates: R-2.12.9
