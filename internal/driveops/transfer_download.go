@@ -729,7 +729,8 @@ func partialVersionTag(opts DownloadOpts) string {
 	return partialVersionTagPrefix + hex.EncodeToString(sum[:])[:partialVersionTagHexLen]
 }
 
-// maxLocalNameBytes is NAME_MAX on Linux and macOS filesystems.
+// maxLocalNameBytes is what every disk takes: Linux filesystems hold 255 bytes, APFS 255 characters,
+// which are never fewer bytes.
 const maxLocalNameBytes = 255
 
 // downloadPartialName namespaces a target's partial file and tags it with
