@@ -284,6 +284,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 		}
 		r.takeIn()
 	}
+	here.takeOut()
 	here.keepFolders()
 	there.dropMakes()
 	if reads := there.meet(here.nodes); len(reads) > 0 {
@@ -535,6 +536,73 @@ func (r *reading) takeIn() {
 		}
 	}
 	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
+}
+
+// takeOut has every item that is not at its place here (row.elsewhere) count as one that this
+// side never had, when OneDrive never had it either or has it where this side would show it. The
+// first is forgotten, so nothing waits for it, and the other comes here.
+// What is remembered in such a folder goes with it (isInNoFolder).
+func (r *reading) takeOut() {
+	for _, isOut := range []func(*row) bool{
+		func(x *row) bool {
+			return x.elsewhere && !x.later && (x.Sides[OneDrive].Presence == None || r.isTakenOut(x))
+		},
+		r.isInNoFolder,
+	} {
+		for _, x := range r.rows {
+			if isOut(x) {
+				x.NeverHad(Here)
+				x.frozen, x.leftAlone[Here], x.elsewhere, x.later = false, false, false, false
+			}
+		}
+	}
+}
+
+// isInNoFolder reports whether an item that the look here did not show is remembered in a folder
+// that this side never had. A place is one in a folder, so nothing is known of that item either,
+// and this side never had it: looked for in that folder once it is made anew, it would be missing,
+// and count as deleted by the user.
+func (r *reading) isInNoFolder(x *row) bool {
+	if x.Sides[Here].Presence != Has {
+		return false
+	}
+	for range r.rows {
+		if r.of[x.Key] != nil {
+			return false
+		}
+		up := r.by[x.Sides[Here].On().Parent]
+		if up == nil || up.Sides[Here].Presence == None {
+			return up != nil
+		}
+		x = up
+	}
+
+	return false
+}
+
+// isTakenOut reports whether OneDrive has an item that is not at its place here (row.elsewhere),
+// or a folder it is in there, in a folder that the look shows and can see into, and not where this
+// side had it last. That place here can be looked at no more, so it is none, whichever side moved
+// the item: it comes where OneDrive has it, like one that this side never had. A link that is
+// not followed any more is only out of sight, with what is behind it, wherever OneDrive has it.
+func (r *reading) isTakenOut(x *row) bool {
+	for range r.rows {
+		if x.Sides[OneDrive].Presence != Has || r.LinksUnfollowed && x.link() != synctree.NoLink {
+			return false
+		}
+		up := r.by[x.Sides[OneDrive].Place.Parent]
+		if up != nil && (r.of[up.Key] == nil || r.of[up.Key].LeftAlone) {
+			x = up
+
+			continue
+		}
+		held := &x.Sides[Here]
+
+		return (up == nil || !r.of[up.Key].LeadsBack) &&
+			(held.Presence != Has || slotOf(held.Place) != slotOf(x.Sides[OneDrive].Place))
+	}
+
+	return false
 }
 
 func (r *reading) takeInEntry(x *row, e *Entry, place Place) {

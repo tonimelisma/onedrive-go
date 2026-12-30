@@ -63,6 +63,9 @@ func TestDecide_ALinkThatIsGoneGivesItsPlaceAway(t *testing.T) {
 		for _, saved := range d.Items {
 			known.Items[slices.IndexFunc(known.Items, func(x Item) bool { return x.Key == saved.Key })] = *saved
 		}
+		for _, key := range d.Removed {
+			known.Items[slices.IndexFunc(known.Items, func(x Item) bool { return x.Key == key })] = Item{Key: key}
+		}
 		known.Items[1] = known.Items[1].After(&steps[0], steps[0].WentWell())
 		require.Equal(t, Place{Name: "k"}, known.Items[1].Sides[Here].Place)
 
