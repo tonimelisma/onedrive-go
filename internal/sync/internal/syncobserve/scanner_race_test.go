@@ -644,7 +644,8 @@ func TestFullScan_WhatIsMetTwiceIsWhereItWent(t *testing.T) {
 // Validates: R-2.4.12
 //
 // Something else at an item's path is no sign that the item left: an app saves the file by a
-// rename whenever the tree is read, or a disk gives its folders other numbers at every look.
+// rename whenever the tree is read, or a disk gives its folders other numbers at every look. What
+// is in such a file, only the next scan can say.
 func TestFullScan_WhatGetsAnotherNumberInEveryWalkIsThere(t *testing.T) {
 	t.Parallel()
 
@@ -671,8 +672,9 @@ func TestFullScan_WhatGetsAnotherNumberInEveryWalkIsThere(t *testing.T) {
 	for i := range result.Rows {
 		found = append(found, result.Rows[i].Path)
 	}
-	assert.Equal(t, []string{"a", "k", "k/f", "z", "z/c"}, found)
-	assert.Empty(t, result.Unsure)
+	assert.Equal(t, []string{"k", "k/f", "z", "z/c"}, found)
+	assert.Equal(t, map[string]bool{"id a": true}, result.Unsure)
+	assert.Len(t, result.Lost, 1)
 	assert.False(t, result.IsUnsettled)
 }
 

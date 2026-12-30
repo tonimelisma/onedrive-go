@@ -169,7 +169,7 @@ func TestFullScan_AFileInAnotherFolderOfTheLinkIsNotTheOneMet(t *testing.T) {
 		),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
-		Hooks: Hooks{HashFile: func(context.Context, string) (string, error) {
+		Hooks: Hooks{HashFile: func(context.Context, string, func(context.Context) (string, error)) (string, error) {
 			return "h", errors.Join(os.Remove(filepath.Join(one, "in")), os.Remove(link), os.Symlink(other, link))
 		}},
 	})

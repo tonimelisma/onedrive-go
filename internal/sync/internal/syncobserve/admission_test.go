@@ -30,7 +30,7 @@ func admissionObserver(t *testing.T, in *LocalObserverInputs) (*LocalObserver, <
 	}
 	in.Logger = synctest.TestLogger(t)
 	in.ContentFilter = syncdomain.ContentFilterConfig{IgnoredPaths: []string{"*.tmp"}}
-	in.Hooks.HashFile = func(context.Context, string) (string, error) { return "h", nil }
+	in.Hooks.HashFile = func(context.Context, string, func(context.Context) (string, error)) (string, error) { return "h", nil }
 	obs := NewLocalObserver(in)
 
 	return obs, localScans(obs, 64)

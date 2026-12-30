@@ -2,6 +2,7 @@ package synctree
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -735,3 +736,81 @@ func TestRoot_ReadFolder_SaysWhatWasReadWhen(t *testing.T) {
 	_, _, err = root.ReadFolder("in")
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+// Validates: R-2.4.12
+//
+// A file is opened only as the one that was seen there, wherever a link in its path leads.
+func TestOpenFileOf_OpensOnlyTheFileThatWasSeen(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, folder := range []string{"in", "other"} {
+		require.NoError(t, os.Mkdir(filepath.Join(dir, folder), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, folder, "a"), []byte(folder), 0o600))
+	}
+	require.NoError(t, os.Symlink("in", filepath.Join(dir, "link")))
+	root, err := Open(dir)
+	require.NoError(t, err)
+	seen, err := root.IdentityNoFollow("in/a")
+	require.NoError(t, err)
+	other, err := root.IdentityNoFollow("other/a")
+	require.NoError(t, err)
+	disk := seen
+	disk.Device++
+
+	for _, c := range []struct {
+		name, path string
+		seen       FileIdentity
+		want       error
+	}{
+		{"the same", "in/a", seen, nil},
+		{"the same behind a link", "link/a", seen, nil},
+		{"nobody knows which", "in/a", FileIdentity{}, nil},
+		{"another", "in/a", other, ErrReplaced},
+		{"another behind a link", "link/a", other, ErrReplaced},
+		{"another disk", "in/a", disk, ErrReplaced},
+		{"none", "in/b", seen, fs.ErrNotExist},
+		{"a folder", "in", seen, localpath.ErrNotRegularFile},
+	} {
+		file, openErr := OpenFileOf(filepath.Join(dir, c.path), c.seen)
+		require.ErrorIs(t, openErr, c.want, c.name)
+		if c.want == nil {
+			content, readErr := io.ReadAll(file)
+			require.NoError(t, readErr)
+			assert.Equal(t, "in", string(content), c.name)
+			require.NoError(t, file.Close())
+		}
+	}
+}
+
+// Validates: R-2.4.12
+//
+// Without birth times a disk may number anew what it has at every look, and only another disk
+// tells another file or folder. What has no number at all is anyone's.
+func TestIsAnother_GoesByTheDiskWhereNoBirthTimesAre(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "a")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	unborn := unbornInfo{info}
+	seen, known := IdentityFromFileInfo(unborn)
+	require.True(t, known)
+	number, disk := seen, seen
+	number.Inode++
+	disk.Device++
+
+	assert.False(t, IsAnother(unborn, seen))
+	assert.False(t, IsAnother(unborn, number))
+	assert.True(t, IsAnother(unborn, disk))
+	assert.False(t, IsAnother(unnumberedInfo{info}, disk))
+}
+
+type unbornInfo struct{ fs.FileInfo }
+
+func (unbornInfo) BirthTime() (int64, bool) { return 0, false }
+
+type unnumberedInfo struct{ fs.FileInfo }
+
+func (unnumberedInfo) Sys() any { return nil }

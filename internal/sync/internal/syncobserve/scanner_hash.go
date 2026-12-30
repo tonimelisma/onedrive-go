@@ -27,9 +27,25 @@ type hashJob struct {
 	was    *syncdomain.SyncedEntry  // what is synced at the path, nil when nothing is
 }
 
-// isFileThere reports whether a file is where the walk met this one: not when it moved, was
+// hash hashes the file that the walk met, and no other: the row describes that one.
+func (j *hashJob) hash(ctx context.Context) (string, error) {
+	met, _ := j.row.FileIdentity()
+	file, err := synctree.OpenFileOf(j.fsPath, met)
+	if err != nil {
+		return "", fmt.Errorf("hashing: %w", err)
+	}
+	defer file.Close() //nolint:errcheck // opened read-only: nothing to flush
+	hash, err := driveops.ComputeQuickXorHashFromReaderContext(ctx, file)
+	if err != nil {
+		return "", fmt.Errorf("hashing: %w", err)
+	}
+
+	return hash, nil
+}
+
+// isFileThere reports whether a file is still where the walk met this one: not when it moved, was
 // deleted, or a folder or a link that sync does not follow took its place meanwhile. A look
-// that fails says nothing. Another file there is this one, as an app saves by a rename.
+// that fails says nothing. Which file is there, the one that was opened says (hashJob.hash).
 func (o *LocalObserver) isFileThere(job *hashJob) bool {
 	info, _, err := job.folder.Entry(filepath.Base(job.fsPath), o.followsSymlinks())
 	if err != nil {
@@ -63,16 +79,11 @@ func (o *LocalObserver) hashPhase(
 		slog.Int("workers", workers),
 	)
 
-	hashFn := o.hooks.HashFile
-	if hashFn == nil {
-		hashFn = driveops.ComputeQuickXorHashContext
-	}
-
 	results := &hashPhaseResults{}
 	recorder := newHashCacheRecorder(o.hashCache, o.logger)
 	defer recorder.flush(ctx)
 
-	err := o.runHashWorkers(ctx, jobs, workers, hashFn, results, recorder)
+	err := o.runHashWorkers(ctx, jobs, workers, results, recorder)
 	o.logger.Debug("parallel hash phase finished",
 		slog.Int("jobs", len(jobs)),
 		slog.Int("hashed", len(results.rows)),
@@ -97,7 +108,7 @@ type hashPhaseResults struct {
 	changed []syncdomain.LocalStateRow
 	rows    []syncdomain.LocalStateRow
 	skipped []syncdomain.SkippedItem
-	gone    []*hashJob // of files that are not there any more
+	gone    []*hashJob // of files that are not there any more, or replaced
 }
 
 func (r *hashPhaseResults) lose(job *hashJob) {
@@ -132,7 +143,6 @@ func (o *LocalObserver) runHashWorkers(
 	ctx context.Context,
 	jobs []hashJob,
 	workers int,
-	hashFn func(context.Context, string) (string, error),
 	results *hashPhaseResults,
 	recorder *hashCacheRecorder,
 ) error {
@@ -176,7 +186,7 @@ func (o *LocalObserver) runHashWorkers(
 				canceled.Store(true)
 				return
 			}
-			o.hashJobResult(ctx, job, hashFn, results, recorder)
+			o.hashJobResult(ctx, job, results, recorder)
 		})
 	}
 
@@ -188,18 +198,27 @@ func (o *LocalObserver) runHashWorkers(
 	return nil
 }
 
+// hashOf hashes the job's file, by the test seam when there is one.
+func (o *LocalObserver) hashOf(ctx context.Context, job *hashJob) (string, error) {
+	if o.hooks.HashFile != nil {
+		return o.hooks.HashFile(ctx, job.fsPath, job.hash)
+	}
+
+	return job.hash(ctx)
+}
+
 // hashJobResult hashes one job's file and records its row, also as a
 // change when the content is new or differs from the synced state. A file it cannot read
 // keeps an empty hash and is a skipped item, so the empty hash does not read as a content
-// change. One that was not there any more has no row, also when a file is there again by now.
+// change. One that was not there any more, or was another one, has no row, also when a file, or
+// that file, is there again by now.
 func (o *LocalObserver) hashJobResult(
 	ctx context.Context,
 	job *hashJob,
-	hashFn func(context.Context, string) (string, error),
 	results *hashPhaseResults,
 	recorder *hashCacheRecorder,
 ) {
-	hash, err := hashFn(ctx, job.fsPath)
+	hash, err := o.hashOf(ctx, job)
 	if err == nil && job.was != nil && hash == job.was.LocalHash { // no real change
 		row := job.row
 		row.Hash = hash
@@ -207,8 +226,9 @@ func (o *LocalObserver) hashJobResult(
 		o.scanLog.sameContent.Add(1)
 		return
 	}
-	if errors.Is(err, fs.ErrNotExist) || !o.isFileThere(job) {
-		o.logSkip("a file moved or went before it was hashed: the next scan says where it is", job.row.Path, slog.Any("error", err))
+	if errors.Is(err, synctree.ErrReplaced) || errors.Is(err, fs.ErrNotExist) || !o.isFileThere(job) {
+		o.logSkip("a file moved, went or was replaced before it was hashed: the next scan says what is there",
+			job.row.Path, slog.Any("error", err))
 		results.lose(job)
 		return
 	}
