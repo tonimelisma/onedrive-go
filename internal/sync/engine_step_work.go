@@ -9,6 +9,7 @@ import (
 	"maps"
 	slashpath "path"
 	"slices"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -129,11 +130,19 @@ func (flow *engineFlow) saveOutOfSight(ctx context.Context, store *syncstore.Syn
 	for _, path := range paths {
 		skipped = append(skipped, syncobserve.MountMissingSkippedItem(path))
 	}
+
+	return flow.saveFindings(ctx, store, syncdomain.IssueLocalMountMissing, skipped)
+}
+
+// saveFindings makes skipped the issues of the type, and logs those that are new.
+func (flow *engineFlow) saveFindings(
+	ctx context.Context, store *syncstore.SyncStore, issueType syncdomain.IssueType, skipped []syncdomain.SkippedItem,
+) error {
 	flow.logSkippedObservationFindings(skipped, flow.knownObservationIssues(ctx))
 	findings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, skipped)
-	findings.ManagedIssueTypes = []syncdomain.IssueType{syncdomain.IssueLocalMountMissing}
+	findings.ManagedIssueTypes = []syncdomain.IssueType{issueType}
 	if err := store.ReconcileObservationFindings(ctx, &findings); err != nil {
-		return fmt.Errorf("sync: saving which disks are missing: %w", err)
+		return fmt.Errorf("sync: saving the findings of %s: %w", issueType, err)
 	}
 
 	return nil
@@ -371,6 +380,12 @@ func (flow *engineFlow) buildPlan(
 		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
 		}
+		if opts.ReleaseLocalTree { // which says itself what it leaves here
+			forecast.waits = nil
+		}
+		if waitsErr := flow.saveWaits(ctx, forecast.waits); waitsErr != nil {
+			return nil, waitsErr
+		}
 		if observation.items.known.Releasing && !opts.ReleaseLocalTree { // the folder is shared again
 			if err = flow.deps.store.EndRelease(ctx); err != nil {
 				return nil, fmt.Errorf("sync: ending the release of the local tree: %w", err)
@@ -396,9 +411,6 @@ func (flow *engineFlow) buildPlan(
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	observation.items = nil // the steps have what they need of it
-	if steps.clashes, err = steps.impossible(); err != nil {
-		return nil, err
-	}
 
 	return &runtimePlan{
 		Plan: plan, Report: report, Steps: steps, Progress: forecast.progress, Gaps: gaps,
@@ -481,9 +493,6 @@ type stepWork struct {
 	flow *engineFlow
 	// leftOut are the items a tree being released does not get (newToTree).
 	leftOut map[syncdecide.Key]bool
-	// clashes are the creates not yet with the scheduler that end at once as
-	// failed (impossible).
-	clashes []*syncexec.StepWork
 	// goneThere are the IDs of the items that OneDrive has answered a step are gone.
 	goneThere map[string]bool
 }
@@ -492,38 +501,91 @@ func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide
 	return &stepWork{Work: work, flow: flow, leftOut: leftOut, goneThere: map[string]bool{}}
 }
 
-// impossible are the steps that wait for the user, which nobody is asked to do: what
-// would go through a symbolic link here (syncdecide.BehindLink), and the creates an
-// upload-only run cannot do because OneDrive holds the name in another spelling
-// (syncdecide.NameTaken).
-func (s *stepWork) impossible() (clashes []*syncexec.StepWork, err error) {
+// stepWords say what is to be done, by the side it is done on; {to} is where it goes.
+//
+//nolint:gochecknoglobals // a table
+var stepWords = [2]map[syncdecide.StepKind]string{
+	syncdecide.Here: {
+		syncdecide.Make: "bringing it here", syncdecide.Write: "bringing the change here", syncdecide.Move: "moving it to {to} here",
+		syncdecide.SetAside: "moving it here", syncdecide.Delete: "deleting it here",
+	},
+	syncdecide.OneDrive: {
+		syncdecide.Make: "sending it to OneDrive", syncdecide.Write: "sending the change to OneDrive",
+		syncdecide.Move: "moving it to {to} on OneDrive", syncdecide.SetAside: "moving it on OneDrive",
+		syncdecide.Delete: "deleting it on OneDrive",
+	},
+}
+
+// waitWords say what a change waits for, by why the end of its wait is not done; {x} is what is
+// in the way there, and {step} what is to be done with it. What only comes later has no row.
+//
+//exhaustive:enforce
+//nolint:gochecknoglobals // a table
+var waitWords = map[syncdecide.Reason]string{
+	syncdecide.Waits:       "{x} waits for something that waits for it",
+	syncdecide.HeldBack:    "the delete of {x} waits for your confirmation",
+	syncdecide.Vanished:    "everything on that side is gone, which waits for your confirmation",
+	syncdecide.NotSeen:     "{x} can't be read, or is something that sync leaves alone",
+	syncdecide.NameTaken:   "{x} has the name; rename one of the two",
+	syncdecide.BehindLink:  "it would go through a symbolic link, or lead a relative one elsewhere: {x}",
+	syncdecide.HoldsOthers: "the folder holds something that sync leaves alone: {x}",
+	syncdecide.OtherWay:    "first comes {step}, which this run does not do",
+	syncdecide.Stays:       "{x} stays here, since OneDrive has it where sync leaves it alone",
+	syncdecide.Running:     "",
+	syncdecide.Refused:     "",
+}
+
+// waits are the changes that stay undone however well the run goes, by the path of the item:
+// what is to be done and what it waits for.
+func (s *stepWork) waits() map[string]string {
+	causes, waits := s.Causes(), map[string]string{}
 	for _, left := range s.Left() {
-		if left.Reason == syncdecide.BehindLink {
-			work := &syncexec.StepWork{Step: s.StepLeft(&left)}
-			if err := s.address(work); err != nil {
-				return nil, err
+		end := causes[left.ItemSide]
+		if left.Fate(&end) == syncdecide.Blocked {
+			why := waitWords[end.Reason]
+			if left.ForName {
+				why = "the name is still taken by " + s.pathOn(left.On) + "; " + why
 			}
-			work.Clash = syncexec.NewBehindLinkError(work, s.pathOf(left.On.Item), left.On.Item == left.Item)
-			clashes = append(clashes, work)
+			why = strings.NewReplacer("{x}", s.inTheWay(&end), "{step}", s.stepText(&end)).Replace(why)
+			at := s.pathOf(left.Item)
+			waits[at] = strings.TrimPrefix(fmt.Sprintf("%s; %s waits: %s", waits[at], s.stepText(&left), why), "; ")
 		}
-		if left.Reason != syncdecide.NameTaken || left.On.Item == syncdecide.Root {
-			continue
-		}
-		x, theirs := s.Item(left.Item), s.Item(left.On.Item).Sides[left.On.Side].On().Name
-		at := x.Sides[left.Side].On()
-		work := &syncexec.StepWork{
-			Step: syncdecide.Step{
-				Kind: syncdecide.Make, Item: x.Key, Type: x.Type, Side: syncdecide.OneDrive, To: at,
-			},
-		}
-		if err := s.address(work); err != nil {
-			return nil, err
-		}
-		work.Clash = syncexec.NewRemoteNameTakenError(at.Name, theirs)
-		clashes = append(clashes, work)
 	}
 
-	return clashes, nil
+	return waits
+}
+
+func (s *stepWork) stepText(left *syncdecide.Left) string {
+	return strings.ReplaceAll(stepWords[left.Side][left.Kind], "{to}", s.shown(left.Side, s.StepLeft(left).To))
+}
+
+// inTheWay is the path of what keeps a step from being done, where that is: the item itself
+// when nothing else is.
+func (s *stepWork) inTheWay(end *syncdecide.Left) string {
+	switch {
+	case end.On.Item != syncdecide.Root:
+		return s.pathOn(end.On)
+	case end.At.Name != "":
+		return s.shown(end.Side, end.At)
+	default:
+		return s.pathOf(end.Item)
+	}
+}
+
+// saveWaits makes waits the changes that status says are waiting. What the look found at a path
+// says it already.
+func (flow *engineFlow) saveWaits(ctx context.Context, waits map[string]string) error {
+	for known := range flow.knownObservationIssues(ctx) {
+		if known.issueType != syncdomain.IssueChangeWaits {
+			delete(waits, known.path)
+		}
+	}
+	skipped := make([]syncdomain.SkippedItem, 0, len(waits))
+	for _, path := range slices.Sorted(maps.Keys(waits)) {
+		skipped = append(skipped, syncobserve.ChangeWaitsSkippedItem(path, waits[path]))
+	}
+
+	return flow.saveFindings(ctx, flow.deps.store, syncdomain.IssueChangeWaits, skipped)
 }
 
 // newToTree are the items of OneDrive that this side never had, except the
@@ -582,9 +644,8 @@ func (s *stepWork) take() []*syncexec.StepWork {
 	if s == nil {
 		return nil
 	}
-	works := s.clashes
-	s.clashes = nil
 	steps := s.ready()
+	works := make([]*syncexec.StepWork, 0, len(steps))
 	for i := range steps {
 		work := &syncexec.StepWork{Step: steps[i]}
 		work.Clash = s.address(work)
@@ -658,10 +719,7 @@ func (s *stepWork) done(work *syncexec.StepWork) {
 	if s == nil {
 		return
 	}
-	taken := (*syncexec.RemoteNameTakenError)(nil)
-	if !errors.As(work.Clash, &taken) && !errors.Is(work.Clash, syncexec.ErrBehindLink) { // which nothing handed out (impossible)
-		s.Done(&work.Step, work.Result)
-	}
+	s.Done(&work.Step, work.Result)
 }
 
 func (s *stepWork) find(key syncdecide.Key) (*syncdecide.Item, error) { return s.Item(key), nil }
@@ -805,6 +863,8 @@ type planForecast struct {
 	progress Progress
 	// leftOut are the items a tree being released does not get.
 	leftOut map[syncdecide.Key]bool
+	// waits are the changes that stay undone (stepWork.waits).
+	waits map[string]string
 	// leftovers are the partial files the look met, by what each is a partial of,
 	// without those a step goes on from or writes.
 	leftovers map[string][]string
@@ -861,13 +921,6 @@ func (flow *engineFlow) forecastPlan(
 		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(f.leftOut)))
 	}
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
-	clashes, err := s.impossible()
-	if err != nil {
-		return nil, err
-	}
-	for _, clash := range clashes {
-		f.add(clash, isListed(clash))
-	}
 	s.logRules(known, decision.Notes)
 	for _, held := range decision.Held {
 		if held.Item == syncdecide.Root {
@@ -908,6 +961,7 @@ func (flow *engineFlow) forecastPlan(
 		return nil, err
 	}
 	s.logLeft(mode)
+	f.waits = s.waits()
 
 	return f, nil
 }
@@ -1020,13 +1074,20 @@ func (s *stepWork) logRest(record string, total int) {
 
 // pathOf names an item for the user: where it is here, or else on OneDrive.
 func (s *stepWork) pathOf(key syncdecide.Key) string {
-	x := s.Item(key)
+	return s.pathOn(syncdecide.ItemSide{Item: key, Side: syncdecide.Here})
+}
+
+// pathOn is where the side has the item, or else where the other has it.
+func (s *stepWork) pathOn(at syncdecide.ItemSide) string {
+	x, side := s.Item(at.Item), at.Side
 	if x == nil {
 		return ""
 	}
-	side := syncdecide.Here
-	if x.Sides[side].Presence == syncdecide.None {
-		side = syncdecide.OneDrive
+	isAt := func(side syncdecide.Side) bool { // which is known
+		return x.Sides[side].Presence == syncdecide.Has && x.Sides[side].On().Name != ""
+	}
+	if !isAt(side) && isAt(side.Other()) {
+		side = side.Other()
 	}
 
 	return s.shown(side, x.Sides[side].On())

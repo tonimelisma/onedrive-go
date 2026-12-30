@@ -288,16 +288,16 @@ shared folder: Move across a mount point
 in a shared folder: Move across a mount point
   A move inside the sync folder would cross into a different filesystem, which a rename cannot do.
   Move the item yourself, or keep a single filesystem under the sync folder.
-== "local_behind_link"
-drive: Behind a symbolic link
-  A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.
-  Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.
-shared folder: Behind a symbolic link
-  A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.
-  Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.
-in a shared folder: Behind a symbolic link
-  A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.
-  Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.
+== "change_waits"
+drive: Changes that wait
+  Sync has seen these changes and can't make them now. Beside each is what it waits for.
+  Clear what is in the way, such as a name that is taken, a folder that can't be read or something left in a folder. What would go through a symbolic link you can do yourself, in the folder it leads to. Sync then makes the rest by itself.
+shared folder: Changes that wait
+  Sync has seen these changes and can't make them now. Beside each is what it waits for.
+  Clear what is in the way, such as a name that is taken, a folder that can't be read or something left in a folder. What would go through a symbolic link you can do yourself, in the folder it leads to. Sync then makes the rest by itself.
+in a shared folder: Changes that wait
+  Sync has seen these changes and can't make them now. Beside each is what it waits for.
+  Clear what is in the way, such as a name that is taken, a folder that can't be read or something left in a folder. What would go through a symbolic link you can do yourself, in the folder it leads to. Sync then makes the rest by itself.
 == "unsupported_operation"
 drive: Not supported by OneDrive
   OneDrive refuses this operation here (for example creating a folder inside some shared folders).

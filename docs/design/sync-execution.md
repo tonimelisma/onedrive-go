@@ -301,7 +301,8 @@ resolved:
   (`TestUploadNewFile_ClaimNeverOverwritesContentWrittenMeanwhile`);
 - as a durable name collision when OneDrive holds a differently spelled
   sibling of the same name (`RemoteNameTakenError`, classified as
-  `case_collision` with backoff, naming both names;
+  `case_collision` with backoff, naming both names). A sibling that the plan knows of is not
+  asked about: the create waits (R-2.10.73,
   `TestRunOnce_UploadOnlyCreateOntoADifferentlySpelledRemoteNameIsADurableCollision`);
 - as a stale precondition otherwise. A 409 without a prior intent, or on a
   file with content, a folder or another spelling, claims nothing and writes
@@ -991,11 +992,8 @@ record content at the alias path. The executor treats that alias as a
 **read boundary, not a write boundary** (R-2.4.6).
 
 Which steps a link forbids is the decision's to say
-([sync-decision.md](sync-decision.md#symbolic-links)): none of them reaches the executor. The
-engine reports each as `won't <verb> <path>: <ancestor> is a symbolic link, and sync never
-changes anything through one` (`ErrBehindLink`), and records it with a retry row as the per-item
-condition `local_behind_link`: a file that waits for the user, which `status` explains, and no
-transient failure (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`).
+([sync-decision.md](sync-decision.md#symbolic-links)): none of them reaches the executor, and
+`status` lists each as a change that waits (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`).
 
 A link can still come between the look and the step. So every mutating local action asserts
 `validateNoSymlinkBoundary` before acting (in `validateLocalWritePath`, which also refuses a write

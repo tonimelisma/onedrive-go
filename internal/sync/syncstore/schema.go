@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 61
+	currentSyncStoreGeneration = 62
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -117,7 +117,9 @@ CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE attempt_
 CREATE TABLE observation_issues (
     path           TEXT    NOT NULL PRIMARY KEY,
     issue_type     TEXT    NOT NULL DEFAULT '',
-    scope_key      TEXT    NOT NULL DEFAULT ''
+    scope_key      TEXT    NOT NULL DEFAULT '',
+    -- of a change that waits: what it is and what it waits for
+    waits_for      TEXT    NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_observation_issues_issue_type

@@ -15,6 +15,7 @@ type SkippedItem struct {
 	Path               string    // NFC-normalized, relative to sync root
 	Reason             IssueType // the observation issue type it is stored under
 	Detail             string    // human-readable explanation
+	WaitsFor           string    // what a change that waits is and waits for (IssueChangeWaits)
 	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
 }
 

@@ -344,7 +344,11 @@ observation issue rows tagged with the corresponding `ScopeKey`; later truth
 reads derive blocked descendants from those tagged boundary issues instead of a
 second durable scope table.
 
-Only observation-owned reconciliation mutates `observation_issues`.
+Its rows of the type `change_waits` are what the last decision left undone, with the reason in
+`waits_for` (R-2.10.73). They are for `status` alone: `ReadLook` drops them, because the path of
+such a row says nothing of what stands there now.
+
+Only observation-owned reconciliation and the saving of a decision mutate `observation_issues`.
 Worker-result handling, held retry release, and held trial release may read
 observation facts, but they must not create, clear, or rewrite
 `observation_issues`.

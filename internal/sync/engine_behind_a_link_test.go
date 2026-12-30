@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -238,16 +239,14 @@ func TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink(t *testing.T) {
 			tc.does(t, l.remote)
 			tree := l.remote.tree()
 
-			for _, left := range []LeftWork{{StillOpen: 1}, {WillRetry: 1}} {
+			for range 2 {
 				report, err := l.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 				require.NoError(t, err)
 
-				assert.Equal(t, left, report.LeftWork(), "errors: %v", report.Errors)
-				rows, err := l.eng.store.ListRetryWork(t.Context())
-				require.NoError(t, err)
-				require.Len(t, rows, 1)
-				assert.Equal(t, tc.at, rows[0].Path)
-				assert.Equal(t, syncdomain.IssueLocalBehindLink, rows[0].ConditionType)
+				assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "errors: %v", report.Errors)
+				waits := goingTo(t, l.eng)
+				require.Len(t, waits, 1)
+				assert.Contains(t, waits[tc.at], syncdecide.BehindLink)
 			}
 			assert.Equal(t, was, readTreeContents(t, l.target, true))
 			assert.Equal(t, tree, l.remote.tree())

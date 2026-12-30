@@ -151,8 +151,9 @@ func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.
 	if err != nil {
 		return known, nil, err
 	}
+	// What the last decision found says nothing of what is at a path now.
 	issues = slices.DeleteFunc(issues, func(issue syncdomain.ObservationIssueRow) bool {
-		return issue.IssueType == syncdomain.IssueLocalMountMissing
+		return issue.IssueType == syncdomain.IssueLocalMountMissing || issue.IssueType == syncdomain.IssueChangeWaits
 	})
 	for _, path := range o.OutOfSight {
 		issues = append(issues, syncdomain.ObservationIssueRow{

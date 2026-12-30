@@ -2,7 +2,6 @@ package sync
 
 import (
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -158,9 +157,8 @@ func (flow *engineFlow) leftSteps() leftSteps {
 	return left
 }
 
-// undone are the items with a step that a later look or retry can carry out, or that waits
-// for the user because of a link.
-// What waits for one that is not is not either.
+// undone are the items with a step that a later look or retry can carry out. The store has
+// what waits for something else (saveWaits). What waits for one that is not is not either.
 func (s *stepWork) undone() []syncdecide.Key {
 	if s == nil {
 		return nil
@@ -170,7 +168,7 @@ func (s *stepWork) undone() []syncdecide.Key {
 	for _, left := range s.Left() {
 		end := causes[left.ItemSide]
 		isLeftOut := s.leftOut[end.Item] && end.Side == syncdecide.Here
-		if slices.Contains([]syncdecide.Reason{syncdecide.Running, syncdecide.Refused, syncdecide.BehindLink}, end.Reason) && !isLeftOut {
+		if left.Fate(&end) == syncdecide.Later && !isLeftOut {
 			items = append(items, left.Item)
 		}
 	}

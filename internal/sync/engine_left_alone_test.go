@@ -138,7 +138,7 @@ func TestRunOnce_WhatIsInAFolderIsLeftAloneWithIt(t *testing.T) {
 }
 
 // What was moved into something sync leaves alone and out again syncs again,
-// with what was changed here meanwhile.
+// with what was changed here meanwhile. That waits in between, and the sync says so.
 //
 // Validates: R-2.4.7, R-2.4.16
 func TestRunOnce_WhatComesOutAgainSyncsAgain(t *testing.T) {
@@ -159,7 +159,9 @@ func TestRunOnce_WhatComesOutAgainSyncsAgain(t *testing.T) {
 
 			remote.move("item-d", "item-place", "d")
 			require.NoError(t, os.WriteFile(filepath.Join(root, "d", "a.txt"), []byte("edited\n"), 0o600))
-			runScenarioPass(t, eng)
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			require.Contains(t, waitsOf(t, eng), "d/a.txt", "the edit that is only here is said")
 			remote.move("item-d", "root", "back")
 			runScenarioPass(t, eng)
 			runScenarioPass(t, eng)
@@ -335,7 +337,11 @@ func TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive(t *testing.T) {
 					makeNew(remote, at)
 					there := remote.tree()
 					for range 3 {
-						runScenarioPass(t, eng)
+						report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+						require.NoError(t, err)
+						require.True(t, report.LeftWork().Any(), "it waits for the user, who is told")
+						require.Equal(t, "bringing it here waits: the name is still taken by "+at+"; "+at+
+							" stays here, since OneDrive has it where sync leaves it alone", waitsOf(t, eng)[at])
 						require.Equal(t, there, remote.tree(), "on OneDrive all is as it was made")
 						require.Equal(t, here, harnessLocalTree(t, root), "nothing here moves away for it")
 					}

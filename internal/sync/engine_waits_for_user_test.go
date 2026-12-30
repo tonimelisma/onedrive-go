@@ -1,0 +1,486 @@
+package sync
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
+)
+
+// userWait is a drive with d/f, x/g and keep on both sides, and links that are followed.
+type userWait struct {
+	remote  *moveScenarioRemote
+	eng     *testEngine
+	root    string
+	clock   *syncfixture.ManualClock
+	answers bool // OneDrive does the deletes
+	mode    syncdomain.SyncMode
+	opts    RunOptions
+}
+
+func newUserWait(t *testing.T) *userWait {
+	t.Helper()
+
+	w := &userWait{
+		remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), answers: true,
+		clock: syncfixture.NewManualClock(time.Now()),
+	}
+	client := w.remote.client(t)
+	deleteItem := client.DeleteItemIfMatchFn
+	client.DeleteItemIfMatchFn = func(ctx context.Context, drive driveid.ID, item, eTag string) error {
+		if !w.answers {
+			return &graph.GraphError{StatusCode: http.StatusServiceUnavailable, Err: graph.ErrServerError}
+		}
+
+		return deleteItem(ctx, drive, item, eTag)
+	}
+	w.eng, w.root = newFollowSymlinksTestEngine(t, client)
+	w.eng.hooks.clock = w.clock
+	for _, name := range []string{"d/f", "x/g", "keep"} {
+		syncfixture.WriteTestFile(t, w.root, name, "of "+name)
+	}
+	w.sync(t)
+
+	return w
+}
+
+func (w *userWait) sync(t *testing.T) *Report {
+	t.Helper()
+
+	w.clock.Advance(time.Hour) // a step that failed is due again
+	report, err := w.eng.RunOnce(t.Context(), w.mode, w.opts)
+	require.NoError(t, err)
+
+	return report
+}
+
+// notebook has a notebook on OneDrive at the path, which sync leaves alone.
+func (w *userWait) notebook(t *testing.T, at string) {
+	t.Helper()
+
+	w.remote.mkdirAt(t, at)
+	item, ok := w.remote.itemAt(at)
+	require.True(t, ok)
+	w.remote.items[item.ID].IsFolder, w.remote.items[item.ID].IsPackage = false, true
+	w.remote.touch(item.ID)
+}
+
+// move moves something on OneDrive into a folder, or what is none for sync.
+func (w *userWait) move(t *testing.T, from, into string) {
+	t.Helper()
+
+	item, ok := w.remote.itemAt(from)
+	require.True(t, ok)
+	folder, ok := w.remote.itemAt(into)
+	require.True(t, ok)
+	w.remote.move(item.ID, folder.ID, item.Name)
+}
+
+func (w *userWait) here(name string) string { return filepath.Join(w.root, filepath.FromSlash(name)) }
+
+// linkLeadsBack syncs the link l to x, deletes it while OneDrive does no deletes, and puts it
+// back into x, where it leads back.
+func (w *userWait) linkLeadsBack(t *testing.T) {
+	t.Helper()
+
+	away := filepath.Join(t.TempDir(), "l")
+	require.NoError(t, os.Symlink(w.here("x"), w.here("l")))
+	w.sync(t)
+	require.NoError(t, os.Rename(w.here("l"), away))
+	w.answers = false
+	w.sync(t)
+	w.answers = true
+	require.NoError(t, os.Rename(away, w.here("x/l")))
+}
+
+// Validates: R-2.10.73, R-6.6.28, R-2.4.6
+//
+// A change that waits is listed in every sync with what it waits for, and the sync did not do all
+// its work. The row goes away once nothing is in the way.
+func TestRunOnce_WhatWaitsIsSaid(t *testing.T) {
+	t.Parallel()
+
+	const alone = " can't be read, or is something that sync leaves alone"
+	const behind = "it would go through a symbolic link, or lead a relative one elsewhere: x/l"
+	for name, tc := range map[string]waitScene{
+		"a folder deleted here has a notebook in it on OneDrive": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.notebook(t, "d/n")
+				w.sync(t)
+				require.NoError(t, os.RemoveAll(w.here("d")))
+			},
+			waits: map[string]string{"d": "deleting it on OneDrive waits: the folder holds something that sync leaves alone: d/n"},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.remote.deleteAt(t, "d/n") },
+		},
+		"a notebook on OneDrive has the name of a new file": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.notebook(t, "n")
+				syncfixture.WriteTestFile(t, w.root, "n", "mine")
+			},
+			waits: map[string]string{"n": "sending it to OneDrive waits: n has the name; rename one of the two"},
+			ends: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.Rename(w.here("n"), w.here("mine")))
+			},
+		},
+		"a file edited here is moved into a notebook on OneDrive": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.notebook(t, "n")
+				w.sync(t)
+				w.move(t, "d/f", "n")
+				syncfixture.WriteTestFile(t, w.root, "d/f", "edited here")
+			},
+			waits: map[string]string{"d/f": "sending the change to OneDrive waits: d/f" + alone},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.move(t, "n/f", "d") },
+		},
+		"a file deleted here was in a link that leads back now": {
+			does:  func(t *testing.T, w *userWait) { t.Helper(); w.linkLeadsBack(t) },
+			waits: map[string]string{"x/l/g": "deleting it on OneDrive waits: x/l/g" + alone},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); require.NoError(t, os.Remove(w.here("x/l"))) },
+		},
+		"a folder that OneDrive moved into a link that leads back is deleted here": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.linkLeadsBack(t)
+				w.sync(t)
+				w.move(t, "d", "x/l")
+				w.sync(t)
+				require.NoError(t, os.RemoveAll(w.here("d")))
+			},
+			waits: map[string]string{
+				"x/l/g": "deleting it on OneDrive waits: x/l/g" + alone,
+				"x/l/d": "bringing it here waits: " + behind, "x/l/d/f": "bringing it here waits: " + behind,
+			},
+			ends: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.move(t, "x/l/d", "x")
+				require.NoError(t, os.Remove(w.here("x/l")))
+			},
+		},
+		"a file edited on OneDrive cannot be read here, which another issue says": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				item, ok := w.remote.itemAt("d/f")
+				require.True(t, ok)
+				w.remote.setContent(t, item.ID, "edited there")
+				require.NoError(t, os.Chmod(w.here("d/f"), 0))
+			},
+			waits: map[string]string{},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); require.NoError(t, os.Chmod(w.here("d/f"), 0o600)) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tc.isSaid(t)
+		})
+	}
+}
+
+// Validates: R-2.10.73, R-6.6.28, R-6.2.5
+//
+// So is a change that waits for one that the user holds back, by a run in one direction or until a
+// delete is confirmed.
+func TestRunOnce_WhatWaitsForWhatIsHeldBackIsSaid(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]waitScene{
+		"new on both sides, and the run only uploads": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.mode = syncdomain.SyncUploadOnly
+				syncfixture.WriteTestFile(t, w.root, "c", "mine")
+				w.remote.putFileAt(t, "c", "theirs")
+			},
+			waits: map[string]string{"c": "sending it to OneDrive waits: first comes moving it to c.conflict here, which this run does not do"},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.mode = syncdomain.SyncBidirectional },
+		},
+		"edited on both sides, and the run only uploads": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.mode = syncdomain.SyncUploadOnly
+				syncfixture.WriteTestFile(t, w.root, "d/f", "edited here")
+				w.remote.putFileAt(t, "d/f", "edited there")
+			},
+			waits: map[string]string{"d/f": "sending it to OneDrive waits: first comes moving it to d/f.conflict here, which this run does not do"},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.mode = syncdomain.SyncBidirectional },
+		},
+		"new here at the name something got on OneDrive, and the run only uploads": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.mode = syncdomain.SyncUploadOnly
+				w.remote.moveAt(t, "keep", "k2")
+				syncfixture.WriteTestFile(t, w.root, "k2", "mine")
+			},
+			waits: map[string]string{"k2": "sending it to OneDrive waits: first comes moving it to k2.conflict here, which this run does not do"},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.mode = syncdomain.SyncBidirectional },
+		},
+		"new on OneDrive while everything here is gone": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				for _, name := range []string{"d", "x", "keep"} {
+					require.NoError(t, os.RemoveAll(w.here(name)))
+				}
+				w.remote.putFileAt(t, "new", "theirs")
+			},
+			waits: map[string]string{"new": "bringing it here waits: everything on that side is gone, which waits for your confirmation"},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.opts.ConfirmDeletes = true },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tc.isSaid(t)
+		})
+	}
+}
+
+// Validates: R-2.10.73, R-6.6.28, R-6.2.5
+//
+// The folder big has more in it than sync deletes at once without the user, so its delete waits, and
+// what wants its name or belongs in it waits for that.
+func TestRunOnce_WhatWaitsForAHeldDeleteIsSaid(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]waitScene{
+		"a file at the name of a folder whose delete here waits for the user": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.RemoveAll(w.here("big")))
+				syncfixture.WriteTestFile(t, w.root, "big", "mine")
+			},
+			waits: map[string]string{"big": "sending it to OneDrive waits: the name is still taken by big; the delete of big waits for your confirmation"},
+		},
+		"a file at the name of a folder whose delete on OneDrive waits for the user": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.remote.deleteAt(t, "big")
+				w.remote.putFileAt(t, "big", "theirs")
+			},
+			waits: map[string]string{"big": "bringing it here waits: the name is still taken by big; the delete of big waits for your confirmation"},
+		},
+		"new on OneDrive in a folder that was deleted here": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.RemoveAll(w.here("big")))
+				w.remote.putFileAt(t, "big/new", "theirs")
+			},
+			waits: map[string]string{"big/new": "bringing it here waits: the delete of big waits for your confirmation"},
+		},
+		"moved on OneDrive into a folder that was deleted here": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.RemoveAll(w.here("big")))
+				w.remote.moveAt(t, "keep", "big/keep")
+			},
+			waits: map[string]string{"keep": "moving it to big/keep here waits: the delete of big waits for your confirmation"},
+		},
+		"new here in a folder that was deleted on OneDrive": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.remote.deleteAt(t, "big")
+				syncfixture.WriteTestFile(t, w.root, "big/new", "mine")
+			},
+			waits: map[string]string{"big/new": "sending it to OneDrive waits: the delete of big waits for your confirmation"},
+		},
+		"moved here into a folder that was deleted on OneDrive": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.remote.deleteAt(t, "big")
+				require.NoError(t, os.Rename(w.here("keep"), w.here("big/keep")))
+			},
+			waits: map[string]string{"big/keep": "moving it to big/keep on OneDrive waits: the delete of big waits for your confirmation"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			does := tc.does
+			tc.does = func(t *testing.T, w *userWait) {
+				t.Helper()
+				for i := range 60 {
+					syncfixture.WriteTestFile(t, w.root, "big/"+strconv.Itoa(i), strconv.Itoa(i))
+				}
+				w.sync(t)
+				does(t, w)
+			}
+			tc.ends = func(t *testing.T, w *userWait) { t.Helper(); w.opts.ConfirmDeletes = true }
+			tc.isSaid(t)
+		})
+	}
+}
+
+// waitScene is something that the user or OneDrive does, the changes that wait then, and what ends that.
+type waitScene struct {
+	does, ends func(t *testing.T, w *userWait)
+	waits      map[string]string
+}
+
+func (s *waitScene) isSaid(t *testing.T) {
+	t.Helper()
+
+	w := newUserWait(t)
+	s.does(t, w)
+	w.sync(t)
+	there := w.remote.tree()
+	for range 2 {
+		report := w.sync(t)
+
+		assert.True(t, report.LeftWork().Any())
+		assert.Equal(t, s.waits, w.waiting(t))
+		assert.Equal(t, there, w.remote.tree())
+	}
+
+	s.ends(t, w)
+	w.sync(t)
+	report := w.sync(t)
+	assert.Empty(t, w.waiting(t))
+	assert.False(t, report.LeftWork().Any())
+}
+
+// waiting is what the store has for status of the changes that wait, by path.
+// The stamp of a conflict name, which each decision has anew, is left out.
+func (w *userWait) waiting(t *testing.T) map[string]string {
+	t.Helper()
+
+	waits := waitsOf(t, w.eng)
+	for path, why := range waits {
+		waits[path] = conflictStamp.ReplaceAllString(why, ".conflict")
+	}
+
+	return waits
+}
+
+var conflictStamp = regexp.MustCompile(`\.conflict-\d+-\d+`)
+
+// waitsOf is what status says of the changes that wait, by path.
+func waitsOf(t *testing.T, eng *testEngine) map[string]string {
+	t.Helper()
+
+	rows, err := eng.store.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	waits := map[string]string{}
+	for i := range rows {
+		if rows[i].IssueType == syncdomain.IssueChangeWaits {
+			require.Regexp(t, `\S$`, rows[i].WaitsFor, "%s waits for something", rows[i].Path)
+			waits[rows[i].Path] = rows[i].WaitsFor
+		}
+	}
+
+	return waits
+}
+
+// Validates: R-2.10.73, R-6.6.28, R-6.6.31
+//
+// A watch goes on beside a change that waits, so no service starts it again for that, and it looks
+// no more often than one with nothing left to do.
+func TestWatch_VirtualTime_AChangeThatWaitsNeitherEndsItNorHasItLookAgain(t *testing.T) {
+	t.Parallel()
+
+	syncfixture.InVirtualTime(t, func(t *testing.T) { //nolint:thelper // a test body run in a synctest bubble, like a t.Run subtest
+		looks := map[bool]int{}
+		for _, waits := range []bool{false, true} {
+			w := &userWait{remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))}
+			w.remote.mkdirAt(t, "d")
+			w.notebook(t, "d/n")
+			capture, logger := synctest.NewLogCapture()
+			w.eng, w.root = newTestEngineInDirWith(t, t.Context(), w.remote.client(t), t.TempDir(), func(in *engineInputs) {
+				in.Logger = logger
+				in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
+					return &syncfixture.MockFsWatcher{EventsCh: make(chan fsnotify.Event), Errs: make(chan error)}, nil
+				}
+			})
+			syncfixture.WriteTestFile(t, w.root, map[bool]string{false: "mine", true: "d/n"}[waits], "mine")
+
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() {
+				done <- w.eng.RunWatch(ctx, syncdomain.SyncBidirectional, WatchOptions{PollInterval: 30 * time.Second})
+			}()
+			syncfixture.VirtualWait(3 * time.Hour)
+			assert.Empty(t, done, "it goes on")
+			assert.Len(t, w.waiting(t), map[bool]int{true: 1}[waits])
+			cancel()
+			require.NoError(t, <-done)
+			looks[waits] = len(capture.With("plan built"))
+		}
+		assert.Positive(t, looks[true])
+		assert.LessOrEqual(t, looks[true], looks[false])
+	})
+}
+
+// goesTo is where a row of status says that the item goes: elsewhere here, or its path.
+func goesTo(path, why string) string {
+	if _, to, moves := strings.Cut(why, "moving it to "); moves { // it may say more of the path
+		to, _, _ = strings.Cut(to, " here waits")
+
+		return to
+	}
+
+	return path
+}
+
+// goingTo is waitsOf by where the items go.
+func goingTo(t *testing.T, eng *testEngine) map[string]string {
+	t.Helper()
+
+	waits := map[string]string{}
+	for path, why := range waitsOf(t, eng) {
+		waits[goesTo(path, why)] = why
+	}
+
+	return waits
+}
+
+// Validates: R-2.10.73, R-2.4.6
+//
+// Deletes that are held, and that the user confirms when the link that showed the files here leads
+// back: those of the files themselves are done, and those of the copies in the link are said, each.
+func TestRunOnce_ConfirmedDeletesInALinkThatLeadsBackAreSaid(t *testing.T) {
+	t.Parallel()
+
+	const files = 60
+	w := newUserWait(t)
+	require.NoError(t, os.Symlink(w.here("x"), w.here("l")))
+	for i := range files {
+		syncfixture.WriteTestFile(t, w.root, "x/f"+strconv.Itoa(i), strconv.Itoa(i))
+	}
+	w.sync(t)
+	w.sync(t)
+	for i := range files {
+		require.NoError(t, os.Remove(w.here("x/f"+strconv.Itoa(i))))
+	}
+	require.Equal(t, 2*files, w.sync(t).HeldRemoteDeletes)
+	require.NoError(t, os.Rename(w.here("l"), w.here("x/l")))
+	w.sync(t)
+	for range 3 {
+		w.clock.Advance(time.Hour)
+		_, err := w.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{ConfirmDeletes: true})
+		require.NoError(t, err)
+	}
+
+	there, waits := w.remote.tree(), w.waiting(t)
+	for i := range files {
+		name := "f" + strconv.Itoa(i)
+		assert.NotContains(t, there, "x/"+name)
+		assert.Contains(t, there, "x/l/"+name)
+		assert.Contains(t, waits, "x/l/"+name)
+	}
+}

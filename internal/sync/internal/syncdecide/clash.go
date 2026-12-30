@@ -42,8 +42,6 @@ func (d *decider) nameApart() {
 		holder := rivals[0]
 		for _, x := range rivals[1:] {
 			switch {
-			case holder.held || x.held: // one waits for the user, and so for the name does the other
-				holder.held, x.held = true, true
 			case d.areOne(holder, x):
 				for _, moved := range d.join(holder, x) {
 					place(moved)
@@ -60,9 +58,10 @@ func (d *decider) nameApart() {
 }
 
 // needsName reports whether the item's name must be its own. One that is not known this time
-// may have left it, and one that OneDrive has where sync leaves everything alone has none there
-// and keeps the one here: whoever wants the name waits until it is free.
-func (x *row) needsName() bool { return !x.later && !x.leftAlone[OneDrive] }
+// may have left it, one whose delete waits for the user may lose it, and one that OneDrive has
+// where sync leaves everything alone has none there and keeps the one here: whoever wants the
+// name waits until it is free.
+func (x *row) needsName() bool { return !x.later && !x.held && !x.leftAlone[OneDrive] }
 
 // claim orders those who want one name: who has it on OneDrive comes first.
 func claim(x *row, at slot) int {
@@ -92,7 +91,7 @@ func (d *decider) goesInto(there, here *row) bool {
 		d.kept = d.keptForShared(Here)
 	}
 	if d.kept[here.Key] {
-		return !d.littered[Here][there.Key] && d.known.SettledIn[there.Key] == 0
+		return !d.isLittered(Here, there.Key) && d.known.SettledIn[there.Key] == 0
 	}
 
 	return !d.inUse(there.Key, staysIn)
@@ -107,7 +106,7 @@ func belongsIn(x *row, folder Key) bool { return x.lives && x.want.Place.Parent 
 // inUse reports whether something is, or belongs, in the folder, was left out
 // of it as settled, or is left alone in it.
 func (d *decider) inUse(folder Key, in func(x *row, folder Key) bool) bool {
-	return d.littered[Here][folder] || d.littered[OneDrive][folder] || d.known.SettledIn[folder] > 0 ||
+	return d.isLittered(Here, folder) || d.isLittered(OneDrive, folder) || d.known.SettledIn[folder] > 0 ||
 		slices.ContainsFunc(d.naming(folder), func(x *row) bool { return in(x, folder) })
 }
 
