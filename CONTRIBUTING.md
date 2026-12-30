@@ -82,7 +82,7 @@ workflow, a script, the lint configuration or a doc. The full
 suite runs once, in CI, which never tests the same tree twice
 (`script/ci-tested-tree`); `verify public` runs the full
 offline tier, and takes more than an hour on a 2-core host (its race-tier
-deadline is 30 minutes, or 180 core-minutes divided by the cores on a host
+deadline is 70 minutes, or 180 core-minutes divided by the cores on a host
 with fewer than 3, and `--unit-timeout` overrides it). devtool
 runs every command, and builds the benchmark's subject, with the Go toolchain
 `go.mod` pins, so a newer system Go does not change what is built, linted or

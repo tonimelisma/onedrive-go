@@ -156,11 +156,9 @@ type stressTestTiming struct {
 }
 
 // stressSteps are the stress lane's. Repetition goes where the concurrency is.
-// One race run of the whole sync tree, with the job's setup, took 12.2 and
-// 15.8 minutes in CI's verify-race job on 2026-11-15; three took 31.3 minutes
-// in this lane on 2026-11-14 and had not finished at a fixed 40-minute
-// deadline on 2026-11-15. So fifty no longer fit any budget, and the few runs
-// of the tree take the race profile's deadline once per run. The tests marked
+// Three race runs of the whole sync tree took 66 and 86 minutes in this lane on
+// 2026-12-30, and more than 90 on a slower runner. So fifty fit no budget, and
+// the few runs of the tree take the race profile's deadline once per run. The tests marked
 // in the tree and in the multisync package, those of the watch, worker-pool,
 // fan-out, control socket, cancellation and shutdown code (where the 1-in-50
 // flakes have come from), run fifty times, within a budget. Every step

@@ -220,12 +220,12 @@ jobs:
   # tested the tree never ran it.
   verify-race:
     runs-on: ubuntu-latest
-    # The race profile's go test deadline on a runner, 30 minutes (it scales
+    # The race profile's go test deadline on a runner, 45 minutes (it scales
     # up on hosts with fewer cores), plus the 10 minutes of setup every job's
     # timeout allows (TestCIJobTimeoutsCoverEveryGoTestDeadline), so the test
-    # deadline, not the job, ends a hang. Healthy runs here took 12.2 and 15.8
-    # minutes on 2026-11-15.
-    timeout-minutes: 40
+    # deadline, not the job, ends a hang. Healthy runs here took 18.8 to 29.2
+    # minutes on 2026-12-30.
+    timeout-minutes: 55
     if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -328,13 +328,13 @@ jobs:
   stress:
     runs-on: ubuntu-latest
     # The sum of the stress steps' go test deadlines on a runner (75m +
-    # 90m: the repeated step's pass budget times its fifty runs times the
-    # margin, then the race profile's 30 minutes once per race run of the
+    # 135m: the repeated step's pass budget times its fifty runs times the
+    # margin, then the race profile's 45 minutes once per race run of the
     # sync tree) plus 10 minutes of setup, so a hung test ends at its own
     # deadline, with a goroutine dump and a summary, not at the job's
     # (TestCIJobTimeoutsCoverEveryGoTestDeadline). Everything outside the
     # verify step took 9 seconds on 2026-11-15.
-    timeout-minutes: 175
+    timeout-minutes: 220
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
