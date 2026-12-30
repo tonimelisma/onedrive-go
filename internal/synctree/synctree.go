@@ -479,6 +479,33 @@ func (r *Root) ReadDir(rel string) ([]os.DirEntry, error) {
 // (PuttingInto).
 var ErrFolderReplaced = errors.New("another folder is there now")
 
+// ErrReplaced reports that another file is at the path than the one asked for.
+var ErrReplaced = errors.New("another one is there now")
+
+// IsAnother reports whether what is open is another file or folder than the one that was seen.
+func IsAnother(opened fs.FileInfo, seen FileIdentity) bool {
+	is, known := IdentityFromFileInfo(opened)
+
+	return known && seen != (FileIdentity{}) && !SameIdentity(is, seen) && (is.Device != seen.Device || is.BirthTime != 0)
+}
+
+// OpenFileOf opens the regular file that was seen at path.
+func OpenFileOf(path string, seen FileIdentity) (*os.File, error) {
+	file, err := localpath.OpenRegular(path)
+	if err != nil {
+		return nil, fmt.Errorf("opening the file that was seen: %w", err)
+	}
+	info, err := file.Stat()
+	if err == nil && IsAnother(withDescriptorBirthTime(info, file), seen) {
+		err = ErrReplaced
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+
+	return file, nil
+}
+
 // ReadFolder reads the folder rel, and each of its entries as it is then, and describes the
 // folder that it read: no disk that is mounted or unmounted there comes between.
 func (r *Root) ReadFolder(rel string) (is os.FileInfo, entries []os.DirEntry, err error) {

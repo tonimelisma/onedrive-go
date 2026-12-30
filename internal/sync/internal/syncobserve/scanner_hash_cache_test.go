@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -42,10 +41,10 @@ func (c *mapHashCache) Record(_ context.Context, entries []syncdomain.LocalHashC
 }
 
 // countingHasher hashes for real and counts the files it read.
-func countingHasher(reads *atomic.Int32) func(context.Context, string) (string, error) {
-	return func(ctx context.Context, path string) (string, error) {
+func countingHasher(reads *atomic.Int32) func(context.Context, string, func(context.Context) (string, error)) (string, error) {
+	return func(ctx context.Context, _ string, hash func(context.Context) (string, error)) (string, error) {
 		reads.Add(1)
-		return driveops.ComputeQuickXorHashContext(ctx, path)
+		return hash(ctx)
 	}
 }
 

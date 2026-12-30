@@ -63,7 +63,7 @@ func TestFullScan_LogsWhatItDecidedAndCountsTheRest(t *testing.T) {
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced: synced, Logger: logger, Clock: clock,
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoredPaths: []string{"*.log"}},
-		Hooks: Hooks{HashFile: func(_ context.Context, path string) (string, error) {
+		Hooks: Hooks{HashFile: func(_ context.Context, path string, _ func(context.Context) (string, error)) (string, error) {
 			return "hash-of-" + filepath.Base(path), nil
 		}},
 	})
@@ -132,7 +132,9 @@ func TestSafetyScan_ReportsAtInfoOnlyWhenItFindsSomethingNew(t *testing.T) {
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced: synced, Logger: logger, Scans: make(chan *ScanResult, 8),
 		Clock: aheadClock{SyncClock: syncdomain.RealClock{}},
-		Hooks: Hooks{HashFile: func(context.Context, string) (string, error) { return "scan-hash", nil }},
+		Hooks: Hooks{HashFile: func(context.Context, string, func(context.Context) (string, error)) (string, error) {
+			return "scan-hash", nil
+		}},
 	})
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 
