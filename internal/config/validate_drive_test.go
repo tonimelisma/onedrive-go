@@ -141,9 +141,9 @@ func TestValidateDrives_SyncDirsMustNotOverlap(t *testing.T) {
 	}
 }
 
+// A section without a sync_dir loads: file commands need none, and only a sync
+// refuses it (ValidateResolvedForSync).
 func TestValidateDrives_EmptySyncDir_Valid(t *testing.T) {
-	// Empty sync_dir is valid — runtime defaults computed in buildResolvedDrive().
-	// This supports minimal drive sections during initial setup.
 	cfg := DefaultConfig()
 	cfg.Drives[driveid.MustCanonicalID("personal:user-outlook-com")] = Drive{}
 
@@ -353,27 +353,6 @@ func requireManagedFolderRefusals(t *testing.T, syncDir string, refused []string
 		assert.Contains(t, text, `drive "`+managedFolderTestDrive+`" sync_dir `+canonicalSyncDirPath(syncDir)+refusal)
 		assert.Contains(t, text, "; set sync_dir to a folder ")
 	}
-}
-
-// Validates: R-4.8.3
-//
-// A drive without sync_dir syncs into its default folder, so the check runs
-// on that folder when the drive is resolved for sync: here the data folder
-// lies inside the default ~/OneDrive, and syncing the drive is refused.
-func TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused(t *testing.T) {
-	home := setConfigTestHome(t)
-	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "OneDrive", ".local", "share"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	path := writeTestConfig(t, "[\""+managedFolderTestDrive+"\"]\n")
-
-	resolved, err := ResolveDrive(EnvOverrides{ConfigPath: path}, CLIOverrides{}, testLogger(t))
-	require.NoError(t, err)
-	require.Equal(t, filepath.Join(home, "OneDrive"), resolved.SyncDir)
-
-	err = ValidateResolvedForSync(resolved)
-	require.ErrorIs(t, err, ErrInvalidConfig)
-	require.ErrorContains(t, err, `drive "`+managedFolderTestDrive+`" sync_dir `+
-		canonicalSyncDirPath(resolved.SyncDir)+refusalSyncDirHolds+canonicalSyncDirPath(DefaultDataDir()))
 }
 
 func TestValidateDrives_InvalidCanonicalID_RejectedAtParseTime(t *testing.T) {

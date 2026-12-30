@@ -254,7 +254,7 @@ func planEnrollment(req *AddDriveRequest, snapshot *enrollmentSnapshot, now time
 		if req.Drive.IsShared() {
 			nameForDir = plan.displayName
 		}
-		plan.syncDir = chooseDefaultSyncDir(req.Drive, orgName, nameForDir, otherSyncDirs(snapshot.config, catalogAfter, req.Drive))
+		plan.syncDir = chooseDefaultSyncDir(req.Drive, orgName, nameForDir, otherSyncDirs(snapshot.config, req.Drive))
 		if plan.syncDir == "" {
 			return enrollmentPlan{}, fmt.Errorf("no default sync directory for drive type %q", req.Drive.DriveType())
 		}

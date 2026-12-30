@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -25,6 +26,10 @@ const (
 	driveStateIssues      = "issues"
 	driveStateUnavailable = "unavailable"
 	driveStateNotSynced   = "not_synced"
+
+	// noSyncFolderReason is the state_reason of a drive the config gives no
+	// sync folder (config.NoSyncDirError).
+	noSyncFolderReason = "no_sync_folder"
 
 	// syncStateUnreadableReason is the state_reason of a configured drive
 	// whose state database exists but cannot be checked or read; the drive
@@ -150,9 +155,9 @@ type statusDrive struct {
 	// StateLabel is the plain status label for a State that is a lifecycle
 	// token (a shared folder's state) rather than one of the drive states.
 	StateLabel string `json:"-"`
-	// StartAction is what to do about a drive that the running sync could not start, as
-	// that sync says it. JSON must not show it (R-3.1.6): a command can name a drive by
-	// its ID.
+	// StartAction is what to do about a drive that no sync can start: one without
+	// a sync folder, or one that the running sync could not start, as that sync
+	// says it. JSON must not show it (R-3.1.6): a command can name a drive by its ID.
 	StartAction string `json:"-"`
 }
 
@@ -438,7 +443,7 @@ func buildStatusAccountsFromViews(
 
 		for _, cid := range view.ConfiguredDriveIDs {
 			d := cfg.Drives[cid]
-			drive := buildConfiguredStatusDrive(ctx, cfg, stored, cid, &d, syncQ)
+			drive := buildConfiguredStatusDrive(ctx, stored, cid, &d, syncQ)
 			roots := sortedShortcutRoots(shortcutRoots[cid])
 			for j := range roots {
 				drive.SharedFolders = append(drive.SharedFolders, buildChildStatusDrive(ctx, cid, &d, &roots[j], syncQ))
@@ -569,7 +574,6 @@ func sortedShortcutRoots(roots []syncshortcut.ShortcutRootStatusView) []syncshor
 
 func buildConfiguredStatusDrive(
 	ctx context.Context,
-	cfg *config.Config,
 	stored *config.Catalog,
 	cid driveid.CanonicalID,
 	drive *config.Drive,
@@ -578,7 +582,7 @@ func buildConfiguredStatusDrive(
 	status := configuredDriveState(ctx, cid, drive, syncQ)
 	status.Kind = statusDriveKind(cid)
 	status.Name = stored.DriveDisplayName(cid, drive)
-	status.Folder = shownSyncDir(cfg, cid, slog.New(slog.DiscardHandler))
+	status.Folder = drive.SyncDir
 	status.MountRef = config.MountRef(cid.String())
 	if status.StateReason == syncStateFromNewerVersionReason {
 		status.RecoveryAction += " To start this drive's sync state over with this version instead, run '" +
@@ -589,7 +593,8 @@ func buildConfiguredStatusDrive(
 }
 
 // configuredDriveState is the one derivation of a configured drive's state,
-// shared by status and drive list so they never disagree: paused, else not
+// shared by status and drive list so they never disagree: unavailable without
+// a sync folder, else paused, else not
 // synced when there is no state database (it has never synced here, so "up to
 // date" would be false), then refined by what the state database records
 // (issues, pending) through finalizeStatusDriveState. The drive it returns
@@ -608,6 +613,13 @@ func configuredDriveState(
 		state = driveStateNotSynced
 	}
 	status := statusDrive{InternalID: cid.String(), State: state}
+	var none *config.NoSyncDirError
+	if _, err := drive.SyncFolder(cid); errors.As(err, &none) {
+		// Paused or not, and whatever an earlier sync recorded.
+		status.State, status.StateReason = driveStateUnavailable, noSyncFolderReason
+		status.StateDetail = "Cannot sync: " + none.Cause() + "."
+		status.StartAction = none.Action()
+	}
 	status.SyncState = syncQ.QuerySyncState(
 		ctx, config.DriveStatePath(cid), statusStoreRootDrive, contentFilterConfigFor(&drive.DriveFilterConfig),
 	)

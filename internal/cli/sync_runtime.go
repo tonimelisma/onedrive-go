@@ -60,10 +60,8 @@ func standaloneMountConfigFromResolvedDrive(
 		return multisync.StandaloneMountConfig{}, errors.New("resolved drive is required")
 	}
 
-	if !rd.Paused {
-		if err := config.ValidateResolvedForSync(rd); err != nil {
-			return multisync.StandaloneMountConfig{}, fmt.Errorf("validate sync config for %s: %w", rd.CanonicalID, err)
-		}
+	if err := config.ValidateResolvedForSync(rd); err != nil {
+		return multisync.StandaloneMountConfig{}, fmt.Errorf("validate sync config for %s: %w", rd.CanonicalID, err)
 	}
 
 	tokenOwnerCanonical, err := config.TokenAccountCanonicalID(rd.CanonicalID)

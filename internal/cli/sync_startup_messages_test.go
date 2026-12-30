@@ -230,8 +230,12 @@ func TestWatchStartFailure_TheAdviceIsForTheCause(t *testing.T) {
 			"it is not set up completely", "To set it up again, run: onedrive-go login",
 		},
 		"bad settings": {settings.Err, "its settings or its sync folder can't be used", watchReadsSettingsAgain},
-		"full disk":    {syscall.ENOSPC, "the local disk is full", watchKeepsTrying},
-		"no sync folder": {
+		"no sync folder in the config": {
+			&config.NoSyncDirError{Drive: drive},
+			"it has no sync folder", "To give it one, run 'onedrive-go drive add personal:user-example-com'",
+		},
+		"full disk": {syscall.ENOSPC, "the local disk is full", watchKeepsTrying},
+		"a missing sync folder": {
 			syncdomain.ErrMountRootUnavailable,
 			"its sync folder is missing, is another folder or can't be read", watchKeepsTrying,
 		},

@@ -252,6 +252,56 @@ func TestReloadStandaloneMountsFunc_AllowsMissingSyncDirForEngineStartup(t *test
 	assert.True(t, os.IsNotExist(statErr))
 }
 
+// A section without a sync_dir names no folder, and none is made up for it:
+// one that is computed is held against no other drive's, so two drives could
+// sync into one folder, or one inside the other's (R-4.8.3).
+//
+// Validates: R-4.8.3, R-4.8.6
+func TestReloadStandaloneMountsFunc_ADriveWithoutASyncDirDoesNotSync(t *testing.T) {
+	setTestDriveHome(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`
+["personal:first-example-com"]
+
+["personal:second-example-com"]
+
+["business:third-example-com"]
+sync_dir = "~/OneDrive/Work"
+`), 0o600))
+
+	selection, err := reloadStandaloneMountsFunc(nil, slog.New(slog.DiscardHandler))(loadSyncTestHolder(t, cfgPath).Config())
+
+	require.NoError(t, err)
+	started := make([]string, 0, len(selection.Mounts))
+	for i := range selection.Mounts {
+		started = append(started, selection.Mounts[i].CanonicalID.String()+" in "+selection.Mounts[i].SyncRoot)
+	}
+	assert.Equal(t, []string{"business:third-example-com in " + config.ExpandTilde("~/OneDrive/Work")}, started)
+	require.Len(t, selection.StartupResults, 2)
+	for i, drive := range []string{"personal:first-example-com", "personal:second-example-com"} {
+		assert.Equal(t, multisync.MountStartupFatal, selection.StartupResults[i].Status)
+		assert.Equal(t, `drive "`+drive+`" has no sync folder. To give it one, run 'onedrive-go drive add `+drive+
+			`', or write sync_dir = "/path/to/folder" in its section of the config file.`,
+			formatStartupResultMessage(&selection.StartupResults[i]))
+	}
+}
+
+// A paused drive without a sync folder is not announced as one that is watched
+// or waits to be: resuming it would not sync it either.
+//
+// Validates: R-4.8.6
+func TestStandaloneMountSelection_APausedDriveWithoutASyncDirIsRefusedToo(t *testing.T) {
+	setTestDriveHome(t)
+	drive := driveid.MustCanonicalID("personal:user-example-com")
+
+	selection := standaloneMountSelectionFromResolvedDrives([]*config.ResolvedDrive{{CanonicalID: drive, Paused: true}})
+
+	assert.Empty(t, selection.Mounts)
+	require.Len(t, selection.StartupResults, 1)
+	var noFolder *config.NoSyncDirError
+	assert.ErrorAs(t, selection.StartupResults[0].Err, &noFolder)
+}
+
 // testSyncDaemonRun is a bidirectional watch of every drive in holder that
 // newOrchestrator runs, for a command context of its own.
 func testSyncDaemonRun(

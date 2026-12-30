@@ -366,8 +366,7 @@ func chooseDefaultSyncDir(cid driveid.CanonicalID, orgName, displayName string, 
 }
 
 // baseSyncDir returns the base sync directory name for a drive type, without
-// collision detection; otherSyncDirs uses it for drives whose section leaves
-// sync_dir to the default.
+// collision detection.
 //
 // The displayName parameter is only used for shared drives (to create
 // per-drive subdirectories under ~/OneDrive-Shared/). Personal, business,

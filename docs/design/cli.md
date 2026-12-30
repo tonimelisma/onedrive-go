@@ -1062,6 +1062,9 @@ condition keys remain private implementation details.
 - shared folder shortcuts discovered by a parent engine render as nested
   `Shared folders` under that configured parent drive
 - sync-state snapshots come from store-owned raw authority reads
+- a drive without a sync folder is `unavailable` with `state_reason`
+  `no_sync_folder`, paused or not and whatever an earlier sync recorded; the text
+  says how to give it one (`config.NoSyncDirError`)
 - a state database that cannot be checked or read renders the drive as
   `unavailable` with `state_reason` `sync_state_unreadable`, the plain reason
   and action, and `sync_state.read_error`; it is never "up to date" with zero
