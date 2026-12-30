@@ -96,7 +96,13 @@ out.
    unless it is another item just as it was, which on a disk without file
    identities its name and content say
    (`TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere`).
-   Then by name. On a disk without file identities, one missing file and one new
+   Then by name, but what comes to the name of an item that the last look did not find
+   (`Held.Missed`) is the item only as long as OneDrive has that there. Once OneDrive has it
+   elsewhere, nothing says that the two are one, whatever stood at the name meanwhile, also
+   something that sync does not take in, and the entry is a new item (`reading.isAnother`,
+   `TestRunOnce_WhatComesToTheNameOfAMissingItemIsNew`,
+   `TestRunOnce_ASharedFolderInThePlaceOfAMissingFolder`). Taken for the item, it would go over
+   that one's content on OneDrive. On a disk without file identities, one missing file and one new
    file with its content are one item. An identity at two names stays with the name it had
    (R-2.17.8). An entry elsewhere that sync leaves alone, as one whose name another item has but
    for the case, gets an item only when the item's place is empty: a file or folder there is the
@@ -207,7 +213,9 @@ out.
      one unreadable folder keeps no later delete back, however long it stays so
      (`TestRecognize_APartHidesOnlyWhatWentWithIt`,
      `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
-     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). A file that cannot go
+     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). An item is missing too while
+     something that it cannot be is at its place, such as a link that is not followed, or a disk
+     in a file's place (`TestRunOnce_AMissingFileIsNotGoneWithTheLinkAtItsName`). A file that cannot go
      up hides nothing, whatever its name or size: the scan sees which item it is, and
      the item remembers the path (`Held.AwayAt`, from `Listing.AwayAt`), by which later scans
      know it when an app has saved something new there
@@ -429,8 +437,8 @@ out.
    some side holds each wanted content.
    Otherwise `ErrBroken`: nothing is saved and no step runs.
 9. **One place, one item.** What the look here did not find stays remembered, and may
-   be anywhere, such as in a folder that cannot be read, but not where the look shows another item or a shared folder. It
-   gives up its name there, and so does what is known not to be at its place once another item belongs
+   be anywhere, such as in a folder that cannot be read, but not where the look shows another
+   item or anything else, such as a shared folder. It gives up its name there, and so does what is known not to be at its place once another item belongs
    there (`givePlaces`). One that belongs there itself keeps it: then the other one
    gets another name, and what the user puts there next is an edit of the first. That is done in the same sync,
    but for an item that the scan is unsure of, as in a folder that never rests (`row.later`): until a scan is

@@ -160,8 +160,8 @@ type Seen struct {
 	littered [sides]map[Key]bool
 	// shared are the taken names that a shared folder has, or that are kept for one.
 	shared [sides]map[slot]bool
-	// guests are the names here at which the look shows a shared folder's folder.
-	guests map[slot]bool
+	// foreign are the names here at which the look shows something that is no item's.
+	foreign map[slot]bool
 	// stays are the folders on a side that a shared folder keeps (Entry.Stays).
 	stays [sides]map[Key]bool
 	// empty says that a side showed nothing at all, and vanished that deletes
@@ -250,7 +250,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 	s := &Seen{
 		known: known, began: look[OneDrive].Began - look[OneDrive].Lag, takenAt: look[OneDrive].TakenAt,
 		rows: make([]*row, len(known.Items)), by: make(map[Key]*row, len(known.Items)),
-		guests: map[slot]bool{},
+		foreign: map[slot]bool{},
 	}
 	rows := make([]row, len(known.Items))
 	for i := range known.Items {
@@ -453,10 +453,8 @@ func (r *reading) takeNew(n *node) {
 	if n.LeftAlone {
 		r.taken[r.side][slotOf(place)] = true
 		r.shared[r.side][slotOf(place)] = n.Shared
-		if n.Shared && !n.Reserved && r.side == Here {
-			r.guests[slotOf(place)] = true
-		}
 		if !n.Reserved {
+			r.foreign[slotOf(place)] = r.foreign[slotOf(place)] || r.side == Here
 			r.littered[r.side][place.Parent] = true
 		}
 		if n.Stays {
@@ -490,6 +488,9 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 	if n.LeftAlone {
 		return !r.letsGo()
 	}
+	if r.side == Here && r.isAnother(x, n) {
+		return false
+	}
 	if !x.isFile() {
 		return true
 	}
@@ -498,6 +499,17 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 	}
 
 	return r.side == Here || sameKnownContent(&held.Facts, &n.Facts)
+}
+
+// isAnother reports whether an entry came to the name of an item that the last look here did
+// not find, and OneDrive has that item elsewhere by now. Then nothing says that the entry is
+// the item: neither where that was seen last, nor where it belongs.
+func (r *reading) isAnother(x *row, n *node) bool {
+	there := &x.Sides[OneDrive]
+	place, _ := n.place()
+
+	return x.was != nil && x.was.Sides[Here].Missed != 0 && there.Presence == Has && slotOf(there.Place) != slotOf(place) &&
+		isAnotherEntry(&x.Sides[Here].Facts, &n.Facts)
 }
 
 func isEmpty(f *Facts) bool { return !f.SizeUnknown && f.Size == 0 }
@@ -516,14 +528,7 @@ func (r *reading) takeIn() {
 		}
 		place, known := n.place()
 		if n.LeftAlone || !known {
-			n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere = true, true, n.Elsewhere
-			// An entry that only has the name of what was deleted says nothing of that.
-			held := &n.row.Sides[r.side]
-			isIt := held.Presence == Has || held.Presence == Gone && held.Facts.Identity.IsStill(n.Facts.Identity)
-			if isIt && n.isInFront() {
-				held.OutOfSight = true
-			}
-			held.AwayAt = cmp.Or(r.AwayAt[n.row.Sides[OneDrive].Facts.ID], held.AwayAt)
+			r.takeInLeftAlone(n)
 			r.taken[r.side][slotOf(place)] = known
 
 			continue // the side keeps its old facts, its old place among them
@@ -603,6 +608,25 @@ func (r *reading) isTakenOut(x *row) bool {
 	}
 
 	return false
+}
+
+// takeInLeftAlone records an entry that sync does not touch for the item it stands for.
+func (r *reading) takeInLeftAlone(n *node) {
+	n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere = true, true, n.Elsewhere
+	// An entry that only has the name of what was deleted says nothing of that.
+	held := &n.row.Sides[r.side]
+	isIt := held.Presence == Has || held.Presence == Gone && held.Facts.Identity.IsStill(n.Facts.Identity)
+	if isIt && n.isInFront() {
+		held.OutOfSight = true
+	}
+	at := r.AwayAt[n.row.Sides[OneDrive].Facts.ID]
+	held.AwayAt = cmp.Or(at, held.AwayAt)
+	switch isMissing := held.Presence == Has && n.Elsewhere && at == ""; {
+	case isMissing && r.Unread != 0: // it may be in what could not be read
+		held.Missed = r.missed(held)
+	case isMissing:
+		held.Missed = 0
+	}
 }
 
 func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
