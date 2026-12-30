@@ -302,7 +302,7 @@ func TestFolderUnsure_Sentences(t *testing.T) {
 			"make that readable, or remove the shortcut in OneDrive.",
 		FolderNameUnusable: "Its folder here is now at a/b, and OneDrive takes no name that is not valid UTF-8; " +
 			"rename it, or remove the shortcut in OneDrive.",
-		FolderPathChanging: "Its folder here was not found, and a/b changed while sync looked for it; the next sync looks again.",
+		FolderKeptMoving: "Its folder here was not found, and folders changed all the while sync looked for it; the next sync looks again.",
 	} {
 		assert.Equal(t, want, unsure.Sentence("a/b", false))
 		assert.NotContains(t, unsure.Sentence("a/b", true), "shortcut", "a removed one has none left")

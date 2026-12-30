@@ -140,6 +140,27 @@ func TestRealMounts_ASharedFolderMovedUnderADiskIsNotGone(t *testing.T) {
 	}
 }
 
+// Validates: R-2.4.22
+//
+// The user deletes a shared folder's folder on the disk that it is on, which stays mounted. That
+// disk is the one the folder was on, so nothing hides it, and its shortcut goes.
+func TestRealMounts_ASharedFolderDeletedOnItsDiskIsGone(t *testing.T) {
+	t.Parallel()
+	forEachKindOfDisk(t, func(t *testing.T, ownDisks bool) { //nolint:thelper // a test body, like a t.Run subtest
+		d := newDriveWithASharedFolder(t, ownDisks, true)
+		d.mount(d.disk(map[string]string{}), d.mountPoint("docs/usb"))
+		d.sync()
+		syncfixture.WriteTestFile(t, d.at("docs/usb/Team"), "friends.txt", friendsContent)
+		d.sync()
+		d.requireSharedFolder("synced", syncshortcut.ShortcutRootStateActive)
+
+		require.NoError(t, os.RemoveAll(d.at("docs/usb/Team")))
+		d.sync()
+
+		assert.Equal(t, []string{"binding-1"}, d.remote.deletes)
+	})
+}
+
 // newDriveWithASharedFolder is a drive with real mounts whose folder docs/usb has nothing but
 // the shared folder Team in it.
 func newDriveWithASharedFolder(t *testing.T, ownDisks, crosses bool) *diskDrive {

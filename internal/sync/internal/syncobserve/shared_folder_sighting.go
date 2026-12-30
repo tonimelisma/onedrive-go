@@ -10,10 +10,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
-	"time"
+	"slices"
 
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -70,7 +68,7 @@ func (o *LocalObserver) sawSharedFolder(scan *fullScan, at *walkedFolder, seen *
 // meet is looked for once more, everywhere.
 func (o *LocalObserver) sharedFolderSightings(ctx context.Context, scan *fullScan) ([]syncshortcut.FolderSighting, error) {
 	var sightings []syncshortcut.FolderSighting
-	look := folderLook{o: o, scan: scan, missing: map[string]*seenFolder{}}
+	look := folderLook{o: o, scan: scan, readings: newTreeReadings(o.disk)}
 	for i := range scan.sharedFolders {
 		root := &scan.sharedFolders[i]
 		// One without a binding is another drive's engine's to follow.
@@ -89,26 +87,30 @@ func (o *LocalObserver) sharedFolderSightings(ctx context.Context, scan *fullSca
 	if err := look.everywhere(ctx); err != nil {
 		return nil, err
 	}
-	for i := range look.roots {
-		seen := look.answer(&look.roots[i])
+	for i := range look.answers {
+		seen := &look.answers[i]
 		o.logger.Debug("looked everywhere for a shared folder's folder the scan did not meet",
 			slog.String("shared_folder", seen.ID), slog.String("last_path", seen.Was),
-			slog.Int("folders", len(look.read)), slog.Bool("gone", seen.Folder == syncshortcut.FolderGone),
+			slog.Int("folders", len(look.readings.at)), slog.Int("rounds", look.readings.rounds),
+			slog.Bool("gone", seen.Folder == syncshortcut.FolderGone),
 			slog.String("path", seen.Path), slog.Int("unsure", int(seen.Unsure)),
 			slog.Bool("disk_changed", seen.DiskChanged), slog.String("disk_came", look.diskCame))
-		sightings = append(sightings, seen)
 	}
 
-	return sightings, nil
+	return append(sightings, look.answers...), nil
 }
 
 // folderLook is one look through every folder of the sync folder, those sync
-// leaves out too, for the shared folders' folders roots. Only when nothing it
-// left out, or that changed meanwhile, could hold one is that one gone.
+// leaves out too, for the shared folders' folders roots. One is gone only when
+// nothing the look left out could hold it, and when there was a moment at which it was
+// in none of the folders (treeReadings.prove).
 type folderLook struct {
 	o     *LocalObserver
 	scan  *fullScan
 	roots []syncshortcut.ProtectedRoot
+	// places are what the look met at the paths of roots and of the folders above them, nil
+	// where it met nothing.
+	places map[namekey.PathKey]*metAtPlace
 	// missing is what was found of each of roots, by record ID.
 	missing map[string]*seenFolder
 	// unread is the first folder it could not look into.
@@ -116,52 +118,83 @@ type folderLook struct {
 	// diskCame is the first folder with a disk on it that was not there when the folder was
 	// synced: what was moved into that folder meanwhile is out of sight.
 	diskCame string
-	// read is each folder it read, with its change time before that.
-	read []lookedFolder
+	// readings are the folders as this look read them.
+	readings *treeReadings
+	// answers are what the look says of each of roots, by what it met the last time it went
+	// through the folders.
+	answers []syncshortcut.FolderSighting
 }
 
-type lookedFolder struct {
-	fsPath, dbRelPath string
-	mtime             time.Time
+// metAtPlace is what the look met at one path: a folder or, as an end, what has nothing below it.
+type metAtPlace struct {
+	path  string
+	isEnd bool
+	// isAnother is whether it is a shared folder's folder, which was moved there.
+	isAnother bool
+	// top is the folder when it is the top of a mount, and else zero.
+	top synctree.FileIdentity
 }
 
 func (l *folderLook) everywhere(ctx context.Context) error {
-	return l.into(ctx, l.scan.root, ".", false, l.scan.folder)
+	isGone := func(answer syncshortcut.FolderSighting) bool { return answer.Folder == syncshortcut.FolderGone }
+	settled, err := l.readings.prove(ctx, func() error {
+		l.places = map[namekey.PathKey]*metAtPlace{}
+		for i := range l.roots {
+			for at := l.roots[i].LocalPath; at != "."; at = path.Dir(at) {
+				l.places[namekey.OfPath(at)] = nil
+			}
+		}
+		l.missing, l.unread, l.diskCame, l.answers = map[string]*seenFolder{}, "", "", nil
+		if err := l.into(ctx, &walkedFolder{fsPath: l.scan.root, dbRelPath: ".", folder: l.scan.folder}, false); err != nil {
+			return err
+		}
+		for i := range l.roots {
+			l.answers = append(l.answers, l.answer(&l.roots[i]))
+		}
+
+		return nil
+	}, func() bool { return !slices.ContainsFunc(l.answers, isGone) })
+	for i := range l.answers {
+		if !settled && isGone(l.answers[i]) {
+			l.answers[i].Folder, l.answers[i].Unsure = syncshortcut.FolderUnknown, syncshortcut.FolderKeptMoving
+		}
+	}
+
+	return err
 }
 
-// into looks through the folder in, at fsPath. leftOut is whether every sync leaves
-// out what is in it.
-func (l *folderLook) into(ctx context.Context, fsPath, dbRelPath string, leftOut bool, in *synctree.Folder) error {
+// into looks through the folder in. leftOut is whether every sync leaves out what is in it.
+func (l *folderLook) into(ctx context.Context, in *walkedFolder, leftOut bool) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("syncobserve: look for a shared folder's folder: %w", ctx.Err())
 	}
-	before, err := localpath.Stat(fsPath)
+	entries, err := l.readings.read(in)
 	if err != nil {
-		l.couldNotRead(dbRelPath, err)
-		return nil
-	}
-	l.read = append(l.read, lookedFolder{fsPath: fsPath, dbRelPath: dbRelPath, mtime: before.ModTime()})
-	entries, err := in.ReadDir()
-	if err != nil {
-		l.couldNotRead(dbRelPath, err)
+		l.couldNotRead(in.dbRelPath, err)
 		return nil
 	}
 	for _, entry := range entries {
 		isLink := entry.Type()&fs.ModeSymlink != 0
+		at := walkedFolder{
+			fsPath: filepath.Join(in.fsPath, entry.Name()), dbRelPath: joinObservedPath(in.dbRelPath, namekey.Stored(entry.Name())),
+			folder: in.folder,
+		}
 		if !entry.IsDir() && (!isLink || !l.o.followsSymlinks()) {
+			l.place(&metAtPlace{path: at.dbRelPath, isEnd: true})
 			continue
 		}
-		entryFsPath := filepath.Join(fsPath, entry.Name())
-		entryRelPath := joinObservedPath(dbRelPath, namekey.Stored(entry.Name()))
-		info, _, err := in.Entry(entry.Name(), true)
+		info, err := l.met(&at, entry, isLink)
+		if isLink && err != nil || err == nil && !info.IsDir() {
+			l.place(&metAtPlace{path: at.dbRelPath, isEnd: true})
+		}
 		if err != nil {
-			l.couldNotRead(entryRelPath, err)
+			l.couldNotRead(at.dbRelPath, err)
 			continue
 		}
 		if !info.IsDir() {
 			continue
 		}
-		if err := l.folder(ctx, entryFsPath, entryRelPath, info, isLink, leftOut, in); err != nil {
+		if err := l.folder(ctx, &at, info, isLink, leftOut); err != nil {
 			return err
 		}
 	}
@@ -169,35 +202,57 @@ func (l *folderLook) into(ctx context.Context, fsPath, dbRelPath string, leftOut
 	return nil
 }
 
-// folder looks at the folder the look met at fsPath, and then into it.
-func (l *folderLook) folder(
-	ctx context.Context, fsPath, dbRelPath string, info fs.FileInfo, isLink, leftOut bool, above *synctree.Folder,
-) error {
-	named := l.o.admitName(fsPath, dbRelPath, isLink, syncdomain.ObservedKindDir, knownInfo(info))
-	if found, ok := syncshortcut.ProtectedRootOfDirectory(dbRelPath, fsPath, info, l.roots); ok && !isLink {
-		l.found(&found, dbRelPath, leftOut, above.IsBehindLink())
+// met describes entry, which the look met at at, a followed link as what it leads to. It is as it
+// was read, with the folder it is in or by itself: by now it can be elsewhere.
+func (l *folderLook) met(at *walkedFolder, entry fs.DirEntry, isLink bool) (info fs.FileInfo, err error) {
+	if r := l.readings.at[at.fsPath]; r != nil && r.err == nil {
+		return r.info, nil
 	}
-	isTop := l.o.isMountTop(info, fsPath)
-	if !l.o.entersMount(dbRelPath, isTop) {
-		l.unread = cmp.Or(l.unread, dbRelPath)
+	if isLink {
+		info, _, err = at.folder.Entry(entry.Name(), true)
+	} else {
+		info, err = entry.Info()
+	}
+
+	return info, err //nolint:wrapcheck // couldNotRead says what for
+}
+
+// folder looks at the folder the look met at at, and then into it.
+func (l *folderLook) folder(ctx context.Context, at *walkedFolder, info fs.FileInfo, isLink, leftOut bool) error {
+	named := l.o.admitName(at.fsPath, at.dbRelPath, isLink, syncdomain.ObservedKindDir, knownInfo(info))
+	if found, ok := syncshortcut.ProtectedRootOfDirectory(at.dbRelPath, at.fsPath, info, l.roots); ok && !isLink {
+		l.found(&found, at.dbRelPath, leftOut, at.folder.IsBehindLink())
+	}
+	isTop := l.o.isMountTop(info, at.fsPath)
+	met := &metAtPlace{path: at.dbRelPath}
+	if isTop {
+		met.top, _ = synctree.IdentityFromFileInfo(info)
+		met.top.MountTop = true
+	}
+	other, isShared := syncshortcut.ProtectedRootOfDirectory(at.dbRelPath, at.fsPath, info, l.scan.sharedFolders)
+	met.isAnother = isShared && other.Proven && !isLink
+	l.place(met)
+	if !l.o.entersMount(at.dbRelPath, isTop) {
+		l.unread = cmp.Or(l.unread, at.dbRelPath)
 		return nil
 	}
 
 	// What is in another shared folder's folder is where that one is, which is known.
-	leftOut = leftOut || named.verdict != entryIsProtectedRoot && !l.o.entersFolder(dbRelPath, &named)
-	if isTop && !leftOut {
-		if err := l.noteDisk(ctx, dbRelPath, info); err != nil {
+	leftOut = leftOut || named.verdict != entryIsProtectedRoot && !l.o.entersFolder(at.dbRelPath, &named)
+	if isTop {
+		if err := l.noteDisk(ctx, at.dbRelPath, info); err != nil {
 			return err
 		}
 	}
 
-	folder, enters, err := l.o.enterFolder(above, filepath.Base(fsPath), dbRelPath, isLink)
+	folder, enters, err := l.o.enterFolder(at.folder, filepath.Base(at.fsPath), at.dbRelPath, isLink)
 	if err != nil || !enters {
-		l.couldNotRead(dbRelPath, err)
+		l.couldNotRead(at.dbRelPath, err)
 		return nil
 	}
+	at.folder = folder
 
-	return l.into(ctx, fsPath, dbRelPath, leftOut, folder)
+	return l.into(ctx, at, leftOut)
 }
 
 // noteDisk notes that a disk is mounted at dbRelPath, info being its top, unless it was
@@ -247,7 +302,7 @@ func (l *folderLook) couldNotRead(dbRelPath string, err error) {
 	}
 }
 
-// answer is what the look says of root.
+// answer is what the look says of root, by what it met and with no look at the disk.
 func (l *folderLook) answer(root *syncshortcut.ProtectedRoot) syncshortcut.FolderSighting {
 	answer := syncshortcut.FolderSighting{Folder: syncshortcut.FolderUnknown, DiskChanged: l.diskCame != "" || l.lostItsDisk(root)}
 	if found := l.missing[root.ID()]; found != nil {
@@ -258,8 +313,6 @@ func (l *folderLook) answer(root *syncshortcut.ProtectedRoot) syncshortcut.Folde
 		answer.Path, answer.Unsure = root.LocalPath, syncshortcut.FolderOutOfSight
 	} else if l.unread != "" {
 		answer.Path, answer.Unsure = l.unread, syncshortcut.FolderPathUnread
-	} else if at := l.changing(); at != "" {
-		answer.Path, answer.Unsure = at, syncshortcut.FolderPathChanging
 	} else {
 		answer.Folder = syncshortcut.FolderGone
 	}
@@ -268,13 +321,25 @@ func (l *folderLook) answer(root *syncshortcut.ProtectedRoot) syncshortcut.Folde
 	return answer
 }
 
-// lostItsDisk reports whether another disk is where the folder of root was, or none: the
-// rule for the folders of the drive's own, asked of the
-// disk it was on.
+// lostItsDisk reports whether the look met another disk where the folder of root was, or none:
+// the rule for the folders of the drive's own, asked of the disk it was on.
 func (l *folderLook) lostItsDisk(root *syncshortcut.ProtectedRoot) bool {
-	fsPath := filepath.Join(l.scan.root, filepath.FromSlash(root.LocalPath))
+	for at := root.LocalPath; at != "."; at = path.Dir(at) {
+		if met := l.places[namekey.OfPath(at)]; met != nil && met.top.MountTop {
+			return root.Identity.Mount.MayHide(met.top)
+		}
+	}
 
-	return root.Identity.Mount.MayHide(synctree.InMount(fsPath, root.LocalPath))
+	return root.Identity.Mount.MayHide(synctree.FileIdentity{})
+}
+
+// place notes what the look met when its path is one of places. Of two names here that are one on
+// OneDrive either stands there.
+func (l *folderLook) place(met *metAtPlace) {
+	key := namekey.OfPath(met.path)
+	if had, isPlace := l.places[key]; isPlace && (had == nil || had.isAnother) {
+		l.places[key] = met
+	}
 }
 
 // standingAt is the path of what stands where a folder at dbRelPath would be,
@@ -282,39 +347,16 @@ func (l *folderLook) lostItsDisk(root *syncshortcut.ProtectedRoot) bool {
 // the sync folder's. Another shared folder's folder was moved there and is no
 // replacement.
 func (l *folderLook) standingAt(dbRelPath string) string {
-	parts := strings.Split(dbRelPath, "/")
-	for i := range parts {
-		at := path.Join(parts[:i+1]...)
-		fsPath := filepath.Join(l.scan.root, filepath.FromSlash(at))
-		info, isLink, err := synctree.StatFollowed(fsPath)
-		if err == nil && !isLink {
-			if other, ok := syncshortcut.ProtectedRootOfDirectory(at, fsPath, info, l.scan.sharedFolders); ok && other.Proven {
-				return ""
-			}
-		}
+	stands := ""
+	for at := dbRelPath; at != "."; at = path.Dir(at) {
+		met := l.places[namekey.OfPath(at)]
 		switch {
-		case !isLink && errors.Is(err, os.ErrNotExist):
-			return ""
-		case err != nil && !isLink:
-			// Nobody can say what is there.
-			l.couldNotRead(at, err)
-			return ""
-		case err != nil, i == len(parts)-1, !info.IsDir(), isLink && !l.o.followsSymlinks():
-			return at
+		case met != nil && met.isAnother:
+			stands = ""
+		case met != nil && (met.isEnd || at == dbRelPath):
+			stands = met.path
 		}
 	}
 
-	return ""
-}
-
-// changing is a folder whose entries changed after it was read, or empty.
-func (l *folderLook) changing() string {
-	for i := range l.read {
-		now, err := localpath.Stat(l.read[i].fsPath)
-		if err != nil || !now.ModTime().Equal(l.read[i].mtime) {
-			return l.read[i].dbRelPath
-		}
-	}
-
-	return ""
+	return stands
 }
