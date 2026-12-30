@@ -91,6 +91,11 @@ func (f *Folder) Entry(name string, follows bool) (info fs.FileInfo, isLink bool
 	return info, true, nil
 }
 
+// LinkAt is the link that the entry name of the folder is (Root.LinkAt).
+func (f *Folder) LinkAt(name string) (Link, error) {
+	return f.tree.LinkAt(filepath.Join(f.rel, name))
+}
+
 // Enter goes into the folder name, a followed link when isLink is set. Where a link leads
 // is asked once, here. The folder comes with ErrLeadsBack too, for one who has to know
 // which it is (Hold).

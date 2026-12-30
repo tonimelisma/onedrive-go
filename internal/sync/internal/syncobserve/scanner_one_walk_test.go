@@ -14,10 +14,21 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Validates: R-2.4.6, R-2.4.12, R-6.2.13
 //
+// forgetLink checks that the row at the path is that of a link to target, and takes that out of it.
+func forgetLink(t *testing.T, rows []syncdomain.LocalStateRow, path, target string) {
+	t.Helper()
+
+	link := findRow(rows, path)
+	require.NotNil(t, link)
+	assert.Equal(t, synctree.Link(target), link.LocalLink)
+	link.LocalLink = synctree.NoLink
+}
+
 // A scan says the same of what is in a folder whether it reads the folder
 // itself or comes to it through a link that it follows.
 func TestFullScan_SaysTheSameOfATreeBehindALink(t *testing.T) {
@@ -81,6 +92,9 @@ func TestFullScan_SaysTheSameOfATreeBehindALink(t *testing.T) {
 
 	require.NotNil(t, findRow(direct.Rows, "docs/plain/below/b.txt"))
 	require.NotNil(t, findRow(direct.Rows, "docs/alias/j.txt"))
+	forgetLink(t, behind.Rows, "docs", at("")) // that it is a link is said of the link alone
+	forgetLink(t, behind.Changed, "docs", at(""))
+	assert.Equal(t, synctree.Link(elsewhere), findRow(direct.Rows, "docs/alias").LocalLink)
 	assert.Equal(t, direct.Rows, behind.Rows)
 	assert.ElementsMatch(t, direct.Changed, behind.Changed)
 	assert.ElementsMatch(t, direct.Skipped, behind.Skipped)

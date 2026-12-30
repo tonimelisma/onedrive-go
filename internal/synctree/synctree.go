@@ -32,6 +32,7 @@ type Handle interface {
 	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
 	Stat(name string) (os.FileInfo, error)
 	Lstat(name string) (os.FileInfo, error)
+	Readlink(name string) (string, error)
 	Mkdir(name string, perm os.FileMode) error
 	Remove(name string) error
 	RemoveAll(name string) error
@@ -71,6 +72,11 @@ func (h *osRootHandle) Lstat(name string) (os.FileInfo, error) {
 	}
 
 	return withBirthTime(info, filepath.Join(h.dir, name)), nil
+}
+
+func (h *osRootHandle) Readlink(name string) (string, error) {
+	//nolint:wrapcheck // caller adds rooted path context after containment checks.
+	return h.root.Readlink(name)
 }
 
 func (h *osRootHandle) Mkdir(name string, perm os.FileMode) error {
@@ -431,6 +437,18 @@ func (r *Root) nameForMessage(clean string) string {
 func (r *Root) Lstat(rel string) (os.FileInfo, error) {
 	return inRoot(r, rel, "stating %s without following links", func(root Handle, clean string) (os.FileInfo, error) {
 		return root.Lstat(clean)
+	})
+}
+
+// LinkAt is the symbolic link at rel, NoLink when something else is there.
+func (r *Root) LinkAt(rel string) (Link, error) {
+	return inRoot(r, rel, "reading the link %s", func(root Handle, clean string) (Link, error) {
+		text, err := root.Readlink(clean)
+		if errors.Is(err, unix.EINVAL) { // readlink's answer for what is no link
+			return NoLink, nil
+		}
+
+		return Link(text), err
 	})
 }
 

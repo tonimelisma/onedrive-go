@@ -80,6 +80,9 @@ func (r *reading) matchFolderIdentity(nodes []*node, at map[slot][]*row) {
 			m.nodes[x] = append(m.nodes[x], n)
 		}
 	}
+	for _, found := range m.nodes {
+		slices.SortStableFunc(found, linkedLast)
+	}
 	for _, n := range nodes {
 		for _, up := range m.items[n.up] {
 			r.noteUnsure(n, Place{Parent: up.Key, Name: n.Name}, at)
@@ -118,6 +121,9 @@ func (r *reading) noteUnsure(n *node, place Place, at map[slot][]*row) {
 // a folder stood that it was in.
 func (r *reading) hasGone(x *row) bool {
 	if x.Sides[Here].Presence != Has {
+		return false
+	}
+	if r.unfollowed(x) != nil {
 		return false
 	}
 	for n := 0; x != nil && n < maxFolders; n++ {
@@ -164,7 +170,7 @@ func (m *folderMatch) matchAtItsPlace(n *node) {
 // matchElsewhere gives x, once the folder it was in has its entry (unless that waits for
 // one that is being tried, which can be matched only after x), the first entry with
 // its identity that no other item has and whose turn it is, one in the folder it was in
-// before any other. Before one elsewhere its folder is matched, as another item may stand
+// before any other, and one that a link only shows after them. Before one elsewhere its folder is matched, as another item may stand
 // there. That waits for the turn of such entries: a link to x in x shows it there too, and
 // the link's item would take the folder before x had its turn. What is in the entry then
 // has a known place. An item that has its entry is not at issue, and looks at none of the other
@@ -257,7 +263,7 @@ func (r *reading) matchFileIdentity(nodes []*node, at map[slot][]*row) {
 		}
 	}
 	slices.SortStableFunc(pairs, func(a, b pair) int {
-		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.x.Key, b.x.Key))
+		return cmp.Or(cmp.Compare(a.rank, b.rank), linkedLast(a.n, b.n), cmp.Compare(a.x.Key, b.x.Key))
 	})
 	for _, p := range pairs {
 		if !r.pair(p.x, p.n) && p.rank == atItsMove && p.n.row == nil {

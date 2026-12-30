@@ -93,7 +93,7 @@ const (
 			    AND i.l_size = COALESCE(l.size, 0) AND i.l_mtime = COALESCE(l.mtime, 0) AND i.l_ctime = l.ctime)
 			  AND i.l_has_identity = l.local_has_identity
 			  AND i.l_device = l.local_device AND i.l_inode = l.local_inode AND i.l_birth = l.local_birth_time
-			  AND i.l_mount_top = l.local_mount_top
+			  AND i.l_mount_top = l.local_mount_top AND i.l_link = l.local_link
 		)
 		SELECT key, parent, path, rid, item_type FROM s`
 	sqlUnsettle = `WITH RECURSIVE gone(key) AS (
@@ -132,7 +132,7 @@ const (
 			AND item_id NOT IN (SELECT rid FROM needed)`
 	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag, r.left_alone`
 	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
-		local_mount_top, leads_back`
+		local_mount_top, leads_back, local_link`
 )
 
 // ReadLook reads what the sides hold and what is remembered of it, leaving
@@ -646,6 +646,7 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 		return err
 	}
 	here.Began, here.IsUnsettled, here.Lost, here.Unsure = look, l.options.IsUnsettled, l.options.Lost, l.options.Unsure
+	here.LinksUnfollowed = !l.options.Filter.ShouldFollowSymlinks()
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)
 	}

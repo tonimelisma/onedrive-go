@@ -397,7 +397,7 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 			o := NewExecution(cfg).ExecuteMove(t.Context(), work)
 
 			require.NoError(t, o.Err)
-			assert.Equal(t, tt.want, work.result(o.Facts, 1).Facts.ETag)
+			assert.Equal(t, tt.want, work.result(&o.Facts, 1).Facts.ETag)
 		})
 	}
 }
@@ -443,7 +443,7 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 		o := e.ExecuteMove(t.Context(), work)
 
 		require.NoError(t, o.Err)
-		result := work.result(o.Facts, 1)
+		result := work.result(&o.Facts, 1)
 		assert.Equal(t, syncdecide.Version(3), result.Version, tt.name)
 		info, statErr := os.Stat(filepath.Join(syncRoot, tt.newP))
 		require.NoError(t, statErr)

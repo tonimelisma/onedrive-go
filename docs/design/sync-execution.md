@@ -52,7 +52,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
 | A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent` |
 | Every step of an item is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
-| Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
+| A link that came since the look stops every mutating action beneath it, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
 | What is deleted or renamed behind a followed link is so on OneDrive too, at the link's name, and nothing is deleted there because a link leads nowhere or elsewhere, or is not followed. | `TestRunOnce_AChangeBehindALinkReachesOneDrive`, `TestExecuteRemoteDelete_BehindAFollowedLink`, `TestRunOnce_ALinkThatLeadsNowhereDeletesNothingOnOneDrive`, `TestRunOnce_ALinkThatLeadsElsewhere`, `TestRunOnce_ALinkDeletedHereLeavesWhatItLedTo` |
 | Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
@@ -989,21 +989,24 @@ order of the steps and the shared folders' engines.
 record content at the alias path. The executor treats that alias as a
 **read boundary, not a write boundary** (R-2.4.6).
 
-Every mutating local action asserts `validateNoSymlinkBoundary` before acting
-(in `validateLocalWritePath`, which also refuses a write into a shared folder's
-local folder, R-2.4.21, as a stale plan: sync-shortcut.md).
-The check walks the target path one component at a time and refuses the action
-if any ancestor is a symbolic link, reporting
-`won't <verb> <path>: <ancestor> is a symbolic link, and sync never changes
-anything through one` (`ErrBehindLink`). The engine records it with the step's
-retry row as the per-item condition `local_behind_link`: a file that waits for
-the user, which `status` explains, and no transient failure
-(`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`).
+Which steps a link forbids is the decision's to say
+([sync-decision.md](sync-decision.md#symbolic-links)): none of them reaches the executor. The
+engine reports each as `won't <verb> <path>: <ancestor> is a symbolic link, and sync never
+changes anything through one` (`ErrBehindLink`), and records it with a retry row as the per-item
+condition `local_behind_link`: a file that waits for the user, which `status` explains, and no
+transient failure (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`).
+
+A link can still come between the look and the step. So every mutating local action asserts
+`validateNoSymlinkBoundary` before acting (in `validateLocalWritePath`, which also refuses a write
+into a shared folder's local folder, R-2.4.21: sync-shortcut.md). The check walks the target path one
+component at a time, and a link there is a stale plan: the next look sees it.
 
 Covered actions: download, local move (both endpoints), conflict copy, local
-folder create, and local delete. Local delete reaches the policy through
-`ExecuteLocalDelete`, which special-cases the alias itself — deleting the alias
-removes only the symlink and never target content.
+folder create, and local delete. An item that is itself a link here is renamed and deleted as the
+link, by the folder it is in, and never what it leads to. It has to be the link that the look saw there: the
+one with the same text (`isLinkLookedAt`, `synctree.Root.LinkAt`), which says it of a link that leads nowhere
+too. One that the user has made lead elsewhere since, an item that became a link, or one that is none any
+more, is a stale plan too (`TestRunOnce_OnlyTheLinkThatWasLookedAtIsChangedHere`).
 
 Two deliberate exclusions:
 

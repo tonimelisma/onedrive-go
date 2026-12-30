@@ -80,10 +80,14 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 	if boundary, ok, err := e.SymlinkBoundaryForPath(local); err != nil {
 		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
 	} else if ok {
-		cleanLocalPath := slashpath.Clean(filepath.ToSlash(local))
-		if boundary != cleanLocalPath {
+		// The item is that link, or a link came there since the look.
+		isLookedAt, err := e.isLinkLookedAt(work, boundary)
+		if err != nil {
+			return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+		}
+		if !isLookedAt || boundary != slashpath.Clean(filepath.ToSlash(local)) {
 			return e.failed(
-				work, &behindLinkError{verb: "delete", path: work.Path, link: boundary},
+				work, stalePreconditionError("won't delete %s: %s is a symbolic link that sync did not look at", work.Path, boundary),
 				syncdomain.PermissionCapabilityLocalWrite,
 			)
 		}

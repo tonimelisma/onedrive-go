@@ -425,25 +425,37 @@ func (x *row) refolder(from, to Key) {
 }
 
 // givePlaces takes the name here from each item that the look did not show, once the look shows
-// another item or a shared folder there: a place here is one item's, and the next look would not
-// know whose the entry there is. Places are compared by slot, as in recognition, so a name in
-// another case is that place too. An item that belongs at the place keeps it: the other one gets
-// another name, once the look can say where the first is (nameApart), and what the user puts there
-// next is the first's. This is saved before anything comes to the place. The rest that is known
-// stays, the folder too, so the item is known again wherever it is. One that OneDrive has nothing
-// of keeps its place, by which alone it is known: nothing of it there can be overwritten.
+// another item or a shared folder there, or once another item belongs there and the first is known
+// not to be there (row.elsewhere): a place here is one item's, and the next look would not know
+// whose the entry there is. Places are compared by slot, as in recognition, so a name in another
+// case is that place too. An item that belongs at the place keeps it: the other one gets another
+// name, once the look can say where the first is (nameApart), and what the user puts there next is
+// the first's. This is saved before anything comes to the place. The rest that is known stays, the
+// folder too, so the item is known again wherever it is. One that OneDrive has nothing of keeps
+// its place, by which alone it is known: nothing of it there can be overwritten. If it is known
+// not to be there, it is forgotten.
 func (d *decider) givePlaces() {
 	if !slices.ContainsFunc(d.rows, (*row).isUnmet) {
 		return
 	}
-	stands := d.standing()
+	stands, belongs := d.standing(), map[slot]bool{}
+	for _, y := range d.rows {
+		if y.lives {
+			belongs[slotOf(y.want.Place)] = true
+		}
+	}
 	for _, x := range d.rows {
 		held := &x.Sides[Here]
-		was := slotOf(held.On())
-		if !x.isUnmet() || !stands[was] || x.lives && slotOf(x.want.Place) == was || x.Sides[OneDrive].Presence == None {
+		was, onOneDrive := slotOf(held.On()), x.Sides[OneDrive].Presence != None
+		isGiven := stands[was] && (onOneDrive || x.elsewhere) || x.elsewhere && belongs[was]
+		if !x.isUnmet() || !isGiven || x.lives && slotOf(x.want.Place) == was {
 			continue
 		}
-		held.Place.Name, held.Aside = "", ""
+		if onOneDrive {
+			held.Place.Name, held.Aside = "", ""
+		} else {
+			x.NeverHad(Here)
+		}
 		d.note(x.Key, "not met here: its place is another's")
 	}
 }

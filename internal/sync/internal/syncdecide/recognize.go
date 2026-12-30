@@ -66,6 +66,8 @@ type Listing struct {
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
 	Unsure      map[string]bool
+	// LinksUnfollowed says that the look here went by the links without following them.
+	LinksUnfollowed bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
 	// (Now).
 	Answers map[Read]*Entry
@@ -621,9 +623,12 @@ func (r *reading) takeInAbsence(x *row) {
 	x.unmet = r.side == Here
 	hidden, in := r.hides(held)
 	x.later = r.isUnsure(x)
+	link := r.unfollowed(x)
 	switch {
-	case r.letsGo():
+	case r.letsGo(), r.isReplaced(link):
 		x.NeverHad(r.side)
+	case link != nil:
+		x.frozen, x.elsewhere = true, true
 	case r.leadsBack(in) && held.Presence != Gone:
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, true, true
 	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
