@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -28,12 +30,19 @@ import (
 //nolint:gochecknoglobals // a registry test engines consult by test name, as registeredDispatchOrders is
 var registeredScenarioVolumes stdsync.Map
 
+// scenarioVolume is the emulated volume registered for a test.
+type scenarioVolume struct {
+	// used says that the test has put an engine on it (registeredScenarioVolume).
+	used atomic.Bool
+}
+
 // runOnCaseInsensitiveVolume runs fn as t with every scenario engine it
-// builds on an emulated case-insensitive volume.
+// builds on an emulated case-insensitive volume. A test that builds its engine
+// on the host's volume is skipped there (skipOffTheScenarioVolume).
 func runOnCaseInsensitiveVolume(t *testing.T, fn func(*testing.T)) {
 	t.Helper()
 
-	registeredScenarioVolumes.Store(t.Name(), true)
+	registeredScenarioVolumes.Store(t.Name(), &scenarioVolume{})
 	t.Cleanup(func() { registeredScenarioVolumes.Delete(t.Name()) })
 	fn(t)
 }
@@ -44,7 +53,7 @@ func runOnCaseInsensitiveVolume(t *testing.T, fn func(*testing.T)) {
 func requireNamesAVolumeCanHold(t *testing.T, syncRoot string) {
 	t.Helper()
 
-	if registeredScenarioVolume(t) == nil {
+	if scenarioVolumeOf(t) == nil {
 		return
 	}
 	t.Cleanup(func() {
@@ -66,24 +75,81 @@ func requireNamesAVolumeCanHold(t *testing.T, syncRoot string) {
 func skipUnlessNamesCoexist(t *testing.T, a, b string) {
 	t.Helper()
 
-	if registeredScenarioVolume(t) != nil {
+	if scenarioVolumeOf(t) != nil {
 		t.Skipf("skipping: a case-insensitive volume cannot hold %q and %q as separate files", a, b)
 	}
 	syncfixture.SkipUnlessNamesCoexist(t, a, b)
 }
 
 // registeredScenarioVolume is the filesystem emulation registered for t or an
-// ancestor, nil for the host's volume.
+// ancestor, for the engine t builds now, nil for the host's volume.
 func registeredScenarioVolume(t *testing.T) func(synctree.Handle) synctree.Handle {
 	t.Helper()
 
+	volume := scenarioVolumeOf(t)
+	if volume == nil {
+		return nil
+	}
+	volume.used.Store(true)
+
+	return synctest.CaseInsensitive
+}
+
+// skipOffTheScenarioVolume skips a test that is run on an emulated volume and
+// has no engine on it: it is what the test did when it ran by itself. A child
+// process plays it all the same, as its parent takes a skipped test for one
+// that did not run (synctest.RequireChildPassed).
+func skipOffTheScenarioVolume(t *testing.T) {
+	t.Helper()
+
+	if volume := scenarioVolumeOf(t); volume != nil && !volume.used.Load() && !synctest.InChild(t) {
+		t.Skip("a repeat: this engine is on the host's volume, as when the test runs by itself")
+	}
+}
+
+func scenarioVolumeOf(t *testing.T) *scenarioVolume {
+	t.Helper()
+
 	for name := t.Name(); name != ""; name = parentTestName(name) {
-		if _, ok := registeredScenarioVolumes.Load(name); ok {
-			return synctest.CaseInsensitive
+		if registered, ok := registeredScenarioVolumes.Load(name); ok {
+			volume, isVolume := registered.(*scenarioVolume)
+			require.True(t, isVolume)
+
+			return volume
 		}
 	}
 
 	return nil
+}
+
+// Validates: R-6.10.31
+//
+// The run on the emulated volume plays a scenario only where it can end in
+// another way than the scenario by itself.
+func TestCaseInsensitiveVolume_SkipsWhatIsNotOnIt(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		scenario func(t *testing.T)
+		skipped  bool
+	}{
+		"an engine on the host's volume": {func(t *testing.T) { //nolint:thelper // a test body, like a t.Run subtest
+			newTestEngine(t, &syncfixture.EngineMockClient{})
+		}, true},
+		"an engine on the emulated one, and another beside it": {func(t *testing.T) { //nolint:thelper // a test body, like a t.Run subtest
+			newRecreateScenarioEngine(t, newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)))
+			newTestEngine(t, &syncfixture.EngineMockClient{})
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var skipped bool
+			t.Run("run", func(t *testing.T) {
+				t.Cleanup(func() { skipped = t.Skipped() })
+				runOnCaseInsensitiveVolume(t, tt.scenario)
+			})
+			assert.Equal(t, tt.skipped, skipped)
+		})
+	}
 }
 
 // Validates: R-2.17.6
@@ -100,6 +166,7 @@ func TestCaseInsensitiveVolume_AFolderOneDriveMadeAtAHeldFoldersNameWaits(t *tes
 		TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied,
 	} {
 		t.Run(testFuncName(scenario), func(t *testing.T) {
+			t.Cleanup(func() { assert.False(t, t.Skipped(), "the scenario is not on the emulated volume") })
 			runOnCaseInsensitiveVolume(t, scenario)
 		})
 	}
@@ -110,10 +177,18 @@ func TestCaseInsensitiveVolume_AFolderOneDriveMadeAtAHeldFoldersNameWaits(t *tes
 // reverseDispatchSampleStride is for the reversed re-run.
 const caseInsensitiveSampleStride = 8
 
-// Validates: R-2.17.6, R-2.13.2
+// Validates: R-2.17.6, R-2.13.2, R-6.10.31
+//
+// The emulation gives a name the entry that a case-insensitive volume finds
+// for it. On such a volume (macOS's default) every scenario has met that by
+// itself, and there is nothing left to emulate.
 func TestCaseInsensitiveVolume_RunOnceScenariosPass(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
+
+	if volumeFoldsCase(t) {
+		t.Skip("a repeat: the host's volume is case-insensitive, and every scenario runs on it by itself")
+	}
 
 	stride := 1
 	if !syncfixture.FullTier() {
