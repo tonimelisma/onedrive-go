@@ -1,12 +1,12 @@
 package syncobserve
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -21,9 +21,8 @@ import (
 //
 //   - a synced path now occupied by a symlink sync does not follow, or by a
 //     FIFO, socket or device;
-//   - a synced item renamed to a name OneDrive refuses or a path too long, or
-//     into an excluded name such as a dotfile (R-6.2.14), recognized by its
-//     filesystem identity reappearing under the skipped name;
+//   - a synced item renamed to something that cannot go up (R-6.2.14), recognized
+//     there by its filesystem identity, and once it was, by the path;
 //   - a folder that is the top of a mount, which sync does not go into by
 //     default (R-6.2.15). The boundary is a read boundary, so whatever the synced
 //     state holds beneath it stays unavailable.
@@ -45,101 +44,149 @@ func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, at *walkedFolde
 	o.logSkip("a synced path holds something sync skips, keeping the OneDrive copy", at.dbRelPath, slog.String("holds", what))
 }
 
-// outOfReach is a synced item with the filesystem identity of an entry that sync skips.
-type outOfReach struct {
-	was syncdomain.SyncedEntry
-	// at is the stored path of the skipped entry, and isIt says that a birth time proves
-	// it to be the item.
-	at   string
-	isIt bool
+// leftOut is an entry that a scan found and that cannot go up: its name is one that OneDrive
+// refuses, or another entry has it there, it is ignored, or it is too large.
+type leftOut struct {
+	path     string
+	itemType syncdomain.ItemType
+	// is tells which entry it is, when isKnown says so.
+	is      synctree.FileIdentity
+	isKnown bool
 }
 
-// noteOutOfReach notes the synced items that an entry sync skips (an invalid name, a
-// too-long path, an excluded name) has the filesystem identity of.
-func (o *LocalObserver) noteOutOfReach(
-	ctx context.Context,
-	scan *fullScan,
-	dbRelPath string,
-	readInfo func() (fs.FileInfo, error),
-) error {
-	info, err := readInfo()
-	if err != nil {
-		return nil //nolint:nilerr // what cannot be read is no evidence of where an item went
+// leaveOut notes that the entry at the stored path p, which info describes, cannot go up. A file
+// with other hard links is not known by its number: that is a second name for one that may still
+// be at its synced path, and no evidence that the synced name went away.
+func (s *fullScan) leaveOut(p string, info fs.FileInfo) {
+	left := leftOut{path: p, itemType: syncdomain.ItemTypeFile}
+	switch {
+	case info.IsDir():
+		left.itemType = syncdomain.ItemTypeFolder
+	case !info.Mode().IsRegular():
+		return
 	}
-	identity, _ := synctree.IdentityFromFileInfo(info)
-	entries, err := o.syncedAs(ctx, info)
-	if err != nil {
-		return err
+	left.is, left.isKnown = synctree.IdentityFromFileInfo(info)
+	left.isKnown = left.isKnown && !hasOtherHardLinks(info)
+	s.leftOut = append(s.leftOut, left)
+}
+
+// leaveRowOut is leaveOut of the entry that has the row of the stored path p, if one has.
+func (s *fullScan) leaveRowOut(p string) {
+	if row := s.row(p); row.Path != "" {
+		s.leftOut = append(s.leftOut, rowLeftOut(&row))
 	}
+}
+
+func rowLeftOut(row *syncdomain.LocalStateRow) leftOut {
+	left := leftOut{path: row.Path, itemType: row.ItemType}
+	left.is, left.isKnown = row.FileIdentity()
+
+	return left
+}
+
+// colliding are the entries that the collision check left out.
+func (s *fullScan) colliding(collisions []syncdomain.SkippedItem) []leftOut {
+	entries := make([]leftOut, 0, len(collisions))
+	for i := range collisions {
+		row := s.row(collisions[i].Path)
+		entries = append(entries, rowLeftOut(&row))
+	}
+
+	return entries
+}
+
+// recordMovedOutOfReach keeps the synced items that were renamed to entries that cannot go up
+// unavailable at their synced paths. An entry is a synced item by its filesystem identity. When
+// it is none by that, it is the one last seen at its path: an app that saves by a rename puts a new
+// file there. So an item that is not at its own place is kept as long as something is where it
+// went, and is gone when nothing is.
+func (o *LocalObserver) recordMovedOutOfReach(scan *fullScan, entries []leftOut) {
+	if len(entries) == 0 {
+		return
+	}
+	numbered, wereAway := scan.byWhereTheyWent()
 	for i := range entries {
-		if entries[i].Path == dbRelPath {
-			continue
+		left := &entries[i]
+		for _, entry := range scan.syncedAs(left, numbered[left.is.Inode], wereAway[left.path]) {
+			o.recordAway(scan, left, entry)
 		}
-		was, _ := entries[i].FileIdentity()
-		scan.outOfReach = append(scan.outOfReach, outOfReach{
-			was: entries[i], at: dbRelPath, isIt: synctree.IdentityProvesSameEntry(was, identity),
-		})
-	}
-
-	return nil
-}
-
-// recordMovedOutOfReach keeps the synced items that were renamed to something sync skips
-// unavailable at their synced paths. The skipped entry says where an item went only when the
-// item is not at its place. A file there is the item, whatever its identity: an app saves a file by
-// a rename of the old one to a backup, and a followed symlink is a second way to what it leads to.
-// So is a folder there, unless something that was synced in it is missing: that went along.
-// The walk has to have ended, with what it did not meet (findMissing).
-func (o *LocalObserver) recordMovedOutOfReach(scan *fullScan) {
-	for i := range scan.outOfReach {
-		item := &scan.outOfReach[i]
-		if scan.isAtItsPlace(&item.was) {
-			o.logSkip("something sync skips has the identity of a synced item that is at its place", item.was.Path,
-				slog.String("skipped", item.at))
-			continue
-		}
-		is := "may now be"
-		if item.isIt {
-			is = "is now"
-		}
-		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
-			Path:   item.was.Path,
-			Reason: syncdomain.IssueLocalUnsyncableReplacement,
-			Detail: fmt.Sprintf("this synced %s %s %s, which sync cannot sync; the OneDrive copy is kept",
-				itemNoun(item.was.ItemType), is, item.at),
-			BlocksReadBoundary: item.was.ItemType == syncdomain.ItemTypeFolder,
-		})
-		o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", item.was.Path,
-			slog.String("now_at", item.at))
 	}
 }
 
-// syncedAs returns the synced items that info, the entry at some path, may be:
-// more than one when a followed symlink is a second path to it. It is none of
-// another kind, whatever its number: a disk gives the number of a deleted
-// entry to the next new one. Without a birth time both sides know, nothing
-// tells that from a rename when the kind is the same. A file with other hard
-// links is none either: that is a second name for one that may still be at its
-// synced path, and no evidence that the synced name went away.
-func (o *LocalObserver) syncedAs(ctx context.Context, info fs.FileInfo) ([]syncdomain.SyncedEntry, error) {
-	identity, known := synctree.IdentityFromFileInfo(info)
-	if !known || hasOtherHardLinks(info) {
-		return nil, nil
-	}
-	entries, err := o.synced.SyncedWithInode(ctx, identity.Inode)
-	if err != nil {
-		return nil, fmt.Errorf("find the synced item an entry was: %w", err)
-	}
-
-	return slices.DeleteFunc(entries, func(entry syncdomain.SyncedEntry) bool {
-		isKind := info.Mode().IsRegular()
-		if entry.ItemType == syncdomain.ItemTypeFolder {
-			isKind = info.IsDir()
+// byWhereTheyWent returns the items of fullScan.elsewhere by their file numbers, and by the paths
+// at which they were last seen. The walk has them all, so however many entries cannot
+// go up, none costs a question to the store.
+func (s *fullScan) byWhereTheyWent() (numbered map[uint64][]*syncdomain.SyncedEntry, wereAway map[string][]*syncdomain.SyncedEntry) {
+	numbered, wereAway = map[uint64][]*syncdomain.SyncedEntry{}, map[string][]*syncdomain.SyncedEntry{}
+	for i := range s.elsewhere {
+		entry := &s.elsewhere[i]
+		if entry.LocalHasIdentity {
+			numbered[entry.LocalInode] = append(numbered[entry.LocalInode], entry)
 		}
-		was, _ := entry.FileIdentity()
+		if entry.LocalAwayAt != "" {
+			wereAway[entry.LocalAwayAt] = append(wereAway[entry.LocalAwayAt], entry)
+		}
+	}
 
-		return !isKind || !synctree.SameIdentity(was, identity)
-	}), nil
+	return numbered, wereAway
+}
+
+// recordAway records that a synced item is the entry left.
+func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdomain.SyncedEntry) {
+	if _, isKnown := scan.awayAt[entry.ItemID]; isKnown || scan.isInAway(entry.Path) {
+		return
+	}
+	is := "may now be"
+	if synced, _ := entry.FileIdentity(); left.isKnown && synctree.IdentityProvesSameEntry(synced, left.is) {
+		is = "is now"
+	}
+	scan.awayAt[entry.ItemID] = left.path
+	if entry.ItemType == syncdomain.ItemTypeFolder {
+		scan.awayFolders = append(scan.awayFolders, entry.Path+"/")
+	}
+	scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
+		Path:   entry.Path,
+		Reason: syncdomain.IssueLocalUnsyncableReplacement,
+		Detail: fmt.Sprintf("this synced %s %s %s, which sync cannot sync; the OneDrive copy is kept",
+			itemNoun(entry.ItemType), is, left.path),
+		BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
+	})
+	o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
+		slog.String("now_at", left.path))
+}
+
+// isInAway reports whether a synced path is in a folder that is recorded as moved out of reach,
+// which says all there is to say of what is in it.
+func (s *fullScan) isInAway(synced string) bool {
+	return slices.ContainsFunc(s.awayFolders, func(folder string) bool { return strings.HasPrefix(synced, folder) })
+}
+
+// syncedAs returns the synced items away from their place that an entry may be: more than one
+// when a followed symlink is a second path to it. It is none of another kind, whatever its
+// number: a disk gives the number of a deleted entry to the next new one. Without a birth time
+// both sides know, nothing tells that from a rename when the kind is the same. The entry says where
+// an item went only when the item is not at its place (isAtItsPlace): an app saves a file by a rename
+// of the old one to a backup, and a followed symlink is a second way to what it leads to.
+func (s *fullScan) syncedAs(left *leftOut, numbered, wereAway []*syncdomain.SyncedEntry) []*syncdomain.SyncedEntry {
+	var is, may []*syncdomain.SyncedEntry
+	wentThere := func(entry *syncdomain.SyncedEntry) bool {
+		return entry.ItemType == left.itemType && entry.Path != left.path && !s.isAtItsPlace(entry)
+	}
+	for _, entry := range numbered {
+		if was, _ := entry.FileIdentity(); left.isKnown && synctree.SameIdentity(was, left.is) && wentThere(entry) {
+			is = append(is, entry)
+		}
+	}
+	if len(is) > 0 {
+		return is
+	}
+	for _, entry := range wereAway {
+		if wentThere(entry) {
+			may = append(may, entry)
+		}
+	}
+
+	return may
 }
 
 // admitScannedFolder reports whether the scan goes into a folder, and records why

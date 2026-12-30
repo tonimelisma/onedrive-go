@@ -291,8 +291,8 @@ func TestStandsAt_GoesDownThroughWhatStands(t *testing.T) {
 
 // Validates: R-6.1.1
 //
-// A scan asks once for each folder, and once for each entry it leaves out, so neither
-// question may read the whole table.
+// A scan asks once for each folder, and the place of a shared folder is looked for by its
+// number, so neither question may read the whole table.
 func TestSynced_AFolderAndANumberAreFoundByIndex(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)

@@ -484,8 +484,6 @@ type SyncedState interface {
 	// UnsyncedFolders returns the folders that are not synced any more and can still
 	// have synced items in them.
 	UnsyncedFolders(ctx context.Context) ([]string, error)
-	// SyncedWithInode returns the synced items that had this number here.
-	SyncedWithInode(ctx context.Context, inode uint64) ([]syncdomain.SyncedEntry, error)
 	// CountSynced returns how many items are synced, and how many of them are folders.
 	CountSynced(ctx context.Context) (items, folders int, err error)
 }

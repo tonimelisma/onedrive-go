@@ -916,13 +916,21 @@ subtree:
 
 - a synced path now occupied by a symlink sync does not follow, or by a FIFO,
   socket or device: `local_unsyncable_replacement` at that path;
-- a synced item renamed to a name OneDrive refuses, a too-long path, or an
-  excluded name (a dotfile under `ignore_dotfiles`, R-6.2.14):
-  `local_unsyncable_replacement` at the old synced path, found by matching the
-  skipped entry's (device, inode) and kind against synced identities
-  (`LocalObserver.syncedAs`, `noteOutOfReach`). It is judged once the walk has ended
-  (`recordMovedOutOfReach`, `fullScan.isAtItsPlace`), since the entry says where an item went
-  only when the item is not at its place. A file at a synced file's place is that file, saved
+- a synced item renamed to something that cannot go up (R-6.2.14): a name OneDrive refuses,
+  a too-long path, an excluded name (a dotfile under `ignore_dotfiles`), a name that
+  collides with another here, or a file that is too large. The walk and the collision
+  check list each such entry (`leftOut`), and one rule judges them all
+  (`recordMovedOutOfReach`): `local_unsyncable_replacement` at the old synced path, found by
+  matching the entry's (device, inode) and kind against synced identities
+  (`LocalObserver.syncedAs`). The item remembers the path where it was found so
+  (`ScanResult.AwayAt`, `l_away_at`). An app that saves by a rename puts a new file there,
+  with a new number, so an entry that no number tells is the item last seen at its path. The walk has read every
+  synced item, and keeps those that are not at their places (`fullScan.elsewhere`), so an entry
+  that cannot go up costs no question to the store, however many there are
+  (`TestFullScan_AQuestionWithoutAnAnswerEndsIt`). By number or
+  by path, the entry says where an item went only when the item is not at its place
+  (`fullScan.isAtItsPlace`), which is judged once the walk has ended. A file at a synced file's
+  place is that file, saved
   anew: an editor renames the old one to a backup, `doc~`, which stays, and held for that, the
   file would not go up as long as it does
   (`TestRunOnce_AFileSavedBesideItsBackupIsTheFile`,
@@ -930,9 +938,22 @@ subtree:
   `TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem`). What was in a folder went
   with it, so another folder at its place is the synced one only when nothing that was
   synced in it is missing
-  (`TestRunOnce_AFolderAtTheNameOfOneOutOfReachIsItWhenNothingIsMissing`). An item that is at its
+  (`TestRunOnce_AFolderAtTheNameOfOneOutOfReachIsItWhenNothingIsMissing`,
+  `TestRunOnce_AnIncompleteFolderBesideWhatCannotGoUpDeletesNothing`). An item that is at its
   place by a followed symlink, to which the skipped name is a second way, is there too, with
-  all that was deleted in it (`TestRunOnce_AFolderThatALinkLeadsToIsAtItsPlace`). A disk gives a
+  all that was deleted in it (`TestRunOnce_AFolderThatALinkLeadsToIsAtItsPlace`). The item is
+  thus kept as long as something is where it went, and is gone when nothing is, whatever else cannot go up or be
+  read, and whatever had the name before
+  (`TestRunOnce_WhatIsSavedUnderANameThatCannotGoUpIsNotDeleted`,
+  `TestRunOnce_ANameThatCannotGoUpHoldsNothingOnceItsItemIsBack`,
+  `TestRunOnce_ANameThatCannotGoUpKeepsItsItemMeanwhile`). A watch gets no event
+  for a refused or excluded name, so there the delete goes out with the next plan, or after the
+  next safety scan, five minutes later at the most
+  (`TestRunWatch_VirtualTime_WhatIsDeletedUnderANameThatCannotGoUpIsDeletedByTheNextScan`). What is renamed
+  so and saved anew between two scans was seen by neither: that is a delete on OneDrive (recycle
+  bin), and so is such a rename on a disk without file numbers. What is moved into a folder with
+  a refused name, which the scan does not go into, is kept, since that folder is a read boundary
+  (`TestRunOnce_WhatIsMovedIntoAFolderThatIsNotReadIsNotDeleted`). A disk gives a
   deleted entry's number to the next new one, so where no birth time tells, the
   entry only may be the item. That is enough to hold a delete, which then runs once
   the entry is gone or the user deletes the OneDrive copy, and the message says "may".

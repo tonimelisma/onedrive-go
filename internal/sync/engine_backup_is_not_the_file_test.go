@@ -221,8 +221,8 @@ func TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem(t *testing.
 }
 
 // A backup whose name is another item's but for the case is left alone with that item. It is
-// no more the file, or the folder, than one that is ignored. What the new folder lacks is only
-// in the old one, and stays on OneDrive.
+// no more the file, or the folder, than one that is ignored. The new folder has all that was synced
+// in the old one: one that lacks something is held, as it is beside an ignored one.
 //
 // Validates: R-6.2.14, R-2.12.2
 func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
@@ -247,7 +247,8 @@ func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
 			} else {
 				d.write("Dir/one", "new 1")
 				d.write("Dir/in/two", "new 2")
-				want["Dir/one"], want["Dir/in/two"] = "new 1", "new 2"
+				d.write("Dir/in/three", "new 3")
+				want["Dir/one"], want["Dir/in/two"], want["Dir/in/three"] = "new 1", "new 2", "new 3"
 			}
 			for range 3 {
 				runScenarioPass(t, d.eng)

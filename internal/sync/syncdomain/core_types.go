@@ -40,6 +40,8 @@ type SyncedEntry struct {
 	LocalHasIdentity bool
 	LocalMountTop    bool // synctree.FileIdentity.MountTop
 	LocalLink        synctree.Link
+	// LocalAwayAt is the path at which the item was last seen, when it cannot go up from there.
+	LocalAwayAt string
 }
 
 // StoredPathOf turns a path relative to the sync tree, as spelled on disk

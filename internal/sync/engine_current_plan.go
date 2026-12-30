@@ -93,12 +93,13 @@ type localLook struct {
 	isUnsettled     bool
 	lost            []synctree.FileIdentity
 	unsure          map[string]bool
+	awayAt          map[string]string
 }
 
 func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
 	return localLook{
 		goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials,
-		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure,
+		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure, awayAt: scan.AwayAt,
 	}
 }
 
@@ -537,6 +538,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	return flow.readCurrentObservation(ctx, scratchStore, localLook{
 		sharedFoldersAt: localResult.SharedFoldersAt,
 		isUnsettled:     localResult.IsUnsettled, lost: localResult.Lost, unsure: localResult.Unsure,
+		awayAt: localResult.AwayAt,
 	})
 }
 

@@ -48,6 +48,8 @@ rebuildable runtime facts:
 - which disks were mounted. A synced folder that was the top of a mount has that with its
   identity (`l_mount_top`), and each decision compares it with the folder that is there. Of an
   item that is out of sight because of a disk, only that is kept (`l_out_of_sight`; R-6.2.15).
+- what the user does with a name that cannot go up. Of an item that a scan saw there, only the
+  path is kept (`l_away_at`; R-6.2.14), and the next scan asks which item that is.
 - what is behind a symbolic link. Each item that is a followed link has the text of it (`l_link`), and
   the folders above it say the rest ([sync-decision.md](sync-decision.md#symbolic-links)).
 - what was decided. The decision is worked out from the tables below on every
@@ -70,7 +72,7 @@ rebuildable runtime facts:
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `lost_items` | Remembered items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
-| `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
+| `out_of_sight` | Folders here that the last scan could not or did not look into, and since which look | `path` |
 
 What is remembered about an item (`retry_work`, `waiting_work`,
 `kept_local_folders`) is keyed by the item, so it goes where the item goes: a folder that gets another name
@@ -375,11 +377,11 @@ neither reads nor writes it.
 
 ## `out_of_sight`
 
-`out_of_sight` has the paths here whose truth the last scan could not record,
+`out_of_sight` has the folders here that the last scan could not or did not look into,
 and in `since` the look at which each went out of sight. What went missing no
 later than that may be in there; what goes missing afterwards is gone
 ([sync-decision.md](sync-decision.md), Recognize 3). A path leaves the table when
-a scan can record it again.
+a scan looks into it again.
 
 ## Schema Discipline
 

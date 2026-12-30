@@ -172,9 +172,9 @@ out.
    still to be done (`TestRunOnce_ADeleteStillToBeDoneOutlivesItsFolderBeingOutOfReach`).
    An item that a look lacks is gone, unless it may be there all the same
    (`reading.hides`). Everything needed to tell has a date:
-   - Here, a part can be out of sight: a folder without permission or with an
-     I/O error, a disk that is not mounted, a name OneDrive refuses, a file that
-     is too large, a mount sync does not go into. `Listing.Unread` is the look at which the newest part that
+   - Here, a folder can be out of sight: one without permission or with an
+     I/O error, a disk that is not mounted, a mount sync does not go into, one whose
+     name OneDrive refuses. `Listing.Unread` is the look at which the newest part that
      still is went out of sight, and `Held.Missed` the first look that lacked
      the item. Both count from the scan that first shows them so: an item known
      in a folder that cannot be read is not missing while that folder is there,
@@ -186,7 +186,11 @@ out.
      one unreadable folder keeps no later delete back, however long it stays so
      (`TestRecognize_APartHidesOnlyWhatWentWithIt`,
      `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
-     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). What is missing
+     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). A file that cannot go
+     up hides nothing, whatever its name or size: the scan sees which item it is, and
+     the item remembers the path (`Held.AwayAt`, from `Listing.AwayAt`), by which later scans
+     know it when an app has saved something new there
+     ([sync-observation.md](sync-observation.md), Unavailable Is Not Absent). What is missing
      from a scan of a tree that never held still is neither there nor gone either
      (`Listing.IsUnsettled`), nor is a file that went before it was hashed (`Listing.Lost`, by the identity it had here, which
      also an item has that OneDrive lost, and `Listing.Unsure`, what is synced at its path). Both

@@ -39,6 +39,8 @@ type LookOptions struct {
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
 	Unsure      map[string]bool
+	// AwayAt is where items stand that cannot go up from there (syncdecide.Listing).
+	AwayAt map[string]string
 }
 
 // ProtectedPath is what a name here is kept for.
@@ -83,7 +85,7 @@ const (
 			  AND i.l_parent = i.agreed_parent AND i.r_parent = i.agreed_parent
 			  AND i.l_name = i.agreed_name AND i.r_name = i.agreed_name AND r.name = i.agreed_name
 			  AND i.l_version = i.agreed_version AND i.r_version = i.agreed_version
-			  AND i.l_missed = 0 AND i.r_missed = 0 AND i.l_out_of_sight = 0
+			  AND i.l_missed = 0 AND i.r_missed = 0 AND i.l_out_of_sight = 0 AND i.l_away_at = ''
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
 			  AND r.item_type = i.item_type AND l.item_type = i.item_type AND r.left_alone = 0
@@ -646,6 +648,7 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 		return err
 	}
 	here.Began, here.IsUnsettled, here.Lost, here.Unsure = look, l.options.IsUnsettled, l.options.Lost, l.options.Unsure
+	here.AwayAt = l.options.AwayAt
 	here.LinksUnfollowed = !l.options.Filter.ShouldFollowSymlinks()
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)
