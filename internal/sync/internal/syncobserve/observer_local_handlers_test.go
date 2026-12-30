@@ -191,6 +191,7 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	tickCh := make(chan time.Time, 1)
 
 	obs := &LocalObserver{
+		disk:           readingsForTest().disk,
 		protectedRoots: protectedRootsOrNone(nil),
 		synced:         syncfixture.EmptySyncedState(),
 		logger:         synctest.TestLogger(t),
@@ -250,6 +251,7 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 
 	obs := &LocalObserver{
+		disk:           readingsForTest().disk,
 		protectedRoots: protectedRootsOrNone(nil),
 		synced:         syncfixture.EmptySyncedState(),
 		logger:         synctest.TestLogger(t),

@@ -22,6 +22,8 @@ type IdentityRule struct {
 	Path string
 	// Inode replaces the entry's inode number; zero keeps the real one.
 	Inode uint64
+	// IsMount has the entry on another disk than the real one, where Inode is set.
+	IsMount bool
 	// BirthTime is the creation time the entry reports, in Unix
 	// nanoseconds; zero reports a filesystem that records none.
 	BirthTime int64
@@ -132,6 +134,9 @@ func (i ruledInfo) Sys() any {
 	}
 	reported := *stat
 	reported.Ino = i.rule.Inode
+	if i.rule.IsMount {
+		reported.Dev++
+	}
 
 	return &reported
 }

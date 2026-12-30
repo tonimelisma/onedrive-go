@@ -380,8 +380,8 @@ func TestWatch_VirtualTime_AStormOfMovesDuringTheScansLosesNothing(t *testing.T)
 
 // Validates: R-2.4.12, R-2.4.17
 //
-// A folder is exchanged for another, a few times, each time after the scan met it and before it
-// opened it. Sync looks again until it has read what is there: one sync is enough, and a watch
+// A folder is exchanged for another, up to a few times, each time after the scan met it and before
+// it opened it. Sync looks again until it has read what is there: one sync is enough, and a watch
 // needs no word of it, which a disk that is mounted or unmounted does not give either.
 func TestSteps_AFolderThatIsReplacedBeforeItIsOpenedIsLookedAtAgain(t *testing.T) {
 	t.Parallel()
@@ -431,9 +431,10 @@ func TestSteps_AFolderThatIsReplacedBeforeItIsOpenedIsLookedAtAgain(t *testing.T
 					syncfixture.WriteTestFile(t, root, "new", "1")
 					look()
 
-					require.Zero(t, left)
+					done := exchanges + 1 - left // as often as the scans opened the folder before
+					require.Positive(t, done)
 					want := map[string]string{"a": "/", "a/f": "f", "k": "/", "k/f": "one", "k/in": "/", "k/in/g": "one g", "new": "1"}
-					if exchanges%2 == 0 {
+					if done%2 == 1 {
 						want["k/f"], want["k/in/g"], want["k/more"], want["k/more/h"] = "the other", "g of the other", "/", "h"
 					}
 					require.Equal(t, want, remote.tree())
@@ -509,7 +510,7 @@ func TestRunOnce_ADryRunAnnouncesNoDeleteOfWhatMovedDuringTheScan(t *testing.T) 
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(root, "m", "f1"), "it moved when the folder was read again")
 	assert.Equal(t, 1, report.RemoteDeletes, "that of the file the user deleted")
-	assert.Zero(t, report.Moves)
+	assert.Equal(t, 1, report.Moves, "that of the file that moved")
 }
 
 // restlessSeeds is how many histories a test tries: one takes some 2 s of processor time

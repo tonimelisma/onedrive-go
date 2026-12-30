@@ -40,11 +40,10 @@ type modelSync struct {
 	confirm bool // the user confirms every held delete
 	gone    bool // the disk does not show anything
 	stale   bool // OneDrive answers with old listings
-	slips   bool // a look here can lack what moves meanwhile (Listing.Unsure)
-	slipped bool // the last look here did, by a change that has another one follow
-	// cuts has such a look lack what stands under a temporary name, and not say so. The next one,
-	// after silent, lacks nothing: of what two lack in a row sync knows no more.
-	cuts, silent bool
+	// slips says that a look here can lack what moves meanwhile (Listing.IsUnsettled,
+	// Lost and Unsure), and cuts that this is what stands under a temporary name.
+	slips, cuts bool
+	slipped     bool // the last look here did, by a change that has another one follow
 	// releasing says that the tree here was let go, until sync has decided again.
 	releasing bool
 	lastSeen  int64
@@ -160,7 +159,7 @@ func (m *modelSync) look() Look {
 		look[Here].Unread = max(look[Here].Unread, since)
 	}
 	slipped := m.slip(&look[Here])
-	m.slipped = len(slipped) > 0 && !m.cuts
+	m.slipped = len(slipped) > 0
 	m.notMissed = nil
 	for id, t := range m.w.sides[Here].things {
 		if slipped[id] {
@@ -197,17 +196,9 @@ func (m *modelSync) look() Look {
 func (m *modelSync) whatSlips(look *Listing) string {
 	switch {
 	case !m.slips || m.w.rnd.Intn(2) != 0:
-		m.silent = false
-
 		return ""
 	case m.cuts:
-		aside := m.w.sides[Here].aside()
-		m.silent = !m.silent && aside != ""
-		if !m.silent {
-			return ""
-		}
-
-		return aside
+		return m.w.sides[Here].aside()
 	case len(look.Entries) == 0:
 		return ""
 	default:
@@ -216,7 +207,8 @@ func (m *modelSync) whatSlips(look *Listing) string {
 }
 
 // slip has a look here lack one thing and all in it, as when it moves behind the back of the
-// scan, and returns their IDs. The items it may be, and what was in them, are Unsure.
+// scan, and returns their IDs. The look is unsettled, or a file it lacks is Lost
+// and what is synced there Unsure, as when the file is gone once it is to be hashed.
 func (m *modelSync) slip(look *Listing) map[string]bool {
 	ref := m.whatSlips(look)
 	if ref == "" {
@@ -238,39 +230,43 @@ func (m *modelSync) slip(look *Listing) map[string]bool {
 			}
 		}
 	}
-	if !m.cuts {
+	isFile := !slices.ContainsFunc(look.Entries, func(e Entry) bool { return e.Ref == ref && e.Type != syncdomain.ItemTypeFile })
+	if look.IsUnsettled = m.cuts || !isFile || m.looks%2 == 0; !look.IsUnsettled {
 		look.Unsure = m.unsure(look.Entries, slipped)
+		look.Lost = identitiesOf(look.Entries, slipped)
 	}
 	look.Entries = slices.DeleteFunc(look.Entries, func(e Entry) bool { return slipped[e.Ref] })
 
 	return slipped
 }
 
-// unsure are the IDs of the items that one of the entries that slipped may be, and of what was in
-// those.
-func (m *modelSync) unsure(entries []Entry, slipped map[string]bool) map[string]bool {
-	items, unsure, ids := m.known().Items, map[Key]bool{}, map[string]bool{}
-	is := func(x *Item, e *Entry, parent string) bool {
-		held := &x.Sides[Here]
-		return held.Facts.HasIdentity && e.Facts.HasIdentity && synctree.SameIdentity(held.Facts.Identity, e.Facts.Identity) ||
-			held.Place.Name == e.Name && parent == e.Parent
+// identitiesOf are the identities of the files that slipped, where the disk tells them.
+func identitiesOf(entries []Entry, slipped map[string]bool) (lost []synctree.FileIdentity) {
+	for i := range entries {
+		if e := &entries[i]; slipped[e.Ref] && e.Facts.HasIdentity {
+			lost = append(lost, e.Facts.Identity)
+		}
 	}
-	refs := map[Key]string{Root: ""}
+
+	return lost
+}
+
+// unsure are the IDs of what is synced at the place of a file that slipped, as a scan tells them.
+func (m *modelSync) unsure(entries []Entry, slipped map[string]bool) map[string]bool {
+	ids, refs := map[string]bool{}, map[Key]string{Root: ""}
+	items := m.known().Items
 	for range items { // a folder can come after what is in it
 		for i := range items {
 			x := &items[i]
 			parent, known := refs[x.Sides[Here].Place.Parent]
-			if !known {
-				parent = "nowhere"
-			}
 			for j := range entries {
-				if e := &entries[j]; x.Sides[Here].Presence == Has && is(x, e, parent) {
+				e := &entries[j]
+				if known && x.Sides[Here].Presence == Has && x.Sides[Here].Place.Name == e.Name && parent == e.Parent {
 					refs[x.Key] = e.Ref
-					unsure[x.Key] = unsure[x.Key] || slipped[e.Ref]
+					if slipped[e.Ref] && x.Agreed != nil {
+						ids[x.Sides[OneDrive].Facts.ID] = true
+					}
 				}
-			}
-			if unsure[x.Key] = unsure[x.Key] || unsure[x.Sides[Here].Place.Parent]; unsure[x.Key] && x.Agreed != nil {
-				ids[x.Sides[OneDrive].Facts.ID] = true
 			}
 		}
 	}
