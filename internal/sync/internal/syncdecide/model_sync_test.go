@@ -551,7 +551,8 @@ func (m *modelSync) end(step *runningStep) {
 
 // checkFolders checks that whatever has or had a place here has it in a folder with one, so
 // that a path leads to it: a delete on OneDrive looks there whether its item is back. A file
-// that was only told its place can have it in a folder that is still to be made here.
+// that was only told its place can have it in a folder that is still to be made here. A folder
+// that nobody can find and that gave its place up (givePlaces) is looked for where OneDrive has it.
 func (m *modelSync) checkFolders() {
 	item := func(key Key) (*Item, error) {
 		if x := m.decision.seen.by[key]; x != nil {
@@ -570,7 +571,8 @@ func (m *modelSync) checkFolders() {
 		if place.Name == "" || place.Parent == Root || x.isFile() && x.Sides[Here].Presence == None {
 			continue
 		}
-		if up := m.decision.seen.by[place.Parent]; up == nil || up.Sides[Here].Place.Name == "" {
+		up := m.decision.seen.by[place.Parent]
+		if up == nil || up.Sides[Here].Presence != Has && up.Sides[Here].Place.Name == "" {
 			m.breachf("item %d has a place here in %d, which has none", x.Key, place.Parent)
 		}
 	}
