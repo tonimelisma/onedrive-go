@@ -65,6 +65,22 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261230-01: Three race runs of the sync tree outgrew their deadline on a slow runner
+
+- Status: fixed; verification budget; first and last seen 2026-12-30
+- Seen: job `stress` of a manual full run (52723588377), `sync-tree-race-repeated`:
+  `test timed out after 1h30m0s` in `internal/sync`, with four tests running and
+  none of them hung.
+- Evidence: the same step took 66, 66 and 86 minutes in the three full runs before it.
+  Tests that no change touched took about a fifth longer in the slow ones. One race run
+  in `verify-race` took 18.8 to 29.2 minutes on five pushes to `main` that day, against
+  12.2 and 15.8 when its deadline of 30 minutes was set (LI-20261115-02).
+- Cause: the sync tree has grown more tests, and its deadline had not been measured
+  again since.
+- Fix: one race run of the tree has 45 minutes. The three of the `stress` job and both
+  jobs' `timeout-minutes` follow from it (`TestCIJobTimeoutsCoverEveryGoTestDeadline`).
+- Promoted docs: [system.md](../design/system.md)
+
 ## LI-20261229-02: The tests' wait in virtual time returned before what was due had been done
 
 First seen: 2026-12-29

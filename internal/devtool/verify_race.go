@@ -10,13 +10,12 @@ import (
 const (
 	// raceSyncBaseTimeout is go test's deadline for the race profile's one run
 	// of the sync tree on a host with at least unitTestReferenceCores cores.
-	// The verify-race job, that run plus the job's setup, took 12.2 and 15.8
-	// minutes on two pushes of 2026-11-15, and three runs took 31.3 minutes in
-	// the scheduled stress step of 2026-11-14: a slow push passes, and a hang
-	// ends here with a goroutine dump. The verify-race job's timeout-minutes
+	// The run took 18.8 to 29.2 minutes on five pushes of 2026-12-30, the same
+	// tests on faster and slower runners: a slow push passes, and a hang ends
+	// here with a goroutine dump. The verify-race job's timeout-minutes
 	// covers it and the job's setup, and the stress lane's race runs of the
 	// tree take it once per run (TestCIJobTimeoutsCoverEveryGoTestDeadline).
-	raceSyncBaseTimeout = 30 * time.Minute
+	raceSyncBaseTimeout = 45 * time.Minute
 
 	// raceSyncSmallHostCoreBudget is the deadline on a host with fewer cores
 	// than the reference, as core time, measured like the unit tiers': one run
