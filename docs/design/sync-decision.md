@@ -156,7 +156,10 @@ out.
    nothing is deleted.
    A followed link that leads back to a folder it is in cannot be gone into
    (`Entry.LeadsBack`). The link itself is an entry like any other, but what an item had in
-   it, at any depth, is then not known and never gone, and OneDrive keeps it. It
+   it, at any depth, is then not known and never gone, and OneDrive keeps it. That is so
+   also of what was gone at an earlier look and is on OneDrive still, as when the link was
+   deleted and is back
+   (`TestRunOnce_ALinkThatIsBackWhereItLeadsBackDeletesNothing`). It
    is known not to be at its place here, so once it is deleted on OneDrive it is forgotten,
    and what turns up somewhere else here can leave that place on OneDrive
    (`TestRunOnce_FollowSymlinks_ALinkMovedIntoItsOwnFolderKeepsWhatWasInIt`,

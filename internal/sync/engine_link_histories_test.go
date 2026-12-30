@@ -862,7 +862,7 @@ func TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsIn(t *testing.T) {
 	// Taken in turn: what was in a folder that comes here anew is not missed in it; the place in the
 	// link of one that OneDrive has elsewhere is none; no delete waits for an upload into the link;
 	// and what was in a folder that this side never had is in the link all the same.
-	playLinkHistories(t, true, 1329, 21737, 21864, 21279)
+	playLinkHistories(t, true, 1329, 21737, 21864, 21279, 1452)
 }
 
 func playLinkHistories(t *testing.T, takesOut bool, fixed ...uint64) {

@@ -701,7 +701,7 @@ func (r *reading) takeInAbsence(x *row) {
 		x.NeverHad(r.side)
 	case link != nil:
 		x.frozen, x.elsewhere = true, true
-	case r.leadsBack(in) && held.Presence != Gone:
+	case r.leadsBack(in):
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, true, true
 	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
 		x.frozen, x.leftAlone[r.side], x.elsewhere = true, in.leftAlone[r.side], in.elsewhere

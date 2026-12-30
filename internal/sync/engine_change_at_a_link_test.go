@@ -1047,3 +1047,45 @@ func (d *takenOutDrive) leadsBack(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.Chtimes(d.at("x/sub/g"), info.ModTime(), info.ModTime()))
 }
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// The user deletes the link l to x, and OneDrive does not answer the deletes. Then the link is
+// back, in x, where it leads back: that what was seen in it is gone was so of the link only.
+func TestRunOnce_ALinkThatIsBackWhereItLeadsBackDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	client, answers := remote.client(t), true
+	deleteItem := client.DeleteItemIfMatchFn
+	client.DeleteItemIfMatchFn = func(ctx context.Context, drive driveid.ID, item, eTag string) error {
+		if !answers {
+			return &graph.GraphError{StatusCode: http.StatusServiceUnavailable, Err: graph.ErrServerError}
+		}
+
+		return deleteItem(ctx, drive, item, eTag)
+	}
+	eng, root := newFollowSymlinksTestEngine(t, client)
+	clock := syncfixture.NewManualClock(time.Now())
+	eng.hooks.clock = clock
+	syncfixture.WriteTestFile(t, root, "x/f", "of f")
+	syncfixture.WriteTestFile(t, root, "x/in/g", "of g")
+	link, away := filepath.Join(root, "l"), filepath.Join(t.TempDir(), "l")
+	require.NoError(t, os.Symlink(filepath.Join(root, "x"), link))
+	runScenarioPass(t, eng)
+
+	require.NoError(t, os.Rename(link, away))
+	answers = false
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	require.Contains(t, remote.tree(), "l/f")
+	answers = true
+	require.NoError(t, os.Rename(away, filepath.Join(root, "x", "l")))
+	for range 3 {
+		clock.Advance(time.Hour)
+		runScenarioPass(t, eng)
+	}
+
+	assert.Equal(t, map[string]string{"f": "of f", "in": "/", "in/g": "of g"}, treeBelow(remote.tree(), "x/l"))
+	assert.Empty(t, remote.deletes)
+}
