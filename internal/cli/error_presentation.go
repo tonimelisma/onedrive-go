@@ -296,8 +296,19 @@ func remoteFailureText(err error) string {
 	case errors.Is(err, graph.ErrServerError):
 		return "OneDrive had a temporary server problem. Try again in a few minutes."
 	default:
-		return ""
+		return changeOutcomeText(err, subject)
 	}
+}
+
+// changeOutcomeText is remoteFailureText for a change that OneDrive did not
+// refuse outright.
+func changeOutcomeText(err error, subject string) string {
+	var unread *graph.ChangeNotReadBackError
+	if errors.As(err, &unread) {
+		return "OneDrive accepted the change to " + subject + " but does not show it. Check it there before you run the command again."
+	}
+
+	return ""
 }
 
 // localFailureText recognizes local filesystem failures a user can fix: a

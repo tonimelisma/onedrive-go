@@ -766,7 +766,9 @@ func TestCreateFolder_EmptySuccessBodyReadbackFailure(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, item)
 	assert.Equal(t, int32(testRetryPolicy().MaxAttempts), listCalls.Load())
-	assert.ErrorContains(t, err, "create folder empty success response")
+	var unread *ChangeNotReadBackError
+	require.ErrorAs(t, err, &unread)
+	assert.NotErrorIs(t, err, ErrNotFound)
 }
 
 // A folder create answered with an empty body reads the folder back by its
@@ -816,7 +818,8 @@ func TestCreateFolder_EmptySuccessBodyReadsTheFolderBackByItsName(t *testing.T) 
 			assert.Equal(t, tc.wantReads, folder.reads.Load())
 			assert.Equal(t, tc.wantPages, folder.pages.Load(), "the listing stops at the page that holds the name")
 			if !tc.wantFound {
-				require.ErrorIs(t, err, ErrNotFound)
+				var unread *ChangeNotReadBackError
+				require.ErrorAs(t, err, &unread)
 				assert.Nil(t, item)
 				return
 			}
