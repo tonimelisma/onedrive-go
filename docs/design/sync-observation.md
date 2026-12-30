@@ -960,8 +960,9 @@ subtree:
   A file is never a synced folder, or a folder a file, so there the delete runs
   (`TestLeftOutEntry_IsASyncedItemOnlyOfItsKind`). For both kinds of
   `local_unsyncable_replacement` the scan did look: the item is known not to be at
-  its path, only where it went may be a guess. The look passes that on
-  (`Entry.Elsewhere`), so an item OneDrive has lost too is forgotten, and the
+  its path, only where it went may be a guess. The look passes that on, of an item that was found
+  elsewhere by its ID (`Listing.AwayAt`) and of a replaced one by its path (`Entry.Elsewhere`), so
+  an item OneDrive has lost too is forgotten, and the
   condition ends with the next scan
   (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`). Under every
   other issue here nothing is concluded until the path can be read

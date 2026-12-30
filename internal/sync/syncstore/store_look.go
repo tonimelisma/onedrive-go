@@ -571,7 +571,8 @@ func (l *lookReader) addShortcuts(paths, refs map[string]string, alone map[strin
 	}
 }
 
-// unseen is what may be at a path without being listed there.
+// unseen is what may be at a path without being listed there. The issue of an item that was found
+// elsewhere is at the place where it was synced, and says nothing of that place.
 func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[string]syncdecide.Entry {
 	unseen := map[string]syncdecide.Entry{}
 	for i := range l.issues {
@@ -592,6 +593,11 @@ func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[stri
 	if side == syncdecide.OneDrive {
 		return unseen
 	}
+	for i := range l.known.Items {
+		if x := &l.known.Items[i]; l.options.AwayAt[x.Sides[syncdecide.OneDrive].Facts.ID] != "" {
+			delete(unseen, l.syncedAt(x))
+		}
+	}
 	for path, kept := range l.options.Protected { // whatever was there of the drive's own is not any more
 		unseen[path] = syncdecide.Entry{
 			Type: syncdomain.ItemTypeFolder, Shared: true, Stays: kept.Stays, Reserved: !kept.There,
@@ -599,6 +605,22 @@ func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[stri
 	}
 
 	return unseen
+}
+
+// syncedAt is the path at which the item was synced, "" when it was not.
+func (l *lookReader) syncedAt(x *syncdecide.Item) (path string) {
+	for range l.known.Items {
+		if x == nil || x.Agreed == nil {
+			return ""
+		}
+		path = slashpath.Join(x.Agreed.Place.Name, path)
+		if x.Agreed.Place.Parent == syncdecide.Root {
+			return path
+		}
+		x = l.byKey[x.Agreed.Place.Parent]
+	}
+
+	return ""
 }
 
 // keepFolders reads which folders stayed for what sync ignores in them. The scan does

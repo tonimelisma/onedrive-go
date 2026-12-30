@@ -421,7 +421,7 @@ func (r *reading) matchContent(nodes []*node) {
 	gone := map[string][]*row{}
 	for _, x := range r.rows {
 		held := &x.Sides[Here]
-		if x.isFile() && held.Presence == Has && !held.Facts.HasIdentity && r.of[x.Key] == nil {
+		if x.isFile() && held.Presence == Has && !held.Facts.HasIdentity && r.of[x.Key] == nil && !r.isAway(x) {
 			gone[held.Facts.Hash] = append(gone[held.Facts.Hash], x)
 		}
 	}

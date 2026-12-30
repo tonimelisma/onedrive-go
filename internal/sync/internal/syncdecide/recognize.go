@@ -25,8 +25,8 @@ type Entry struct {
 	// beside another. It still occupies its name.
 	LeftAlone bool
 	// Elsewhere says of an entry here that is left alone that it only stands for an
-	// item known not to be at its place any more: the user took it where sync does
-	// not go, or put something in its place that sync cannot use.
+	// item known not to be at its place any more: the user put something there that
+	// sync cannot use. Of one that was found elsewhere the listing says it (Listing.AwayAt).
 	Elsewhere bool
 	// InFront says of a folder here that is left alone that it only stands in front of the
 	// one that was synced at its place (Seen.OutOfSight), or that it is the top of a mount that
@@ -533,19 +533,31 @@ func (r *reading) takeIn() {
 		}
 		place, known := n.place()
 		if n.LeftAlone || !known {
-			r.takeInLeftAlone(n)
+			if !r.isAway(n.row) {
+				r.takeInLeftAlone(n)
+			}
 			r.taken[r.side][slotOf(place)] = known
 
 			continue // the side keeps its old facts, its old place among them
 		}
 		r.takeInEntry(n.row, n.Entry, place)
 	}
+	r.takeInAbsences()
+	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
+}
+
+// takeInAbsences records what the look says of the items that it has no entry of at their places.
+func (r *reading) takeInAbsences() {
+	for _, x := range r.rows { // before what was in them
+		if r.isAway(x) {
+			r.takeInAway(x)
+		}
+	}
 	for _, x := range r.rows {
-		if held := &x.Sides[r.side]; r.of[x.Key] == nil && (held.Presence != None || held.Begun != nil) {
+		if held := &x.Sides[r.side]; r.of[x.Key] == nil && !r.isAway(x) && (held.Presence != None || held.Begun != nil) {
 			r.takeInAbsence(x)
 		}
 	}
-	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
 }
 
 // takeOut has every item that is not at its place here (row.elsewhere) count as one that this
@@ -577,7 +589,7 @@ func (r *reading) isInNoFolder(x *row) bool {
 		return false
 	}
 	for range r.rows {
-		if r.of[x.Key] != nil {
+		if r.of[x.Key] != nil || r.isAway(x) {
 			return false
 		}
 		up := r.by[x.Sides[Here].On().Parent]
@@ -593,11 +605,13 @@ func (r *reading) isInNoFolder(x *row) bool {
 // isTakenOut reports whether OneDrive has an item that is not at its place here (row.elsewhere),
 // or a folder it is in there, in a folder that the look shows and can see into, and not where this
 // side had it last. That place here can be looked at no more, so it is none, whichever side moved
-// the item: it comes where OneDrive has it, like one that this side never had. A link that is
+// the item: it comes where OneDrive has it, like one that this side never had. One that is away
+// can be looked at, so it stays the item until OneDrive moves it. A link that is
 // not followed any more is only out of sight, with what is behind it, wherever OneDrive has it.
 func (r *reading) isTakenOut(x *row) bool {
 	for range r.rows {
-		if x.Sides[OneDrive].Presence != Has || r.LinksUnfollowed && x.link() != synctree.NoLink {
+		if x.Sides[OneDrive].Presence != Has || r.LinksUnfollowed && x.link() != synctree.NoLink ||
+			r.isAway(x) && slotOf(x.agreed().Place) == slotOf(x.Sides[OneDrive].Place) {
 			return false
 		}
 		up := r.by[x.Sides[OneDrive].Place.Parent]
@@ -624,20 +638,34 @@ func (r *reading) takeInLeftAlone(n *node) {
 	if isIt && n.isInFront() {
 		held.OutOfSight = true
 	}
-	at := r.AwayAt[n.row.Sides[OneDrive].Facts.ID]
-	held.AwayAt = cmp.Or(at, held.AwayAt)
-	if held.Presence == Has && (n.Elsewhere || at != "") {
-		r.lose(n.row, at == "")
+	if held.Presence == Has && n.Elsewhere {
+		r.lose(n.row, true)
 	}
 }
 
+// isAway reports whether the scan found the item where it cannot go up from (Listing.AwayAt), and
+// nothing at its place that is the item. That says all there is to say of where it is, whatever
+// place it had last: the user can have moved it here before, and OneDrive not have the move.
+func (r *reading) isAway(x *row) bool {
+	n := r.of[x.Key]
+
+	return r.side == Here && !r.letsGo() && r.AwayAt[x.Sides[OneDrive].Facts.ID] != "" && (n == nil || n.LeftAlone)
+}
+
+// takeInAway records where an item is that is away.
+func (r *reading) takeInAway(x *row) {
+	x.frozen, x.leftAlone[Here], x.elsewhere, x.unmet = true, true, true, true
+	held := &x.Sides[Here]
+	held.AwayAt, held.Unseen = r.AwayAt[x.Sides[OneDrive].Facts.ID], false
+}
+
 // lose records of an item that the look has no entry of at its place whether it is unseen: the
-// look ended and nothing in it knows the item. One that the scan found under a name that cannot
-// go up is known, and so is one that it met and that an app saved anew before it was read. With
-// isDated the item may be in what cannot be read, and the first look that lacked it is kept.
+// look ended and nothing in it knows the item. One that the scan met and that an app saved anew
+// before it was read is known. With isDated the item may be in what cannot be read, and the first
+// look that lacked it is kept.
 func (r *reading) lose(x *row, isDated bool) {
 	held := &x.Sides[r.side]
-	held.Unseen = r.AwayAt[x.Sides[OneDrive].Facts.ID] == "" && !r.wasMet(x)
+	held.Unseen = !r.wasMet(x)
 	if isDated && r.Unread != 0 {
 		held.Missed = r.missed(held)
 	}
@@ -780,7 +808,7 @@ func (r *reading) dropMakes() {
 }
 
 // hides reports whether an item this look lacks may be there all the same, and the
-// lowest folder on its way up that the look has, an empty row for the synced folder.
+// lowest folder on its way up that the look has or that is away, an empty row for the synced folder.
 // It, or a folder it is in, may be in a part that went out of sight no earlier than it
 // did. Or it, or the topmost folder that is missing with it, was written by sync so
 // late that OneDrive need not show it yet, not even to a direct read. Anything else
@@ -793,7 +821,7 @@ func (r *reading) hides(held *Held) (hidden bool, in *row) {
 		late = has && r.side == OneDrive && r.mayLack(held)
 		place, _ := held.Stood()
 		up := r.by[place.Parent]
-		if up == nil || r.of[up.Key] != nil {
+		if up == nil || r.of[up.Key] != nil || r.isAway(up) {
 			return hidden || late, cmp.Or(up, &row{})
 		}
 		held = &up.Sides[r.side]
