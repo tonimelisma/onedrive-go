@@ -50,7 +50,10 @@ type modelUser struct {
 	// emptied are the names here a file was removed from where sync knew it: a
 	// new file there is that file saved anew to sync, which did not watch.
 	emptied map[string]int
-	log     func(string, ...any)
+	// lent are the files here that were moved to where the user had deleted an item, and that
+	// item, which is to hold its content again only if sync takes the file for it.
+	lent map[*thing]int
+	log  func(string, ...any)
 }
 
 // pairing is the item two files are to sync, and their content.
@@ -71,7 +74,7 @@ func newModelUser(w *fakeWorld) *modelUser {
 	return &modelUser{
 		moved: [sides]map[int]bool{{}, {}}, carried: [sides]map[int]bool{{}, {}},
 		cut: map[int]bool{}, unmatched: map[int]bool{}, unproven: map[int]bool{},
-		w: w, alive: map[string]bool{}, holders: map[string]map[int]bool{}, common: map[int]string{}, pairs: map[*thing]pairing{}, parted: map[int]bool{}, itemOf: map[Key]int{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{},
+		w: w, alive: map[string]bool{}, holders: map[string]map[int]bool{}, common: map[int]string{}, pairs: map[*thing]pairing{}, parted: map[int]bool{}, itemOf: map[Key]int{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{}, lent: map[*thing]int{},
 		log: func(string, ...any) {},
 	}
 }
@@ -134,9 +137,11 @@ func (u *modelUser) isRemoved(content string) bool {
 func (u *modelUser) reassign(t *thing, item int) {
 	was := t.origin
 	t.origin = item
+	lent, isLent := u.lent[t]
+	delete(u.lent, t)
 	if holders := u.holders[plain(t.content)]; holders[was] {
 		holders[item] = true
-		if !u.has(was, plain(t.content)) {
+		if isLent && lent == was || !u.has(was, plain(t.content)) {
 			delete(holders, was)
 		}
 	}
@@ -205,6 +210,7 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 				u.becomes(t.origin, item)
 				u.reassign(t, item)
 			}
+			delete(u.lent, t) // it is what sync takes it for
 		}
 		if item, had := u.itemOf[key]; had {
 			u.holds(item, on, common)
@@ -557,9 +563,13 @@ func (u *modelUser) moveTo(s *fakeSide, t *thing, folder, name string) {
 	t.strayed = true
 	origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
 	if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
+		held := u.holders[plain(t.content)][origin]
 		u.becomes(t.origin, origin)
 		u.reassign(t, origin)
 		u.anew[origin] = true
+		if !held {
+			u.lent[t] = origin
+		}
 	}
 }
 
@@ -646,6 +656,7 @@ func (u *modelUser) remove(s *fakeSide, t *thing) {
 // one at its name.
 func (u *modelUser) edit(s *fakeSide, t *thing) {
 	was := *t.body
+	delete(u.lent, t) // it has a content of its own now
 	defer func() { u.log("user %v: edit %q %s to %s", s.side, s.pathOf(t.id), was.content, t.content) }()
 	if s.side == Here && u.w.rnd.Intn(2) == 0 {
 		b := u.w.newBody(false, "")
