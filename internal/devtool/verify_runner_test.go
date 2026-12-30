@@ -654,7 +654,7 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 		"-race",
 		"-count=3",
 		"-shuffle=on",
-		"-timeout=1h30m0s",
+		"-timeout=2h15m0s",
 		"./internal/sync/...",
 	}, runner.runCommands[1].args)
 }
@@ -677,7 +677,7 @@ func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T)
 		repeating string
 	}{
 		{cores: 2, deadline: "-timeout=6h0m0s", repeating: "-timeout=7h30m0s"},
-		{cores: 4, deadline: "-timeout=1h30m0s", repeating: "-timeout=1h15m0s"},
+		{cores: 4, deadline: "-timeout=2h15m0s", repeating: "-timeout=1h15m0s"},
 	} {
 		t.Run(strconv.Itoa(tc.cores)+" cores", func(t *testing.T) {
 			t.Parallel()
@@ -755,9 +755,9 @@ func TestRunVerifyRaceRunsExpectedSteps(t *testing.T) {
 	}
 }
 
-// The race run of the sync tree, with the job's setup, took 12.2 and 15.8
-// minutes in CI's verify-race job on 2026-11-15, so at the runners' core
-// count and above its deadline is 30 minutes. Below it the deadline is 240
+// The race run of the sync tree took up to 29.2 minutes in CI's verify-race
+// job on 2026-12-30, so at the runners' core count and above its deadline is
+// 45 minutes. Below it the deadline is 240
 // core-minutes divided by the cores: one run took 87.1 minutes on a shared,
 // loaded 2-core host. A host that reports no cores counts as one.
 //
@@ -766,7 +766,7 @@ func TestRaceSyncTimeoutForCoresGivesSmallHostsACoreBudget(t *testing.T) {
 	t.Parallel()
 
 	for _, cores := range []int{3, 4, 8} {
-		assert.Equal(t, 30*time.Minute, raceSyncTimeoutForCores(cores), "cores %d", cores)
+		assert.Equal(t, 45*time.Minute, raceSyncTimeoutForCores(cores), "cores %d", cores)
 	}
 
 	assert.Equal(t, 120*time.Minute, raceSyncTimeoutForCores(2))
@@ -774,7 +774,7 @@ func TestRaceSyncTimeoutForCoresGivesSmallHostsACoreBudget(t *testing.T) {
 	assert.Equal(t, 240*time.Minute, raceSyncTimeoutForCores(0))
 	assert.Equal(t, 50*time.Minute, resolveRaceSyncTimeout(50*time.Minute, 2), "an explicit deadline wins")
 	assert.Equal(t, 120*time.Minute, resolveRaceSyncTimeout(0, 2))
-	assert.Equal(t, 30*time.Minute, resolveRaceSyncTimeout(0, 8))
+	assert.Equal(t, 45*time.Minute, resolveRaceSyncTimeout(0, 8))
 }
 
 // syncPackageWithoutTests is what go test prints for a sync package that lost
