@@ -474,3 +474,48 @@ func TestExecuteRemoteDelete_WhereNothingIsNobodyAsksWhatStandsThere(t *testing.
 
 	require.NoError(t, NewExecution(cfg).ExecuteRemoteDelete(t.Context(), work).Err)
 }
+
+// Validates: R-2.8.10, R-2.17.10
+//
+// Sync itself moves the file in place of the folder aside while a delete asks what is known
+// to stand there. The delete found that file, so the item is gone, whatever is there by now.
+func TestExecuteRemoteDelete_WhatStoodThereMayMoveAsideMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	for name, after := range map[string]func(root string) error{
+		"nothing is there":        func(string) error { return nil },
+		"the folder is made anew": func(root string) error { return os.Mkdir(filepath.Join(root, "q"), 0o700) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			deleted := false
+			items := &syncfixture.ExecutorMockItemClient{
+				GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+					return &graph.Item{ID: itemID, Name: "a", ETag: "etag"}, nil
+				},
+				DeleteItemFn: func(context.Context, driveid.ID, string) error {
+					deleted = true
+					return nil
+				},
+			}
+			cfg, root := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			syncfixture.WriteExecTestFile(t, root, "q", "a file now\n")
+			action := StepForTest{
+				Does: RemoteDeleteForTest, Path: "q/a", ItemID: "a", ReplacedBy: seenHere(t, root, "q"),
+				Remote: &ThereForTest{ItemID: "a", ItemType: syncdomain.ItemTypeFile},
+			}
+			work := action.Work()
+			known := work.StandsAt
+			work.StandsAt = func(ctx context.Context, path string) (*Standing, error) {
+				assert.NoError(t, os.Rename(filepath.Join(root, "q"), filepath.Join(root, "q.conflict")))
+				assert.NoError(t, after(root))
+
+				return known(ctx, path)
+			}
+
+			require.NoError(t, NewExecution(cfg).ExecuteRemoteDelete(t.Context(), work).Err)
+			assert.True(t, deleted)
+		})
+	}
+}

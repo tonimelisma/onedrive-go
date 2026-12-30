@@ -461,7 +461,8 @@ content, where a folder that became a notebook is of another type, `graph.Item.S
 `otherFile` of the entry here. A fact that either side lacks differs from
 nothing. Two operations have a second answer that lets them go on: a move that
 is already done (`movedThere`), and a delete whose place another entry has
-taken (`StandsAt`).
+taken (`StandsAt`). One look at the path answers for the delete, since a step
+of sync's own can move that entry aside while the delete asks what it is.
 
 For uploads, the executor validates that the local source path is still inside
 the sync root, resolves to a regular file, and still matches planned identity,
