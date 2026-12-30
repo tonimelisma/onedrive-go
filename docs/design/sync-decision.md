@@ -872,7 +872,10 @@ behind.
   Of a link that broke it demands that OneDrive's copy stays as it was, stands for
   another place of the same folder, file or link, or is the one of such a place, that nothing
   loses its item to it, that nothing waits but for such a link, and that the sides are
-  alike once the links are mended.
+  alike once the links are mended. Then OneDrive moves things, also into links that lead back and out
+  of them, one at a time: neither side loses anything, and nothing waits but for such a link.
+  That a step here is taken where a folder is now, and not where it belongs, only the engine's
+  histories show (`TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsInto`).
   OneDrive also loses things of its own, and the tree here is let go and synced again; after
   every decision and step the path to each item's place on each side must be known.
   A look can lack what moves meanwhile, and one that lacks an item for no known cause must ask
