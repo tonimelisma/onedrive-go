@@ -186,7 +186,11 @@ func closeDirectory(dir *os.File) {
 // renameNoReplaceAt moves from in fromDir to to in toDir, both inside the
 // root, without replacing anything at to and without copying: the system's
 // flag, or link then unlink, or, for an entry neither can move, a check that
-// to is free and then a plain rename.
+// to is free and then a plain rename. The flag comes first on every system: it
+// is one atomic step and moves any entry, while a link and an unlink are two,
+// and a run that ends between them leaves the entry under both names. Linux and
+// macOS both have the flag, and each says of a filesystem that refuses it that
+// nothing was moved, so the next step starts from the same state.
 func (r *Root) renameNoReplaceAt(fromDir *os.File, from string, toDir *os.File, to string) error {
 	linkRefused, err := r.renameOrLinkAt(fromDir, from, toDir, to)
 	if !linkRefused {
