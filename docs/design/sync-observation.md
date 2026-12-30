@@ -918,7 +918,19 @@ subtree:
   excluded name (a dotfile under `ignore_dotfiles`, R-6.2.14):
   `local_unsyncable_replacement` at the old synced path, found by matching the
   skipped entry's (device, inode) and kind against synced identities
-  (`LocalObserver.syncedAs`, `setAsideFilteredEntry`). A disk gives a
+  (`LocalObserver.syncedAs`, `noteOutOfReach`). It is judged once the walk has ended
+  (`recordMovedOutOfReach`, `fullScan.isAtItsPlace`), since the entry says where an item went
+  only when the item is not at its place. A file at a synced file's place is that file, saved
+  anew: an editor renames the old one to a backup, `doc~`, which stays, and held for that, the
+  file would not go up as long as it does
+  (`TestRunOnce_AFileSavedBesideItsBackupIsTheFile`,
+  `TestWatch_VirtualTime_AFileSavedBesideItsBackupIsTheFile`,
+  `TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem`). What was in a folder went
+  with it, so another folder at its place is the synced one only when nothing that was
+  synced in it is missing
+  (`TestRunOnce_AFolderAtTheNameOfOneOutOfReachIsItWhenNothingIsMissing`). An item that is at its
+  place by a followed symlink, to which the skipped name is a second way, is there too, with
+  all that was deleted in it (`TestRunOnce_AFolderThatALinkLeadsToIsAtItsPlace`). A disk gives a
   deleted entry's number to the next new one, so where no birth time tells, the
   entry only may be the item. That is enough to hold a delete, which then runs once
   the entry is gone or the user deletes the OneDrive copy, and the message says "may".
@@ -931,9 +943,7 @@ subtree:
   (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`). Under every
   other issue here nothing is concluded until the path can be read
   (`TestRunOnce_FilesInAnUnreadableFolderAreJudgedOnceItCanBeRead`). A regular file
-  with other hard links is not evidence and is skipped, and neither is an entry
-  whose synced path still leads to the same file or folder (the skipped name is
-  then a followed symlink's second way to it);
+  with other hard links is not evidence and is skipped;
 - an entry the walk listed but could not stat (any error but ENOENT) and a
   file whose content could not be hashed: a read boundary or a hash error,
   never an empty hash that reads as a change. A file that is not there any more when it is

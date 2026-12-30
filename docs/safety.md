@@ -138,7 +138,9 @@ still kept as two files rather than resolved in the direction of the mode.
   OneDrive rejects or to an excluded name, or an entry that cannot be read or
   hashed, is reported in `status` and left alone on OneDrive. Once the path
   holds an ordinary file or folder again, the next sync clears the report and
-  syncs it as usual.
+  syncs it as usual. So a file whose editor keeps a backup such as `doc~` beside it
+  syncs with every save. A new folder in the place of a renamed one waits until it has
+  all that was synced in the old one.
 - **A disk mounted inside the sync folder.** A folder that a disk is mounted on
   is not entered (unless `cross_filesystems = true`). With `follow_symlinks`, a
   link to any folder on another disk counts as one too. When a disk is mounted or
