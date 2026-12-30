@@ -1,7 +1,11 @@
 package sync
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -724,4 +729,321 @@ func TestRunOnce_ALinkMovedIntoItsTargetDeletesNothing(t *testing.T) {
 	assert.Equal(t, target, text)
 	assert.FileExists(t, filepath.Join(target, "f"))
 	assert.FileExists(t, filepath.Join(target, "in", "g"))
+}
+
+// notAtItsPlace is how f and sub/g come to be not at their place here.
+type notAtItsPlace struct {
+	in       string // the folder that they are in on OneDrive then
+	unfollow bool   // follow_symlinks is turned off
+	does     func(t *testing.T, root string)
+}
+
+func waysNotToBeAtItsPlace() map[string]notAtItsPlace {
+	return map[string]notAtItsPlace{
+		"in a link that leads back": {in: "x/l", does: func(t *testing.T, root string) {
+			t.Helper()
+			require.NoError(t, os.Rename(filepath.Join(root, "l"), filepath.Join(root, "x", "l")))
+		}},
+		"in a link that is not followed any more": {in: "l", unfollow: true, does: func(*testing.T, string) {}},
+		"in a folder with a link in its place": {in: "d", unfollow: true, does: func(t *testing.T, root string) {
+			t.Helper()
+			outside := filepath.Join(t.TempDir(), "d")
+			require.NoError(t, os.Rename(filepath.Join(root, "d"), outside))
+			require.NoError(t, os.Symlink(outside, filepath.Join(root, "d")))
+		}},
+	}
+}
+
+// changeOnline is what OneDrive does with them there, and what comes here for it.
+type changeOnline struct {
+	does  func(t *testing.T, r *moveScenarioRemote, in string)
+	comes map[string]string
+}
+
+func changesOnline() map[string]changeOnline {
+	return map[string]changeOnline{
+		"a file is moved out": {
+			does:  func(t *testing.T, r *moveScenarioRemote, in string) { t.Helper(); r.moveAt(t, in+"/f", "g") },
+			comes: map[string]string{"g": "of f"},
+		},
+		"a file is moved out and edited": {
+			does: func(t *testing.T, r *moveScenarioRemote, in string) {
+				t.Helper()
+				require.True(t, r.overwriteIfFile(t, in+"/f", "edited"))
+				r.moveAt(t, in+"/f", "g")
+			},
+			comes: map[string]string{"g": "edited"},
+		},
+		"a folder is moved out": {
+			does:  func(t *testing.T, r *moveScenarioRemote, in string) { t.Helper(); r.moveAt(t, in+"/sub", "sub2") },
+			comes: map[string]string{"sub2": "/", "sub2/g": "of g"},
+		},
+		"a file is moved out of a folder in it": {
+			does:  func(t *testing.T, r *moveScenarioRemote, in string) { t.Helper(); r.moveAt(t, in+"/sub/g", "g") },
+			comes: map[string]string{"g": "of g"},
+		},
+		"a file is moved into a new folder": {
+			does: func(t *testing.T, r *moveScenarioRemote, in string) {
+				t.Helper()
+				r.mkdirAt(t, "new")
+				r.moveAt(t, in+"/f", "new/f")
+			},
+			comes: map[string]string{"new": "/", "new/f": "of f"},
+		},
+		"a file is renamed": {
+			does: func(t *testing.T, r *moveScenarioRemote, in string) { t.Helper(); r.moveAt(t, in+"/f", in+"/f2") },
+		},
+		"a file is moved deeper": {
+			does: func(t *testing.T, r *moveScenarioRemote, in string) { t.Helper(); r.moveAt(t, in+"/f", in+"/sub/f") },
+		},
+		"a file is edited": {
+			does: func(t *testing.T, r *moveScenarioRemote, in string) {
+				t.Helper()
+				require.True(t, r.overwriteIfFile(t, in+"/f", "edited"))
+			},
+		},
+		"a file is deleted": {
+			does: func(t *testing.T, r *moveScenarioRemote, in string) { t.Helper(); r.deleteAt(t, in+"/f") },
+		},
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// Something that was synced is not at its place here any more, and OneDrive has it still. What
+// OneDrive does with it there changes nothing here, and once OneDrive has it in a place
+// that sync sees, it comes there.
+func TestRunOnce_WhatIsNotAtItsPlaceHereComesToWhereOneDrivePutsIt(t *testing.T) {
+	t.Parallel()
+
+	for where, was := range waysNotToBeAtItsPlace() {
+		for what, change := range changesOnline() {
+			t.Run(where+", "+what, func(t *testing.T) {
+				t.Parallel()
+
+				remote, dir, clock := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), t.TempDir(), syncfixture.NewManualClock(time.Now())
+				open := func(follow bool) (*testEngine, string) {
+					eng, root := newTestEngineInDirWith(t, t.Context(), remote.client(t), dir, func(in *engineInputs) {
+						in.ContentFilter = syncdomain.ContentFilterConfig{FollowSymlinks: follow}
+					})
+					eng.hooks.clock = clock
+
+					return eng, root
+				}
+				eng, root := open(true)
+				for _, folder := range []string{"x", "d"} {
+					syncfixture.WriteTestFile(t, root, folder+"/f", "of f")
+					syncfixture.WriteTestFile(t, root, folder+"/sub/g", "of g")
+				}
+				require.NoError(t, os.Symlink(filepath.Join(root, "x"), filepath.Join(root, "l")))
+				syncOnce := func() {
+					clock.Advance(time.Hour)
+					runScenarioPass(t, eng)
+				}
+				syncOnce()
+				was.does(t, root)
+				if was.unfollow {
+					require.NoError(t, eng.Close(t.Context()))
+					eng, root = open(false)
+				}
+				syncOnce()
+				syncOnce()
+				want := readTreeContents(t, root, true)
+				maps.Copy(want, change.comes)
+
+				change.does(t, remote, was.in)
+				tree := remote.tree()
+				syncOnce()
+				syncOnce()
+
+				assert.Equal(t, want, readTreeContents(t, root, true))
+				assert.Equal(t, tree, remote.tree(), "nothing is changed on OneDrive")
+				requireScenarioQuietPlan(t, eng)
+			})
+		}
+	}
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// OneDrive moves a folder out of a link, and not all that the folder had here can be told to go
+// with it: the scan could not say where a file is, or a link in it is not followed any more. The
+// folder comes here anew, without them, and that deletes neither.
+func TestRunOnce_WhatAFolderHadHereGoesWithItWhenItComesAnew(t *testing.T) {
+	t.Parallel()
+
+	scenes := map[string]struct {
+		// does ends with sub moved to sub2 on OneDrive.
+		does func(t *testing.T, d *takenOutDrive)
+		want map[string]string
+	}{
+		"a file in it is saved while it is hashed": {
+			does: func(t *testing.T, d *takenOutDrive) {
+				t.Helper()
+				d.leadsBack(t)
+				d.atHash = func() {
+					syncfixture.WriteTestFile(t, d.root, "saved~", "saved")
+					require.NoError(t, os.Rename(d.at("saved~"), d.at("x/sub/g")))
+				}
+				d.remote.moveAt(t, "x/l/sub", "sub2")
+				d.sync(t)
+			},
+			want: map[string]string{"sub2/g": "of g", "x/sub/g": "saved"},
+		},
+		"a file in it is deleted while it is hashed": {
+			does: func(t *testing.T, d *takenOutDrive) {
+				t.Helper()
+				d.leadsBack(t)
+				d.atHash = func() { require.NoError(t, os.Remove(d.at("x/sub/g"))) }
+				d.remote.moveAt(t, "x/l/sub", "sub2")
+				d.sync(t)
+			},
+			want: map[string]string{"sub2/g": "of g"},
+		},
+		"a link in it is followed again once the link around it is gone": {
+			does: func(t *testing.T, d *takenOutDrive) {
+				t.Helper()
+				outside, inner := t.TempDir(), t.TempDir()
+				syncfixture.WriteTestFile(t, outside, "sub/g", "of g")
+				syncfixture.WriteTestFile(t, inner, "q", "of q")
+				require.NoError(t, os.Symlink(inner, filepath.Join(outside, "sub", "k")))
+				require.NoError(t, os.Symlink(outside, d.at("m")))
+				d.sync(t)
+				d.open(t, false)
+				d.sync(t)
+				d.remote.moveAt(t, "m/sub", "sub2")
+				d.sync(t)
+				require.NoError(t, os.Remove(d.at("m")))
+				d.open(t, true)
+			},
+			want: map[string]string{"sub2/g": "of g", "sub2/k/q": "of q"},
+		},
+	}
+	for name, scene := range scenes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newTakenOutDrive(t)
+			scene.does(t, d)
+			for range 3 {
+				d.sync(t)
+			}
+			here, there := readTreeContents(t, d.root, true), d.remote.tree()
+			for at, content := range scene.want {
+				assert.Equal(t, content, there[at], "%s on OneDrive", at)
+				assert.Equal(t, content, here[at], "%s here", at)
+			}
+		})
+	}
+}
+
+// Validates: R-2.4.6, R-2.17.11
+//
+// A file is edited, and its copy under a link does not get the new content before the link leads
+// back. Nothing can be sent there any more, so the delete of the file itself does not wait for it.
+func TestRunOnce_ADeleteWaitsForNoUploadInALinkThatLeadsBack(t *testing.T) {
+	t.Parallel()
+
+	d := newTakenOutDrive(t)
+	syncfixture.WriteTestFile(t, d.root, "x/f", "new content")
+	d.refused = "l/f"
+	d.clock.Advance(time.Hour)
+	_, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"new content", "of f"}, []string{d.remote.tree()["x/f"], d.remote.tree()["l/f"]})
+	d.refused = ""
+	require.NoError(t, os.Rename(d.at("l"), d.at("x/l")))
+	d.sync(t)
+	require.NoError(t, os.Remove(d.at("x/f")))
+	d.sync(t)
+	d.sync(t)
+
+	assert.NotContains(t, d.remote.tree(), "x/f")
+	assert.Equal(t, "of f", d.remote.tree()["x/l/f"])
+}
+
+// takenOutDrive has x with f and sub/g, and l, a followed link to x, all synced.
+type takenOutDrive struct {
+	eng       *testEngine
+	remote    *moveScenarioRemote
+	clock     *syncfixture.ManualClock
+	root, dir string
+	// atHash runs once when a scan is about to hash a file.
+	atHash func()
+	// refused is the path of a file on OneDrive that takes no new content.
+	refused string
+}
+
+func newTakenOutDrive(t *testing.T) *takenOutDrive {
+	t.Helper()
+
+	d := &takenOutDrive{
+		remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), dir: t.TempDir(),
+		clock: syncfixture.NewManualClock(time.Now()),
+	}
+	d.open(t, true)
+	syncfixture.WriteTestFile(t, d.root, "x/f", "of f")
+	syncfixture.WriteTestFile(t, d.root, "x/sub/g", "of g")
+	require.NoError(t, os.Symlink(d.at("x"), d.at("l")))
+	d.sync(t)
+
+	return d
+}
+
+func (d *takenOutDrive) at(name string) string {
+	return filepath.Join(d.root, filepath.FromSlash(name))
+}
+
+// open opens the engine, or opens it anew, with links followed or not.
+func (d *takenOutDrive) open(t *testing.T, follow bool) {
+	t.Helper()
+
+	if d.eng != nil {
+		require.NoError(t, d.eng.Close(t.Context()))
+	}
+	client := d.remote.client(t)
+	upload := client.UploadToItemFn
+	client.UploadToItemFn = func(
+		ctx context.Context, drive driveid.ID, itemID, ifMatch string,
+		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc,
+	) (*graph.Item, error) {
+		if d.remote.pathOf(itemID) == d.refused {
+			return nil, &graph.GraphError{StatusCode: http.StatusServiceUnavailable, Err: graph.ErrServerError}
+		}
+
+		return upload(ctx, drive, itemID, ifMatch, content, size, mtime, progress)
+	}
+	d.eng, d.root = newTestEngineInDirWith(t, t.Context(), client, d.dir, func(in *engineInputs) {
+		in.ContentFilter = syncdomain.ContentFilterConfig{FollowSymlinks: follow}
+		in.CheckWorkers = 1
+		in.hooks.observe.HashFile = func(ctx context.Context, _ string, hash func(context.Context) (string, error)) (string, error) {
+			if at := d.atHash; at != nil {
+				d.atHash = nil
+				at()
+			}
+
+			return hash(ctx)
+		}
+	})
+	d.eng.hooks.clock = d.clock
+}
+
+func (d *takenOutDrive) sync(t *testing.T) {
+	t.Helper()
+
+	d.clock.Advance(time.Hour)
+	runScenarioPass(t, d.eng)
+	require.Nil(t, d.atHash, "a file was hashed")
+}
+
+// leadsBack moves l into x, and has the next scan hash x/sub/g.
+func (d *takenOutDrive) leadsBack(t *testing.T) {
+	t.Helper()
+
+	require.NoError(t, os.Rename(d.at("l"), d.at("x/l")))
+	d.sync(t)
+	d.sync(t)
+	info, err := os.Stat(d.at("x/sub/g"))
+	require.NoError(t, err)
+	require.NoError(t, os.Chtimes(d.at("x/sub/g"), info.ModTime(), info.ModTime()))
 }

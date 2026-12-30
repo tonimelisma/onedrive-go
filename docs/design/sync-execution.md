@@ -1059,7 +1059,11 @@ walk of its own, demands that no sync takes away anything here, and that both si
 alike once every link leads somewhere. What stays different then is only what sync would
 have to change here through a link, which waits for the user, and what OneDrive has in a
 link that leads back to a folder it is in. A delete of what was last seen in such a link is
-judged wrong. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
+judged wrong. In `TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsIn` OneDrive changes
+things too: it moves some out of links that lead back, and they have to be here in the end, or
+`status` says that a link is why not. Until one came here, a delete of it on OneDrive is judged
+wrong, since nobody here can have deleted it. A file is saved anew or deleted there just while a scan hashes
+it. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
 `ONEDRIVE_GO_LINK_SEED_START` a run of them.
 
 This policy is redundant with `synctree`, which already fails such calls closed

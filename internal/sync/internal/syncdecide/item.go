@@ -326,7 +326,8 @@ func (h *Held) SecondName() (Place, bool) {
 	return h.Begun.To, true
 }
 
-// Stood is where the side last had the item, or was being given it.
+// Stood is where the side last had the item, or was being given it. Neither is so of a folder that
+// the side counts as never having had, and its place is still where what was in it is (empty).
 func (h *Held) Stood() (Place, bool) {
 	if h.Presence != None {
 		return h.On(), true
@@ -335,5 +336,5 @@ func (h *Held) Stood() (Place, bool) {
 		return h.Begun.To, true
 	}
 
-	return Place{}, false
+	return h.Place, false
 }

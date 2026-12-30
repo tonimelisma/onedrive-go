@@ -24,6 +24,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -38,6 +39,12 @@ const (
 	pMeddle = 0.5
 	// pNoDeletes is how often OneDrive answers no delete during a sync.
 	pNoDeletes = 0.3
+	// pTouch is how often the scan of a sync has a file to hash, where OneDrive moves things, and
+	// pAtHash how often that one is saved anew or deleted just then.
+	pTouch, pAtHash = 0.6, 0.8
+	// pLeadBack is how often a link is moved into the folder it leads to between two syncs, and
+	// pTakeOut how often OneDrive moves something out of a link that leads back, where it does so.
+	pLeadBack, pTakeOut = 0.4, 0.6
 )
 
 // conflictName is what the name of a conflict copy has more than the name before.
@@ -72,6 +79,18 @@ type linkHistory struct {
 	shows map[string]shownFolder
 	// led are the folders that each link was seen to lead to when a sync began, by path.
 	led map[string][]synctree.FileIdentity
+	// takesOut says that OneDrive moves things out of links that lead back (takeOut), and
+	// takenOut are the places it got there.
+	takesOut bool
+	takenOut []string
+	// unshown are the items, by ID, that OneDrive took out of a link that led back, until they came
+	// here, or sync moved them after what is here: as long as the link leads there, nothing the
+	// user did can have deleted one.
+	unshown map[string]leadingBack
+	// atHash runs once when the next scan is about to hash the file touched. It is chosen before,
+	// since how many files a scan hashes is no matter of the seed.
+	atHash  func()
+	touched string
 	// steps are where the items to delete on OneDrive would be here, by their IDs, and
 	// users the contents that the user has here.
 	steps  map[string]string
@@ -85,6 +104,10 @@ type linkHistory struct {
 
 type removed struct{ from, to string }
 
+// leadingBack is a link in the sync folder that led back, the folder it leads to, and where
+// OneDrive put an item that it had in there.
+type leadingBack struct{ link, folder, put string }
+
 func newLinkHistory(t *testing.T, seed uint64) *linkHistory {
 	t.Helper()
 
@@ -93,13 +116,14 @@ func newLinkHistory(t *testing.T, seed uint64) *linkHistory {
 		remote:  newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)),
 		outside: t.TempDir(), trash: t.TempDir(), away: map[string]string{}, steps: map[string]string{},
 		led:   map[string][]synctree.FileIdentity{},
-		shows: map[string]shownFolder{},
+		shows: map[string]shownFolder{}, unshown: map[string]leadingBack{},
 	}
 	client := h.remote.client(t)
 	getItem, deleteItem := client.GetItemFn, client.DeleteItemIfMatchFn
 	client.GetItemFn = func(ctx context.Context, drive driveid.ID, item string) (*graph.Item, error) {
 		answer, err := getItem(ctx, drive, item)
 		if h.meddle && h.rnd.Float64() < pMeddle {
+			h.showTakenOut()
 			h.edit("meanwhile: ")
 			h.users = h.contentsHere()
 		}
@@ -118,6 +142,16 @@ func newLinkHistory(t *testing.T, seed uint64) *linkHistory {
 	}
 	h.eng, h.root = newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(in *engineInputs) {
 		in.ContentFilter = syncdomain.ContentFilterConfig{FollowSymlinks: true}
+		in.CheckWorkers = 1
+		in.hooks.observe.HashFile = func(ctx context.Context, path string, hash func(context.Context) (string, error)) (string, error) {
+			if is, err := filepath.EvalSymlinks(path); err == nil && h.atHash != nil && is == h.touched {
+				h.atHash()
+				h.atHash = nil
+				h.users = h.contentsHere()
+			}
+
+			return hash(ctx)
+		}
 	})
 	h.eng.hooks.dispatchOrder, h.eng.hooks.serializeWorkers = dispatchOrderShuffle(seed), true
 	h.clock = syncfixture.NewManualClock(time.Now())
@@ -407,6 +441,17 @@ func (h *linkHistory) seen() (all map[string]synctree.FileIdentity, contents map
 // look notes what a sync that starts now can see here. Behind a link that leads nowhere it
 // sees nothing, and what an earlier one saw there is still the last that is known.
 func (h *linkHistory) look() {
+	links := h.find().links
+	maps.DeleteFunc(h.unshown, func(_ string, was leadingBack) bool {
+		leadsTo, err := filepath.EvalSymlinks(filepath.Join(h.root, was.link))
+
+		return err != nil || leadsTo != was.folder || !h.leadsBack(was.link) || slices.ContainsFunc(links, func(p string) bool {
+			// Another link shows a folder that was in the first, and what is not in there any more.
+			shows, err := filepath.EvalSymlinks(p)
+
+			return err == nil && p != filepath.Join(h.root, was.link) && strings.HasPrefix(shows+"/", was.folder+"/")
+		})
+	})
 	before := h.looked
 	h.looked, _ = h.seen()
 	for p, is := range h.looked {
@@ -454,7 +499,12 @@ func (h *linkHistory) judgeDelete(item string) {
 	if isHeld && other.ID != item || isBeside && beside.ID != item {
 		return // another item has the place, so whatever stands there keeps its copy
 	}
-	if why := h.whyNotGone(at, isFile); why != "" {
+	why := h.whyNotGone(at, isFile)
+	// Known here under another path, the folder that it is in was found there, without it.
+	if was, is := h.unshown[item]; is && there == was.put && (at == there || strings.HasPrefix(at, was.link+"/")) {
+		why = "it was in " + was.link + ", which leads back, and never came here from there"
+	}
+	if why != "" {
 		h.notef("WRONG: %s", why)
 		h.wrong = append(h.wrong, "deleted "+at+" on OneDrive: "+why)
 	}
@@ -547,9 +597,11 @@ func (h *linkHistory) sync(meddle bool) (waitsAtLinks bool) {
 	h.meddle = meddle
 	h.clock.Advance(linkHistoryWait) // a step that failed is due again
 	h.notef("sync")
+	clear(h.steps)
 	report, err := h.eng.RunOnce(h.t.Context(), syncdomain.SyncBidirectional, RunOptions{ConfirmDeletes: true})
-	h.meddle = false
+	h.meddle, h.atHash = false, nil
 	h.must(err)
+	h.showTakenOut()
 	is := h.contentsHere()
 	for content := range h.users {
 		if !is[content] {
@@ -563,6 +615,94 @@ func (h *linkHistory) sync(meddle bool) (waitsAtLinks bool) {
 
 	return report.Failed > 0 && len(report.Errors) == report.Failed &&
 		!slices.ContainsFunc(report.Errors, func(err error) bool { return !errors.Is(err, syncexec.ErrBehindLink) })
+}
+
+// leadBack moves a link into the folder of the sync folder that it leads to.
+func (h *linkHistory) leadBack() {
+	f := h.find()
+	link := h.pick(f.links)
+	folder, err := filepath.EvalSymlinks(link)
+	to := filepath.Join(folder, "back"+strconv.Itoa(h.made))
+	if err != nil || !slices.Contains(f.folders, folder) || !strings.HasPrefix(folder, h.root+"/") || !isNothingAt(to) {
+		return
+	}
+	h.made++
+	h.notef("mv %s %s", link, to)
+	h.must(os.Rename(link, to))
+}
+
+// takeOut moves something on OneDrive that it has in a link that leads back here to a place
+// that the link has nothing to do with.
+func (h *linkHistory) takeOut() {
+	there := h.remote.tree()
+	kept := h.withoutUntold(maps.Clone(there))
+	var untold []string
+	for _, at := range slices.Sorted(maps.Keys(there)) {
+		if _, isTold := kept[at]; !isTold {
+			untold = append(untold, at)
+		}
+	}
+	if len(untold) == 0 {
+		return
+	}
+	at, to := h.pick(untold), "out"+strconv.Itoa(len(h.takenOut))
+	h.notef("on OneDrive: mv %s %s", at, to)
+	link := h.linkBackAround(at)
+	folder, err := filepath.EvalSymlinks(filepath.Join(h.root, link))
+	h.must(err)
+	h.remote.moveAt(h.t, at, to)
+	h.takenOut = append(h.takenOut, to)
+	h.remote.mu.Lock()
+	defer h.remote.mu.Unlock()
+	for id := range h.remote.items {
+		if p := h.remote.pathOf(id); p == to || strings.HasPrefix(p, to+"/") {
+			h.unshown[id] = leadingBack{link: link, folder: folder, put: p}
+		}
+	}
+}
+
+// showTakenOut ends unshown for what is here now where OneDrive has it.
+func (h *linkHistory) showTakenOut() {
+	here, _ := h.seen()
+	h.remote.mu.Lock()
+	defer h.remote.mu.Unlock()
+	maps.DeleteFunc(h.unshown, func(id string, _ leadingBack) bool {
+		if h.remote.items[id] == nil {
+			return true
+		}
+		_, isHere := here[h.remote.pathOf(id)]
+
+		return isHere
+	})
+}
+
+// touch has the next scan hash a file whose content is as it was. While it does, the file may be
+// saved anew, as editors do, or deleted.
+func (h *linkHistory) touch() {
+	f := h.find()
+	at, does := h.pick(f.files), h.rnd.Float64()
+	if at == "" {
+		return
+	}
+	info, err := os.Stat(at)
+	h.must(err)
+	h.notef("touch %s", at)
+	h.must(os.Chtimes(at, info.ModTime(), info.ModTime()))
+	h.made++
+	saved, content := filepath.Join(h.trash, strconv.Itoa(h.made)), "saved "+strconv.Itoa(h.made)
+	h.touched, err = filepath.EvalSymlinks(at)
+	h.must(err)
+	h.atHash = func() {
+		switch {
+		case does < pAtHash/2:
+			h.notef("rm %s when it is hashed", at)
+			h.must(os.Remove(at))
+		case does < pAtHash:
+			h.notef("save %s when it is hashed", at)
+			h.must(os.WriteFile(saved, []byte(content), 0o600))
+			h.must(os.Rename(saved, at))
+		}
+	}
 }
 
 // settle has every disk back and every link lead somewhere, and syncs until both sides
@@ -582,11 +722,42 @@ func (h *linkHistory) settle() {
 		left := h.sync(false)
 		_, here = h.seen()
 		there = h.withoutUntold(h.remote.tree())
-		if maps.Equal(here, there) || left && hasAllOf(there, here) {
+		if maps.Equal(here, there) || left && h.isAllToldOf(here, there) {
 			return
 		}
 	}
 	h.wrong = append(h.wrong, fmt.Sprintf("the sides differ: here %v, on OneDrive %v", here, there))
+}
+
+// isAllToldOf reports whether sync says that a link is why each content that is only here is not
+// on OneDrive, and why something that OneDrive took out of a link, or that is in it, is not here where
+// OneDrive has it.
+func (h *linkHistory) isAllToldOf(here, there map[string]string) bool {
+	rows, err := h.eng.store.ListRetryWork(h.t.Context())
+	h.must(err)
+	waits := func(at string) bool {
+		return slices.ContainsFunc(rows, func(row syncstore.RetryWorkRow) bool {
+			return row.ConditionType == syncdomain.IssueLocalBehindLink && (at == row.Path || strings.HasPrefix(at, row.Path+"/"))
+		})
+	}
+	has := map[string]bool{syncfixture.ModelFolderSentinel: true}
+	for _, content := range there {
+		has[content] = true
+	}
+	for at, content := range here {
+		if !has[content] && !waits(at) {
+			return false
+		}
+	}
+
+	for at := range there {
+		isTakenOut := slices.ContainsFunc(h.takenOut, func(out string) bool { return at == out || strings.HasPrefix(at, out+"/") })
+		if isTakenOut && here[at] == "" && !waits(at) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // linksTo names the link at a path by the links on the way to it and by itself, which is the
@@ -609,17 +780,20 @@ func (h *linkHistory) linksTo(at string) string {
 // withoutUntold is what OneDrive has, but for what it has in links that lead back to a folder
 // they are in: no scan goes into those, so that stays as it was.
 func (h *linkHistory) withoutUntold(there map[string]string) map[string]string {
-	maps.DeleteFunc(there, func(at, _ string) bool {
-		for link := slashpath.Dir(at); link != "."; link = slashpath.Dir(link) {
-			if h.leadsBack(link) {
-				return true
-			}
-		}
-
-		return false
-	})
+	maps.DeleteFunc(there, func(at, _ string) bool { return h.linkBackAround(at) != "" })
 
 	return there
+}
+
+// linkBackAround is the link around a path that leads back to a folder it is in, or empty.
+func (h *linkHistory) linkBackAround(at string) string {
+	for link := slashpath.Dir(at); link != "."; link = slashpath.Dir(link) {
+		if h.leadsBack(link) {
+			return link
+		}
+	}
+
+	return ""
 }
 
 func (h *linkHistory) leadsBack(link string) bool {
@@ -639,26 +813,20 @@ func (h *linkHistory) leadsBack(link string) bool {
 	}
 }
 
-// hasAllOf says that each content of files in the tree one is in the other too.
-func hasAllOf(other, one map[string]string) bool {
-	has := map[string]bool{syncfixture.ModelFolderSentinel: true}
-	for _, content := range other {
-		has[content] = true
-	}
-	for _, content := range one {
-		if !has[content] {
-			return false
-		}
-	}
-
-	return true
-}
-
 func (h *linkHistory) play() {
 	h.sync(false)
 	for range linkHistoryRounds {
 		for range 1 + h.rnd.IntN(linkHistoryEdits) {
 			h.edit("")
+		}
+		if h.takesOut && h.rnd.Float64() < pLeadBack {
+			h.leadBack()
+		}
+		if h.takesOut && h.rnd.Float64() < pTakeOut {
+			h.takeOut()
+		}
+		if h.takesOut && h.rnd.Float64() < pTouch {
+			h.touch()
 		}
 		h.noDeletes = h.rnd.Float64() < pNoDeletes
 		h.sync(true)
@@ -677,20 +845,42 @@ func (h *linkHistory) play() {
 func TestFollowSymlinks_RandomHistories(t *testing.T) {
 	t.Parallel()
 
+	// In the first two a link leads again to what an earlier sync saw it lead to, and in
+	// the third one comes to lead back to a folder it is in. In the last a file that only such a
+	// link showed must not keep a delete waiting.
+	playLinkHistories(t, false, 3003092, 2000002022, 61, 20528)
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// The same, and the user moves links into the folders they lead to, while OneDrive moves things
+// out of links that lead back. Those come here, wherever they were seen before, also while the
+// user saves or deletes a file that the scan is hashing.
+func TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsIn(t *testing.T) {
+	t.Parallel()
+
+	// Taken in turn: what was in a folder that comes here anew is not missed in it; the place in the
+	// link of one that OneDrive has elsewhere is none; no delete waits for an upload into the link;
+	// and what was in a folder that this side never had is in the link all the same.
+	playLinkHistories(t, true, 1329, 21737, 21864, 21279)
+}
+
+func playLinkHistories(t *testing.T, takesOut bool, fixed ...uint64) {
+	t.Helper()
+
 	vars := syncfixture.SeedVars{
 		Single: "ONEDRIVE_GO_LINK_SEED", Count: "ONEDRIVE_GO_LINK_SEEDS", Start: "ONEDRIVE_GO_LINK_SEED_START",
 	}
 	seeds := syncfixture.SeedsFromEnv(t, vars, 8)
 	if !vars.SetIn(os.Getenv) {
-		// In the first two a link leads again to what an earlier sync saw it lead to, and in
-		// the third one comes to lead back to a folder it is in.
-		seeds = append(seeds, 3003092, 2000002022, 61)
+		seeds = append(seeds, fixed...)
 	}
 	for _, seed := range seeds {
 		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 
 			h := newLinkHistory(t, seed)
+			h.takesOut = takesOut
 			h.play()
 			require.Empty(t, h.wrong, "%s=%d plays it again:\n%s", vars.Single, seed, strings.Join(h.log, "\n"))
 		})

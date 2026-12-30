@@ -163,9 +163,27 @@ out.
    `TestRunOnce_FollowSymlinks_WhatALinkInItsOwnFolderHeldCanBeDeletedOnOneDrive`). A link
    that leads to another folder than before has nothing of that in it any more
    (`TestRunOnce_ALinkThatLeadsElsewhere`).
+   A place here that no look goes into is no place: nothing is seen, awaited or missed there, and
+   that an item is not at its place says nothing against what OneDrive says of it. Its
+   delete there ends it, and an edit or a rename there is recorded and changes nothing here, as long
+   as OneDrive has it where this side cannot. Once OneDrive has it, or a folder it is in, in a folder
+   that the look shows and sees into, and not where this side had it last, it is an item that this
+   side does not have, whichever side moved it, and comes there (`reading.isTakenOut`,
+   `TestRunOnce_WhatIsNotAtItsPlaceHereComesToWhereOneDrivePutsIt`). Nor does the delete of
+   another file wait for content to be sent to such a place
+   (`TestRunOnce_ADeleteWaitsForNoUploadInALinkThatLeadsBack`).
+   A place is one in a folder that this side has. What is remembered in a folder that this side
+   counts as never having had goes with the folder (`reading.isInNoFolder`), or it would be missing
+   and deleted on OneDrive once the folder is made anew
+   (`TestRunOnce_WhatAFolderHadHereGoesWithItWhenItComesAnew`). What was seen gone in it stays
+   gone, as a delete of the user's. A look that cannot say
+   where the item is leaves that to the next one
+   (`TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet`). An item that is not at its place
+   here and that OneDrive never had is forgotten, so that no delete waits for it
+   (`TestRecognize_WhatNoSideHasBehindALinkIsForgotten`).
    Of an item whose name or place the user changed to one sync leaves alone, the
    scan knows that it is not at its place (`Entry.Elsewhere`). While OneDrive has it,
-   that changes nothing: the delete there waits for the user. Known not to
+   its delete there waits for the user. Known not to
    be here and not on OneDrive, nothing of it is left to remember: it is forgotten with
    all that was in it (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`).
    What OneDrive still has stays known, as a file deleted here whose delete there is
@@ -435,7 +453,7 @@ write or delete. It waits for one other item and side:
 2. for whoever has its name;
 3. a make for the other side to have the item at its final place;
 4. a file's delete for every file with the same content that is still to be made
-   or written there (R-2.17.11);
+   or written there (R-2.17.11), but for one that is not at its place on the other side (Recognize 3);
 5. a folder's delete for everything in it;
 6. the delete on OneDrive of what both sides have, a folder that gave way, for
    the one here. What the first of the two leaves says where the other side has the
@@ -672,7 +690,9 @@ has everything that follows from it:
   item that is not at its place here (Recognize 3), and OneDrive keeps it. Such an item has no name
   here either, so another one that OneDrive has under that name comes (`Work.stand`) and has the
   place from then on (Decide 9,
-  `TestDecide_ALinkThatIsGoneGivesItsPlaceAway`). A folder in
+  `TestDecide_ALinkThatIsGoneGivesItsPlaceAway`). What OneDrive moves out from behind the link comes
+  here, a link in a folder that it moves out as a folder, but a link's own item that OneDrive moves
+  by itself waits for the link wherever OneDrive has it. A folder in
   the place of a folder's link never had what was behind the link, and gets it
   (`reading.unfollowed`). A file that is in that folder already is an edit of the one that was seen
   under its path, as wherever a file is replaced, whether sync ignored the place meanwhile or not:
