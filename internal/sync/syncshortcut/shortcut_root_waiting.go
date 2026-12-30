@@ -152,8 +152,8 @@ const (
 	FolderPathUnread
 	// FolderOutOfSight: a disk that was mounted or unmounted since it was last seen hides it.
 	FolderOutOfSight
-	// FolderPathChanging: a folder changed while it was looked for.
-	FolderPathChanging
+	// FolderKeptMoving: folders changed all the while it was looked for.
+	FolderKeptMoving
 	// FolderNameUnusable: its path is one that OneDrive has no name for.
 	FolderNameUnusable
 )
@@ -182,8 +182,8 @@ func (u FolderUnsure) Sentence(at string, removed bool) string {
 	case FolderNameUnusable:
 		fact = "Its folder here is now at " + at + ", and OneDrive takes no name that is not valid UTF-8"
 		remedy = "rename it"
-	case FolderPathChanging:
-		return "Its folder here was not found, and " + at + " changed while sync looked for it; the next sync looks again."
+	case FolderKeptMoving:
+		return "Its folder here was not found, and folders changed all the while sync looked for it; the next sync looks again."
 	}
 	if !removed {
 		remedy += ", or remove the shortcut in OneDrive"

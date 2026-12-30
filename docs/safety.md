@@ -158,6 +158,9 @@ still kept as two files rather than resolved in the direction of the mode.
   this happens there is one more: merge them by hand.
   A shared folder that is on such a disk, or in a folder that a disk covers, waits in the same way,
   also when its mount point is gone: its shortcut stays, and `status` says that its disk is missing.
+  A shared folder that you delete while a disk is mounted in a folder that sync leaves out waits too,
+  since it could be under that disk, and goes on waiting when the disk is gone: remove its shortcut
+  in OneDrive instead.
   To have the folder synced that is there now, start the drive over: mount
   the drive's other disks, then run `onedrive-go drive reset-sync-state --drive <drive>`. Sync
   then compares everything with OneDrive as if both were new, and deletes nothing. The price:
