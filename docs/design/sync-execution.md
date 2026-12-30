@@ -825,12 +825,10 @@ descriptor the tree opened without following links. The tree stamps the file
 setting the file aside under a hidden `.onedrive-go.<random>.detach` sibling,
 proves the sibling is the verified inode with the same size and mtime (the
 rename itself changes ctime), and only then unlinks it. A file replaced or
-written in place while it was being checked is put back with a no-replace link
-and the delete is superseded, so the new content survives; on a filesystem
-that cannot make the link (`localpath.IsLinkUnsupported`) the put-back is a
-rename that replaces nothing, with the system's no-replace flag or a check that
-the name is free and a plain rename, instead of leaving the file under its
-hidden name (`TestRemoveVerifiedRegularFile_PutsBackAFileWrittenOnceSetAside`).
+written in place while it was being checked is put back by the rename that
+replaces nothing (`renameNoReplaceAt`, [system.md](system.md)), and the delete
+is superseded, so the new content survives
+(`TestRemoveVerifiedRegularFile_PutsBackAFileWrittenOnceSetAside`).
 
 Known limit: on a filesystem that offers neither hard links nor the
 no-replace flag (FAT-family: FAT32, exFAT), the put-back's check and plain
