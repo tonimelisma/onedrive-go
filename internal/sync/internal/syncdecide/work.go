@@ -150,7 +150,8 @@ func (w *Work) index() {
 		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]Key, len(w.rows)), map[Key]map[Key]bool{}, map[string][]Key{}
 		for _, x := range w.rows {
 			w.stand(x, side)
-			if source := &x.Sides[side.Other()].Facts; w.deletes && x.lives && x.isFile() && source.Hash != "" && !x.isWritten(side) {
+			waits := w.deletes && x.lives && !x.elsewhere && x.isFile() && !x.isWritten(side)
+			if source := &x.Sides[side.Other()].Facts; waits && source.Hash != "" {
 				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x.Key)
 			}
 		}

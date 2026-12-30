@@ -931,3 +931,50 @@ func TestRecognize_AnUnsettledLookLacksOnlyWhatWasThere(t *testing.T) {
 		require.Equal(t, waits, is.frozen, "presence %d", presence)
 	}
 }
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// A file that OneDrive never had was seen in a link that leads back now. Nobody can make it any
+// more, so it is forgotten, and no delete waits for it.
+func TestRecognize_WhatNoSideHasBehindALinkIsForgotten(t *testing.T) {
+	t.Parallel()
+
+	known, look, x, e := oneFile(Here)
+	link := e.Parent
+	look[Here].drop(e.Ref)
+	look[OneDrive].drop(x.Sides[OneDrive].Facts.ID)
+	x.Agreed, x.Sides[OneDrive] = nil, Held{}
+	for i := range look[Here].Entries {
+		look[Here].Entries[i].LeadsBack = look[Here].Entries[i].Ref == link
+	}
+	_, is := recognized(t, known, look, x)
+	require.False(t, is.frozen)
+	require.Equal(t, Held{}, is.Sides[Here])
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// OneDrive moves a file out of a link that leads back. It comes here from there, unless the
+// look cannot say where it is: then the user may have moved it, and it waits for the next one.
+func TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet(t *testing.T) {
+	t.Parallel()
+
+	for _, isUnsettled := range []bool{false, true} {
+		known, look, x, e := oneFile(Here)
+		link := e.Parent
+		look[Here].drop(e.Ref)
+		look[Here].IsUnsettled = isUnsettled
+		for i := range look[Here].Entries {
+			look[Here].Entries[i].LeadsBack = look[Here].Entries[i].Ref == link
+		}
+		moved := &look[OneDrive].Entries[benchFile]
+		moved.Parent, moved.Name = "", "out"
+		_, is := recognized(t, known, look, x)
+		require.Equal(t, isUnsettled, is.frozen)
+		if isUnsettled {
+			require.Equal(t, x.Sides[Here], is.Sides[Here])
+		} else {
+			require.Equal(t, Held{}, is.Sides[Here])
+		}
+	}
+}
