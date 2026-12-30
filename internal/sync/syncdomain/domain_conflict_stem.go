@@ -8,7 +8,8 @@ import (
 	"unicode/utf8"
 )
 
-// MaxLocalNameBytes is NAME_MAX on Linux and macOS filesystems.
+// MaxLocalNameBytes is what every disk takes: Linux filesystems hold 255 bytes, APFS 255 characters,
+// which are never fewer bytes.
 const MaxLocalNameBytes = 255
 
 // minConflictStemBytes is how much of the original stem a conflict copy keeps
