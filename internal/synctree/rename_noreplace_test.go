@@ -786,3 +786,42 @@ func TestRoot_RenameWithTemporarySibling_FolderWithoutTheFlagStillMoves(t *testi
 	requireFileContent(t, filepath.Join(dir, "photos", "a.jpg"), "a")
 	assert.NoDirExists(t, filepath.Join(dir, ".tmp-photos"))
 }
+
+// Validates: R-6.2.15
+//
+// The folder that gets the entry is the one asked for, also when another one has come to
+// its path since the caller looked.
+func TestRoot_PuttingInto_MovesOnlyIntoThatFolder(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range noReplaceModes() {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+
+			root, err := Open(t.TempDir())
+			require.NoError(t, err)
+			mode.configure(root)
+			at := func(name string) string { return filepath.Join(root.dir, name) }
+			for _, folder := range []string{"photos", "other"} {
+				require.NoError(t, os.Mkdir(at(folder), 0o700))
+			}
+			require.NoError(t, os.WriteFile(at("a.jpg"), []byte("a"), 0o600))
+			photos, err := root.IdentityNoFollow("photos")
+			require.NoError(t, err)
+
+			require.NoError(t, os.Rename(at("photos"), at("away")))
+			require.NoError(t, os.Rename(at("other"), at("photos")))
+			_, err = root.PuttingInto(photos).RenameNoReplace("a.jpg", "photos/a.jpg")
+			require.ErrorIs(t, err, ErrFolderReplaced)
+			assert.FileExists(t, at("a.jpg"))
+			assert.NoFileExists(t, at("photos/a.jpg"))
+
+			_, err = root.PuttingInto(photos).RenameNoReplace("a.jpg", "away/a.jpg")
+			require.NoError(t, err)
+			assert.FileExists(t, at("away/a.jpg"))
+
+			_, err = root.PuttingInto(FileIdentity{}).RenameNoReplace("away/a.jpg", "photos/a.jpg")
+			require.NoError(t, err, "no identity is any folder")
+		})
+	}
+}

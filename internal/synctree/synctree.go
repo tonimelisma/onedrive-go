@@ -188,6 +188,9 @@ func defaultRootOps() rootOps {
 type Root struct {
 	dir string
 	ops rootOps
+	// into is the folder that a no-replace rename puts the entry into, zero for whichever
+	// has the name (PuttingInto).
+	into FileIdentity
 }
 
 // Interpose returns a Root over the same folder whose every rooted operation
