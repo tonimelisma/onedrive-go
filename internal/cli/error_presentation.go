@@ -300,15 +300,20 @@ func remoteFailureText(err error) string {
 	}
 }
 
-// changeOutcomeText is remoteFailureText for a change that OneDrive did not
-// refuse outright.
+// changeOutcomeText is remoteFailureText for a change that met another one, or
+// that OneDrive made and does not show.
 func changeOutcomeText(err error, subject string) string {
 	var unread *graph.ChangeNotReadBackError
-	if errors.As(err, &unread) {
+	switch {
+	case errors.As(err, &unread):
 		return "OneDrive accepted the change to " + subject + " but does not show it. Check it there before you run the command again."
+	case errors.Is(err, graph.ErrPreconditionFailed), errors.Is(err, driveops.ErrUploadSessionInvalidated):
+		// Only put sends a condition: the eTag of the file it is to replace.
+		return subject + " changed on OneDrive while it was being uploaded, so it was not replaced. " +
+			"Check it there, then run the command again to replace it."
+	default:
+		return ""
 	}
-
-	return ""
 }
 
 // localFailureText recognizes local filesystem failures a user can fix: a
