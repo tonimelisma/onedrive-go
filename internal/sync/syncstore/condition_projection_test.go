@@ -16,7 +16,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 
 	groups := ProjectStoredConditionGroups(&DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{
-			{Path: "/bad:name.txt", IssueType: syncdomain.IssueInvalidFilename},
+			{Path: "/bad:name", IssueType: syncdomain.IssueInvalidFilename, ScopeKey: syncdomain.SKPermLocalRead("/bad:name")},
 		},
 		BlockScopes: []*syncdomain.BlockScope{
 			{
@@ -42,8 +42,9 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 	assert.Equal(t, StoredConditionGroup{
 		ConditionKey:  syncdomain.ConditionInvalidFilename,
 		ConditionType: syncdomain.IssueInvalidFilename,
+		ScopeKey:      syncdomain.SKPermLocalRead("/bad:name"),
 		Count:         1,
-		Paths:         []string{"/bad:name.txt"},
+		Paths:         []string{"/bad:name"},
 		Hides:         true,
 	}, groups[1])
 }

@@ -115,13 +115,6 @@ func (b *SyncedSnapshot) UnsyncedFolders(context.Context) ([]string, error) {
 	return unsynced, nil
 }
 
-// SyncedWithInode implements syncobserve.SyncedState.
-func (b *SyncedSnapshot) SyncedWithInode(_ context.Context, inode uint64) ([]syncdomain.SyncedEntry, error) {
-	return b.which(func(entry *syncdomain.SyncedEntry) bool {
-		return entry.LocalHasIdentity && entry.LocalInode == inode
-	}), nil
-}
-
 // CountSynced implements syncobserve.SyncedState.
 func (b *SyncedSnapshot) CountSynced(context.Context) (items, folders int, err error) {
 	are := b.which(func(entry *syncdomain.SyncedEntry) bool { return entry.ItemType == syncdomain.ItemTypeFolder })

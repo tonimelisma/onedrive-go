@@ -209,7 +209,7 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 		{
 			issueType:       IssueLocalReadDenied,
 			family:          ConditionLocalReadDenied,
-			truth:           observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
+			truth:           observationIssueTruthVerdict{blocksLocal: true},
 			localScanClears: true,
 			boundary:        ScopePermDirRead,
 			words: ConditionWords{
@@ -329,7 +329,7 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 		{
 			issueType:       IssueHashError,
 			family:          ConditionHashError,
-			truth:           observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
+			truth:           observationIssueTruthVerdict{blocksLocal: true},
 			localScanClears: true,
 			words: ConditionWords{
 				Label: "that could not be checked",
@@ -416,7 +416,7 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 			// (saveOutOfSight): a scan cannot say it (R-6.2.15).
 			issueType: IssueLocalMountMissing,
 			family:    ConditionLocalMountMissing,
-			truth:     observationIssueTruthVerdict{blocksLocal: true, unreadHere: true},
+			truth:     observationIssueTruthVerdict{blocksLocal: true},
 			words: ConditionWords{
 				Folders: true,
 				Label:   "in place of a synced one",
@@ -610,7 +610,7 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 		// A value no constant above names (issueFactsOf).
 		{
 			family:         ConditionUnexpectedCondition,
-			truth:          observationIssueTruthVerdict{blocksLocal: true, unreadHere: true, blocksRemote: true},
+			truth:          observationIssueTruthVerdict{blocksLocal: true, blocksRemote: true},
 			waitsForChange: true,
 			words: ConditionWords{
 				Label: "with unexpected errors",

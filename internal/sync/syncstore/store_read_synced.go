@@ -18,7 +18,7 @@ import (
 // before its caller acts on the answer.
 const (
 	sqlSyncedColumns = `item_id, item_type, local_hash, remote_hash, local_size, local_mtime,
-		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, local_mount_top, local_link`
+		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, local_mount_top, local_link, local_away_at`
 
 	sqlSyncedItems = `SELECT path, ` + sqlSyncedColumns + ` FROM synced`
 
@@ -229,7 +229,7 @@ func readSyncedRows(
 		var localSize, localMtime sql.NullInt64
 		var device, inode int64
 		if err := rows.Scan(&e.Path, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
-			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink); err != nil {
+			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink, &e.LocalAwayAt); err != nil {
 			return e, fmt.Errorf("scanning a synced item: %w", err)
 		}
 		e.LocalHash, e.RemoteHash = localHash.String, remoteHash.String

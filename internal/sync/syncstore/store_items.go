@@ -22,8 +22,8 @@ import (
 // the synced state and remote_state are views over the two (schema.go): what reads the
 // synced state by path (status, the observers) reads them.
 
-const itemSideColumns = `@presence, @missed, @out_of_sight, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
-	@mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @link, @begun, @wrote`
+const itemSideColumns = `@presence, @missed, @out_of_sight, @parent, @name, @version, @aside, @away_at, @id, @etag, @hash, @size,
+	@size_unknown, @mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @link, @begun, @wrote`
 
 // itemColumns are the columns of items in the order itemArgs binds and
 // scanItem reads them.
@@ -33,7 +33,7 @@ func itemColumns() string {
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 6 + 2*22
+const itemColumnCount = 6 + 2*23
 
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
@@ -220,7 +220,7 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 		}
 		f := &held.Facts
 		args = append(args, held.Presence, held.Missed, boolInt(held.OutOfSight),
-			held.Place.Parent, held.Place.Name, held.Version, held.Aside,
+			held.Place.Parent, held.Place.Name, held.Version, held.Aside, held.AwayAt,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
 			boolInt(f.Identity.MountTop), f.Identity.Link, begun, held.Wrote)
@@ -258,7 +258,8 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 	}
 	for i := range item.Sides {
 		held, f := &item.Sides[i], &item.Sides[i].Facts
-		into = append(into, &held.Presence, &held.Missed, &held.OutOfSight, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
+		into = append(into, &held.Presence, &held.Missed, &held.OutOfSight, &held.Place.Parent, &held.Place.Name, &held.Version,
+			&held.Aside, &held.AwayAt,
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
 			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &f.Identity.Link,
 			&begun[i], &held.Wrote)

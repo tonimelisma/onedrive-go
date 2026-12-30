@@ -59,6 +59,9 @@ type ScanResult struct {
 	// the IDs of what is synced at their paths: they may have moved behind the back of the scan.
 	Lost   []synctree.FileIdentity
 	Unsure map[string]bool
+	// AwayAt are the paths where synced items stand now that cannot go up from there, by the
+	// items' IDs (recordMovedOutOfReach).
+	AwayAt map[string]string
 	// Folders are the folders the scan read, by their paths on disk (WatchRead).
 	Folders []string
 }
@@ -106,6 +109,8 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		return ScanResult{}, err
 	}
 
+	o.recordMovedOutOfReach(scan, scan.leftOut)
+
 	// Phase 2: Hash — parallel file hashing. Panics in hash goroutines are
 	// recovered and converted to SkippedItems (defensive coding).
 	scan.discardDroppedHashJobs()
@@ -136,6 +141,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	// their rows stay, so a collider never reads as a local delete (R-2.12.1).
 	var caseSkipped []syncdomain.SkippedItem
 	scan.changed, caseSkipped = DetectCaseCollisions(scan.changed, scan.names)
+	o.recordMovedOutOfReach(scan, scan.colliding(caseSkipped))
 	scan.skipped = append(scan.skipped, caseSkipped...)
 	o.logNameCollisions(caseSkipped)
 
@@ -153,6 +159,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Partials:        scan.partials,
 		IsUnsettled:     scan.isUnsettled,
 		Unsure:          scan.unsure,
+		AwayAt:          scan.awayAt,
 		Lost:            scan.lost,
 		Folders:         scan.folders,
 	}
@@ -220,7 +227,6 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root, readings 
 	if err := o.findMissing(ctx, scan); err != nil {
 		return nil, fmt.Errorf("syncobserve: %w", err)
 	}
-	o.recordMovedOutOfReach(scan)
 
 	return scan, nil
 }
@@ -242,18 +248,25 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 
 // setAsideFilteredEntry records an entry the observation filter leaves out,
 // wherever the walk met it. A synced item renamed to the skipped name
-// (invalid, too long, excluded) is still the synced item: its synced path is
-// kept unavailable instead of reading as deleted.
+// (invalid, too long, excluded) is still the synced item (recordMovedOutOfReach).
+// A folder with a name OneDrive refuses, which the walk does not go into, is a
+// read boundary: what is missing elsewhere may have been moved into it.
 func (o *LocalObserver) setAsideFilteredEntry(
-	ctx context.Context,
 	scan *fullScan,
 	dbRelPath string,
 	left *admission,
-	isRegular bool,
-	info func() (fs.FileInfo, error),
-) error {
+	entry fs.DirEntry,
+	readInfo func() (fs.FileInfo, error),
+) {
+	isRegular := entry.Type().IsRegular()
+	info, err := readInfo()
+	if err == nil { // what cannot be read is no evidence of where an item went
+		scan.leaveOut(dbRelPath, info)
+	}
 	if left.filtered.Reason != "" {
-		scan.skipped = append(scan.skipped, *left.filtered)
+		finding := *left.filtered
+		finding.BlocksReadBoundary = err == nil && info.IsDir()
+		scan.skipped = append(scan.skipped, finding)
 	}
 	o.reportLeftOut(dbRelPath, left, nil)
 	if synctree.IsSyncTransferArtifactName(path.Base(dbRelPath)) && isRegular {
@@ -274,8 +287,6 @@ func (o *LocalObserver) setAsideFilteredEntry(
 		})
 		o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
 	}
-
-	return o.noteOutOfReach(ctx, scan, dbRelPath, info)
 }
 
 // admitSyncedEntry reports whether the walk classifies an entry as the entry
@@ -322,6 +333,12 @@ func (o *LocalObserver) admitSyncedEntry(at *walkedFolder, info fs.FileInfo, sca
 	}
 
 	o.reportSyncedTwin(&first, &current, dbRelPath, scan)
+	if !first.isSynced {
+		scan.leaveRowOut(dbRelPath)
+	}
+	if !current.isSynced {
+		scan.leaveOut(dbRelPath, info)
+	}
 
 	switch {
 	case folderTwins && !first.isSynced && !current.isSynced:
@@ -462,6 +479,7 @@ func (o *LocalObserver) recordLeftOut(
 			Reason: syncdomain.IssueFileTooLarge,
 			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
 		})
+		scan.leaveOut(at.dbRelPath, info)
 	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsProtectedRoot:
 	}
 	o.reportLeftOut(at.dbRelPath, left, info)
