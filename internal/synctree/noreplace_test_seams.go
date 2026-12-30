@@ -12,9 +12,9 @@ import (
 // Sync trees that model another system, for the tests of the packages above.
 
 // WithoutNoReplaceFlagOrHardLinksForTest returns a Root over the same
-// folder whose no-replace renames find neither the system's flag nor hard links, as on a
-// filesystem that offers neither, so they take their last step: the check
-// and plain rename inside the root, the exclusive copy into it.
+// folder whose no-replace renames find neither the system's flag nor hard
+// links, as on a filesystem that offers neither, so they take their last step,
+// the check and plain rename.
 func (r *Root) WithoutNoReplaceFlagOrHardLinksForTest() *Root {
 	ops := r.ops
 	ops.renameExclusive = refuseNoReplaceFlag

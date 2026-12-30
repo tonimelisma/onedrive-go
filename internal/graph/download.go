@@ -253,12 +253,22 @@ func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer, o
 	ctx, watchdog := c.watchTransfer(ctx)
 	defer watchdog.stop()
 
-	resp, err := c.doPreAuth(ctx, "download", func() (*http.Request, error) {
-		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
-		if reqErr != nil {
-			return nil, fmt.Errorf("graph: creating download request: %w", reqErr)
-		}
+	resp, err := c.getPreAuthContent(ctx, target, offset)
+	if err != nil {
+		return 0, watchdog.explain(ctx, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
+	return c.takeContent(ctx, w, resp, watchdog, item, offset, routeDownloadURL)
+}
+
+// getPreAuthContent asks a content host for a file from offset on.
+func (c *Client) getPreAuthContent(ctx context.Context, target string, offset int64) (*http.Response, error) {
+	return c.doPreAuth(ctx, "download", func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
+		if err != nil {
+			return nil, fmt.Errorf("graph: creating download request: %w", err)
+		}
 		req.Header.Set("User-Agent", c.userAgent)
 		if offset > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
@@ -266,22 +276,22 @@ func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer, o
 
 		return req, nil
 	})
+}
+
+// takeContent writes the content of an answer that is the file asked for. The
+// caller, who asked, closes the answer.
+func (c *Client) takeContent(
+	ctx context.Context, w io.Writer, resp *http.Response, watchdog *stallWatchdog, item *Item, offset int64, route string,
+) (int64, error) {
+	if err := validateContentRange(resp, offset, item.Size); err != nil {
+		return 0, err
+	}
+	if err := checkDownloadBodyType(resp, item, offset); err != nil {
+		return 0, err
+	}
+	n, err := c.streamContent(w, resp, watchdog, item, offset, route)
 	if err != nil {
-		return 0, watchdog.explain(ctx, err)
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	if rangeErr := validateContentRange(resp, offset, item.Size); rangeErr != nil {
-		return 0, rangeErr
-	}
-
-	if bodyErr := checkDownloadBodyType(resp, item, offset); bodyErr != nil {
-		return 0, bodyErr
-	}
-
-	n, copyErr := c.streamContent(w, resp, watchdog, item, offset, routeDownloadURL)
-	if copyErr != nil {
-		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming download content: %w", copyErr))
+		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming download content: %w", err))
 	}
 
 	return n, nil
@@ -368,37 +378,14 @@ func (c *Client) downloadViaContentEndpoint(
 			return 0, locErr
 		}
 
-		resp, err = c.doPreAuth(ctx, "content download", func() (*http.Request, error) {
-			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, location, http.NoBody)
-			if reqErr != nil {
-				return nil, fmt.Errorf("graph: creating content download request: %w", reqErr)
-			}
-			req.Header.Set("User-Agent", c.userAgent)
-			if offset > 0 {
-				req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
-			}
-			return req, nil
-		})
+		resp, err = c.getPreAuthContent(ctx, location, offset)
 		if err != nil {
 			return 0, watchdog.explain(ctx, err)
 		}
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	if rangeErr := validateContentRange(resp, offset, item.Size); rangeErr != nil {
-		return 0, rangeErr
-	}
-
-	if bodyErr := checkDownloadBodyType(resp, item, offset); bodyErr != nil {
-		return 0, bodyErr
-	}
-
-	n, copyErr := c.streamContent(w, resp, watchdog, item, offset, routeContentEndpoint)
-	if copyErr != nil {
-		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming content download: %w", copyErr))
-	}
-
-	return n, nil
+	return c.takeContent(ctx, w, resp, watchdog, item, offset, routeContentEndpoint)
 }
 
 // requestContent sends the authenticated first leg without following its
