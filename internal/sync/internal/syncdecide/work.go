@@ -150,7 +150,7 @@ func (w *Work) index() {
 		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]Key, len(w.rows)), map[Key]map[Key]bool{}, map[string][]Key{}
 		for _, x := range w.rows {
 			w.stand(x, side)
-			waits := w.deletes && x.lives && !x.elsewhere && x.isFile() && !x.isWritten(side)
+			waits := w.deletes && x.lives && !x.elsewhere[Here] && x.isFile() && !x.isWritten(side)
 			if source := &x.Sides[side.Other()].Facts; waits && source.Hash != "" {
 				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x.Key)
 			}
@@ -163,7 +163,7 @@ func (x *row) isWritten(side Side) bool {
 }
 
 func (w *Work) stand(x *row, side Side) {
-	if x.Sides[side].Presence != Has || side == Here && x.elsewhere { // which has no name here now
+	if x.Sides[side].Presence != Has || x.elsewhere[side] { // which has no name there now
 		return
 	}
 	for _, place := range x.standsAt(side) {
@@ -296,7 +296,12 @@ func (w *Work) Left() []Left {
 }
 
 func (w *Work) left(at ItemSide) Left {
-	return Left{ItemSide: at, Reason: cmp.Or(w.open[at].reason, Running), On: w.open[at].on, Kind: w.open[at].kind}
+	s, isOpen := w.open[at]
+	if !isOpen { // something waits for its name, and nothing is to be done with it
+		return Left{ItemSide: at, Reason: Stays}
+	}
+
+	return Left{ItemSide: at, Reason: cmp.Or(s.reason, Running), On: s.on, Kind: s.kind}
 }
 
 // Causes says of everything left what it comes to: itself, or what is at the end of
@@ -402,13 +407,16 @@ func (w *Work) weigh(at ItemSide) {
 	x := w.by[at.Item]
 	if x == nil || x.isDone(at.Side) {
 		delete(w.open, at)
-		if x != nil && !w.deletes && !x.later && x.isFile() && x.isDone(at.Side.Other()) {
+		if x != nil && !w.deletes && x.needsName() && x.isFile() && x.isDone(at.Side.Other()) {
 			w.leave(x, Here)
 			w.leave(x, OneDrive)
 			delete(w.by, x.Key)
 		}
 
 		return
+	}
+	if at.Side == Here && x.leftAlone[OneDrive] {
+		return // it stays here as it is, since nothing comes here from where OneDrive has it
 	}
 	s := w.next(x, at.Side)
 	w.open[at] = s
@@ -436,13 +444,10 @@ func (w *Work) next(x *row, side Side) state {
 	default:
 		s = w.nextPlace(x, side)
 	}
-	if s.reason != "" {
+	if s.reason != "" && !x.leftAlone[OneDrive] { // which nothing is done with, whatever else is in its way
 		return s
 	}
-	var link *row
-	if side == Here {
-		link = w.linkIn(x, s.kind)
-	}
+	link := w.linkIn(x, side, s.kind)
 	switch {
 	case w.forbids(side):
 		// A one-way run cannot give what was made here another name than one that
@@ -493,7 +498,7 @@ func (w *Work) nextPlace(x *row, side Side) state {
 	if held.Presence == Has {
 		kind = Move
 	}
-	if side == Here && w.linkIn(x, kind) != nil { // next says so: it waits for no name and no folder
+	if w.linkIn(x, side, kind) != nil { // next says so: it waits for no name and no folder
 		return state{kind: x.whereItStays(side, kind)}
 	}
 	if parent := w.by[x.want.Place.Parent]; parent != nil && parent.Sides[side].Presence != Has {
@@ -615,7 +620,7 @@ func (w *Work) forbids(side Side) bool {
 // A folder that is known not to be at its place here (row.elsewhere) says nothing against a step
 // on OneDrive for what is here now, whether that is in it there or leaves it.
 func (w *Work) isFrozen(x *row, side Side, kind StepKind) bool {
-	stops := func(up *row) bool { return up.frozen && (up == x || side == Here || !up.elsewhere) }
+	stops := func(up *row) bool { return up.frozen && (up == x || side == Here || !up.elsewhere[Here]) }
 	if stops(x) {
 		return true
 	}

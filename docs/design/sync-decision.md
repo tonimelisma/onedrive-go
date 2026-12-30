@@ -450,9 +450,12 @@ out.
    mounted disk (`hasDisk`): one that was synced elsewhere can be mounted on a folder that was
    synced empty and has something new on OneDrive
    (`TestRealMounts_ThatComeAndGoLoseNothing`). An item left alone on
-   OneDrive, as in the vault, has its old name there no more: what is new at that
-   name keeps it, gives way to nothing, and comes here once the name is free here
-   (`TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive`).
+   OneDrive, as in the vault, has its old name there no more and needs none of its own
+   (`row.needsName`): it keeps the name here and gets no conflict name. What is new at that
+   name on OneDrive keeps it, gives way to nothing, and comes here once the name is free here
+   (`TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive`). What the user puts at that name here
+   goes there (`row.elsewhere`), and a folder there that held only that item can be deleted
+   (`TestRunOnce_WhatIsPutHereAtTheNameALeftAloneItemHadGoesToOneDrive`).
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
    there are too many (R-6.2.5), or when the folder of a mount is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
@@ -674,6 +677,9 @@ A folder of OneDrive that is no ordinary one (`graph.Item.SpecialKind`: the
 Personal Vault, a notebook, an album) is left alone with all that is in it, whether
 the change list or a direct read shows it. The store keeps the mark
 (`remote_tree.left_alone`) and the look passes it down to what is in the folder.
+Nothing is to be done here for a synced item that is in such a place (`Work.weigh`): nothing
+comes here from there. What was changed here is still to be done on OneDrive, and waits
+(`TestWork_NothingIsToBeDoneHereForWhatOneDriveHasWhereSyncLeavesItAlone`).
 
 What a side has at a path with an observation issue that blocks its truth there
 ([sync-store.md](sync-store.md)), or below a read boundary, is left alone: it is

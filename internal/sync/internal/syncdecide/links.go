@@ -87,8 +87,11 @@ func (x *row) folderHere() Key {
 
 // linkIn is the link that keeps a step from being taken here, nil when none does: the step
 // would change something behind it or write through it, or would take a relative one
-// into another folder, from where it leads elsewhere.
-func (w *Work) linkIn(x *row, kind StepKind) *row {
+// into another folder, from where it leads elsewhere. None does so on OneDrive.
+func (w *Work) linkIn(x *row, side Side, kind StepKind) *row {
+	if side != Here {
+		return nil
+	}
 	held := &x.Sides[Here]
 	if held.Presence == Has {
 		if kind == Write && x.link() != synctree.NoLink ||

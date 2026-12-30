@@ -593,7 +593,7 @@ func hasPlaceHere(folder *row) bool {
 func (m *modelSync) checkAsksAgain(seen *Seen, here *Listing) {
 	lacks := seen.Lacks()
 	for _, x := range seen.rows {
-		isOpen := x.unmet && x.Sides[Here].Presence == Has && !x.elsewhere && !x.leftAlone[Here]
+		isOpen := x.unmet && x.Sides[Here].Presence == Has && !x.elsewhere[Here] && !x.leftAlone[Here]
 		if isOpen && here.Unread == 0 && !lacks[Read{Here: x.Key}] {
 			m.breachf("nothing asks what became of item %d here", x.Key)
 		}

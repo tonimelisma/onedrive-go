@@ -79,10 +79,10 @@ func (f *Foresight) keeps(at ItemSide, uses func(*Step) bool) Reason {
 	x, keeps := f.now.by[at.Item], Stays
 	switch {
 	case x == nil:
-	case !x.lives || x.held || slotOf(x.Sides[at.Side].On()) != slotOf(x.want.Place):
-		keeps = f.ends[at].Reason
 	case f.now.isFrozen(x, at.Side, Move):
 		keeps = NotSeen
+	case !x.lives || x.held || slotOf(x.Sides[at.Side].On()) != slotOf(x.want.Place):
+		keeps = f.ends[at].Reason
 	}
 	// A ring comes apart only once nothing runs (Work.Ready).
 	if keeps == Waits && len(f.now.transfers) > 0 || (x == nil || keeps == "") && slices.ContainsFunc(f.now.transfers, uses) {

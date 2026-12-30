@@ -335,7 +335,7 @@ func (d *decider) prune() {
 		}
 	}
 	for _, x := range d.rows {
-		isHere := x.Sides[Here].Presence == Has && !x.elsewhere
+		isHere := x.Sides[Here].Presence == Has && !x.elsewhere[Here]
 		if !x.hidden() && (isHere || x.Sides[OneDrive].Presence == Has || x.lives || d.isOpen(x)) {
 			stay(x)
 		}
@@ -447,7 +447,7 @@ func (d *decider) givePlaces() {
 	for _, x := range d.rows {
 		held := &x.Sides[Here]
 		was, onOneDrive := slotOf(held.On()), x.Sides[OneDrive].Presence != None
-		isGiven := stands[was] && (onOneDrive || x.elsewhere) || x.elsewhere && belongs[was]
+		isGiven := stands[was] && (onOneDrive || x.elsewhere[Here]) || x.elsewhere[Here] && belongs[was]
 		if !x.isUnmet() || !isGiven || x.lives && slotOf(x.want.Place) == was {
 			continue
 		}
