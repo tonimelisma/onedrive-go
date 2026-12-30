@@ -688,6 +688,9 @@ change landed; the folders' item IDs are only in `--verbose`'s details
 is read through its parent folder's listing (R-6.7.38), so a command that
 does not find it names the path once with the `ls` of its folder, as any
 missing path does (`TestCommandErrorText_ANameAPathCannotCarryIsOneSentence`).
+A `put` that OneDrive refused, or whose upload session ended, because the file
+changed there meanwhile says in one sentence that it was not replaced and how to
+replace it (`TestCommandErrorText_PutOverAnEditMadeMeanwhile`).
 `graph.ErrNameNotPathAddressable` never reaches a command: every path
 read that could refuse a name is preceded by `graph.NameIsPathAddressable`
 (`driveops` walks such a path by name instead), and every read of one name

@@ -401,9 +401,8 @@ type fdProvider interface {
 	Fd() uintptr
 }
 
-// isWriterTTY checks whether w is a terminal. Returns false for non-file
-// writers (buffers, pipes, log files), ensuring "auto" format selects JSON
-// when output is redirected.
+// isWriterTTY reports whether w is a terminal. A writer without a file
+// descriptor is none.
 func isWriterTTY(w io.Writer) bool {
 	f, ok := w.(fdProvider)
 	if !ok {

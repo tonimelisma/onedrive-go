@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -112,6 +114,25 @@ func TestMoveTargetChecksAndDisplayPaths(t *testing.T) {
 	assert.Equal(t, "/copy.txt", joinDisplayPath("/", "copy.txt"))
 	assert.Equal(t, "/a/c", moveTargetPath("/a", destInfo{destIsDir: true, newName: "c"}))
 	assert.Equal(t, "/a/x", moveTargetPath("a/x", destInfo{}))
+}
+
+// Someone else's edit stops a put before it sends anything (412) or while it
+// sends (the session is gone). Either way nothing was replaced, and put says
+// the same.
+//
+// Validates: R-6.6.11
+func TestCommandErrorText_PutOverAnEditMadeMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	for _, cause := range []error{
+		&graph.GraphError{StatusCode: http.StatusPreconditionFailed, Code: "resourceModified", Err: graph.ErrPreconditionFailed},
+		driveops.ErrUploadSessionInvalidated,
+	} {
+		assert.Equal(t,
+			"Error: /docs/a.txt changed on OneDrive while it was being uploaded, so it was not replaced. "+
+				"Check it there, then run the command again to replace it.",
+			commandErrorText(newRemoteOpError("uploading", "/docs/a.txt", fmt.Errorf("sending the file: %w", cause)), false))
+	}
 }
 
 // Validates: R-6.6.11
