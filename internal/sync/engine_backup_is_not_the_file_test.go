@@ -142,9 +142,6 @@ func TestRunOnce_AFileSavedBesideItsBackupAndEditedOnOneDriveIsKeptTwice(t *test
 	requireNoIssueOfType(t, d.eng, "doc", syncdomain.IssueLocalUnsyncableReplacement)
 }
 
-// A backup with a name that syncs is no backup to sync, but the item, which was renamed, and
-// the file at the item's old name is a new one.
-//
 // Validates: R-2.17.8, R-6.2.14
 //
 // A sync runs while the file has only a name that sync leaves alone, one that is ignored or one
@@ -170,6 +167,9 @@ func TestRunOnce_AFileSavedBesideItsBackupIsTheFileWhereverOneDriveHasIt(t *test
 	}
 }
 
+// A backup with a name that syncs is no backup to sync, but the item, which was renamed, and
+// the file at the item's old name is a new one.
+//
 // Validates: R-2.17.8
 func TestRunOnce_ABackupWithANameThatSyncsIsTheItem(t *testing.T) {
 	t.Parallel()

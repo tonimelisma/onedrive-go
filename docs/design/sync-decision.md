@@ -199,8 +199,17 @@ out.
    here and that OneDrive never had is forgotten, so that no delete waits for it
    (`TestRecognize_WhatNoSideHasBehindALinkIsForgotten`).
    Of an item whose name or place the user changed to one sync leaves alone, the
-   scan knows that it is not at its place (`Entry.Elsewhere`). While OneDrive has it,
-   its delete there waits for the user. Known not to
+   scan knows where it is (`Listing.AwayAt`), and of one that something took the place of, that it
+   is not there (`Entry.Elsewhere`). While OneDrive has it, its delete there waits for the user.
+   Where an item is is a fact about the item, and no entry stands for it (`reading.isAway`): it holds
+   whatever place the item had here last, which is not the one it was synced at when the user had
+   moved it and OneDrive did not get the move, and also when the folder of that place is gone
+   (`TestRunOnce_WhatWasMovedBeforeItsNameCannotGoUpIsNotDeleted`,
+   `TestRunOnce_WhatLeftAFolderBeforeItsNameCannotGoUpOutlivesTheFolder`). What was in such a folder
+   went with it. The place it was synced at is free, and another item there is judged for itself
+   (`TestRunOnce_WhatTookThePlaceOfOneWhoseNameCannotGoUpIsDeleted`). The item stays known until
+   OneDrive moves it; then it comes here where OneDrive has it, as said above
+   (`TestRunOnce_WhatOneDriveMovedOnceItsNameCannotGoUpComesWhereItIsThere`). Known not to
    be here and not on OneDrive, nothing of it is left to remember: it is forgotten with
    all that was in it (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`).
    What OneDrive still has stays known, as a file deleted here whose delete there is
