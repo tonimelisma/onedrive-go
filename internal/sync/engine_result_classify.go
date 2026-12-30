@@ -334,8 +334,8 @@ func issueTypeForFilesystemResult(r *syncexec.Completion) (syncdomain.IssueType,
 	case driveops.LocalErrorCrossDevice:
 		return syncdomain.IssueLocalCrossDevice, true
 	case driveops.LocalErrorNameTooLong:
-		// OneDrive accepts names longer than the 255 bytes a Linux or
-		// macOS filesystem can store; without a named issue each download
+		// OneDrive accepts names longer than the local filesystem can
+		// store (255 bytes on Linux); without a named issue each download
 		// would retry forever as an "unexpected" failure.
 		return syncdomain.IssueLocalNameTooLong, true
 	case driveops.LocalErrorOther:

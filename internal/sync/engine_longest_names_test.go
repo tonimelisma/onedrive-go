@@ -16,6 +16,20 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
+// nameOf258Bytes is a name of 86 letters, three bytes each: too long for a disk that takes
+// 255 bytes, as those of Linux do, and not for one that takes 255 letters, as APFS does.
+var nameOf258Bytes = strings.Repeat("日", 86)
+
+// diskHolds reports whether the disk of the tests can hold a file of that name.
+func diskHolds(t *testing.T, name string) bool {
+	t.Helper()
+	err := os.WriteFile(filepath.Join(t.TempDir(), name), nil, 0o600)
+	if err != nil {
+		require.ErrorIs(t, err, syscall.ENAMETOOLONG)
+	}
+	return err == nil
+}
+
 // Validates: R-5.2.5, R-2.4.15, R-2.11.11
 //
 // A file whose name is so long that no name made from it by adding to it fits on the disk
@@ -25,7 +39,7 @@ func TestRunOnce_AFileWithTheLongestNameSyncsAsAnyOther(t *testing.T) {
 	t.Parallel()
 
 	const keep = "keep"
-	for kind, name := range map[string]string{
+	names := map[string]string{
 		"247 bytes":                    strings.Repeat("a", 243) + ".txt",
 		"248 bytes":                    strings.Repeat("a", 244) + ".txt",
 		"255 bytes":                    strings.Repeat("a", 251) + ".txt",
@@ -35,7 +49,11 @@ func TestRunOnce_AFileWithTheLongestNameSyncsAsAnyOther(t *testing.T) {
 		"254 bytes, four to a letter":  strings.Repeat("😀", 62) + "ab.txt",
 		"255 bytes, all but one of them the extension, with a space at every other": "a." + strings.Repeat("b ", 126) + "b",
 		"255 bytes, all but one of them the extension, the other way round":         "a." + strings.Repeat(" b", 126) + "b",
-	} {
+	}
+	if diskHolds(t, nameOf258Bytes) {
+		names["258 bytes, on a disk that counts letters"] = nameOf258Bytes
+	}
+	for kind, name := range names {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 
@@ -113,7 +131,10 @@ func TestRunOnce_AFileWhoseStoredNameIsTooLongForTheDiskGoesUp(t *testing.T) {
 func TestRunOnce_AFileWhoseOwnNameTheDiskCannotHoldIsReported(t *testing.T) {
 	t.Parallel()
 
-	name := strings.Repeat("日", 86) // 258 bytes
+	name := nameOf258Bytes
+	if diskHolds(t, name) {
+		name = strings.Repeat("日", 256)
+	}
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.putFileAt(t, name, "one")
 	eng, root := newTestEngineInDir(t, t.Context(), remote.client(t), t.TempDir())
