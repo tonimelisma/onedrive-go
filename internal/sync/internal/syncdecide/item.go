@@ -103,9 +103,13 @@ func (b *Begun) moves() bool { return b != nil && (b.Kind == Move || b.Kind == S
 // Held is what one side last held of an item.
 type Held struct {
 	Presence Presence
-	// Missed is the Began of the first look that lacked the item without
-	// proving it gone (reading.hides), zero when the last look showed it. What comes to its
-	// name here after that can be another item (reading.isAnother).
+	// Unseen says that the last look that looked for the item at its place did not find it, and
+	// that nothing in that look knew it (reading.lose). What comes to its name here after that
+	// can be another item (reading.isAnother).
+	Unseen bool
+	// Missed is the Began of the first look that lacked the item while some part here could
+	// not be read, which says what parts it may be in (reading.hides). It is zero when nothing is
+	// unread: the numbers of looks begin anew then.
 	Missed int64
 	// OutOfSight says that the item was last seen as, or in, a folder that stands in front of
 	// the synced one (Entry.InFront), and has not been found since (synctree.IsOutOfSight).
