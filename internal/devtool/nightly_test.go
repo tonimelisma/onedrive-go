@@ -377,7 +377,7 @@ func (r *claimRemote) Output(_ context.Context, _ string, _ []string, name strin
 	if name == githubCLI {
 		return r.github(joined, args)
 	}
-	if strings.HasPrefix(joined, "git rev-parse --abbrev-ref HEAD") {
+	if strings.HasPrefix(joined, "git branch --show-current") {
 		return []byte(nightlyTestOwner + "\n"), nil
 	}
 	return nil, fmt.Errorf("unexpected command: %s", joined)

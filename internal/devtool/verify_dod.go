@@ -21,10 +21,15 @@ const (
 	githubCLI                 = "gh"
 	mainBranchName            = "main"
 	originMainRef             = "origin/main"
-	prCIPollInterval          = 10 * time.Second
-	checkStatusCompleted      = "completed"
-	checkConclusionSuccess    = "success"
-	checkConclusionSkipped    = "skipped"
+	// Git reads a short name as a tag before it reads it as a branch, so
+	// whatever asks git about a branch names it in full.
+	localBranchRefs        = "refs/heads/"
+	remoteBranchRefs       = "refs/remotes/"
+	originMainFull         = remoteBranchRefs + originMainRef
+	prCIPollInterval       = 10 * time.Second
+	checkStatusCompleted   = "completed"
+	checkConclusionSuccess = "success"
+	checkConclusionSkipped = "skipped"
 
 	// githubRepoPath is the REST path of the checkout's repository: gh fills
 	// in {owner} and {repo} from the git remote, with no GraphQL request.
@@ -458,13 +463,13 @@ func requireCleanCheckout(ctx context.Context, runner commandRunner, repoRoot st
 // git checks a branch out in one worktree at a time, so a linked worktree
 // whose main another worktree holds goes to a detached origin/main.
 func returnToMain(ctx context.Context, runner commandRunner, repoRoot string, branch string, stderr io.Writer) error {
-	toMain := []string{"checkout", "-B", mainBranchName, originMainRef}
+	toMain := []string{"checkout", "-B", mainBranchName, originMainFull}
 	held, err := mainHeldElsewhere(ctx, runner, repoRoot)
 	if err != nil {
 		return fmt.Errorf("dod post-merge return to %s from %s: %w", originMainRef, branch, err)
 	}
 	if held {
-		toMain = []string{"checkout", "--detach", originMainRef}
+		toMain = []string{"checkout", "--detach", originMainFull}
 	}
 	for _, args := range [][]string{
 		{"fetch", "--prune", "origin"},
@@ -498,7 +503,7 @@ func mainHeldElsewhere(ctx context.Context, runner commandRunner, repoRoot strin
 // request's head: a commit not pushed would be lost when the branch is
 // deleted after the merge.
 func requireBranchAtHead(ctx context.Context, runner commandRunner, repoRoot string, branch string, head string) error {
-	out, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "rev-parse", "refs/heads/"+branch)
+	out, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "rev-parse", localBranchRefs+branch)
 	if err != nil {
 		return fmt.Errorf("dod post-merge read %s: %w", branch, err)
 	}
