@@ -73,7 +73,7 @@ func TestFullScan_SaysTheSameOfATreeBehindALink(t *testing.T) {
 			ProtectedRoots: func() []syncshortcut.ProtectedRoot {
 				return []syncshortcut.ProtectedRoot{{LocalPath: "docs/Shared", BindingID: "team", Identity: &team}}
 			},
-			Hooks: Hooks{HashFile: func(context.Context, string) (string, error) { return "h", nil }},
+			Hooks: Hooks{HashFile: func(context.Context, string, func(context.Context) (string, error)) (string, error) { return "h", nil }},
 		})
 		obs.activeWatcher = watcher
 		result, err = obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, root))

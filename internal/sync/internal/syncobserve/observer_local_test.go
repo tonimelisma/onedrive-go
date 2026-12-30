@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -315,9 +314,9 @@ func TestFullScan_SubsecondMtimeDifferenceForcesRehash(t *testing.T) {
 		Synced: syncfixture.SyncedStateWith(entry),
 		Logger: synctest.TestLogger(t),
 	})
-	obs.hooks.HashFile = func(ctx context.Context, path string) (string, error) {
+	obs.hooks.HashFile = func(ctx context.Context, _ string, hash func(context.Context) (string, error)) (string, error) {
 		hashCalls.Add(1)
-		return driveops.ComputeQuickXorHashContext(ctx, path)
+		return hash(ctx)
 	}
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
@@ -423,7 +422,7 @@ func TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash(t *testing.
 	// ctime cannot be set into the past, so the scan clock moves past the
 	// racily-clean window instead.
 	obs.clock = syncfixture.NewManualClock(time.Now().Add(2 * time.Second))
-	obs.hooks.HashFile = func(context.Context, string) (string, error) {
+	obs.hooks.HashFile = func(context.Context, string, func(context.Context) (string, error)) (string, error) {
 		return "", errors.New("hash function must not run for an untouched file")
 	}
 
@@ -1595,7 +1594,7 @@ func TestHashPhase_PanicRecovery(t *testing.T) {
 				CheckWorkers: 1,
 			})
 			// Inject a hash function that panics for the target path.
-			obs.hooks.HashFile = func(_ context.Context, path string) (string, error) {
+			obs.hooks.HashFile = func(_ context.Context, path string, _ func(context.Context) (string, error)) (string, error) {
 				if filepath.Base(path) == tt.panicPath {
 					panic("simulated hash panic for " + tt.panicPath)
 				}
@@ -1643,7 +1642,7 @@ func TestFullScan_HashPanicDoesNotAbort(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	obs.hooks.HashFile = func(_ context.Context, path string) (string, error) {
+	obs.hooks.HashFile = func(_ context.Context, path string, _ func(context.Context) (string, error)) (string, error) {
 		if filepath.Base(path) == badFileName {
 			panic("corrupted file")
 		}

@@ -93,10 +93,7 @@ func (r *folderReading) read(disk diskTime) {
 // isAnother reports whether another folder was read than the one the walk met. On a disk that
 // keeps no birth times only the disk tells: some of these number their folders anew at every look.
 func (r *folderReading) isAnother(met synctree.FileIdentity) bool {
-	is, known := synctree.IdentityFromFileInfo(r.info)
-
-	return known && met != (synctree.FileIdentity{}) &&
-		(is.Device != met.Device || is.BirthTime != 0 && !synctree.SameIdentity(is, met))
+	return synctree.IsAnother(r.info, met)
 }
 
 // see notes the change time that the folder has now, zero when it is not there.

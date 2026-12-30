@@ -22,8 +22,8 @@ type lookGaps struct {
 	// blocked: the same, and no pass of this sync moves that folder: the user put it
 	// there, or a sync beside this one empties it.
 	blocked bool
-	// lost: a file was gone when the scan was to hash it (syncobserve.ScanResult.Lost). It is
-	// somewhere, or nowhere, and only another scan tells.
+	// lost: a file was gone, or was another one, when the scan was to hash it
+	// (syncobserve.ScanResult.Lost). It is somewhere, or nowhere, and only another scan tells.
 	lost bool
 }
 

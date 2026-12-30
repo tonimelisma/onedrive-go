@@ -230,7 +230,7 @@ func TestFullScan_WatchesAFolderBeforeItReadsIt(t *testing.T) {
 			watch := newInotifyWatch(t, root)
 			watch.setUp(t)
 			tc.change(t, root)
-			watch.hooks.HashFile = func(context.Context, string) (string, error) {
+			watch.hooks.HashFile = func(context.Context, string, func(context.Context) (string, error)) (string, error) {
 				return "h", writeSmallFile(filepath.Join(root, "found", "late.txt"))
 			}
 

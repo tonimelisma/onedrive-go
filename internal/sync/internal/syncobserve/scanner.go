@@ -55,8 +55,8 @@ type ScanResult struct {
 	// IsUnsettled says that the tree changed all the time: Rows are not what was there at one
 	// moment, and nobody knows where what they lack is.
 	IsUnsettled bool
-	// Lost are the files that were gone when they were to be hashed, and Unsure the IDs of what is
-	// synced at their paths: they may have moved behind the back of the scan.
+	// Lost are the files that were gone, or replaced, when they were to be hashed, and Unsure
+	// the IDs of what is synced at their paths: they may have moved behind the back of the scan.
 	Lost   []synctree.FileIdentity
 	Unsure map[string]bool
 	// Folders are the folders the scan read, by their paths on disk (WatchRead).

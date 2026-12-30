@@ -1230,8 +1230,8 @@ completion, and when the start's passes end, with or without work,
 `TestRunWatch_LooksAgainAfterAnUnansweredFirstLookWithNothingToDo`). Once the plan's
 actions have settled (empty outbox, nothing running) it looks again at once when
 the plan made progress and failed nothing, since the end of that work may be
-what the look lacked, or when a place was taken or a file was gone when it was hashed (R-2.1.7). Otherwise, and while
-actions still run, the next look comes after a delay (`keepLookWait`). The delay
+what the look lacked, or when a place was taken or a file was gone or another one
+when it was hashed (R-2.1.7). Otherwise, and while actions still run, the next look comes after a delay (`keepLookWait`). The delay
 grows when the look it asked for lacks the same again. A plan made because
 something else changed neither postpones that look nor lengthens the delay, and
 an item missed for the first time starts it anew

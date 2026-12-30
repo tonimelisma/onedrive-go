@@ -21,7 +21,7 @@ import (
 type watchObserverTestOptions struct {
 	Synced          SyncedState
 	WriteQuiet      time.Duration
-	HashFunc        func(ctx context.Context, path string) (string, error)
+	HashFunc        func(ctx context.Context, path string, hash func(context.Context) (string, error)) (string, error)
 	AfterFunc       func(time.Duration, func()) syncdomain.SyncTimer
 	AfterSafetyScan func()
 	TickCh          <-chan time.Time
