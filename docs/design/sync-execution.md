@@ -603,7 +603,8 @@ non-empty `-wal` or `-journal` sibling, whether or not the target itself exists 
 `ReadyToPublish`. It is the retryable per-file condition
 `local_database_open`, not a superseded action, because superseding would
 replan the same download at once. Only a sidecar that does not exist is "no
-sidecar": one that cannot be checked (permission denied, I/O error) refuses the
+sidecar", and one whose name is longer than the disk can hold cannot exist
+(`localpath.HasNoEntry`, `TestRunOnce_AFileWithTheLongestNameSyncsAsAnyOther`): one that cannot be checked (permission denied, I/O error) refuses the
 replacement too, as an ordinary precondition failure naming the sidecar rather
 than `ErrDatabaseInUse`, because the download cannot prove the database closed
 (R-2.4.15, `TestExecutor_Download_RefusesToReplaceDatabaseWithLiveWAL`,
@@ -670,7 +671,8 @@ name's NFD spelling, which OneDrive takes for the same name, and the two
 would be one OneDrive name, a local collision (R-2.12.3). So when the name as
 spelled is missing, `MkdirExact` lstats the name's other normalization forms
 beside it (`namekey.OtherNormalForms`: its NFC and NFD spellings, at most
-two; `synctree.Root.NormalizationTwin`), and an entry under one fails the
+two, and one too long for the disk is held by nothing;
+`synctree.Root.NormalizationTwin`), and an entry under one fails the
 create with `ErrTargetExists` as mkdir's EEXIST does on a volume that folds:
 the same stale precondition, the path planned again from what is there,
 where the observer reads the twin under its stored NFC path

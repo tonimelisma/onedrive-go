@@ -201,6 +201,15 @@ func IsMissingName(err error) bool {
 	return ok && (errno == syscall.ENOENT || errno == syscall.ENOTDIR)
 }
 
+// HasNoEntry reports whether err, the answer to an lstat of a name made from
+// another (a database's sidecar, another Unicode spelling), says that nothing
+// has that name: it is missing (IsMissingName), or longer than the disk can
+// hold, so that nothing can have it. Every other failure says nothing. It
+// is no judgment of a failed create, whose name too long is the user's to know.
+func HasNoEntry(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || IsMissingName(err) || errors.Is(err, syscall.ENAMETOOLONG)
+}
+
 // UserTreeDirPerm is the mode the client asks for when it creates a folder in
 // a user's tree: below the sync folder (a synced folder, a shared folder's
 // shortcut folder and the parents a moved one needs; the sync tree applies

@@ -1022,7 +1022,7 @@ a move that changes nothing
 `cp --force` and `mv --force` replace an existing destination file through
 `replaceDestination` (`replace_destination.go`): the existing file is renamed
 aside to `.onedrive-go-replacing-<unix-ns>-<name>` (trimmed to 255 bytes on a
-rune boundary), the copy or move runs (for `cp`, until the monitor reports
+rune boundary, and to end in no space or period, which OneDrive refuses), the copy or move runs (for `cp`, until the monitor reports
 `completed`), and the aside file then goes to the recycle bin through
 `DeleteResolvedPath`, an already-missing one counting as done. If that cleanup
 still fails after the replacement landed, the command succeeds and warns,
