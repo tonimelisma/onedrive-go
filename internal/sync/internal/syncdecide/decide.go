@@ -428,8 +428,8 @@ func (x *row) refolder(from, to Key) {
 // another item or anything else there, or once another item belongs there and the first is known
 // not to be there (row.elsewhere): a place here is one item's, and the next look would not know
 // whose the entry there is. Places are compared by slot, as in recognition, so a name in another
-// case is that place too. An item that belongs at the place keeps it: the other one gets another
-// name, once the look can say where the first is (nameApart), and what the user puts there next is
+// case is that place too. An item that belongs at the place keeps it: any other one gets another
+// name (claim), once the look can say where the first is (nameApart), and what the user puts there next is
 // the first's. This is saved before anything comes to the place. The rest that is known stays, the
 // folder too, so the item is known again wherever it is. One that OneDrive has nothing of keeps
 // its place, by which alone it is known: nothing of it there can be overwritten. If it is known

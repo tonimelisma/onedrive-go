@@ -1,7 +1,10 @@
 package sync
 
 import (
+	"fmt"
+	"maps"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -189,6 +192,65 @@ func TestRunOnce_WhatOneDriveMovedIntoAnUnreadableFolderIsStillKnownHere(t *test
 				assert.Equal(t, want, u.remote.tree())
 				assert.Equal(t, want, readTreeContents(t, u.root, true))
 			})
+		}
+	}
+}
+
+// Validates: R-6.2.14, R-2.3.1
+//
+// Something else comes to where the user had moved the item before its name could not go up. The
+// item is known to be elsewhere, here and on OneDrive, so nothing competes for that name: what
+// came keeps it on both sides. The item goes up where it has a name again that can.
+func TestRunOnce_WhatComesToThePlaceOfOneThatIsKnownToBeElsewhereKeepsItsName(t *testing.T) {
+	t.Parallel()
+
+	const content = "of the item"
+	comes := map[string]func(u *upTree, in string){
+		"another item, moved here":        func(u *upTree, _ string) { u.put("k", "e/g") },
+		"another item, moved on OneDrive": func(u *upTree, _ string) { u.remote.moveAt(u.t, "k", "e/g") },
+		"a new one of the other type": func(u *upTree, in string) {
+			at := map[string]string{"": "e/g/new", "/f": "e/g"}[in]
+			syncfixture.WriteTestFile(u.t, u.root, at, "new")
+		},
+	}
+	for _, in := range []string{"", "/f"} {
+		for name, come := range comes {
+			for _, isDeleted := range []bool{false, true} {
+				t.Run(fmt.Sprintf("item%s, %s, then deleted %v", in, name, isDeleted), func(t *testing.T) {
+					t.Parallel()
+
+					u := newUpTree(t, map[string]string{"item" + in: content, "e/x": "x", "k": "of k"})
+					u.leaveMoveBehind(true)
+					u.put("e/g", "e/.g")
+					runScenarioPass(t, u.eng)
+					come(u, in)
+					runScenarioPassTwice(t, u.eng)
+
+					requireUnavailableIssue(t, u.eng, "item")
+					want := readTreeContents(t, u.root, true)
+					require.Contains(t, want, "e/g")
+					for at := range want {
+						require.NotContains(t, at, "conflict")
+						if strings.HasPrefix(at, "e/.g") {
+							delete(want, at)
+						}
+					}
+					there := maps.Clone(want)
+					there["item"], there["item"+in] = syncfixture.ModelFolderSentinel, content
+					require.Equal(t, there, u.remote.tree())
+
+					if isDeleted {
+						require.NoError(t, os.RemoveAll(u.at("e/.g")))
+					} else {
+						u.put("e/.g", "h")
+						want["h"], want["h"+in] = syncfixture.ModelFolderSentinel, content
+					}
+					runScenarioPassTwice(t, u.eng)
+					assert.Equal(t, want, u.remote.tree())
+					assert.Equal(t, want, readTreeContents(t, u.root, true))
+					requireNoIssueAt(t, u.eng, "item")
+				})
+			}
 		}
 	}
 }

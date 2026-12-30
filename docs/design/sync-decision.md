@@ -453,7 +453,10 @@ out.
    keeps it before that one and never gives way, since the system neither renames nor removes the folder of a
    mounted disk (`hasDisk`): one that was synced elsewhere can be mounted on a folder that was
    synced empty and has something new on OneDrive
-   (`TestRealMounts_ThatComeAndGoLoseNothing`). An item left alone on
+   (`TestRealMounts_ThatComeAndGoLoseNothing`). An item that is known not to be at the name here, and
+   that OneDrive has elsewhere, competes for nothing and comes after all others (`claim`): what comes
+   to that name keeps it
+   (`TestRunOnce_WhatComesToThePlaceOfOneThatIsKnownToBeElsewhereKeepsItsName`). An item left alone on
    OneDrive, as in the vault, has its old name there no more and needs none of its own
    (`row.needsName`): it keeps the name here and gets no conflict name. What is new at that
    name on OneDrive keeps it, gives way to nothing, and comes here once the name is free here
@@ -476,7 +479,7 @@ out.
    be anywhere, such as in a folder that cannot be read, but not where the look shows another
    item or anything else, such as a shared folder. It gives up its name there, and so does
    what is known not to be at its place once another item belongs there (`givePlaces`).
-   One that belongs there itself keeps it: then the other one
+   One that belongs there itself, and may be there, keeps it: then the other one
    gets another name, and what the user puts there next is an edit of the first. That is done in the same sync,
    but for an item that the scan is unsure of, as in a folder that never rests (`row.later`): until a scan is
    sure, both stay at the place. A name in another case is the same place, as it is when items are
