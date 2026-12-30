@@ -710,7 +710,9 @@ the eTag just read, the file found by one read of its name
 (`FindExistingChild`, under "Folder downloads and uploads"), and refuses an
 existing folder (R-1.3.8,
 `TestPutFile_ExistingFileIsOverwrittenByIDConditionally`,
-`TestPutFile_ExistingFolderIsAnError`).
+`TestPutFile_ExistingFolderIsAnError`). A `put` to a shared file overwrites
+the item it has just read under the same condition (R-5.6.2,
+`TestRunPut_SharedFileEditedMeanwhileIsNotReplaced`).
 
 ## SessionStore
 

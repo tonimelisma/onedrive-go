@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -404,6 +405,57 @@ func TestRunPut_SharedFolderTargetRejected(t *testing.T) {
 	err := runPut(cmd, []string{localFile, "shared:user-example-com:b!drive1234567890:source-item-folder"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "run 'onedrive-go drive add shared:user-example-com:b!drive1234567890:source-item-folder' first")
+}
+
+// Someone else edits the shared file after put has read it and before its
+// bytes go up: put refuses rather than replace that edit.
+//
+// Validates: R-5.6.2, R-1.3.5
+func TestRunPut_SharedFileEditedMeanwhileIsNotReplaced(t *testing.T) {
+	setTestDriveHome(t)
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
+
+	const selector = "shared:user-example-com:b!drive1234567891:source-item-file"
+	content := "their edit"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET " + testSharedFileGetItemPath:
+			writeTestResponse(t, w, `{"id": "source-item-file", "name": "report.txt", "size": 1, "eTag": "etag-1",
+				"file": {"mimeType": "text/plain"}, "parentReference": {"id": "parent", "driveId": "b!drive1234567891"}}`)
+		case "POST " + testSharedFileGetItemPath + "/createUploadSession":
+			if ifMatch := r.Header.Get("If-Match"); ifMatch != "" && ifMatch != "etag-2" {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				writeTestResponse(t, w, `{"error": {"code": "resourceModified"}}`)
+				return
+			}
+			writeTestResponse(t, w, `{"uploadUrl": "`+srv.URL+`/session", "expirationDateTime": "2099-01-01T00:00:00Z"}`)
+		case "PUT /session":
+			content = string(body)
+			w.WriteHeader(http.StatusTeapot)
+		default:
+			w.WriteHeader(http.StatusTeapot)
+		}
+	}))
+	defer srv.Close()
+
+	cmd := newPutCmd()
+	cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, &CLIContext{
+		Logger:       slog.New(slog.DiscardHandler),
+		OutputWriter: &bytes.Buffer{},
+		StatusWriter: &bytes.Buffer{},
+		CfgPath:      config.DefaultConfigPath(),
+		GraphBaseURL: srv.URL,
+		SharedTarget: sharedTargetForTest(t, selector),
+	}))
+
+	err := runPut(cmd, []string{createTempFile(t, "report.txt", "mine"), selector})
+
+	assert.Equal(t, "their edit", content, "the edit made after put read the file is still there")
+	require.ErrorIs(t, err, graph.ErrPreconditionFailed)
 }
 
 // A shared folder downloads through the tree download every folder get uses,
