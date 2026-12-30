@@ -591,7 +591,7 @@ func (s *stepWork) take() []*syncexec.StepWork {
 
 // mayRun reports whether the step can run beside those that run (Work.Collide).
 // The paths of one that may are brought up to date.
-func (s *stepWork) mayRun(ctx context.Context, work *syncexec.StepWork) bool {
+func (s *stepWork) mayRun(work *syncexec.StepWork) bool {
 	if s == nil {
 		return true
 	}
@@ -600,56 +600,47 @@ func (s *stepWork) mayRun(ctx context.Context, work *syncexec.StepWork) bool {
 	}) {
 		return false
 	}
-	if err := cmp.Or(s.address(work), s.findStanding(ctx, work)); err != nil {
+	if err := s.address(work); err != nil {
 		work.Clash = err
+	}
+	if work.Step.Side == syncdecide.OneDrive && work.Step.Kind == syncdecide.Delete {
+		work.StandsAt = s.standing(work.Path)
 	}
 
 	return true
 }
 
-// findStanding says for a delete on OneDrive what is known to stand at its path here and at
-// the folders above it.
-func (s *stepWork) findStanding(ctx context.Context, work *syncexec.StepWork) (err error) {
-	work.StandsHere, work.StandsAbove = nil, nil
-	if work.Step.Side != syncdecide.OneDrive || work.Step.Kind != syncdecide.Delete {
-		return nil
+// standing answers what is known to stand here at path and at the folders above it
+// (StepWork.StandsAt): what the decision knows now, and else what the store says when it is
+// asked. The decision has only the items of its part of the drive, so that it knows nothing
+// there does not say that nothing is. The answer can be the item that is to be deleted: a
+// folder that gives way goes on both sides.
+func (s *stepWork) standing(path string) func(context.Context, string) (*syncexec.Standing, error) {
+	decided := map[string]*syncexec.Standing{}
+	for ; path != "."; path = slashpath.Dir(path) {
+		if known, at := s.StandsHere(path); known != nil {
+			decided[path] = &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}
+		}
 	}
-	if work.StandsHere, err = s.standsAt(ctx, work.Path); err != nil {
-		return err
-	}
-	for up := slashpath.Dir(work.Path); up != "."; up = slashpath.Dir(up) {
-		above, err := s.standsAt(ctx, up)
+	store := s.flow.deps.store
+
+	return func(ctx context.Context, path string) (*syncexec.Standing, error) {
+		if known := decided[path]; known != nil {
+			return known, nil
+		}
+		known, err := store.StandsAt(ctx, path)
 		if err != nil {
-			return err
+			return nil, fmt.Errorf("sync: reading what stands at %s: %w", path, err)
 		}
-		if above != nil {
-			work.StandsAbove = append(work.StandsAbove, *above)
+		if known == nil {
+			return nil, nil
 		}
-	}
+		identity, has := known.FileIdentity()
 
-	return nil
-}
-
-// standsAt is what is known to stand at path here, or else the file at a folder above it,
-// nil for nothing. It can be the item that is to be deleted: a folder that gives way goes on
-// both sides. The work has only the items of its part of the drive, so that it knows nothing
-// there does not say that nothing is: the store does.
-func (s *stepWork) standsAt(ctx context.Context, path string) (*syncexec.Standing, error) {
-	if known, at := s.StandsHere(path); known != nil {
-		return &syncexec.Standing{Path: at, Type: known.Type, Facts: known.Sides[syncdecide.Here].Facts}, nil
+		return &syncexec.Standing{Path: known.Path, Type: known.ItemType, Facts: syncdecide.Facts{
+			Size: known.LocalSize, ModTime: known.LocalMtime, Identity: identity, HasIdentity: has,
+		}}, nil
 	}
-	known, err := s.flow.deps.store.StandsAt(ctx, path)
-	if err != nil {
-		return nil, fmt.Errorf("sync: reading what stands at %s: %w", path, err)
-	}
-	if known == nil {
-		return nil, nil //nolint:nilnil // nothing else is an answer
-	}
-	identity, has := known.FileIdentity()
-
-	return &syncexec.Standing{Path: known.Path, Type: known.ItemType, Facts: syncdecide.Facts{
-		Size: known.LocalSize, ModTime: known.LocalMtime, Identity: identity, HasIdentity: has,
-	}}, nil
 }
 
 // done tells the decision how a step ended.

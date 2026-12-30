@@ -839,9 +839,15 @@ The questions are in `store_read_synced.go`: all of it (`Synced`), what is in a 
 (`SyncedIn`), what is at a path (`SyncedAt`), what stands here still at a path, or as a
 file above it (`StandsAt`), what has an ID (`SyncedByID`) or had a file
 number (`SyncedWithInode`), the folders that are not synced any more
-(`UnsyncedFolders`) and how many items there are (`CountSynced`). Each is one query,
-read to its end before it returns, because the store has one connection: a second
+(`UnsyncedFolders`) and how many items there are (`CountSynced`). Each query is
+read to its end before the next, because the store has one connection: a second
 question while rows are open would wait for itself.
+
+A question about an item by its own path compares names as they are spelled, by the index.
+One about what has a name goes by OneDrive's rule (`namekey`, `name_key` in SQL):
+`StandsAt`, where nothing is spelled so, and `GetRemoteStateByPath`. No index holds the
+keys: one made by a function of this program would be wrong, and `quick_check` would not
+say so, once a new Unicode table gives a name another key.
 
 Two views say what is synced. `synced_items` says which items are and with which
 facts, `synced` adds their paths by going down from the sync folder. A question about

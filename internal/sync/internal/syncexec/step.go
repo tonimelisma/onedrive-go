@@ -41,15 +41,12 @@ type StepWork struct {
 	// IntoIsNew says that sync made that folder so lately that OneDrive may
 	// still answer that it is not there.
 	IntoIsNew bool
-	// StandsHere is, for a delete on OneDrive, what is known to stand at
-	// Path here, or the file at a folder above it. Nil is nothing.
-	StandsHere *Standing
+	// StandsAt says, for a delete on OneDrive, what is known to stand here at Path or at a
+	// folder above it, or else the file above that. Nil is nothing.
+	StandsAt func(ctx context.Context, path string) (*Standing, error)
 	// PutInto is what the look saw here of the folder that is to have the item.
 	// Nil is the sync folder itself.
 	PutInto *syncdecide.Facts
-	// StandsAbove are, for a delete on OneDrive, the folders above Path that are
-	// known to stand here.
-	StandsAbove []Standing
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
 	// Clash is why the step cannot run at all, and what it ends with.

@@ -271,13 +271,15 @@ func (a *StepForTest) Work() *StepWork {
 	step.Before.Begun = a.Begun
 	work.earlier = work.begunMake()
 	work.In, work.Into = a.folder(at), a.folder(cmp.Or(a.RemotePath, a.Path))
-	if a.ReplacedBy != nil {
-		work.StandsHere = &Standing{
-			Path: cmp.Or(a.ReplacedBy.At, a.Path), Type: a.ReplacedBy.ItemType, Facts: localFactsForTest(a.ReplacedBy),
+	work.StandsAt = func(_ context.Context, at string) (*Standing, error) {
+		if by := a.ReplacedBy; by != nil && at == a.Path {
+			return &Standing{Path: cmp.Or(by.At, at), Type: by.ItemType, Facts: localFactsForTest(by)}, nil
 		}
-	}
-	if a.In != nil {
-		work.StandsAbove = []Standing{{Path: a.In.At, Type: a.In.ItemType, Facts: localFactsForTest(a.In)}}
+		if a.In != nil && at == a.In.At {
+			return &Standing{Path: at, Type: a.In.ItemType, Facts: localFactsForTest(a.In)}, nil
+		}
+
+		return nil, nil //nolint:nilnil // nothing is known there
 	}
 
 	return work

@@ -397,10 +397,8 @@ func (p *placement) syncedFolderAt(ctx context.Context, dir string) (itemID stri
 	if err != nil {
 		return "", fmt.Errorf("sync: read the synced folder at %s: %w", dir, err)
 	}
-	if entry != nil && entry.ItemType == syncdomain.ItemTypeFolder {
-		if _, known := entry.FileIdentity(); !known || isSyncedFolder(entry, found) {
-			return entry.ItemID, nil
-		}
+	if entry != nil && isSyncedFolder(entry, found) {
+		return entry.ItemID, nil
 	}
 	entries, err := p.store.SyncedWithInode(ctx, found.Inode)
 	if err != nil {
