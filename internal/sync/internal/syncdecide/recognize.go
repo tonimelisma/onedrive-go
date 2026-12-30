@@ -616,6 +616,9 @@ func (r *reading) isTakenOut(x *row) bool {
 		}
 		up := r.by[x.Sides[OneDrive].Place.Parent]
 		if up != nil && (r.of[up.Key] == nil || r.of[up.Key].LeftAlone) {
+			if up.frozen && !up.elsewhere { // it is only out of sight, wherever OneDrive has it
+				return false
+			}
 			x = up
 
 			continue

@@ -153,3 +153,42 @@ func TestRunOnce_WhatTookThePlaceOfOneWhoseNameCannotGoUpIsDeleted(t *testing.T)
 	requireUnavailableIssue(t, u.eng, "item")
 	assert.Equal(t, map[string]string{"item": "synced", "e": syncfixture.ModelFolderSentinel, "e/x": "x", "l": "of l"}, u.remote.tree())
 }
+
+// Validates: R-6.2.14, R-2.17.8
+//
+// OneDrive moves the item into a folder that cannot be read here, and moves that folder too. The
+// folder says nothing of where the item is here: that is known, and what is saved there is the item.
+func TestRunOnce_WhatOneDriveMovedIntoAnUnreadableFolderIsStillKnownHere(t *testing.T) {
+	t.Parallel()
+
+	for _, to := range []string{".g", "a:b"} {
+		for name, movesFolder := range map[string]bool{"the folder stays": false, "the folder moves": true} {
+			t.Run(to+", "+name, func(t *testing.T) {
+				t.Parallel()
+
+				u := newUpTree(t, map[string]string{"item": "synced", "shut/s": "s", "k": "of k"})
+				in := "shut"
+				require.NoError(t, os.Chmod(u.at("shut"), 0))
+				t.Cleanup(func() { _ = os.Chmod(u.at("shut"), 0o700) }) //nolint:errcheck,gosec // a folder of the test's own, moved by then
+				if movesFolder {
+					in = "moved"
+					u.remote.moveAt(t, "shut", in)
+				}
+				u.remote.moveAt(t, "item", in+"/item")
+				runScenarioPass(t, u.eng)
+				u.put("item", to)
+				runScenarioPassTwice(t, u.eng)
+				requireUnavailableIssue(t, u.eng, "item")
+				u.saveOver("item", "", "saved")
+				require.NoError(t, os.Remove(u.at(to)))
+				runScenarioPassTwice(t, u.eng)
+
+				require.NoError(t, os.Chmod(u.at("shut"), 0o700)) //nolint:gosec // a folder of the test's own
+				runScenarioPassTwice(t, u.eng)
+				want := map[string]string{in: syncfixture.ModelFolderSentinel, in + "/s": "s", in + "/item": "saved", "k": "of k"}
+				assert.Equal(t, want, u.remote.tree())
+				assert.Equal(t, want, readTreeContents(t, u.root, true))
+			})
+		}
+	}
+}
