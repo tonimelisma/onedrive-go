@@ -514,8 +514,23 @@ func (w *Work) nextPlace(x *row, side Side) state {
 	if source.Presence == Has && (source.Aside != "" || !samePlace(source.Place, x.want.Place)) {
 		return waitFor(x, side.Other())
 	}
+	if in := w.unplacedIn(x, side); in != nil {
+		return state{kind: Make, reason: NotSeen, on: ItemSide{Item: in.Key, Side: side}}
+	}
 
 	return state{kind: Make}
+}
+
+// unplacedIn is an item remembered in the folder here that the look cannot say the place of, or nil.
+// Were the folder made anew before, the next look would miss in it what was never there.
+func (w *Work) unplacedIn(folder *row, side Side) *row {
+	for _, key := range slices.Sorted(maps.Keys(w.in[side][folder.Key])) {
+		if x := w.by[key]; side == Here && x.later {
+			return x
+		}
+	}
+
+	return nil
 }
 
 // folderBetween is the folder that x waits for before it can move into the
