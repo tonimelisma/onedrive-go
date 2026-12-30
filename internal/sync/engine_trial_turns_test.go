@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	stdsync "sync"
 	"syscall"
 	"testing"
 	"time"
@@ -43,9 +44,34 @@ const failingFolderID = "dir-a"
 // outage is OneDrive answering nothing but refusal until it is over, and what is in folder
 // a failing for a reason of its own after that.
 type outage struct {
-	own     ownScope
-	refusal error // nil when OneDrive is back
+	own ownScope
+
+	mu      stdsync.Mutex // guards what follows: a watch asks in the background
+	refusal error         // nil when OneDrive is back
 	asked   int
+}
+
+// refuses has OneDrive answer with refusal from now on, nil for no more.
+func (o *outage) refuses(refusal error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.refusal = refusal
+}
+
+// answers counts a transfer that is asked for, and says how it is refused.
+func (o *outage) answers() (refusal error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.asked++
+
+	return o.refusal
+}
+
+func (o *outage) timesAsked() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.asked
 }
 
 func outages() map[string]error {
@@ -58,10 +84,10 @@ func outages() map[string]error {
 func (o *outage) of(client *syncfixture.EngineMockClient) {
 	download, create := client.DownloadFn, client.UploadCreatingFn
 	client.DownloadFn = func(ctx context.Context, drive driveid.ID, item string, w io.Writer) (int64, error) {
-		o.asked++
+		refusal := o.answers()
 		switch {
-		case o.refusal != nil:
-			return 0, o.refusal
+		case refusal != nil:
+			return 0, refusal
 		case o.own == fullDisk:
 			return 0, &os.PathError{Op: "write", Path: item, Err: syscall.ENOSPC}
 		default:
@@ -71,10 +97,10 @@ func (o *outage) of(client *syncfixture.EngineMockClient) {
 	client.UploadCreatingFn = func(
 		ctx context.Context, parent, name string, content io.ReaderAt, size int64, created graph.CreatedFunc,
 	) (*graph.Item, error) {
-		o.asked++
+		refusal := o.answers()
 		switch {
-		case o.refusal != nil:
-			return nil, o.refusal
+		case refusal != nil:
+			return nil, refusal
 		case parent == failingFolderID && o.own == brokenFiles:
 			return nil, &graph.GraphError{StatusCode: http.StatusInternalServerError, Err: graph.ErrServerError}
 		case parent == failingFolderID:
@@ -92,9 +118,17 @@ func (o *outage) of(client *syncfixture.EngineMockClient) {
 	}
 }
 
+// share makes the synced folder a shared one when its folder a is to become read-only. Only
+// before a watch runs.
+func (o *outage) share(eng *testEngine) {
+	if o.own == readOnlyShare {
+		eng.permHandler.remoteRootItemID = scenarioRootID
+	}
+}
+
 // arrange has two files wait in folder a, on the side that cannot bring them over, and two
 // uploads elsewhere, which can.
-func (o *outage) arrange(t *testing.T, eng *testEngine, remote *moveScenarioRemote, root string) {
+func (o *outage) arrange(t *testing.T, remote *moveScenarioRemote, root string) {
 	t.Helper()
 
 	for i := range 2 {
@@ -105,12 +139,8 @@ func (o *outage) arrange(t *testing.T, eng *testEngine, remote *moveScenarioRemo
 		}
 		syncfixture.WriteLocalFile(t, root, fmt.Sprintf("y/z%d", i), "x")
 	}
-	switch o.own {
-	case unwritableFolder:
+	if o.own == unwritableFolder {
 		makeReadOnlyForTest(t, filepath.Join(root, "a"))
-	case readOnlyShare:
-		eng.permHandler.remoteRootItemID = scenarioRootID
-	case fullDisk, brokenFiles:
 	}
 }
 
@@ -143,6 +173,7 @@ func TestRunOnce_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain(t *testing.T) {
 				client, o := remote.client(t), &outage{own: own}
 				o.of(client)
 				eng, root := newTestEngine(t, client)
+				o.share(eng)
 				eng.hooks.serializeWorkers = true
 				clock := syncfixture.NewManualClock(time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC))
 				installManualClockForTestEngine(eng, clock)
@@ -156,18 +187,18 @@ func TestRunOnce_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain(t *testing.T) {
 					require.NoError(t, err)
 				}
 				sync()
-				o.arrange(t, eng, remote, root)
+				o.arrange(t, remote, root)
 				began := clock.Now()
-				o.refusal = refusal
+				o.refuses(refusal)
 				eng.hooks.wait = func(context.Context, time.Duration) error { return context.Canceled }
 				sync()
 				require.False(t, arrived(remote))
-				o.refusal = nil
+				o.refuses(nil)
 
-				asked := o.asked
+				asked := o.timesAsked()
 				clock.Advance(began.Add(time.Minute - time.Second).Sub(clock.Now()))
 				sync()
-				require.Equal(t, asked, o.asked, "asked before the time OneDrive gave")
+				require.Equal(t, asked, o.timesAsked(), "asked before the time OneDrive gave")
 
 				for range 6 {
 					clock.Advance(10 * time.Minute)
@@ -205,6 +236,7 @@ func watchAfterAnOutage(t *testing.T, own ownScope, refusal error) {
 
 	o := &outage{own: own}
 	w := newWrittenFolderWith(t, o.of)
+	o.share(w.eng)
 	w.eng.hooks.serializeWorkers = true
 	w.remote.addFolder(failingFolderID, scenarioRootID, "a")
 	w.remote.addFolder("dir-y", scenarioRootID, "y")
@@ -214,8 +246,8 @@ func watchAfterAnOutage(t *testing.T, own ownScope, refusal error) {
 			require.NoError(t, os.WriteFile(at, []byte("x"), 0o600))
 			w.events <- fsnotify.Event{Name: at, Op: fsnotify.Create}
 		}
-		o.refusal = refusal
-		o.arrange(t, w.eng, w.remote, w.root)
+		o.refuses(refusal)
+		o.arrange(t, w.remote, w.root)
 		for name := range harnessLocalTree(t, w.root) {
 			if strings.HasPrefix(path.Base(name), "z") || strings.HasPrefix(path.Base(name), "f") {
 				write(name)
@@ -223,7 +255,7 @@ func watchAfterAnOutage(t *testing.T, own ownScope, refusal error) {
 		}
 		w.tell()
 		syncfixture.VirtualWait(time.Minute)
-		o.refusal = nil
+		o.refuses(nil)
 		for i := 0; i < 20 && !arrived(w.remote); i++ {
 			write(fmt.Sprintf("n%d", i))
 			syncfixture.VirtualWait(time.Minute)
