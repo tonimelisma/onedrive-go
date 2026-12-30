@@ -713,7 +713,13 @@ has everything that follows from it:
 - **No step goes through a link.** `Work.linkIn` finds the link that a step here would change something
   behind, or write through. A relative link leads elsewhere from another folder, so it is not
   moved to one either: to write it anew takes two steps, and between them there are two links or a
-  broken one. Such a step is left as `BehindLink`. It waits for no name, so two files that
+  broken one. Such a step is left as `BehindLink`, wherever in the link its target is: in a folder
+  that is not here yet, or that is known and not at its place since the link leads back, as well as in
+  the link itself. That holds up no content: the item is here where it was, and what a step here
+  writes goes where the file, or the folder it is in, is here now, wherever that belongs
+  (`Work.nextPlace`, `Work.isFrozen`). So a file that OneDrive put there, and what is in a folder it
+  put there, sync both ways (`TestRunOnce_WhatOneDrivePutsIntoALinkThatLeadsBackIsStillSynced`,
+  `TestRunOnce_WhatIsInAFolderThatOneDrivePutsIntoALinkIsStillSynced`). It waits for no name, so two files that
   swap theirs behind a link are reported and not taken for a ring. The engine reports it as failed without asking anybody (`stepWork.impossible`), as
   the condition `local_behind_link`, and it counts as left in every sync
   (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`,

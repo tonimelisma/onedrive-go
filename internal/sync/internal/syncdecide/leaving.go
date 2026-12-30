@@ -81,7 +81,7 @@ func (f *Foresight) keeps(at ItemSide, uses func(*Step) bool) Reason {
 	case x == nil:
 	case !x.lives || x.held || slotOf(x.Sides[at.Side].On()) != slotOf(x.want.Place):
 		keeps = f.ends[at].Reason
-	case f.now.isFrozen(x, at.Side):
+	case f.now.isFrozen(x, at.Side, Move):
 		keeps = NotSeen
 	}
 	// A ring comes apart only once nothing runs (Work.Ready).

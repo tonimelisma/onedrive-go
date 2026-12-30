@@ -439,6 +439,10 @@ func (w *Work) next(x *row, side Side) state {
 	if s.reason != "" {
 		return s
 	}
+	var link *row
+	if side == Here {
+		link = w.linkIn(x, s.kind)
+	}
 	switch {
 	case w.forbids(side):
 		// A one-way run cannot give what was made here another name than one that
@@ -451,15 +455,12 @@ func (w *Work) next(x *row, side Side) state {
 		return state{reason: OtherWay}
 	case w.vanished[side]:
 		return state{reason: Vanished}
-	case w.isFrozen(x, side):
+	case link != nil && !x.frozen:
+		return state{kind: s.kind, reason: BehindLink, on: ItemSide{Item: link.Key, Side: Here}}
+	case w.isFrozen(x, side, s.kind):
 		return state{reason: NotSeen}
 	case w.refused[ItemSide{Item: x.Key, Side: side}] == s.kind:
 		return state{reason: Refused}
-	}
-	if side == Here {
-		if link := w.linkIn(x, s.kind); link != nil {
-			return state{kind: s.kind, reason: BehindLink, on: ItemSide{Item: link.Key, Side: Here}}
-		}
 	}
 
 	return s
@@ -488,15 +489,15 @@ func (w *Work) nextDelete(x *row, side Side) state {
 // final place.
 func (w *Work) nextPlace(x *row, side Side) state {
 	held, source := &x.Sides[side], &x.Sides[side.Other()]
-	if parent := w.by[x.want.Place.Parent]; parent != nil && parent.Sides[side].Presence != Has {
-		return waitFor(parent, side)
-	}
 	kind := Make
 	if held.Presence == Has {
 		kind = Move
 	}
-	if side == Here && w.linkIn(x, kind) != nil { // next says so: it does not wait for a name
-		return state{kind: kind}
+	if side == Here && w.linkIn(x, kind) != nil { // next says so: it waits for no name and no folder
+		return state{kind: x.whereItStays(side, kind)}
+	}
+	if parent := w.by[x.want.Place.Parent]; parent != nil && parent.Sides[side].Presence != Has {
+		return waitFor(parent, side)
 	}
 	if between := w.folderBetween(x, side); between != nil {
 		return waitFor(between, side)
@@ -531,6 +532,16 @@ func (w *Work) unplacedIn(folder *row, side Side) *row {
 	}
 
 	return nil
+}
+
+// whereItStays is the step to take for x when a link keeps it from the one of the kind: a file that
+// can't be moved gets its content where it stands.
+func (x *row) whereItStays(side Side, kind StepKind) StepKind {
+	if kind == Move && x.isFile() && !x.isWritten(side) {
+		return Write
+	}
+
+	return kind
 }
 
 // folderBetween is the folder that x waits for before it can move into the
@@ -581,10 +592,13 @@ func (w *Work) step(at ItemSide, kind StepKind) Step {
 		Kind: kind, Item: x.Key, Type: x.Type, Side: at.Side,
 		Before: x.Sides[at.Side], Source: x.Sides[at.Side.Other()], To: x.want.Place, Version: x.want.Version,
 	}
-	if kind == SetAside {
+	switch kind {
+	case Make, Move: // to where x belongs
+	case SetAside:
 		step.To = w.asidePlace(x, at.Side)
-	}
-	if kind == Delete {
+	case Write:
+		step.To = step.Before.On()
+	case Delete:
 		step.To, step.Confirmed = step.Before.On(), w.approved[x.deleteOn(at.Side)]
 	}
 
@@ -596,20 +610,34 @@ func (w *Work) forbids(side Side) bool {
 	return w.mode == syncdomain.SyncUploadOnly && side == Here || w.mode == syncdomain.SyncDownloadOnly && side == OneDrive
 }
 
-// isFrozen reports whether x, the folder it is in or the one it belongs in
-// could not be seen. What is here now can leave a folder on OneDrive that is known not to
-// be at its place here (row.elsewhere).
-func (w *Work) isFrozen(x *row, side Side) bool {
-	for up := x; up != nil; up = w.by[up.want.Place.Parent] {
-		if up.frozen {
+// isFrozen reports whether x, the folder it is in or into, the one that the step is taken in,
+// could not be seen. A step here is taken where that folder is here now, wherever it belongs.
+// A folder that is known not to be at its place here (row.elsewhere) says nothing against a step
+// on OneDrive for what is here now, whether that is in it there or leaves it.
+func (w *Work) isFrozen(x *row, side Side, kind StepKind) bool {
+	stops := func(up *row) bool { return up.frozen && (up == x || side == Here || !up.elsewhere) }
+	if stops(x) {
+		return true
+	}
+	into := x.want.Place.Parent
+	if kind == Write { // which goes where x is, also when a link keeps that from where it belongs
+		into = x.Sides[side].Place.Parent
+	}
+	for up := w.by[into]; up != nil; {
+		if stops(up) {
 			return true
 		}
+		folder := up.want.Place.Parent
+		if side == Here {
+			folder = up.folderHere()
+		}
+		up = w.by[folder]
 	}
 	if x.Sides[side].Presence != Has {
 		return false
 	}
 	for up := w.by[x.Sides[side].Place.Parent]; up != nil; up = w.by[up.Sides[side].Place.Parent] {
-		if up.frozen && (side == Here || !up.elsewhere) {
+		if stops(up) {
 			return true
 		}
 	}
@@ -648,7 +676,8 @@ const asidePrefix = ".swap-"
 func (w *Work) putAside(ring []ItemSide) {
 	slices.SortFunc(ring, func(a, b ItemSide) int { return cmp.Compare(w.open[a].on.Item, w.open[b].on.Item) })
 	for _, at := range ring {
-		if s := w.open[at]; s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side) && w.refused[s.on] != SetAside {
+		s := w.open[at]
+		if s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side, SetAside) && w.refused[s.on] != SetAside {
 			w.open[s.on] = state{kind: SetAside}
 			w.ready = append(w.ready, s.on)
 
