@@ -290,14 +290,14 @@ in a shared folder: Move across a mount point
   Move the item yourself, or keep a single filesystem under the sync folder.
 == "local_behind_link"
 drive: Behind a symbolic link
-  A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.
-  Make the change yourself in the folder the link leads to, or undo it on OneDrive.
+  A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.
+  Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.
 shared folder: Behind a symbolic link
-  A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.
-  Make the change yourself in the folder the link leads to, or undo it on OneDrive.
+  A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.
+  Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.
 in a shared folder: Behind a symbolic link
-  A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.
-  Make the change yourself in the folder the link leads to, or undo it on OneDrive.
+  A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.
+  Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.
 == "unsupported_operation"
 drive: Not supported by OneDrive
   OneDrive refuses this operation here (for example creating a folder inside some shared folders).

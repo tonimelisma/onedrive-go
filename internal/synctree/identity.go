@@ -29,7 +29,21 @@ type FileIdentity struct {
 	// MountTop says of a folder that it is the top of a mount, or that a link to it
 	// leads into one (IsMountTop). A scan fills it in. It is no part of which entry this is.
 	MountTop bool
+	// Link is the symbolic link that the entry is, which was followed: the rest of the
+	// identity is that of what it leads to. A scan fills it in. It is no part of which entry
+	// this is either, since the link and what it leads to are met under one identity.
+	Link Link `json:"link,omitempty"`
 }
+
+// Link is the text of a symbolic link, which is all that a link is: two with one text at
+// one place are the same, wherever they lead and whether that is there.
+type Link string
+
+// NoLink is the Link of what is no symbolic link.
+const NoLink Link = ""
+
+// IsRelative reports whether the link leads elsewhere once it is in another folder.
+func (l Link) IsRelative() bool { return l != NoLink && !filepath.IsAbs(string(l)) }
 
 // MayHide reports whether the folder now, found where was used to be, may only
 // stand in front of it: it is another folder, and one of the two is the top of a

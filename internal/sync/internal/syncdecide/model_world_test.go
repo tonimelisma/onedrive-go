@@ -350,7 +350,7 @@ func (s *fakeSide) facts(t *thing, b *body) Facts {
 		f.ID, f.ETag, f.ChangeTime = t.id, fmt.Sprint(b.changed), 0
 	} else if !s.w.noIdentity {
 		f.HasIdentity, f.Identity = true, synctree.FileIdentity{
-			Device: s.deviceIn(t), Inode: b.number, BirthTime: b.born, MountTop: b.disk != nil,
+			Device: s.deviceIn(t), Inode: b.number, BirthTime: b.born, MountTop: b.disk != nil, Link: synctree.Link(t.leadsTo),
 		}
 		if s.w.noBirthTimes {
 			f.Identity.BirthTime = 0

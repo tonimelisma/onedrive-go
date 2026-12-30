@@ -376,7 +376,7 @@ func TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending(
 	assert.Equal(t, "new content", string(data), "the rename carries the local edit")
 	work := action.Work()
 	work.Step.Before.Facts.Hash = "hash-before-the-local-edit"
-	assert.Equal(t, "hash-before-the-local-edit", work.result(o.Facts, 1).Facts.Hash, "the step must not claim the edit is synced")
+	assert.Equal(t, "hash-before-the-local-edit", work.result(&o.Facts, 1).Facts.Hash, "the step must not claim the edit is synced")
 }
 
 // Another file at the old name that holds other content than was known is no

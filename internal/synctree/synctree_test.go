@@ -270,6 +270,34 @@ func TestRoot_RemoveEmptyDirNoFollow_TargetReplacementFailsClosed(t *testing.T) 
 	assert.FileExists(t, target)
 }
 
+// Validates: R-2.4.6
+//
+// A link is known by its text, also one that leads nowhere or out of the sync folder.
+func TestRoot_LinkAt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	root, err := Open(dir)
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "folder"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0o600))
+	for name, text := range map[string]string{"near": "folder", "none": "none/there", "out": "/", "folder/up": "../../.."} {
+		require.NoError(t, os.Symlink(text, filepath.Join(dir, name)))
+		link, linkErr := root.LinkAt(name)
+		require.NoError(t, linkErr, name)
+		assert.Equal(t, Link(text), link)
+		assert.Equal(t, text != "/", link.IsRelative(), name)
+	}
+	for _, name := range []string{"folder", "file"} {
+		link, linkErr := root.LinkAt(name)
+		require.NoError(t, linkErr, name)
+		assert.Equal(t, NoLink, link)
+		assert.False(t, link.IsRelative())
+	}
+	_, err = root.LinkAt("missing")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
 // Validates: R-2.10, R-6.2
 func TestRoot_RemoveAllAndChtimes(t *testing.T) {
 	t.Parallel()
@@ -518,6 +546,8 @@ func (h *fakeRootHandle) Lstat(name string) (os.FileInfo, error) {
 
 	return nil, errUnexpectedFakeRootCall
 }
+
+func (h *fakeRootHandle) Readlink(string) (string, error) { return "", errUnexpectedFakeRootCall }
 
 func (h *fakeRootHandle) Mkdir(name string, perm os.FileMode) error {
 	if h.mkdirErr != nil {

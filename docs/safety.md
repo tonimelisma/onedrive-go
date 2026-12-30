@@ -141,6 +141,13 @@ still kept as two files rather than resolved in the direction of the mode.
   syncs it as usual. So a file whose editor keeps a backup such as `doc~` beside it
   syncs with every save. A new folder in the place of a renamed one waits until it has
   all that was synced in the old one.
+- **Symbolic links that sync no longer follows.** After `follow_symlinks` is turned off, OneDrive
+  keeps what was synced through a link, also when you rename, move or delete the link here. Delete
+  it on OneDrive if you don't want it there. When you turn `follow_symlinks` on again, what you did
+  to the link meanwhile counts: if you deleted it, what was synced through it is deleted on OneDrive
+  too. It goes to the recycle bin, and many deletes at once wait for you as always. A link that only
+  leads nowhere at that moment deletes nothing. If you put a folder in the link's place, a file in it
+  counts as an edit of the one that OneDrive has under that name.
 - **A disk mounted inside the sync folder.** A folder that a disk is mounted on
   is not entered (unless `cross_filesystems = true`). With `follow_symlinks`, a
   link to any folder on another disk counts as one too. When a disk is mounted or

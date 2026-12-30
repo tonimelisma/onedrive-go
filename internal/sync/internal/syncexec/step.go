@@ -220,7 +220,7 @@ func (w *StepWork) expected() *syncdecide.Begun {
 // executeStep runs a step and records what it left.
 func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *StepWork) actionResult {
 	if work.Clash != nil {
-		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
+		return actionResult{err: work.Clash, stage: "begin the step"}
 	}
 	work.Result, work.Kept, work.earlier, work.nameLeft = nil, false, work.begunMake(), nil
 	outcome, ended := exec.takeSecondNameAway(ctx, work)
@@ -239,7 +239,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *Ste
 	if err := exec.comeIn(ctx, work); err != nil { // an upload can end without sending its last byte
 		return actionResult{err: err, stage: "record the finished step"}
 	}
-	result := work.result(outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
+	result := work.result(&outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
 	result.NameLeft = work.nameLeft
 	if !work.Kept {
 		work.Result = result
@@ -317,8 +317,8 @@ func RemoteEntry(item *graph.Item, rootID string) *syncdecide.Entry {
 }
 
 // result is what the store records of a step that left facts on its side.
-func (w *StepWork) result(facts syncdecide.Facts, at int64) *syncdecide.Result {
-	result := &syncdecide.Result{Facts: facts, Version: w.Step.Version, At: at}
+func (w *StepWork) result(facts *syncdecide.Facts, at int64) *syncdecide.Result {
+	result := &syncdecide.Result{Facts: *facts, Version: w.Step.Version, At: at}
 	if w.Step.Kind == syncdecide.Move || w.Step.Kind == syncdecide.SetAside {
 		result.Version = w.Step.Before.Version // a move says nothing about content
 	}

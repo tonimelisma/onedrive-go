@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // nameApart gives every living item a name of its own (Decide 6): two that
@@ -185,9 +186,10 @@ func (x *row) hasDisk() bool {
 }
 
 // givesWay lets x go when it is a folder with nothing in it and another folder
-// has its name. Neither may be frozen: x would go, and to not come in its place.
+// has its name. Neither may be frozen: x would go, and to not come in its place. A link
+// does not go: that it leads somewhere is something in it.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || to.frozen || x.hasDisk() || d.inUse(x.Key, belongsIn) {
+	if x.isFile() || to.isFile() || x.frozen || to.frozen || x.hasDisk() || x.link() != synctree.NoLink || d.inUse(x.Key, belongsIn) {
 		return false
 	}
 	lacks := OneDrive
