@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 57
+	currentSyncStoreGeneration = 58
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -150,6 +150,7 @@ CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY, since INTEGER NOT NUL
 
 -- A side whose presence is 0 has l_parent and l_name (r_ on OneDrive) of a folder where
 -- it once had that, and of a file where it was told to have it.
+-- One whose presence is 1 has l_name empty when another item has its place (Held.Place).
 CREATE TABLE items (
     key            INTEGER PRIMARY KEY AUTOINCREMENT,
     item_type      TEXT    NOT NULL CHECK(item_type IN ('file', 'folder')),

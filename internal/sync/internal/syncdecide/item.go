@@ -112,7 +112,8 @@ type Held struct {
 	OutOfSight bool
 	// Place is where the side has the item, or had it when it is gone. A side that is
 	// None has a file's place when it was told to have it there, as its own file became
-	// another item's, and a folder's when it once had it there (empty).
+	// another item's, and a folder's when it once had it there (empty). What the last
+	// look here did not find has no name in it once another item has its place (decider.givePlaces).
 	Place   Place
 	Version Version
 	// Aside is the temporary name the item stands under, or empty. Place is
@@ -225,7 +226,7 @@ const (
 func (i *Item) moved(side Side) change {
 	held := &i.Sides[side]
 	switch {
-	case held.Presence == None:
+	case held.Presence == None, held.Place.Name == "":
 		return stayed
 	case i.Agreed == nil:
 		return moved
