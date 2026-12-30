@@ -6,8 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -252,26 +250,9 @@ func TestPrepareBenchSubject_BuildsWithThePinnedToolchain(t *testing.T) {
 	assert.Equal(t, "go1.26.7", envValue(build.env, goToolchainEnvVar))
 }
 
-// The benchmark decodes the client's counters into a type of its own, since
-// devtool imports no product package. A counter it names otherwise reads as
-// zero in every result: the log named them all differently for a while, and
-// nothing failed.
+// A result keeps every counter of the client's record, one devtool never heard
+// of included, and none of its text: a result can be published.
 //
-// Validates: R-6.10.2
-func TestBenchPerfSummary_NamesEachCounterAsTheClientDoes(t *testing.T) {
-	t.Parallel()
-
-	source, err := readFile(filepath.Join(repoRootForTest(t), "internal", "perf", "collector.go"))
-	require.NoError(t, err)
-	client := string(source)
-
-	summary := reflect.TypeFor[benchPerfSummary]()
-	for i := range summary.NumField() {
-		field := summary.Field(i)
-		assert.Regexp(t, `\b`+field.Name+`\s+\w+\s+`+regexp.QuoteMeta("`json:\""+field.Tag.Get("json")+"\"`"), client, field.Name)
-	}
-}
-
 // Validates: R-6.10.2
 func TestReadPerformanceSummary_ReadsTheRecordAmongOthers(t *testing.T) {
 	t.Parallel()
@@ -279,12 +260,13 @@ func TestReadPerformanceSummary_ReadsTheRecordAmongOthers(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "bench.log")
 	require.NoError(t, os.WriteFile(logPath, []byte(
 		`{"msg":"sync started"}`+"\nnot a record\n"+
-			`{"msg":"performance summary","duration_ms":7,"result":"success","http_request_count":3,"download_bytes":25}`+"\n"), 0o600))
+			`{"time":"2026-01-02T03:04:05Z","level":"INFO","msg":"performance summary","perf_name":"onedrive-go sync",`+
+			`"duration_ms":7,"result":"success","http_request_count":3,"a_new_counter":25,"a_new_text":"/a/path"}`+"\n"), 0o600))
 
 	summary, err := readPerformanceSummary(logPath)
 
 	require.NoError(t, err)
-	assert.Equal(t, &benchPerfSummary{DurationMS: 7, Result: "success", HTTPRequestCount: 3, DownloadBytes: 25}, summary)
+	assert.Equal(t, benchPerfSummary{"duration_ms": 7, "http_request_count": 3, "a_new_counter": 25}, summary)
 
 	require.NoError(t, os.WriteFile(logPath, []byte(`{"msg":"sync started"}`+"\n"), 0o600))
 	_, err = readPerformanceSummary(logPath)

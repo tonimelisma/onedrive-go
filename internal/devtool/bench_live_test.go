@@ -352,13 +352,10 @@ func sumBenchLiveFixtureBytes(files []benchLiveFileEntry) int64 {
 	return total
 }
 
-func writeBenchLivePerfLog(path string, snapshot *benchPerfSummary) error {
-	record := struct {
-		Msg string `json:"msg"`
-		benchPerfSummary
-	}{
-		Msg:              "performance summary",
-		benchPerfSummary: *snapshot,
+func writeBenchLivePerfLog(path string, summary benchPerfSummary) error {
+	record := map[string]any{"msg": "performance summary"}
+	for name, value := range summary {
+		record[name] = value
 	}
 
 	data, err := json.Marshal(record)
