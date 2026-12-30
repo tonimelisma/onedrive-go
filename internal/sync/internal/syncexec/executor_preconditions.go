@@ -707,38 +707,6 @@ func (e *Executor) validateNoSymlinkBoundary(relPath string, verb string) error 
 	return stalePreconditionError("won't %s %s: %s is a symbolic link now", verb, relPath, boundary)
 }
 
-// ErrBehindLink means that a change here would go through a symbolic link, or lead one
-// elsewhere: it waits until the user makes it or removes the link (R-2.4.6). The decision
-// says so (syncdecide.BehindLink), and no step for it runs.
-var ErrBehindLink = errors.New("sync never changes anything through a symbolic link")
-
-// behindLinkError is ErrBehindLink for one step.
-type behindLinkError struct{ text string }
-
-// NewBehindLinkError is the error of a step here that the link at the path link keeps
-// from being taken; isLink says that the link is what the step is about.
-func NewBehindLinkError(work *StepWork, link string, isLink bool) error {
-	if isLink && work.Step.Kind == syncdecide.Move {
-		return &behindLinkError{text: fmt.Sprintf(
-			"won't move %s to %s: it is a relative symbolic link, which would lead elsewhere from there", work.OldPath, work.Path)}
-	}
-	verb, path := "write", work.Path
-	switch work.Step.Kind {
-	case syncdecide.Move, syncdecide.SetAside:
-		verb, path = "move", work.OldPath+" to "+work.Path
-	case syncdecide.Delete:
-		verb = "delete"
-	case syncdecide.Make, syncdecide.Write:
-	}
-
-	return &behindLinkError{text: fmt.Sprintf(
-		"won't %s %s: %s is a symbolic link, and sync never changes anything through one", verb, path, link)}
-}
-
-func (e *behindLinkError) Error() string { return e.text }
-
-func (e *behindLinkError) Is(target error) bool { return target == ErrBehindLink }
-
 // validateLocalWritePath refuses a local write that would go through a
 // symbolic link or into a shared folder's local folder.
 func (e *Executor) validateLocalWritePath(relPath string, verb string) error {

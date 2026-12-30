@@ -53,7 +53,7 @@ func TestEngineFlow_WhatAFailedTrialSaysOfItsScope(t *testing.T) {
 		{name: "423", err: answered(http.StatusLocked), opens: true},
 		{
 			name:  "409 for a name that is taken",
-			err:   fmt.Errorf("%w: %w", syncexec.NewRemoteNameTakenError("A.txt", "a.txt"), answered(http.StatusConflict)),
+			err:   fmt.Errorf("%w: %w", &syncexec.RemoteNameTakenError{}, answered(http.StatusConflict)),
 			opens: true,
 		},
 		{name: "malware", err: graph.ErrMalwareDetected, opens: true},
@@ -67,7 +67,7 @@ func TestEngineFlow_WhatAFailedTrialSaysOfItsScope(t *testing.T) {
 		{name: "507", err: answered(http.StatusInsufficientStorage)},
 		{name: "a transfer address that refused its key", err: &graph.GraphError{StatusCode: http.StatusUnauthorized, Err: graph.ErrPreAuthURLRejected}},
 		{name: "no answer", err: context.DeadlineExceeded},
-		{name: "a name known to be taken, so not asked for", err: syncexec.NewRemoteNameTakenError("A.txt", "a.txt")},
+		{name: "a name known to be taken, so not asked for", err: &syncexec.RemoteNameTakenError{}},
 		{name: "a full disk", err: syscall.ENOSPC},
 		{name: "a file that cannot be read here", err: syscall.EIO},
 		{name: "a file that changed here", err: syncdomain.ErrActionPreconditionChanged},

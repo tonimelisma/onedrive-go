@@ -15,6 +15,7 @@ type ObservationIssue struct {
 	DriveID   driveid.ID
 	IssueType IssueType
 	ScopeKey  ScopeKey
+	WaitsFor  string // of a change that waits (IssueChangeWaits)
 }
 
 // ObservationFindingsBatch is one coherent observation-owned durable batch:
@@ -32,6 +33,7 @@ type ObservationIssueRow struct {
 	Path      string
 	IssueType IssueType
 	ScopeKey  ScopeKey
+	WaitsFor  string // of a change that waits (IssueChangeWaits)
 }
 
 // ObservedItem is what OneDrive reported of one item. Its folder is known by

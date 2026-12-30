@@ -17,6 +17,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -590,7 +591,7 @@ func TestRunOnce_WhatALinkForbidsWaitsAndIsNotTried(t *testing.T) {
 				l.remote.moveAt(t, "l/f", "f")
 				l.remote.deleteAt(t, "l")
 			},
-			waits: []string{"f"},
+			waits: []string{"f", "l"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -605,14 +606,11 @@ func TestRunOnce_WhatALinkForbidsWaitsAndIsNotTried(t *testing.T) {
 				require.NoError(t, err)
 
 				assert.True(t, report.LeftWork().Any())
-				rows, err := l.eng.store.ListRetryWork(t.Context())
-				require.NoError(t, err)
-				waits := make([]string, 0, len(rows))
-				for i := range rows {
-					waits = append(waits, rows[i].Path)
-					assert.Equal(t, syncdomain.IssueLocalBehindLink, rows[i].ConditionType)
+				waits := goingTo(t, l.eng)
+				assert.ElementsMatch(t, tc.waits, slices.Collect(maps.Keys(waits)))
+				for path, why := range waits {
+					assert.Contains(t, why, syncdecide.BehindLink, path)
 				}
-				assert.ElementsMatch(t, tc.waits, waits)
 			}
 			assert.Equal(t, tree, l.remote.tree())
 			assert.Equal(t, here, readTreeContents(t, l.root, true))
@@ -994,10 +992,13 @@ func TestRunOnce_ADeleteWaitsForNoUploadInALinkThatLeadsBack(t *testing.T) {
 	require.Equal(t, []string{"new content", "of f"}, []string{d.remote.tree()["x/f"], d.remote.tree()["l/f"]})
 	d.refused = ""
 	require.NoError(t, os.Rename(d.at("l"), d.at("x/l")))
-	d.sync(t)
 	require.NoError(t, os.Remove(d.at("x/f")))
-	d.sync(t)
-	d.sync(t)
+	for range 3 {
+		d.clock.Advance(time.Hour)
+		report, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+		assert.True(t, report.LeftWork().Any(), "the edit that is not in the link's copy is said")
+	}
 
 	assert.NotContains(t, d.remote.tree(), "x/f")
 	assert.Equal(t, "of f", d.remote.tree()["x/l/f"])
@@ -1157,14 +1158,9 @@ func (d *takenOutDrive) look(t *testing.T, paths ...string) {
 	d.clock.Advance(time.Hour)
 	_, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	rows, err := d.eng.store.ListRetryWork(t.Context())
-	require.NoError(t, err)
-	waits := map[string]syncdomain.IssueType{}
-	for i := range rows {
-		waits[rows[i].Path] = rows[i].ConditionType
-	}
+	waits := goingTo(t, d.eng)
 	for _, path := range paths {
-		assert.Equal(t, syncdomain.IssueLocalBehindLink, waits[path], "%s of %v", path, waits)
+		assert.Contains(t, waits[path], syncdecide.BehindLink, "%s of %v", path, waits)
 	}
 }
 
@@ -1261,7 +1257,8 @@ func TestRunOnce_ALinkThatIsBackWhereItLeadsBackDeletesNothing(t *testing.T) {
 	require.NoError(t, os.Rename(away, filepath.Join(root, "x", "l")))
 	for range 3 {
 		clock.Advance(time.Hour)
-		runScenarioPass(t, eng)
+		_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
 	}
 
 	assert.Equal(t, map[string]string{"f": "of f", "in": "/", "in/g": "of g"}, treeBelow(remote.tree(), "x/l"))

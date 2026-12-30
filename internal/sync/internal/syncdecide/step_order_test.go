@@ -417,7 +417,7 @@ func TestWork_LeftSaysWhoHasTheName(t *testing.T) {
 		p.settle()
 		names := ""
 		for _, left := range p.sync.work.Left() {
-			if left.Reason == NameTaken {
+			if left.Reason == SameName {
 				require.Equal(t, Here, left.Side)
 				names += p.sync.work.Item(left.On.Item).Sides[left.On.Side].On().Name
 			}

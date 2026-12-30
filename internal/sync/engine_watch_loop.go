@@ -309,12 +309,15 @@ func (rt *engineFlow) handleLocalScanSignal(
 }
 
 // finishSettledPlan does what waited for the installed plan's actions, once
-// they have all settled: a follow-up replan, and the shared folders whose
+// they have all settled: a follow-up replan, what still waits, and the shared folders whose
 // places those actions made, moved or freed.
 func (rt *engineFlow) finishSettledPlan(ctx context.Context) error {
 	rt.lookAgain()
-	if len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 || len(rt.roots.current()) == 0 {
+	if len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 || hasEnded(ctx) {
 		return nil
+	}
+	if err := rt.sayWhatStillWaits(ctx); err != nil || len(rt.roots.current()) == 0 {
+		return err
 	}
 	_, err := rt.placeSharedFolders(ctx, placementScan{}, true)
 

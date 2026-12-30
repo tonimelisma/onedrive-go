@@ -24,8 +24,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -82,9 +82,9 @@ type linkHistory struct {
 	// led are the folders that each link was seen to lead to when a sync began, by path and by linksTo.
 	led map[string][]synctree.FileIdentity
 	// takesOut says that OneDrive moves things out of links that lead back (takeOut), and
-	// takenOut are the places it got there.
+	// outs how many it did.
 	takesOut bool
-	takenOut []string
+	outs     int
 	// putsIn says that it also moves things into such links (putIn), and puts how many it did.
 	putsIn bool
 	puts   int
@@ -627,7 +627,7 @@ func (h *linkHistory) contentsHere() map[string]bool {
 
 // sync syncs once, and reports whether all it left are changes here that would go through a
 // link: those wait for the user, and status says so.
-func (h *linkHistory) sync(meddle bool) (waitsAtLinks bool) {
+func (h *linkHistory) sync(meddle bool) (went bool) {
 	h.look()
 	h.users = h.contentsHere()
 	h.meddle = meddle
@@ -646,12 +646,7 @@ func (h *linkHistory) sync(meddle bool) (waitsAtLinks bool) {
 		}
 	}
 
-	if report == nil {
-		return false
-	}
-
-	return report.Failed > 0 && len(report.Errors) == report.Failed &&
-		!slices.ContainsFunc(report.Errors, func(err error) bool { return !errors.Is(err, syncexec.ErrBehindLink) })
+	return report != nil && report.Failed == 0
 }
 
 // leadBack moves a link into the folder of the sync folder that it leads to.
@@ -682,7 +677,7 @@ func (h *linkHistory) takeOut() {
 	if len(untold) == 0 {
 		return
 	}
-	at, to := h.pick(untold), "out"+strconv.Itoa(len(h.takenOut))
+	at, to := h.pick(untold), "out"+strconv.Itoa(h.outs)
 	h.notef("on OneDrive: mv %s %s", at, to)
 	link := h.linkBackAround(at)
 	folder, err := filepath.EvalSymlinks(filepath.Join(h.root, link))
@@ -691,7 +686,7 @@ func (h *linkHistory) takeOut() {
 	h.must(err)
 	is, _ := synctree.IdentityFromFileInfo(info)
 	h.remote.moveAt(h.t, at, to)
-	h.takenOut = append(h.takenOut, to)
+	h.outs++
 	h.remote.mu.Lock()
 	defer h.remote.mu.Unlock()
 	for id := range h.remote.items {
@@ -788,37 +783,68 @@ func (h *linkHistory) settle() {
 		_, here = h.seen()
 		there = h.withoutUntold(h.remote.tree())
 		if maps.Equal(here, there) || left && h.isAllToldOf(here, there) {
+			h.requireNothingUnsaid()
+
 			return
 		}
 	}
 	h.wrong = append(h.wrong, fmt.Sprintf("the sides differ: here %v, on OneDrive %v", here, there))
 }
 
-// isAllToldOf reports whether sync says that a link is why each content that is only here is at another
-// place on OneDrive, and why something that OneDrive took out of a link, or that is in it, is not here
-// where OneDrive has it.
-func (h *linkHistory) isAllToldOf(here, there map[string]string) bool {
-	rows, err := h.eng.store.ListRetryWork(h.t.Context())
+// requireNothingUnsaid demands that status knows of each file that the user deleted or edited here
+// and that is still as it was on OneDrive.
+func (h *linkHistory) requireNothingUnsaid() {
+	rows, err := syncstoretest.RawDB(h.t, h.eng.store).QueryContext(h.t.Context(), `WITH RECURSIVE here(key, path) AS (
+			SELECT 0, '' UNION ALL
+			SELECT i.key, p.path || CASE WHEN p.path = '' THEN '' ELSE '/' END || i.l_name FROM items i JOIN here p ON p.key = i.l_parent WHERE i.l_presence = 1
+		), there(key, path) AS (
+			SELECT 0, '' UNION ALL
+			SELECT i.key, p.path || CASE WHEN p.path = '' THEN '' ELSE '/' END || i.r_name FROM items i JOIN there p ON p.key = i.r_parent WHERE i.r_presence = 1
+		), placed(key, path) AS (
+			SELECT i.key, CASE WHEN i.l_presence = 1 THEN h.path ELSE t.path END FROM items i LEFT JOIN here h USING (key) LEFT JOIN there t USING (key)
+		)
+		SELECT coalesce(path, '?' || key) FROM placed JOIN items USING (key)
+		WHERE item_type = 'file' AND r_presence = 1 AND coalesce(path, '') NOT IN (SELECT path FROM observation_issues)
+		AND (l_presence = 2 OR l_presence = 1 AND l_version <> agreed_version AND r_version = agreed_version)`)
 	h.must(err)
-	waits := func(at string) bool {
-		return slices.ContainsFunc(rows, func(row syncstore.RetryWorkRow) bool {
-			return row.ConditionType == syncdomain.IssueLocalBehindLink && slices.ContainsFunc([]string{row.Path, row.OldPath}, func(path string) bool {
-				return path != "" && strings.HasPrefix(at+"/", path+"/")
-			})
-		})
+	defer func() { h.must(rows.Close()) }()
+	for rows.Next() {
+		var path string
+		h.must(rows.Scan(&path))
+		h.wrong = append(h.wrong, path+" waits on OneDrive for the user, and nothing says so")
+	}
+	h.must(rows.Err())
+}
+
+// isAllToldOf reports whether OneDrive has each content that is here, where sync says that a link is
+// why it is at another place there, and why each item that is only there is not here, or something in it.
+func (h *linkHistory) isAllToldOf(here, there map[string]string) bool {
+	rows := waitsOf(h.t, h.eng)
+	unseen := strings.TrimPrefix(waitWords[syncdecide.NotSeen], "{x}")
+	waits := func(at string, orIn bool) bool {
+		for path, why := range rows {
+			if path == at && strings.Contains(why, unseen) {
+				return true // which says it of this item, and of nothing in or around it
+			}
+			if strings.Contains(why, string(syncdecide.BehindLink)) && slices.ContainsFunc([]string{path, goesTo(path, why)}, func(path string) bool {
+				return strings.HasPrefix(at+"/", path+"/") || orIn && strings.HasPrefix(path, at+"/")
+			}) {
+				return true
+			}
+		}
+
+		return false
 	}
 	clashes := func(at string) bool {
-		return slices.ContainsFunc(rows, func(row syncstore.RetryWorkRow) bool {
-			return row.ConditionType == syncdomain.IssueLocalBehindLink && row.OldPath == at && row.Path != at &&
-				conflictName.ReplaceAllString(row.Path, "") == at
-		})
+		to := goesTo(at, rows[at])
+
+		return to != at && conflictName.ReplaceAllString(to, "") == at && strings.Contains(rows[at], string(syncdecide.BehindLink))
 	}
-	if !h.hasEach(here, there, waits, clashes) {
+	if !h.hasEach(here, there, func(at string) bool { return waits(at, false) }, clashes) {
 		return false
 	}
 	for at := range there {
-		isTakenOut := slices.ContainsFunc(h.takenOut, func(out string) bool { return at == out || strings.HasPrefix(at, out+"/") })
-		if isTakenOut && here[at] == "" && !waits(at) {
+		if here[at] == "" && !waits(at, true) {
 			return false
 		}
 	}
@@ -939,9 +965,9 @@ func TestFollowSymlinks_RandomHistories(t *testing.T) {
 	t.Parallel()
 
 	// In the first two a link leads again to what an earlier sync saw it lead to, and in
-	// the third one comes to lead back to a folder it is in. In the last a file that only such a
-	// link showed must not keep a delete waiting.
-	playLinkHistories(t, func(*linkHistory) {}, 3003092, 2000002022, 61, 20528)
+	// the third one comes to lead back to a folder it is in. In the fourth a file that only such a
+	// link showed must not keep a delete waiting, and in the last status has to say what waits there.
+	playLinkHistories(t, func(*linkHistory) {}, 3003092, 2000002022, 61, 20528, 20067)
 }
 
 // Validates: R-2.4.6, R-2.4.12
@@ -957,7 +983,7 @@ func TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsIn(t *testing.T) {
 	// what was in a folder that this side never had is in the link all the same; a file is saved as it
 	// is hashed while the folder that a link showed it in comes here anew; and a link that leads back
 	// is the one the user made, also after sync renamed it.
-	playLinkHistories(t, func(h *linkHistory) { h.takesOut = true }, 1329, 21737, 21864, 21279, 1452, 9910503, 97039)
+	playLinkHistories(t, func(h *linkHistory) { h.takesOut = true }, 1329, 21737, 21864, 21279, 1452, 9910503, 97039, 9930141)
 }
 
 // Validates: R-2.4.6, R-2.4.12
@@ -967,8 +993,9 @@ func TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsIn(t *testing.T) {
 func TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsInto(t *testing.T) {
 	t.Parallel()
 
-	// In the last, OneDrive then moves on in the link what it had put there.
-	playLinkHistories(t, func(h *linkHistory) { h.takesOut, h.putsIn = true, true }, 182, 88, 150374)
+	// In the last two status tells two things of one path, and of something in a link that OneDrive
+	// has moved on in it.
+	playLinkHistories(t, func(h *linkHistory) { h.takesOut, h.putsIn = true, true }, 182, 88, 130290, 150374)
 }
 
 func playLinkHistories(t *testing.T, with func(h *linkHistory), fixed ...uint64) {

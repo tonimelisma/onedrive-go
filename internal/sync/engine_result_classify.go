@@ -354,8 +354,6 @@ func issueTypeForSentinelResult(err error) (syncdomain.IssueType, bool) {
 	switch {
 	case errors.Is(err, syncexec.ErrDatabaseInUse):
 		return syncdomain.IssueLocalDatabaseOpen, true
-	case errors.Is(err, syncexec.ErrBehindLink):
-		return syncdomain.IssueLocalBehindLink, true
 	default:
 		return "", false
 	}

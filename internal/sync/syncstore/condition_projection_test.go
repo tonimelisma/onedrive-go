@@ -38,6 +38,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 		ScopeKey:      syncdomain.SKPermRemoteWrite("Shared/Docs"),
 		Count:         4,
 		Paths:         []string{"Shared/Docs/a.txt", "Shared/Docs/b.txt", "Shared/Docs/c.txt"},
+		WaitsFor:      map[string]string{},
 	}, groups[0])
 	assert.Equal(t, StoredConditionGroup{
 		ConditionKey:  syncdomain.ConditionInvalidFilename,
@@ -45,6 +46,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 		ScopeKey:      syncdomain.SKPermLocalRead("/bad:name"),
 		Count:         1,
 		Paths:         []string{"/bad:name"},
+		WaitsFor:      map[string]string{},
 		Hides:         true,
 	}, groups[1])
 }
@@ -110,5 +112,6 @@ func TestProjectStoredConditionGroups_DoesNotDoubleCountObservationBackedScope(t
 		ScopeKey:      syncdomain.SKPermRemoteWrite("Shared/Docs"),
 		Count:         1,
 		Paths:         []string{"Shared/Docs/file.txt"},
+		WaitsFor:      map[string]string{},
 	}, groups[0])
 }

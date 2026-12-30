@@ -94,7 +94,8 @@ found" and `remote_read_denied` when it answered "forbidden". `paths` is
 sampled like the text output (`examples_limit` gives the sample size); add
 `--verbose` for every path. An issue that hides what is here, such as a folder
 sync cannot read, has `waiting_deletes` when items are missing elsewhere: how
-many of them sync keeps on OneDrive because they may have been moved there. The shape is the same with or without `--drive`.
+many of them sync keeps on OneDrive because they may have been moved there. The issue `change_waits`
+has `waits_for`: for each of its `paths`, what sync is to do there and what that waits for. The shape is the same with or without `--drive`.
 
 ### `sync --json` event lines
 

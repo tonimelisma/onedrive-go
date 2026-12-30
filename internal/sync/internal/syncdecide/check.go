@@ -27,7 +27,7 @@ func (d *decider) check() error {
 		}
 		if x.needsName() {
 			at := slotOf(x.want.Place)
-			if other, taken := names[at]; taken && !x.held {
+			if other, taken := names[at]; taken {
 				return broken(x, fmt.Sprintf("item %d belongs at the same name", other))
 			}
 			names[at] = x.Key

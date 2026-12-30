@@ -155,10 +155,10 @@ type Seen struct {
 	rows  []*row
 	by    map[Key]*row
 	// taken are the names that hold something sync leaves alone, and littered the
-	// folders with such a thing in them that no item is known for, or that stayed for
-	// what sync ignores (Known.Kept).
+	// folders with such a thing in them that no item is known for, with its name, or that
+	// stayed for what sync ignores (Known.Kept), which has none.
 	taken    [sides]map[slot]bool
-	littered [sides]map[Key]bool
+	littered [sides]map[Key]string
 	// shared are the taken names that a shared folder has, or that are kept for one.
 	shared [sides]map[slot]bool
 	// foreign are the names here at which the look shows something that is no item's.
@@ -302,7 +302,7 @@ func newReading(s *Seen, side Side, listing *Listing) *reading {
 		byRef: make(map[string]*node, len(listing.Entries)),
 		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, unsure: map[*row]bool{}, raced: map[string]bool{},
 	}
-	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]bool{}, map[Key]bool{}
+	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]string{}, map[Key]bool{}
 	s.shared[side] = map[slot]bool{}
 	entries := listing.Now()
 	nodes := make([]node, len(entries))
@@ -440,9 +440,20 @@ func (r *reading) matchPlace(n *node, at map[slot][]*row) {
 func (r *reading) keepFolders() {
 	for key, asOf := range r.known.Kept {
 		if n := r.of[key]; n != nil && !n.row.isFile() && n.Facts.ModTime == asOf && sameEntry(&n.row.was.Sides[Here].Facts, &n.Facts) {
-			r.littered[Here][key] = true
+			r.litter(Here, key, "")
 		}
 	}
+}
+
+// litter notes a thing in the folder that sync leaves alone. One that has a name is enough.
+func (s *Seen) litter(side Side, folder Key, name string) {
+	s.littered[side][folder] = cmp.Or(s.littered[side][folder], name)
+}
+
+func (s *Seen) isLittered(side Side, folder Key) bool {
+	_, is := s.littered[side][folder]
+
+	return is
 }
 
 // takeNew makes n a new item, unless it is one that is known.
@@ -456,7 +467,7 @@ func (r *reading) takeNew(n *node) {
 		r.shared[r.side][slotOf(place)] = n.Shared
 		if !n.Reserved {
 			r.foreign[slotOf(place)] = r.foreign[slotOf(place)] || r.side == Here
-			r.littered[r.side][place.Parent] = true
+			r.litter(r.side, place.Parent, place.Name)
 		}
 		if n.Stays {
 			r.stays[r.side][place.Parent] = true

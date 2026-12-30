@@ -79,7 +79,7 @@ func (f *Foresight) keeps(at ItemSide, uses func(*Step) bool) Reason {
 	x, keeps := f.now.by[at.Item], Stays
 	switch {
 	case x == nil:
-	case f.now.isFrozen(x, at.Side, Move):
+	case f.now.frozenOn(x, at.Side, Move) != nil:
 		keeps = NotSeen
 	case !x.lives || x.held || slotOf(x.Sides[at.Side].On()) != slotOf(x.want.Place):
 		keeps = f.ends[at].Reason
