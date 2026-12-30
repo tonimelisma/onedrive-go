@@ -186,7 +186,9 @@ out.
    as OneDrive has it where this side cannot. Once OneDrive has it, or a folder it is in, in a folder
    that the look shows and sees into, and not where this side had it last, it is an item that this
    side does not have, whichever side moved it, and comes there (`reading.isTakenOut`,
-   `TestRunOnce_WhatIsNotAtItsPlaceHereComesToWhereOneDrivePutsIt`). Nor does the delete of
+   `TestRunOnce_WhatIsNotAtItsPlaceHereComesToWhereOneDrivePutsIt`). A folder that only cannot be
+   read is neither: the look cannot see into it, and where OneDrive moved that folder says nothing of
+   the item (`TestRunOnce_WhatOneDriveMovedIntoAnUnreadableFolderIsStillKnownHere`). Nor does the delete of
    another file wait for content to be sent to such a place
    (`TestRunOnce_ADeleteWaitsForNoUploadInALinkThatLeadsBack`).
    A place is one in a folder that this side has. What is remembered in a folder that this side
