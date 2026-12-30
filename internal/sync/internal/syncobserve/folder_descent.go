@@ -1,91 +1,57 @@
 package syncobserve
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// folderChain is a folder a traversal of the sync folder is in, by its path with
-// links resolved, and those above that it came through. A folder that leads back
-// to one of them is a cycle, which only a followed link can make.
-type folderChain struct {
-	resolved string
-	above    *folderChain
-	// behindLink reports that a link is on the way, so that this is not the folder's own path.
-	behindLink bool
+// enterFolder goes from the folder in into the one of that name in it, and answers false
+// when a traversal must not, as it is in that folder already. Every traversal asks it.
+func (o *LocalObserver) enterFolder(in *synctree.Folder, name, dbRelPath string, isSymlink bool) (*synctree.Folder, bool, error) {
+	folder, err := in.Enter(name, isSymlink)
+	if errors.Is(err, synctree.ErrLeadsBack) {
+		o.logSkip("not going into a folder that leads back to one it is in", dbRelPath, slog.Any("error", err))
+
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("enter folder: %w", err)
+	}
+
+	return folder, true, nil
 }
 
-// enterFolder returns the chain of a traversal that goes from the folder of above
-// into the one at fsPath, an entry of it, and false when it must not: it is in
-// that folder already, and going on would find the same files again at a longer
-// path. Every traversal asks it.
-func (o *LocalObserver) enterFolder(above *folderChain, fsPath, dbRelPath string, isSymlink bool) (*folderChain, bool, error) {
-	chain := &folderChain{
-		resolved: filepath.Join(above.resolved, filepath.Base(fsPath)), above: above, behindLink: isSymlink || above.behindLink,
+// folderAt goes down to the folder at fsPath, at or below the sync folder tree.
+func folderAt(tree *synctree.Root, fsPath string) (*synctree.Folder, error) {
+	folder, err := tree.Folder()
+	if err != nil {
+		return nil, fmt.Errorf("open sync folder: %w", err)
 	}
-	if isSymlink {
-		var err error
-		if chain.resolved, err = resolvedFolder(fsPath); err != nil {
-			return nil, false, err
+	rel, err := tree.Rel(fsPath)
+	if err != nil {
+		return nil, fmt.Errorf("locate folder: %w", err)
+	}
+	if rel == "." {
+		return folder, nil
+	}
+	for name := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+		_, isLink, err := folder.Entry(name, true)
+		if err != nil {
+			return nil, fmt.Errorf("look at folder %s: %w", name, err)
+		}
+		if folder, err = folder.Enter(name, isLink); err != nil {
+			return nil, fmt.Errorf("enter folder %s: %w", name, err)
 		}
 	}
-	for in := above; in != nil; in = in.above {
-		if in.resolved == chain.resolved {
-			o.logSkip("not going into a folder that leads back to one it is in", dbRelPath, slog.String("target", chain.resolved))
 
-			return nil, false, nil
-		}
-	}
-
-	return chain, true, nil
-}
-
-// chainOf is the chain of the folder at fsPath, at or below root, the sync
-// folder. A link on the way there is a folder like any other.
-func chainOf(root, fsPath string) (*folderChain, error) {
-	resolved, err := resolvedFolder(fsPath)
-	if err != nil {
-		return nil, err
-	}
-	chain := &folderChain{resolved: resolved}
-	if fsPath == root {
-		return chain, nil
-	}
-	if chain.above, err = chainOf(root, filepath.Dir(fsPath)); err != nil {
-		return nil, err
-	}
-	chain.behindLink = chain.above.behindLink || resolved != filepath.Join(chain.above.resolved, filepath.Base(fsPath))
-
-	return chain, nil
-}
-
-// statObservedPath returns the followed target info for fsPath while also
-// reporting whether the observed path itself is a symbolic link.
-func statObservedPath(fsPath string) (os.FileInfo, bool, error) {
-	linkInfo, err := localpath.Lstat(fsPath)
-	if err != nil {
-		return nil, false, fmt.Errorf("lstat observed path: %w", err)
-	}
-
-	// The birth time completes the filesystem identity, so a watch event
-	// records the same identity a full scan reads through the sync tree.
-	isSymlink := linkInfo.Mode()&os.ModeSymlink != 0
-	if !isSymlink {
-		return synctree.AttachBirthTime(linkInfo, fsPath), false, nil
-	}
-
-	info, err := localpath.Stat(fsPath)
-	if err != nil {
-		return nil, true, fmt.Errorf("stat observed symlink target: %w", err)
-	}
-
-	return synctree.AttachBirthTime(info, fsPath), true, nil
+	return folder, nil
 }
 
 // leadToOneFolder reports whether two paths of a folder with links resolved are

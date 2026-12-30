@@ -96,6 +96,7 @@ const (
 	// waits on the durable curve, under its condition from the first failure.
 	IssueLocalCallAbandoned   IssueType = "local_call_abandoned"
 	IssueLocalCrossDevice     IssueType = "local_cross_device"
+	IssueLocalBehindLink      IssueType = "local_behind_link"
 	IssueUnsupportedOperation IssueType = "unsupported_operation"
 	IssueMalwareDetected      IssueType = "malware_detected"
 	IssueLocalDatabaseOpen    IssueType = "local_database_open"

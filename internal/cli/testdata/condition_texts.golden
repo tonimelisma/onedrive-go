@@ -288,6 +288,16 @@ shared folder: Move across a mount point
 in a shared folder: Move across a mount point
   A move inside the sync folder would cross into a different filesystem, which a rename cannot do.
   Move the item yourself, or keep a single filesystem under the sync folder.
+== "local_behind_link"
+drive: Behind a symbolic link
+  A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.
+  Make the change yourself in the folder the link leads to, or undo it on OneDrive.
+shared folder: Behind a symbolic link
+  A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.
+  Make the change yourself in the folder the link leads to, or undo it on OneDrive.
+in a shared folder: Behind a symbolic link
+  A change on OneDrive belongs in a folder that a symbolic link leads to, and sync never changes anything through a link.
+  Make the change yourself in the folder the link leads to, or undo it on OneDrive.
 == "unsupported_operation"
 drive: Not supported by OneDrive
   OneDrive refuses this operation here (for example creating a folder inside some shared folders).

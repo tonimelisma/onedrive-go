@@ -176,6 +176,56 @@ func theDiskAroundTheFolderOfALinkChanges(d *diskDrive, comes, crosses bool) {
 	}
 }
 
+// Validates: R-2.4.6, R-2.4.12, R-6.2.15
+//
+// A followed link leads to a disk that is mounted inside another one. What the user deletes
+// there is deleted on OneDrive while the disk is there, and nothing is when it goes: neither what
+// is missing then, nor, when it goes just before the delete, what the user did delete.
+func TestRealMounts_ADiskInsideAnotherBehindALink(t *testing.T) {
+	t.Parallel()
+	if !synctest.RunWithMounts(t) {
+		return
+	}
+	for kind, ownDisks := range kindsOfDisk() {
+		t.Run(kind, func(t *testing.T) {
+			d := newMountedDrive(t, ownDisks, syncdomain.ContentFilterConfig{FollowSymlinks: true, CrossFilesystems: true})
+			outside := t.TempDir()
+			d.mount(d.disk(map[string]string{"beside.txt": "beside"}), outside)
+			mountPoint := filepath.Join(outside, "m")
+			require.NoError(t, os.Mkdir(mountPoint, 0o700))
+			disk := d.disk(map[string]string{"a.jpg": "a", "b.jpg": "b", "c.jpg": "c"})
+			d.mount(disk, mountPoint)
+			require.NoError(t, os.Symlink(mountPoint, d.at("photos")))
+			d.sync()
+			want := map[string]string{"photos/a.jpg": "a", "photos/b.jpg": "b", "photos/c.jpg": "c"}
+			d.requireOnOneDrive(want, "synced")
+
+			require.NoError(t, os.Remove(d.at("photos/c.jpg")))
+			d.sync()
+			delete(want, "photos/c.jpg")
+			d.requireFilesOnOneDrive(want, "one is deleted")
+
+			require.NoError(t, os.Remove(d.at("photos/b.jpg")))
+			at, happened := once(func() { d.unmount(mountPoint) })
+			d.beforeStep = at
+			_, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			require.True(t, happened())
+			d.requireFilesOnOneDrive(want, "the disk went before the delete")
+			d.sync()
+			d.requireFilesOnOneDrive(want, "the disk is away")
+			d.requireDiskMissing("photos")
+
+			d.mount(disk, mountPoint)
+			d.sync()
+			delete(want, "photos/b.jpg")
+			d.requireFilesOnOneDrive(want, "the disk is back")
+			assert.Len(t, d.remote.deletes, 2)
+			d.requireAllSynced()
+		})
+	}
+}
+
 // Validates: R-6.2.15, R-6.2.18, R-2.5.9
 //
 // A followed link leads to a folder on another disk, and is given another there, or that folder

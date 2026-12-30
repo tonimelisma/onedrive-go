@@ -25,6 +25,8 @@ type fullScan struct {
 	// when the scan started.
 	root      string
 	startNano int64
+	// follows says that links are followed.
+	follows bool
 
 	// paths is what the walk knows of every stored path it came to, and rows
 	// the row of each, at one index, which byPath finds. A scan holds every
@@ -45,8 +47,8 @@ type fullScan struct {
 	// names is every entry the walk accepts, under its on-disk spelling: the
 	// collision phase compares new and changed entries against it.
 	names ScanNames
-	// chain is the sync folder's, the first of every walk of it.
-	chain *folderChain
+	// folder is the sync folder, where every walk of it begins.
+	folder *synctree.Folder
 
 	// missing are the synced items the walk met nowhere, and unread the folders with
 	// synced items that it did not enter (findMissing).
@@ -109,8 +111,8 @@ type scannedPath struct {
 	present bool
 	// moved reports that what was found at the path is not what was synced there.
 	moved bool
-	// tree is what the row of the path was read through (walkedFolder.tree).
-	tree *synctree.Root
+	// folder is the one that the walk met the path in.
+	folder *synctree.Folder
 	// entered reports that the walk read what is in the folder there, or tried to.
 	entered bool
 }
@@ -361,21 +363,24 @@ func (s *fullScan) metMoved() map[synctree.FileIdentity]int {
 // every look.
 func (s *fullScan) isStillThere(i int, met map[synctree.FileIdentity]int) bool {
 	was, _ := s.rows[i].FileIdentity()
-	tree, at := s.paths[i].tree, s.rows[i].Path
-	if tree == nil || met[was] == 0 {
+	in, at := s.paths[i].folder, s.rows[i].Path
+	if in == nil || met[was] == 0 {
 		return true
 	}
-	rel, err := tree.Rel(cmp.Or(s.spelled[at], filepath.Join(s.root, at)))
+	info, _, err := in.Entry(filepath.Base(cmp.Or(s.spelled[at], at)), s.follows)
 	if err != nil {
-		return true
-	}
-	info, err := tree.Lstat(rel)
-	if err != nil {
-		return !errors.Is(err, fs.ErrNotExist)
+		return !saysGone(err)
 	}
 	is, _ := synctree.IdentityFromFileInfo(info)
 
 	return met[was] == 1 || synctree.SameIdentity(is, was)
+}
+
+// saysGone reports whether the error of a second look at an entry (synctree.Folder.Entry) says
+// that it is not where the walk met it: nothing has its name there, or a folder on the way is
+// a file or a link by now. Any other error says nothing.
+func saysGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, synctree.ErrUnsafePath)
 }
 
 // noteUnsure notes which of the items that this walk found nowhere it or the one before met,

@@ -74,7 +74,7 @@ func (flow *engineFlow) nextDispatchable(ctx context.Context, outbox []*syncexec
 func (flow *engineFlow) markDispatched(outbox []*syncexec.StepWork, i int) []*syncexec.StepWork {
 	work := outbox[i]
 	flow.sched.Running(work)
-	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(work),
+	flow.deps.logger.Debug("action dispatched", append(append(flow.actionLogFields(work), standingLogFields(work)...),
 		slog.String("target", work.ThrottleTarget()),
 		slog.Int("running", flow.sched.RunningCount()),
 		slog.Int("queued", len(outbox)-1),

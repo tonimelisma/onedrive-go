@@ -626,7 +626,7 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	_, uploadErr := e.UploadNewFileForTest(t.Context(), (&syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
-		driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
+		driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, local)
 	require.ErrorIs(t, uploadErr, context.DeadlineExceeded, "the record gave up at its bound")
 	require.ErrorIs(t, uploadErr, syncdomain.ErrStoreAccessTimedOut)
 
