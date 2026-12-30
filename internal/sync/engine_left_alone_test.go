@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -348,6 +349,78 @@ func TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive(t *testing.T) {
 					assert.Equal(t, here[at], now["mine"], "and what had its name here still is")
 				})
 			}
+		}
+	}
+}
+
+// Validates: R-2.3.1, R-2.4.7, R-2.4.16
+//
+// So is it for what the user puts at that name here: it goes to OneDrive, and so does what is
+// changed in it later. A folder that held nothing but the item there is deleted there too.
+func TestRunOnce_WhatIsPutHereAtTheNameALeftAloneItemHadGoesToOneDrive(t *testing.T) {
+	t.Parallel()
+
+	for _, place := range leftAlonePlaces {
+		for name, tc := range map[string]struct {
+			moves   [][2]string // each a name and the one it gets, none for a delete
+			isSeen  bool        // sync runs before the next change
+			edited  string      // later
+			removed []string    // from OneDrive
+		}{
+			"a new file":            {moves: [][2]string{{"a", "was"}}, edited: "a"},
+			"a file, over the item": {moves: [][2]string{{"b", "a"}}, edited: "a", removed: []string{"b"}},
+			"a file":                {moves: [][2]string{{"a", "was"}, {"b", "a"}}, edited: "a", removed: []string{"b"}},
+			"a folder":              {moves: [][2]string{{"a", "was"}, {"d", "a"}}, edited: "a/f", removed: []string{"d", "d/f"}},
+			"a new file, later":     {moves: [][2]string{{"a", ""}}, isSeen: true, edited: "a"},
+			"a new folder, later":   {moves: [][2]string{{"h", ""}}, isSeen: true, edited: "h/new"},
+			"its folder is deleted": {moves: [][2]string{{"e", ""}}, edited: "b", removed: []string{"e"}},
+		} {
+			t.Run(place.name+", "+name, func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				remote.addFile(t, "item-a", "root", "a", "a")
+				remote.addFile(t, "item-b", "root", "b", "b")
+				remote.addFolder("item-d", "root", "d")
+				remote.addFile(t, "item-f", "item-d", "f", "f")
+				remote.addFolder("item-e", "root", "e")
+				remote.addFile(t, "item-g", "item-e", "g", "g")
+				remote.addFolder("item-h", "root", "h")
+				remote.addFile(t, "item-i", "item-h", "i", "i")
+				remote.addFolder("item-place", "root", "place")
+				place.make(remote.items["item-place"])
+				eng, root := newTestEngine(t, remote.client(t))
+				runScenarioPass(t, eng)
+				remote.move("item-a", "item-place", "a")
+				remote.move("item-h", "item-place", "h")
+				remote.move("item-g", "item-place", "g")
+				runScenarioPass(t, eng)
+				want := remote.tree()
+
+				for _, move := range tc.moves {
+					if move[1] == "" {
+						require.NoError(t, os.RemoveAll(filepath.Join(root, move[0])))
+					} else {
+						require.NoError(t, os.Rename(filepath.Join(root, move[0]), filepath.Join(root, move[1])))
+					}
+				}
+				for _, removed := range tc.removed {
+					delete(want, removed)
+				}
+				if folder, _, isIn := strings.Cut(tc.edited, "/"); isIn {
+					want[folder] = want["place/h"]
+				}
+				if tc.isSeen {
+					runScenarioPass(t, eng)
+				}
+				for _, content := range []string{"new", "edited later"} {
+					syncfixture.WriteTestFile(t, root, tc.edited, content)
+					want[tc.edited] = content
+					runScenarioPass(t, eng)
+					runScenarioPass(t, eng)
+					assert.Equal(t, want, remote.tree())
+				}
+			})
 		}
 	}
 }

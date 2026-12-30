@@ -140,10 +140,11 @@ type row struct {
 	anew bool
 	// leftAlone says on which side the item's entry is one sync leaves alone.
 	leftAlone [sides]bool
-	// elsewhere says that the item, or a folder it is in, is not at its place here
-	// (Entry.Elsewhere). Its delete on OneDrive waits for the user, and with nothing
-	// there either it is forgotten.
-	elsewhere bool
+	// elsewhere says on which side the item, or a folder it is in, is known not to be at its
+	// place, though that side has it (Entry.Elsewhere, takeInLeftAlone). It has no name there.
+	// Of one that is not here its delete on OneDrive waits for the user, and with
+	// nothing there either it is forgotten.
+	elsewhere [sides]bool
 	// unmet says that the look here did not show the item, gone or not.
 	unmet bool
 }
@@ -506,10 +507,13 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 // entry is the item: neither where that was seen last, nor where it belongs.
 func (r *reading) isAnother(x *row, n *node) bool {
 	there := &x.Sides[OneDrive]
+	if x.was == nil || there.Presence != Has || !isAnotherEntry(&x.Sides[Here].Facts, &n.Facts) {
+		return false
+	}
 	place, _ := n.place()
+	was := &x.was.Sides[Here]
 
-	return x.was != nil && x.was.Sides[Here].Unseen && there.Presence == Has && slotOf(there.Place) != slotOf(place) &&
-		isAnotherEntry(&x.Sides[Here].Facts, &n.Facts)
+	return (was.Unseen || was.Presence == Gone) && (x.elsewhere[OneDrive] || slotOf(there.Place) != slotOf(place))
 }
 
 func isEmpty(f *Facts) bool { return !f.SizeUnknown && f.Size == 0 }
@@ -567,14 +571,14 @@ func (r *reading) takeInAbsences() {
 func (r *reading) takeOut() {
 	for _, isOut := range []func(*row) bool{
 		func(x *row) bool {
-			return x.elsewhere && !x.later && (x.Sides[OneDrive].Presence == None || r.isTakenOut(x))
+			return x.elsewhere[Here] && !x.later && (x.Sides[OneDrive].Presence == None || r.isTakenOut(x))
 		},
 		r.isInNoFolder,
 	} {
 		for _, x := range r.rows {
 			if isOut(x) {
 				x.NeverHad(Here)
-				x.frozen, x.leftAlone[Here], x.elsewhere, x.later = false, false, false, false
+				x.frozen, x.leftAlone[Here], x.elsewhere[Here], x.later = false, false, false, false
 			}
 		}
 	}
@@ -616,7 +620,7 @@ func (r *reading) isTakenOut(x *row) bool {
 		}
 		up := r.by[x.Sides[OneDrive].Place.Parent]
 		if up != nil && (r.of[up.Key] == nil || r.of[up.Key].LeftAlone) {
-			if up.frozen && !up.elsewhere { // it is only out of sight, wherever OneDrive has it
+			if up.frozen && !up.elsewhere[Here] { // it is only out of sight, wherever OneDrive has it
 				return false
 			}
 			x = up
@@ -634,9 +638,11 @@ func (r *reading) isTakenOut(x *row) bool {
 
 // takeInLeftAlone records an entry that sync does not touch for the item it stands for.
 func (r *reading) takeInLeftAlone(n *node) {
-	n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere = true, true, n.Elsewhere
 	// An entry that only has the name of what was deleted says nothing of that.
 	held := &n.row.Sides[r.side]
+	at, isKnown := n.place() // which here says less than Entry.Elsewhere: it stands for an item
+	isMoved := r.side == OneDrive && (!isKnown || slotOf(at) != slotOf(held.Place))
+	n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere[r.side] = true, true, n.Elsewhere || isMoved
 	isIt := held.Presence == Has || held.Presence == Gone && held.Facts.Identity.IsStill(n.Facts.Identity)
 	if isIt && n.isInFront() {
 		held.OutOfSight = true
@@ -657,7 +663,7 @@ func (r *reading) isAway(x *row) bool {
 
 // takeInAway records where an item is that is away.
 func (r *reading) takeInAway(x *row) {
-	x.frozen, x.leftAlone[Here], x.elsewhere, x.unmet = true, true, true, true
+	x.frozen, x.leftAlone[Here], x.elsewhere[Here], x.unmet = true, true, true, true
 	held := &x.Sides[Here]
 	held.AwayAt, held.Unseen = r.AwayAt[x.Sides[OneDrive].Facts.ID], false
 }
@@ -773,12 +779,12 @@ func (r *reading) takeInAbsence(x *row) {
 	case r.letsGo(), r.isReplaced(link):
 		x.NeverHad(r.side)
 	case link != nil:
-		x.frozen, x.elsewhere = true, true
+		x.frozen, x.elsewhere[r.side] = true, true
 	case r.leadsBack(in):
-		x.frozen, x.leftAlone[r.side], x.elsewhere = true, true, true
+		x.frozen, x.leftAlone[r.side], x.elsewhere[r.side] = true, true, true
 	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
-		x.frozen, x.leftAlone[r.side], x.elsewhere = true, in.leftAlone[r.side], in.elsewhere
-		if in.elsewhere && in.Sides[r.side].Unseen && held.Presence == Has { // it is missing with its folder
+		x.frozen, x.leftAlone[r.side], x.elsewhere[r.side] = true, in.leftAlone[r.side], in.elsewhere[r.side]
+		if in.elsewhere[r.side] && in.Sides[r.side].Unseen && held.Presence == Has { // it is missing with its folder
 			r.lose(x, in.Sides[r.side].Missed != 0)
 		}
 	case held.Presence == None:

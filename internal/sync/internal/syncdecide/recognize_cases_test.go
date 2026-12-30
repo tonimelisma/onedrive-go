@@ -1,9 +1,11 @@
 package syncdecide
 
 import (
+	"cmp"
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -976,5 +978,97 @@ func TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet(t *testing.T) {
 		} else {
 			require.Equal(t, Held{}, is.Sides[Here])
 		}
+	}
+}
+
+// Validates: R-2.3.1, R-2.1.7
+//
+// An item was deleted here, as an earlier look saw, and OneDrive has given it another name. What
+// is new here at its old name is no edit of it, which would change it there.
+func TestRecognize_WhatComesToTheNameOfWhatWasDeletedAndMovedIsNew(t *testing.T) {
+	t.Parallel()
+
+	for _, there := range []string{"a", "b"} {
+		held := Held{Presence: Has, Place: Place{Parent: Root, Name: "a"}, Version: 1, Facts: Facts{
+			ID: "a", Hash: "h", Size: 1, HasIdentity: true, Identity: synctree.FileIdentity{Device: 1, Inode: 1},
+		}}
+		file := Item{Key: 2, Type: syncdomain.ItemTypeFile, Agreed: &Agreement{Place: held.Place, Version: 1}, Sides: [2]Held{held, held}}
+		file.Sides[Here].Presence = Gone
+		mine := Entry{Ref: "a", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{
+			Hash: "mine", Size: 4, HasIdentity: true, Identity: synctree.FileIdentity{Device: 1, Inode: 2},
+		}}
+		seen, reads, err := Recognize(Known{NextKey: 3, Items: []Item{file}}, &Look{
+			Here:     {Began: 2, Entries: []Entry{mine}},
+			OneDrive: {Began: 2, Entries: []Entry{{Ref: "a", Name: there, Type: syncdomain.ItemTypeFile, Facts: held.Facts}}},
+		})
+		require.NoError(t, err)
+		require.Empty(t, reads)
+		assert.Len(t, seen.rows, map[string]int{"a": 1, "b": 2}[there], "OneDrive has it at %s", there)
+	}
+}
+
+// Validates: R-2.4.7, R-2.4.16
+//
+// OneDrive has a synced file in something that sync leaves alone, such as the vault. Nothing is
+// to be done here for that: the file stays where it is and keeps its name, which a new file on
+// OneDrive waits for. An edit made here is still to be done there.
+func TestWork_NothingIsToBeDoneHereForWhatOneDriveHasWhereSyncLeavesItAlone(t *testing.T) {
+	t.Parallel()
+
+	at := Place{Parent: Root, Name: "a"}
+	mine := Entry{Ref: "a", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{Hash: "h", Size: 1}}
+	edited := mine
+	edited.Facts = Facts{Hash: "other", Size: 2}
+	vault := Entry{Ref: "vault", Name: "vault", Type: syncdomain.ItemTypeFolder, Facts: Facts{ID: "vault"}, LeftAlone: true}
+	inVault := Entry{Ref: "a", Parent: "vault", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{ID: "a", Hash: "h", Size: 1}, LeftAlone: true}
+	other := Entry{Ref: "n", Name: "a", Type: syncdomain.ItemTypeFile, Facts: Facts{ID: "n", Hash: "new", Size: 3}}
+	for _, c := range []struct {
+		name  string
+		here  Entry
+		there []Entry
+		// moved is the name that OneDrive had given the file before, which it does not have here yet.
+		moved string
+		left  []Side
+		why   Reason
+	}{
+		{name: "nothing changed here", here: mine, there: []Entry{vault, inVault}},
+		{name: "edited here", here: edited, there: []Entry{vault, inVault}, left: []Side{OneDrive}, why: NotSeen},
+		{name: "a new file has the name there", here: mine, there: []Entry{vault, inVault, other}, left: []Side{Here}, why: Stays},
+		{name: "OneDrive had moved it before", here: mine, there: []Entry{vault, inVault}, moved: "b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			held := func(facts Facts) Held { return Held{Presence: Has, Place: at, Version: 1, Facts: facts} }
+			file := Item{
+				Key: 2, Type: syncdomain.ItemTypeFile, Agreed: &Agreement{Place: at, Version: 1},
+				Sides: [2]Held{Here: held(mine.Facts), OneDrive: held(inVault.Facts)},
+			}
+			file.Sides[OneDrive].Place.Name = cmp.Or(c.moved, at.Name)
+			known := Known{NextKey: 3, Items: []Item{file}}
+			look := &Look{Here: {Began: 2, Entries: []Entry{c.here}}, OneDrive: {Began: 2, Entries: c.there}}
+			_, reads, err := Recognize(known, look)
+			require.NoError(t, err)
+			look[OneDrive].Answers = map[Read]*Entry{}
+			for _, read := range reads { // each is of an entry that the listing has
+				of := slices.IndexFunc(c.there, func(e Entry) bool { return e.Ref == read.Ref })
+				look[OneDrive].Answers[read] = &c.there[of]
+			}
+			seen, reads, err := Recognize(known, look)
+			require.NoError(t, err)
+			require.Empty(t, reads)
+			decision, err := Decide(seen, &Policy{})
+			require.NoError(t, err)
+
+			work := OpenWork(decision, syncdomain.SyncBidirectional)
+			assert.Empty(t, work.Ready())
+			var left []Side
+			for _, open := range work.Left() {
+				left = append(left, open.Side)
+				assert.Equal(t, c.why, work.Causes()[open.ItemSide].Reason)
+			}
+			assert.Equal(t, c.left, left)
+			assert.NotEqual(t, leaves, Foresee(decision, nil).KeepsHere("a"), "it keeps its name")
+		})
 	}
 }

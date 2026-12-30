@@ -228,6 +228,13 @@ still kept as two files rather than resolved in the direction of the mode.
 - **Personal Vault.** It locks itself after 20 minutes, and its locked items
   look deleted to an API client; syncing it could delete your vault contents.
 - **OneNote notebooks**, which are not ordinary files.
+
+  If you move a synced file into the vault or a notebook on OneDrive, the file here stays as it
+  is, under its name, and the two no longer sync. You can edit, rename or delete the one here;
+  OneDrive's stays as it is. A new file on OneDrive with the old name comes here once you
+  rename, move or delete the file that has the name here, and what you put at that
+  name here instead goes to OneDrive. Move the file out of the vault or
+  notebook, and it syncs again, with what you changed here meanwhile.
 - **Symbolic links** (unless `follow_symlinks = true`), and FIFOs, sockets and
   device files, which are never opened.
 - **Names OneDrive does not allow** (such as `CON`, names ending in a period or

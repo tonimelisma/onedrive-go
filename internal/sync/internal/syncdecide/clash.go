@@ -10,8 +10,7 @@ import (
 
 // nameApart gives every living item a name of its own (Decide 6): two that
 // are one item become one, an empty new folder gives way, and otherwise the
-// one that does not have the name on OneDrive gets a conflict name. One that is not known
-// this time may have left its name: whoever wants that waits until its step can be taken.
+// one that does not have the name on OneDrive gets a conflict name.
 func (d *decider) nameApart() {
 	d.names = make(map[slot]*row, len(d.rows))
 	more := map[slot][]*row{}
@@ -29,7 +28,7 @@ func (d *decider) nameApart() {
 		}
 	}
 	for _, x := range d.rows {
-		if x.lives && !x.later {
+		if x.lives && x.needsName() {
 			place(x)
 		}
 	}
@@ -60,10 +59,14 @@ func (d *decider) nameApart() {
 	}
 }
 
-// claim orders those who want one name: who has it on OneDrive comes first. What
-// sync leaves alone there is known by the place it had before, and has it no more.
+// needsName reports whether the item's name must be its own. One that is not known this time
+// may have left it, and one that OneDrive has where sync leaves everything alone has none there
+// and keeps the one here: whoever wants the name waits until it is free.
+func (x *row) needsName() bool { return !x.later && !x.leftAlone[OneDrive] }
+
+// claim orders those who want one name: who has it on OneDrive comes first.
 func claim(x *row, at slot) int {
-	if there := &x.Sides[OneDrive]; there.Presence == Has && !x.leftAlone[OneDrive] && slotOf(there.Place) == at {
+	if there := &x.Sides[OneDrive]; there.Presence == Has && slotOf(there.Place) == at {
 		return 0
 	}
 
