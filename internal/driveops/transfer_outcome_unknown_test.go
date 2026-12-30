@@ -76,7 +76,7 @@ func requireOutcomeUnknownOfTheLookup(t *testing.T, tc unknownOutcomeCase, err e
 // Validates: R-5.6.12
 //
 // A small file's final fragment answered 409 or 412, and the lookup of what
-// landed then failed (settleUncertainFinalFragment). Joined to the answer, the
+// landed then failed (settleUnrecordedSession). Joined to the answer, the
 // lookup's failure read as a stale plan in sync and its outage or throttle was
 // hidden behind the answer's status.
 func TestUploadFile_FailedLookupAfterAnUncertainFinalFragmentIsAnUnknownOutcome(t *testing.T) {

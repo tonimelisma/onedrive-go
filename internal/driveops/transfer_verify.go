@@ -148,33 +148,36 @@ func (e *uploadOutcomeUnknownError) Error() string {
 
 func (e *uploadOutcomeUnknownError) Unwrap() error { return e.lookupErr }
 
-// settleUncertainFinalFragment handles an upload whose last fragment may
-// have committed: the encapsulated small-file session canceled itself, but
-// the item is adopted if it is provably ours. When it is not, the
-// create made it and the lookup shows it still empty, the content provably
-// did not land: the empty item is removed now, by its ID (removePlaceholder),
-// and the failure, still the one *graph.CreatedItemError naming the item,
-// says whether the removal worked. The removal reads the eTag it is
-// conditional on itself. The creation eTag no longer matches by then: opening
-// and canceling the session moved it, so that delete always failed with 412
-// and left the placeholder behind. A failed lookup leaves the outcome
-// unknown; the failure still names the item the create made.
-func (tm *TransferManager) settleUncertainFinalFragment(
+// settleUnrecordedSession settles an upload whose session has no record and
+// whose last fragment was sent: judgeSession says what became of the session,
+// which the Graph client opened in the same call and has canceled. Nothing
+// resumes it, so the empty item that the create made is removed now unless the
+// upload landed or nobody can say. removePlaceholder removes it only while it
+// is still the create's, whatever eTag it has by then. The failure stays the
+// one *graph.CreatedItemError that names the item and says whether it is gone.
+func (tm *TransferManager) settleUnrecordedSession(
 	ctx context.Context, target uploadTarget, sent uploadedContent, created *graph.CreatedItemError, uploadErr error,
 ) (*graph.Item, error) {
-	landed, adopted, lookupErr := tm.adoptLandedUpload(ctx, target, sent)
-	if lookupErr != nil {
-		return nil, keepCreateMark(created, outcomeUnknownAfter(uploadErr.Error(), lookupErr))
-	}
-	if adopted {
+	verdict, landed, err := tm.judgeSession(ctx, target, sent, false, uploadErr)
+	tm.logger.Debug("the upload failed after its last fragment was sent",
+		slog.String("name", sent.name),
+		slog.String("session", string(verdict)),
+		slog.Any("error", uploadErr),
+	)
+	var unknown *uploadOutcomeUnknownError
+	switch {
+	case verdict == sessionLanded:
 		return landed, nil
+	case created == nil:
+		return nil, err
+	case ctx.Err() != nil || errors.As(err, &unknown):
+		return nil, keepCreateMark(created, err)
+	case verdict != sessionInvalidated:
+		err = created.Err
 	}
-	if created != nil && created.Item != nil && landed != nil && landed.ID == created.Item.ID && landed.Size == 0 {
-		removed, _ := tm.removePlaceholder(ctx, target)
-		return nil, &graph.CreatedItemError{Item: created.Item, Err: created.Err, Removed: removed}
-	}
+	removed, _ := tm.removePlaceholder(ctx, target)
 
-	return nil, uploadErr
+	return nil, &graph.CreatedItemError{Item: created.Item, Err: err, Removed: removed}
 }
 
 // keepCreateMark returns err as the failure of the create created names, or
@@ -182,7 +185,7 @@ func (tm *TransferManager) settleUncertainFinalFragment(
 // still looks the outcome up by its ID and never reads a failed lookup as
 // something else's absence.
 func keepCreateMark(created *graph.CreatedItemError, err error) error {
-	if created == nil || created.Item == nil || created.Item.ID == "" {
+	if created == nil {
 		return err
 	}
 
@@ -205,18 +208,18 @@ func (tm *TransferManager) settleUploadedItem(
 		// The create made this item: look the outcome up by its ID, never
 		// by a name that a variant spelling could also match (M2).
 		target.itemID = created.Item.ID
+	} else {
+		created = nil
 	}
 
-	if uploadErr != nil {
-		if graph.IsFinalFragmentUncertain(uploadErr) {
-			return tm.settleUncertainFinalFragment(ctx, target, sent, created, uploadErr)
-		}
-
-		if !errors.Is(uploadErr, graph.ErrUploadCompletedWithoutItem) {
-			return nil, uploadErr
-		}
-
+	switch {
+	case uploadErr == nil:
+	case errors.Is(uploadErr, graph.ErrUploadCompletedWithoutItem):
 		item = nil
+	case graph.IsFinalFragmentUncertain(uploadErr):
+		return tm.settleUnrecordedSession(ctx, target, sent, created, uploadErr)
+	default:
+		return nil, uploadErr
 	}
 
 	if item == nil || item.ID == "" {

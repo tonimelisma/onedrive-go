@@ -18,8 +18,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
-// tmCreatingUploader is a tmMockUploader that creates files, recording what a create did and which items the transfer
-// manager asked to have removed while empty.
+// tmCreatingUploader is a tmMockUploader that creates files, recording what a create did and which empty items the
+// transfer manager had deleted.
 type tmCreatingUploader struct {
 	tmMockUploader
 	created       *graph.Item
@@ -27,6 +27,9 @@ type tmCreatingUploader struct {
 	contentResult *graph.Item
 	events        []string
 	removedEmpty  []string
+	// holdsContent says that the created item is not empty when its removal
+	// is asked for.
+	holdsContent bool
 	// removeResults scripts the answers to the removal requests in order: an
 	// error is a removal that failed and left the item, as one whose deletes
 	// were all refused with 412 does (LI-20261110-01). Past the end of the
@@ -52,10 +55,14 @@ func (m *tmCreatingUploader) UploadCreating(
 	return m.contentResult, nil
 }
 
-// RemoveEmptyItem records the request and answers it from removeResults: the
-// read and the conditional delete behind it belong to the Graph client and
-// are tested there.
+// RemoveEmptyItem leaves an item that holds content, and else records the
+// delete and answers it from removeResults: the read and the conditional
+// delete behind it belong to the Graph client and are tested there.
 func (m *tmCreatingUploader) RemoveEmptyItem(_ context.Context, _ driveid.ID, itemID string, _ graph.Place) (bool, error) {
+	if m.holdsContent {
+		return false, nil
+	}
+
 	m.removedEmpty = append(m.removedEmpty, itemID)
 	if n := len(m.removedEmpty); n <= len(m.removeResults) && m.removeResults[n-1] != nil {
 		return false, m.removeResults[n-1]
@@ -128,8 +135,7 @@ func TestUploadFile_UncertainFinalFragmentThatDidNotLandRemovesThePlaceholder(t 
 // TestE2E_SyncWatch_FileModification). The delete conditional on the
 // creation eTag then always failed with 412 and left the placeholder. The
 // removal is asked for by item ID, so the eTag it is conditional on is read
-// when it deletes, and it is asked for only while the lookup shows the item
-// still empty.
+// when it deletes, and nothing that holds content is deleted.
 func TestUploadFile_UncertainFinalFragmentRemovesThePlaceholderByItsCurrentETag(t *testing.T) {
 	t.Parallel()
 
@@ -152,8 +158,9 @@ func TestUploadFile_UncertainFinalFragmentRemovesThePlaceholderByItsCurrentETag(
 			t.Parallel()
 
 			ul := &tmCreatingUploader{
-				created:    &graph.Item{ID: "new-item", ETag: `"c,1"`},
-				contentErr: &graph.FinalFragmentError{Err: errors.New("connection reset")},
+				created:      &graph.Item{ID: "new-item", ETag: `"c,1"`},
+				contentErr:   &graph.FinalFragmentError{Err: errors.New("connection reset")},
+				holdsContent: !tc.current.IsEmptyFile(),
 				tmMockUploader: tmMockUploader{
 					getItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
 						return tc.current, nil
@@ -377,7 +384,7 @@ func TestRecordItemOfFailedSession_SkipsARemovedItem(t *testing.T) {
 // Both places where the transfer manager removes an empty item say whether
 // the removal worked, through the one created-item failure the caller gets:
 // a failed record of a session's item (the session path) and a final
-// fragment that did not land (settleUncertainFinalFragment). A removal that
+// fragment that did not land (settleUnrecordedSession). A removal that
 // failed leaves the item, which is then not reported removed.
 func TestUploadFile_RemovedPlaceholderIsReportedRemoved(t *testing.T) {
 	t.Parallel()
