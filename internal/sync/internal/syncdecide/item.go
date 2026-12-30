@@ -106,6 +106,10 @@ type Held struct {
 	// Missed is the Began of the first look that lacked the item without
 	// proving it gone (reading.hides), zero when the last look showed it.
 	Missed int64
+	// OutOfSight says that the item was last seen as, or in, a folder that stands in front of
+	// the synced one (Entry.InFront), and has not been found since (synctree.IsOutOfSight).
+	// When it is missing after that, nobody saw it being deleted, so its delete is held.
+	OutOfSight bool
 	// Place is where the side has the item, or had it when it is gone. A side that is
 	// None has a file's place when it was told to have it there, as its own file became
 	// another item's, and a folder's when it once had it there (empty).

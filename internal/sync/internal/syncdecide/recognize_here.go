@@ -8,12 +8,9 @@ import (
 )
 
 // inodeOf is a file identity without its birth time, which only one of two
-// sightings of an entry may know.
+// sightings of an entry may know, and without what is no part of who it is.
 func inodeOf(f *Facts) (inode synctree.FileIdentity, known bool) {
-	inode = f.Identity
-	inode.BirthTime = 0
-
-	return inode, f.HasIdentity
+	return synctree.FileIdentity{Device: f.Identity.Device, Inode: f.Identity.Inode}, f.HasIdentity
 }
 
 // pair is an entry here that may be the item.
@@ -31,7 +28,7 @@ func mayBe(n *node, items map[synctree.FileIdentity][]*row) (found []*row) {
 		return nil
 	}
 	for _, x := range items[identity] {
-		if !slices.Contains(found, x) && x.Type == n.Type && x.hasIdentityOf(n) {
+		if !slices.Contains(found, x) && x.Type == n.Type && x.hasIdentityOf(n) && mayBeOne(&x.Sides[Here].Facts, &n.Facts) {
 			found = append(found, x)
 		}
 	}

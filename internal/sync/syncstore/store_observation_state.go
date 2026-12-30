@@ -311,11 +311,8 @@ func bindSyncRootIdentityTx(
 // allows the next start to bind the folder it finds even with a non-empty
 // synced state. It is the explicit rebind the user asks for after moving or
 // restoring the sync folder on purpose.
-// It keeps the recorded mount points (mount_boundaries): they are what tells
-// a disk that is not mounted inside the folder from deleted content, and
-// forgetting them would let the next sync delete that content on OneDrive.
-// A disk gone for good is let go of by removing its folder, which the next
-// snapshot prunes (recordMountBoundariesTx).
+// It keeps what is known of every folder in it, and so which was the top of a
+// mount: that tells a disk that is not mounted from deleted content.
 func (s *SyncStore) ClearSyncRootIdentity(ctx context.Context) error {
 	wasBound := false
 	if err := s.updateObservationState(ctx, func(state *syncdomain.ObservationState) {

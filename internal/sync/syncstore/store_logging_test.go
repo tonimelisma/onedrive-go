@@ -173,7 +173,6 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 				{Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h1"},
 				{Path: "nas", ItemType: syncdomain.ItemTypeFolder},
 			},
-			CrossedMounts: []string{"nas"},
 		})
 		return err
 	}
@@ -197,7 +196,7 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 		{
 			name: "a local snapshot", act: snapshot, quiet: snapshot,
 			want: []storeLogRecord{{message: "local snapshot committed", attrs: map[string]string{
-				"rows": "2", "upserted": "2", "deleted": "0", "mounts_recorded": "1",
+				"rows": "2", "upserted": "2", "deleted": "0",
 			}}},
 		},
 		{

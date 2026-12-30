@@ -44,9 +44,9 @@ them on later passes, and `sync --watch` keeps trying in the background.
 | File too large for available space | This file would not fit in the free space. | Free up space. |
 | Name too long for this computer | A OneDrive name is longer than your filesystem allows (255 bytes per name; fewer characters for accented or non-Latin names). | Rename the item on OneDrive. |
 | Hash error | Hashing a local file failed unexpectedly. | Check the file and the disk; it is retried. |
-| Deletes held for confirmation | More was deleted on one side than looks intended (an empty side, over 50 items and 30 % of the drive counting the last 24 hours of deletes, or the content of a disk sync crossed into whose folder is gone). Nothing is deleted; everything else keeps syncing. | Check the folder. If the deletes are right, `onedrive-go sync --confirm-deletes`; if not, restore the files and the hold clears. |
+| Deletes held for confirmation | More was deleted on one side than looks intended (an empty side, over 50 items and 30 % of the drive counting the last 24 hours of deletes, or the files of a disk that was synced and whose folder is gone). Nothing is deleted; everything else keeps syncing. | Check the folder. If the deletes are right, `onedrive-go sync --confirm-deletes`; if not, restore the files and the hold clears. |
 | Another filesystem inside the sync folder | A folder inside the sync folder is a mount point for another filesystem. Sync does not enter it unless `cross_filesystems = true`, so a disk that is not mounted never looks like deleted files. | Move the mount outside the sync folder, or set `cross_filesystems`. |
-| Disk not mounted | Sync crossed into this folder as the mount point of another disk (`cross_filesystems = true`), and that disk is not mounted now. Its synced content is kept, and nothing is deleted on OneDrive. | Mount the disk again; that clears it and loses nothing. `onedrive-go drive rebind-root` does not clear it: a rebind keeps every disk `status` lists as not mounted. If the disk is gone for good, copy what you need from the folder on OneDrive first, then remove the empty folder: sync holds the deletes of its content on OneDrive, however few, until you run `onedrive-go sync --confirm-deletes`. If the folder now holds the disk's content as a plain folder (a whole-tree restore), run `onedrive-go drive forget-mount --drive <drive> <path>`: sync then compares that content with OneDrive like any other folder, and nothing is deleted or uploaded again. |
+| Another folder in place of a synced one | Another folder is here, or behind the link here, than the one that was synced: a disk is not mounted, or one is mounted on top, or the link leads to another folder on another disk, or the folder was moved or replaced. The files on both sides are kept as they are, and nothing in this folder is synced. | Mount the disk again, unmount the one on top, or have the link lead to the synced folder again; that clears it and loses nothing. To sync the folder that is there now instead (a restored copy, a folder you moved to another disk, or an empty folder to download everything into), mount the drive's other disks and run `onedrive-go drive reset-sync-state --drive <drive>`: the next sync compares everything with OneDrive as if both were new, and nothing is deleted. Its price is in [safety](safety.md#what-never-counts-as-a-delete). If it comes back at every mount, the disk's filesystem gives it another identity each time ([safety](safety.md)). To delete a disk's files on OneDrive too, remove its empty folder here: sync holds the deletes, however few, until you run `onedrive-go sync --confirm-deletes`. `onedrive-go drive rebind-root` does not clear it. |
 | Synced item can no longer sync | A synced path now holds a symbolic link, FIFO or device, or a name OneDrive rejects or a filter excludes. Its OneDrive copy is kept. | Rename or move it back; if you meant to remove it, delete it on OneDrive. |
 | Database open locally | A download would replace a SQLite database whose `-wal` or `-journal` file is in use. | Close the application; the download is retried. |
 | Blocked as malware | OneDrive's scan flagged the file and will not let it be downloaded. | Check it on the OneDrive website; delete it there if it is unwanted. |
@@ -128,12 +128,11 @@ sync takes files missing from the folder as deleted: it deletes them on
 OneDrive too, and holds the deletes for confirmation only when the folder is
 empty or they are many (see "Deletes held for confirmation" above). Copy
 what you need from OneDrive before you rebind a folder that is missing
-files. The rebind keeps every recorded mount point inside the folder, so a
-disk that is not mounted now stays "Disk not mounted" (see above) while its
-empty folder is there, and none of its content is deleted. If that folder is
-missing from the folder you rebind, every delete of the disk's content on
-OneDrive is held, however few, until you run
-`onedrive-go sync --confirm-deletes`.
+files. A disk inside the folder that is not mounted now stays "Another folder in
+place of a synced one" (see above) while its empty folder is there, and
+none of its files is deleted. If that folder is missing from the folder you
+rebind, every delete of the disk's files on OneDrive is held, however few,
+until you run `onedrive-go sync --confirm-deletes`.
 
 ## "another onedrive-go sync is already running"
 

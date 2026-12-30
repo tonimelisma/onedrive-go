@@ -29,13 +29,12 @@ deleted: it deletes them on OneDrive too, holding the deletes for
 confirmation only when the folder is empty or they are many (over 50 and
 30 % of what is synced). Copy what you need from OneDrive first.
 
-The rebind keeps every recorded mount point inside the folder. A disk that is
-not mounted now stays "Disk not mounted" in status while its empty folder is
-there, and none of its content is deleted. If that folder is missing from the
-folder you rebind, sync holds every delete of the disk's content on OneDrive,
-however few, until you run 'onedrive-go sync --confirm-deletes'. To let go of
-a disk that is gone for good, remove its empty folder and confirm those
-deletes.
+A disk inside the folder that is not mounted now stays "Disk mounted or
+unmounted on a synced folder" in status while its empty folder is there, and
+none of its files is deleted. If that empty folder is missing from the folder
+you rebind, sync holds every delete of the disk's files on OneDrive, however
+few, until you run 'onedrive-go sync --confirm-deletes'. To let go of a disk
+that is gone for good, remove its empty folder and confirm those deletes.
 
 It shows how many files the sync state remembers and how many are in the
 folder now. Type REBIND to confirm, or use --yes for non-interactive use.`,

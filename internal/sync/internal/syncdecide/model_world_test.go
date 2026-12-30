@@ -32,6 +32,8 @@ type body struct {
 	origin int
 	// savedAnew says that the file was saved as a new one since sync looked.
 	savedAnew bool
+	// disk is the disk whose top this is, nil for any other.
+	disk *fakeDisk
 }
 
 type thing struct {
@@ -59,6 +61,8 @@ type fakeSide struct {
 	shared map[string]bool // those of alone that are a shared folder's
 	past   []pastListing
 	free   []uint64
+	// noMounts says that sync does not go into mounts.
+	noMounts bool
 }
 
 type pastListing struct {
@@ -235,7 +239,7 @@ func (s *fakeSide) isIn(id, folder string) bool {
 
 func (s *fakeSide) isDark(id string) bool {
 	for t := s.things[id]; t != nil; t = s.things[t.parent] {
-		if s.dark[t.parent] || s.alone[t.parent] {
+		if up := s.things[t.parent]; s.dark[t.parent] || s.alone[t.parent] || s.noMounts && up != nil && up.disk != nil {
 			return true
 		}
 	}
@@ -319,7 +323,9 @@ func (s *fakeSide) facts(t *thing, b *body) Facts {
 	if s.side == OneDrive {
 		f.ID, f.ETag, f.ChangeTime = t.id, fmt.Sprint(b.changed), 0
 	} else if !s.w.noIdentity {
-		f.HasIdentity, f.Identity = true, synctree.FileIdentity{Device: 1, Inode: b.number, BirthTime: b.born}
+		f.HasIdentity, f.Identity = true, synctree.FileIdentity{
+			Device: s.deviceIn(t), Inode: b.number, BirthTime: b.born, MountTop: b.disk != nil,
+		}
 		if s.w.noBirthTimes {
 			f.Identity.BirthTime = 0
 		}
@@ -336,6 +342,9 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 	e.LeftAlone = s.dark[t.id] || s.alone[t.id] || t.broken // as the store tells each
 	if t.broken {
 		e.Facts = Facts{}
+	}
+	if b.disk != nil && s.noMounts { // as the store tells of what the scan does not go into
+		return Entry{Ref: t.id, Parent: t.parent, Name: t.name, Type: syncdomain.ItemTypeFolder, LeftAlone: true}
 	}
 	e.Shared, e.Stays = s.shared[t.id], s.shared[t.id]
 

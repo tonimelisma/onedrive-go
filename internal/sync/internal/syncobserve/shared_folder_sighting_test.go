@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,9 +28,13 @@ type sharedFolderSightingCase struct {
 	noBirthTime bool
 	// followsLinks is a drive that follows links.
 	followsLinks bool
-	// mountPoint is where a disk is mounted when it is there.
-	mountPoint string
-	says       syncshortcut.FolderSighting
+	// wasOnDisk is a folder that was seen last on a disk, which is not mounted now.
+	wasOnDisk bool
+	// disk is the path of a folder that is the top of a disk now, and knownDisk says that it
+	// was synced as that.
+	disk      string
+	knownDisk bool
+	says      syncshortcut.FolderSighting
 }
 
 func sharedFolderSightingCases() []sharedFolderSightingCase {
@@ -70,6 +75,7 @@ func sharedFolderSightingCases() []sharedFolderSightingCase {
 	unsure := func(why syncshortcut.FolderUnsure, at string) syncshortcut.FolderSighting {
 		return syncshortcut.FolderSighting{Unsure: why, Path: at}
 	}
+	outOfSight := syncshortcut.FolderSighting{Unsure: syncshortcut.FolderOutOfSight, Path: was, DiskChanged: true}
 
 	return []sharedFolderSightingCase{
 		{name: "where it was", act: func(*testing.T, string) {}, says: there(was)},
@@ -117,14 +123,14 @@ func sharedFolderSightingCases() []sharedFolderSightingCase {
 			remove(was)(t, root)
 			require.NoError(t, os.Symlink(filepath.Join(root, "unplugged"), filepath.Join(root, "A link")))
 		}, says: gone},
-		{name: "a disk is not mounted now", act: func(t *testing.T, root string) {
-			t.Helper()
-			remove(was)(t, root)
-			require.NoError(t, os.Mkdir(filepath.Join(root, "Disk"), 0o700))
-		}, mountPoint: "Disk", says: unsure(syncshortcut.FolderPathUnread, "Disk")},
+		{name: "the disk it was on is not mounted now", act: remove(was), wasOnDisk: true, says: outOfSight},
+		{name: "the folder of the disk it was on is gone too", act: remove("Shared"), wasOnDisk: true, says: outOfSight},
+		{name: "moved to a disk that was synced", act: move("Disk/Docs"), disk: "Disk", knownDisk: true, says: there("Disk/Docs")},
+		{name: "deleted beside a disk that was synced", act: remove(was), disk: "Disk", knownDisk: true, says: gone},
+		{name: "nowhere, and a disk came", act: remove(was), disk: "Disk", says: outOfSight},
 		{
-			name: "the folder a disk was mounted on is gone too", act: remove(was), mountPoint: "Disk",
-			says: unsure(syncshortcut.FolderPathUnread, "Disk"),
+			name: "a copy in its place as a disk came", act: replace(was, "folder"), disk: "Disk",
+			says: syncshortcut.FolderSighting{Unsure: syncshortcut.FolderReplaced, Path: was, DiskChanged: true},
 		},
 	}
 }
@@ -198,20 +204,37 @@ func TestFullScan_SeesWhereASharedFoldersFolderIs(t *testing.T) {
 			theirs, err := tree.FolderIdentity("Theirs")
 			require.NoError(t, err)
 			tc.act(t, root)
-			filter := syncdomain.ContentFilterConfig{FollowSymlinks: tc.followsLinks}
+			filter := syncdomain.ContentFilterConfig{FollowSymlinks: tc.followsLinks, CrossFilesystems: true}
 			if tc.ignored != "" {
 				filter.IgnoredDirs = []string{tc.ignored}
 			}
-			var mountPoints []string
-			if tc.mountPoint != "" {
-				mountPoints = append(mountPoints, tc.mountPoint)
+			synced := syncfixture.EmptySyncedState()
+			if tc.wasOnDisk {
+				identity.Mount = synctree.FileIdentity{Inode: 2, BirthTime: 3, MountTop: true}
+			}
+			disk := synctree.RootIdentity{}
+			if tc.disk != "" {
+				require.NoError(t, os.MkdirAll(filepath.Join(root, tc.disk), 0o700))
+				disk, err = tree.FolderIdentity(tc.disk)
+				require.NoError(t, err)
+			}
+			if tc.knownDisk {
+				synced = syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
+					Path: tc.disk, ItemID: "disk", ItemType: syncdomain.ItemTypeFolder,
+					LocalDevice: disk.Device, LocalInode: disk.Inode, LocalBirthTime: disk.BirthTime,
+					LocalHasIdentity: true, LocalMountTop: true,
+				})
 			}
 			folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: was, OnlinePath: "Place", Identity: &identity}
 			other := syncshortcut.ProtectedRoot{BindingID: "theirs", LocalPath: "Theirs", OnlinePath: "Theirs", Identity: &theirs}
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t), ContentFilter: filter,
-				MountBoundaryFlags: mountPoints,
-				ProtectedRoots:     func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{folder, other} },
+				Synced: synced, Logger: synctest.TestLogger(t), ContentFilter: filter,
+				ProtectedRoots: func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{folder, other} },
+				Hooks: Hooks{MountTop: func(info fs.FileInfo) bool {
+					is, _ := synctree.IdentityFromFileInfo(info)
+
+					return tc.disk != "" && is.Inode == disk.Inode
+				}},
 			})
 
 			result, err := obs.FullScan(t.Context(), tree)
@@ -219,7 +242,9 @@ func TestFullScan_SeesWhereASharedFoldersFolderIs(t *testing.T) {
 			require.NoError(t, err)
 			for i := range result.Rows {
 				assert.NotEqual(t, "report.txt", filepath.Base(result.Rows[i].Path), "its content is not the drive's own")
-				assert.NotEqual(t, tc.says.Path, result.Rows[i].Path, "nor is the folder itself")
+				if tc.says.Unsure != syncshortcut.FolderPathUnread {
+					assert.NotEqual(t, tc.says.Path, result.Rows[i].Path, "nor is the folder itself")
+				}
 				assert.NotEqual(t, "Place", result.Rows[i].Path, "nor is what stands at the shortcut's place")
 			}
 			tc.says.ID, tc.says.Was = folder.ID(), was
@@ -395,7 +420,7 @@ func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 	folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: sharedFolderWas, Identity: &identity}
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	look := folderLook{
-		o: obs, scan: newFullScan(root, 0, 0),
+		o: obs, scan: newFullScan(root, 0),
 		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*seenFolder{},
 	}
 	look.scan.chain, err = chainOf(root, root)

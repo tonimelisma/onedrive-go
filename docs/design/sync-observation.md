@@ -85,10 +85,11 @@ except that the type had once been public.
 
 | Behavior | Evidence |
 | --- | --- |
-| Observers are built whole: `NewLocalObserver(LocalObserverInputs)` and `NewRemoteObserver(RemoteObserverInputs)` take every collaborator (clock, hooks, hash cache, filters, protected roots, the change mark, root identity, mount boundaries, batch channel, safety-scan cadence, debug sink; fetcher, shortcut topology, expired-delta recovery) and keep their own copies of the slices, so nothing is installed after construction and no goroutine can see a half-built observer. The one runtime update is `LocalObserver.ReplaceMountBoundaryFlags`, which the run calls after each committed snapshot and which swaps the set whole through an atomic pointer. An unset clock is the real clock. | `TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs`, `TestNewRemoteObserver_KeepsItsOwnCopyOfItsInputs`, `TestObservation_OffLoopGoroutinesNeverHoldTheRuntime` |
+| Observers are built whole: `NewLocalObserver(LocalObserverInputs)` and `NewRemoteObserver(RemoteObserverInputs)` take every collaborator (clock, hooks, hash cache, filters, protected roots, the change mark, root identity, batch channel, safety-scan cadence, debug sink; fetcher, shortcut topology, expired-delta recovery) and keep their own copies of the slices, so nothing is installed after construction and no goroutine can see a half-built observer. An unset clock is the real clock. | `TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs`, `TestNewRemoteObserver_KeepsItsOwnCopyOfItsInputs`, `TestObservation_OffLoopGoroutinesNeverHoldTheRuntime` |
 | The local observer's test seams are one `Hooks` value (`observer_test_seams.go`), passed in `LocalObserverInputs.Hooks` by the engine, which passes its own through; its zero value watches through fsnotify, waits `writeQuiet` for a written file and hashes with QuickXorHash (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
 | A full scan refuses a sync folder that is not the one the state was built from (replaced, an emptied mount point, a re-pointed root symlink) and a sync folder that cannot be read, rather than reading either as deletions; only a look that finds no folder says that it is missing, and a look that fails says why (`CheckSyncRoot`); every engine validates against an expected identity, parent-issued for shortcut children and store-recorded for primary roots. | `TestCheckSyncRoot`, `TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable`, `TestRunOnce_EmptiedMountPointPlansNoRemoteDeletes`, `TestEngine_SymlinkedSyncDirRepointedIsRefused`, `TestRunOnce_SyncRootReplacedWhileEngineRunsIsRefused`, `TestFullScan_ASyncFolderThatCannotBeReadStopsTheScan`, `TestNewEngine_RootTokenDecidesOverInode`, `TestRunOnce_RemoteDeleteAfterRebindingInTheSameEngineSucceeds`, `TestWatchObserver_SeesBindingMadeAfterItWasBuilt`, `TestCommitLocalSnapshot_ConcurrentBindsLeaveOneMarker`, `TestValidateExpectedSyncRootIdentity_NamesTheMarkerAndTheWayOut`, `TestMarkRoot_TokenThatDoesNotReadBackIsUnsupported`, `TestNewEngine_RootRecreatedAtSamePathIsRefusedEvenIfInodeIsReused`, `TestNewEngine_UnboundStateWithSyncedItemsIsRefusedUntilRebind`, `TestSameRoot_TokenDecidesWhenRecorded`, `TestSameRoot_BtrfsSubvolumeRootAlsoNeedsDevice`, `TestMarkRoot_FilesystemWithoutXattrsFallsBack`, `TestSameRoot_BirthTimeMustMatchWhenBothSidesKnowOne`, `TestRootIdentity_LinuxBirthTimeIsStatxBtime`, `TestNewEngine_RootWithoutTokenIsRefusedWhenBirthTimeDiffers` |
-| Synced paths the scan cannot represent (replaced by a skipped symlink or special file, renamed to an invalid, too-long or excluded name, unstat-able, unreadable) and mount points of other filesystems are recorded as unavailable truth on the synced path, so nothing is deleted on either side. | `TestHandleFsEvent_ASyncedItemOutOfReachIsFoundByTheScanThatFollows`, `TestRunOnce_SyncedItemsMadeUnrepresentableAreNotDeletedOnline`, `TestFullScan_EntryLstatFailureIsReadBoundaryNotDelete`, `TestFullScan_HashEIOProducesNoUploadAndNoDelete`, `TestJudgeMount`, `TestAdmitScannedFolder_RecordsTheMountPoint`, `TestMountPoint_IsEnteredByNoTraversal`, `TestRunOnce_UnmountedNestedDiskWithFewFilesIsNotDeleted`, `TestClearSyncRootIdentity_KeepsRecordedMountPoints`, `TestRootDeviceForScan_UnreadableRootAbortsScan` |
+| Synced paths the scan cannot represent (replaced by a skipped symlink or special file, renamed to an invalid, too-long or excluded name, unstat-able, unreadable) and mounts that sync does not go into are recorded as unavailable truth on the synced path, so nothing is deleted on either side. | `TestHandleFsEvent_ASyncedItemOutOfReachIsFoundByTheScanThatFollows`, `TestRunOnce_SyncedItemsMadeUnrepresentableAreNotDeletedOnline`, `TestFullScan_EntryLstatFailureIsReadBoundaryNotDelete`, `TestFullScan_HashEIOProducesNoUploadAndNoDelete`, `TestAdmitScannedFolder_GoesIntoAMountOnlyWhenItMay`, `TestMountTop_IsEnteredByNoTraversal`, `TestFullScan_ASyncFolderThatIsGoneStopsTheScan` |
+| A disk that is mounted or unmounted in the sync folder, before, after or during a scan, deletes nothing (R-6.2.15): the same histories run on every system with folders put in each other's place, one sync at a time and every other one in a watch, and each once with real mounts, of one of the two kinds; random ones follow. | `TestRunOnce_DisksThatComeAndGoLoseNothing`, `TestWatch_VirtualTime_DisksThatComeAndGoLoseNothing`, `TestRealMounts_ThatComeAndGoLoseNothing`, `TestRealMounts_OneThatComesOrGoesDuringTheScanIsNotDeleted`, `TestRealMounts_FilesOfABindMountOutliveTheUpdate`, `TestRandomDisks_DeleteNothing`, `TestRealMounts_RandomDisksDeleteNothing` |
 | A full local scan clears every finding it no longer reports and keeps every one it reports again, an interrupted removal's leftover included; every watch-mode full scan (safety, recovery, and the fallback scan while watching is unavailable) sends its finding set in its snapshot even when it is empty; every issue type a scan reports is a managed type of the local findings batch, checked against the scanner's source; only a regular file under a set-aside name is reported as an interrupted removal (R-6.4.9, R-2.8.21, R-2.8.22). | `TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`, `TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover`, `TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone`, `TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet`, `TestLoop_FallbackScanRecordsAndClearsFindings`, `TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`, `TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval` |
 | An event is a fact about one path and no statement of what is there: it marks the sync folder as changed and brings the watches of folders up to date, and the full scan that every plan starts with says what changed. So a lone MOVED_FROM, an atomic save, the event of a Unicode-form twin or a misattributed event never deletes a file that is still there. | `TestHandleFsEvent_BothHalvesOfAMoveMarkAChange`, `TestHandleFsEvent_AnExcludedFileMarksNoChange`, `TestWatch_ADeletesRowsGoWithThePlansScan`, `TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow` |
 | Whole-drive observation emits normalized observation facts and direct local snapshot rows for `local_state` without writing the sync DB directly, including filesystem identity for files and directories when available. | `TestFullScan_NonexistentSyncRoot_ReturnsError`, `TestFullScan_StoresFilesystemIdentityForFilesAndDirectories`, `TestFullScan_NosyncMarkerIsAnOrdinaryItem`, `TestResolveDebounce_DefaultIsFiveSeconds` |
@@ -456,14 +457,11 @@ while no step runs. The walk that watches a new folder asks what is synced at th
 folder's path and in it, not beside it
 (`TestHandleFsEvent_ANewFolderAsksForNothingBesideIt`). Local observation reaches the
 runtime as full scans on one channel that holds one: every row with the scan's
-whole finding set and the mount points it crossed. A scan commits through the one function the
-replan's own scan uses (`commitLocalScan`): findings, rows and crossed mounts
+whole finding set. A scan commits through the one function the
+replan's own scan uses (`commitLocalScan`): findings and rows
 in one store transaction (`CommitLocalSnapshot`), binding the sync folder
-while a bind is pending, so a scan's rows never land without its findings or
-its mounts. Afterwards the observer's mount flags are set from the mounts the store holds, so a disk
-mounted during the watch is recognized as missing when it is unmounted
-(`TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether`,
-`TestLoop_ASnapshotRefreshesTheObserversMountFlags`). A scan is itself no mark:
+while a bind is pending, so a scan's rows never land without its findings
+(`TestLoop_ASnapshotCommitsRowsAndFindingsTogether`). A scan is itself no mark:
 the runtime
 replans when the commit changes committed truth (a row, R-2.8.17) or the
 persisted issue set
@@ -721,7 +719,9 @@ unknown (R-2.17.1). On Linux the standard stat carries none, so the sync tree's
 handle reads `statx(2)` `STATX_BTIME` for every rooted `Stat`/`Lstat` and for
 the `Info` of every walked or listed entry (`synctree.withBirthTime`), and
 keeps it only when the mask bit is set and statx names the same device and
-inode; ext4, xfs, btrfs, f2fs and tmpfs on current kernels report it. macOS
+inode; ext4, xfs, btrfs, f2fs and tmpfs on current kernels report it. The top folder of
+an exFAT disk has none on the disk, and Linux makes one up at each mount, which counts as
+unknown (`infoFromStatx`, `TestInfoFromStatx_TheTopOfAnExfatDiskHasNoBirthTime`). macOS
 and the BSDs read `st_birthtimespec` from the stat itself. Watch mode stats by
 absolute path (`statObservedPath`) and attaches
 the birth time there with `synctree.AttachBirthTime`, so the watch set holds
@@ -898,55 +898,46 @@ subtree:
   error but "not found" and "permission denied" (which is
   `local_read_denied`); `status` shows it as the `hash_error` condition, and its truth verdict is unavailable local truth
   (`truthVerdictForIssueType`, sync-store.md);
-- a folder whose device differs from its parent's, both read in the same scan,
-  is a mount point; unless `cross_filesystems = true` it is not descended and
-  is recorded as `local_mount_boundary` (R-6.2.15). Devices are only
-  compared within one scan, because device numbers change between boots;
-  the sync folder's own device is required, and a scan that cannot read it
-  stops as an unavailable sync folder. `judgeMount` (`folder_descent.go`) says
-  it for every traversal: the walk that watches a new folder goes into
-  no such folder either, and the scan that follows records it (`TestMountPoint_IsEnteredByNoTraversal`);
-- a mount point crossed under `cross_filesystems` is recorded in
-  `mount_boundaries` with the snapshot. A later scan that finds that folder on
-  its parent's device treats the disk as not mounted: a `local_mount_missing`
-  read boundary, not deletions, however few files it held. It is a type of
-  its own because `status` tells it apart: a disk to mount again, not a mount
-  point to set `cross_filesystems` for; every other per-type decision treats
-  it as `local_mount_boundary`
-  (`TestRunOnce_AVanishedCrossedMountIsMissingNotABoundary`). A flagged folder
-  still on its own device is the mounted disk, so emptying it is an ordinary
-  delete. `drive rebind-root` keeps recorded mount points, so a rebind never turns
-  a disk that is not mounted into deletions
-  (`TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted`). A flagged folder
-  that is missing altogether is no read boundary: its content reads as
-  deleted, and the delete-safety hold keeps every such delete toward
-  OneDrive for confirmation (sync-decision.md, Deletes That Wait for the User). A flag is
-  forgotten when its folder is neither synced nor present
-  (`TestRunOnce_ADiskGoneForGoodIsForgottenOnceItsFolderIsRemoved`), or when
-  the user forgets it with `drive forget-mount` once the folder holds the
-  disk's content as a plain folder of the parent's device (R-6.2.18): the next
-  scan reads it as an ordinary folder and the content is compared with the
-  synced state, so nothing is transferred for what is unchanged (the same path
-  `remountDisk` takes in `TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted`). Watch safety scans use the flags but
-  only one-shot and bootstrap scans record new ones.
-- `local_unsyncable_replacement`, `local_mount_boundary` and
-  `local_mount_missing` are managed issue types of the local findings batch
-  like the scanner's other findings (`LocalObservationManagedIssueTypes`): a
+- the top of a mount: a folder that is in another mount than the folder that has its name
+  (`synctree.IsMountTop`, `isMountTop` in `folder_descent.go`). Linux says which mount each is in
+  (`STATX_MNT_ID`), which also tells a folder of the same disk that is mounted there too;
+  elsewhere, and before Linux 5.8, their devices say it. A followed link to any folder in
+  another mount counts, since the disk around that folder can come and go
+  (`TestIsMountTop`, `TestIsMountTop_ALinkIntoAnotherMount`,
+  `TestRealMounts_TheDiskAroundTheFolderOfALinkComesOrGoes`). Nothing tells that from a link that is
+  given another folder there, or from a replaced one, so those wait for the user too
+  (`TestRealMounts_AnotherFolderBehindALinkToAnotherDiskIsSyncedAfterAReset`). Unless `cross_filesystems = true` no traversal goes
+  into it, the walk that watches a new folder no more than the scan, and the scan records it as
+  `local_mount_boundary` (R-6.2.15, `TestMountTop_IsEnteredByNoTraversal`). Its row, and with it
+  the synced item, keeps the bit (`LocalMountTop`). The mounts or devices compared are read together and
+  kept nowhere, because their numbers are given again. The sync folder is proven to be the
+  synced one at the start of every walk (`validateFullScanRoot`). A disk that comes
+  or goes between the look at a folder and its listing makes nothing gone, since what the first
+  walk met and the second lacks is not known (`ScanResult.Unsure`,
+  `TestRealMounts_OneThatComesOrGoesDuringTheScanIsNotDeleted`);
+- a scan does not judge whether a folder is the one that was synced at its place: the decision
+  does (sync-decision.md, Not seen is not gone), and what it finds is the
+  `local_mount_missing` of `status` until the next decision (`saveOutOfSight`,
+  `TestRunOnce_MountMissingClearsWhenTheSyncedFolderIsThere`). A type of its own tells it from a mount to
+  set `cross_filesystems` for (`TestRunOnce_ADiskThatIsNotMountedIsMissingNotABoundary`). `drive
+  rebind-root` changes nothing in it (`TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted`).
+  A synced top of a mount that is missing altogether is no read boundary: what was in it
+  reads as deleted, and the hold keeps those deletes for confirmation
+  (sync-decision.md, Deletes That Wait for the User,
+  `TestRunOnce_ADiskGoneForGoodIsForgottenOnceItsFolderIsRemoved`);
+- `local_unsyncable_replacement` and `local_mount_boundary` are managed issue types of the
+  local findings batch like the scanner's other findings
+  (`LocalObservationManagedIssueTypes`): a
   full scan that no longer reports the path clears the durable issue and its
-  read-boundary scope, so a restored file or a folder that stopped being a
-  mount point syncs again. A crossed mount point that is not mounted is
-  re-reported by every scan and so stays until the disk is back
-  (`TestRunOnce_MountMissingClearsWhenTheScanNoLongerFindsIt`); a row an
-  older store holds for it under `local_mount_boundary` is replaced by the
-  next full scan, whose issue at the same path overwrites it.
-  Were the first two written once and never cleared, a symlink put back as a
+  read-boundary scope, so a restored file or a folder that is no mount any more syncs again.
+  Were they written once and never cleared, a symlink put back as a
   file, or a folder unmounted again, would stay unavailable truth for good and
   its edits would never upload.
 
 Every issue type a local scan reports is a managed type of the local findings
 batch: `invalid_filename`, `path_too_long`, `file_too_large`,
 `case_collision`, `local_read_denied`, `hash_error`,
-`local_unsyncable_replacement`, `local_mount_boundary`, `local_mount_missing`
+`local_unsyncable_replacement`, `local_mount_boundary`
 and `local_interrupted_removal`. Every full scan re-reports a finding whose cause
 is still there, so the scan that no longer reports one has proven it gone and
 clears it; a type left out keeps its condition after its cause is gone.
@@ -956,7 +947,7 @@ against the scanner's source
 (`TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`):
 every `IssueType` constant named in a production file that builds a
 `SkippedItem` must be managed or carry a recorded reason for staying
-unmanaged (none does), and every managed type must be one a local scan
+unmanaged (`local_mount_missing` does: the decision finds it and clears it), and every managed type must be one a local scan
 reports, since a full scan would otherwise delete a condition another writer
 owns, or carry a recorded reason for being cleared by the scan alone. One
 does: `removed_folder_kept`, which a removed shared folder's release records

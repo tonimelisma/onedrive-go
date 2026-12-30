@@ -56,6 +56,10 @@ type ShortcutRootRecord struct {
 	// Doubt is why that folder may not be the shared folder's after all, empty when
 	// it is.
 	Doubt FolderDoubt
+	// OutOfSight says that a look which did not find that folder found that a disk had come
+	// or gone. It may be under or on that disk, so it is not gone, however often a look does
+	// not find it, until one does.
+	OutOfSight bool
 
 	State       ShortcutRootState
 	StateDetail string
@@ -114,7 +118,7 @@ func (r *ShortcutRootRecord) LeavesWork() bool {
 // Nowhere is r with no folder here.
 func (r *ShortcutRootRecord) Nowhere() *ShortcutRootRecord {
 	next := NormalizeShortcutRootRecord(r)
-	next.LocalRootIdentity, next.LocalPath, next.Doubt = nil, "", ""
+	next.LocalRootIdentity, next.LocalPath, next.Doubt, next.OutOfSight = nil, "", "", false
 
 	return &next
 }
@@ -233,7 +237,8 @@ func ValidateShortcutRootChange(before, after *ShortcutRootRecord) error {
 // done to the shared folder.
 func (r *ShortcutRootRecord) MayBe(localPath string, identity synctree.RootIdentity, why string) *ShortcutRootRecord {
 	next := r.Waiting(why)
-	next.LocalPath, next.LocalRootIdentity, next.Agreed, next.Doubt = localPath, &identity, Place{}, FolderDiffers
+	next.LocalPath, next.LocalRootIdentity, next.Agreed = localPath, &identity, Place{}
+	next.Doubt, next.OutOfSight = FolderDiffers, false
 
 	return next
 }
