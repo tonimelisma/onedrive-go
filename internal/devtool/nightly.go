@@ -444,12 +444,12 @@ func markNightlyClaimsFixed(ctx context.Context, gh ghClient, repoRoot string, o
 // currentIncrementBranch returns the checked-out branch, or "" on main or a
 // detached HEAD, where no increment owns the work yet.
 func currentIncrementBranch(ctx context.Context, runner commandRunner, repoRoot string) (string, error) {
-	out, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "rev-parse", "--abbrev-ref", "HEAD")
+	out, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "branch", "--show-current")
 	if err != nil {
 		return "", fmt.Errorf("nightly current branch: %w", err)
 	}
 	branch := strings.TrimSpace(string(out))
-	if branch == mainBranchName || branch == "HEAD" {
+	if branch == mainBranchName {
 		return "", nil
 	}
 	return branch, nil

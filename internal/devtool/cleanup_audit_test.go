@@ -37,6 +37,9 @@ func TestRunCleanupAuditClassifiesARealRepository(t *testing.T) {
 	canonicalWorktreePath, err := filepath.EvalSymlinks(worktreePath)
 	require.NoError(t, err)
 
+	detachedPath := filepath.Join(canonicalTempDir(t), "detached")
+	cleanupTestGit(t, repoRoot, "worktree", "add", "--detach", detachedPath, "main")
+
 	var out, errOut bytes.Buffer
 	require.NoError(t, runCleanupAudit(t.Context(), ExecRunner{}, cleanupAuditOptions{
 		RepoRoot: repoRoot,
@@ -45,9 +48,10 @@ func TestRunCleanupAuditClassifiesARealRepository(t *testing.T) {
 	}), errOut.String())
 	stdout := out.String()
 	assert.Contains(t, stdout, "cleanup audit: worktrees")
+	assert.Contains(t, stdout, "keep_attached: "+detachedPath+" (detached HEAD: no branch to judge)")
 	assert.Contains(t, stdout, "keep_main: "+canonicalRepoRoot+" (branch: main; root main worktree)")
-	assert.Contains(t, stdout, "keep_dirty: "+canonicalWorktreePath+" (branch: refactor/attached; attached worktree has local modifications)")
-	assert.Contains(t, stdout, "keep_dirty: refactor/attached (attached worktree has local modifications)")
+	assert.Contains(t, stdout, "keep_dirty: "+canonicalWorktreePath+" (branch: refactor/attached; has uncommitted or untracked changes)")
+	assert.Contains(t, stdout, "keep_attached: refactor/attached (branch is attached to a worktree)")
 	assert.Contains(t, stdout, "safe_remove: refactor/merged (every commit is in origin/main)")
 	assert.Contains(t, stdout, "keep_unmerged: refactor/topic (has changes origin/main does not contain)")
 	assert.Contains(t, stdout, "safe_remove: origin/refactor/merged (every commit is in origin/main)")
