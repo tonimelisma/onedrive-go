@@ -420,7 +420,7 @@ func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 	folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: sharedFolderWas, Identity: &identity}
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	look := folderLook{
-		o: obs, scan: newFullScan(root, 0),
+		o: obs, scan: newFullScan(root, 0, readingsForTest()),
 		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*seenFolder{},
 	}
 	look.scan.folder, err = syncfixture.MustOpenSyncTree(t, root).Folder()

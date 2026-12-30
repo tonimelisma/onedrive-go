@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // LookOptions say how the store reads a look.
@@ -30,12 +31,14 @@ type LookOptions struct {
 	// Shortcuts are those on OneDrive of the shared folders. The listing in the
 	// store has none of them.
 	Shortcuts []LookShortcut
-	// Unsure are the synced items that the scan can say nothing of, by their IDs.
-	Unsure map[string]bool
 	// OutOfSight are the folders here that this look found another folder in front
 	// of so far (Seen.OutOfSight), by path. What the last look found so says nothing
 	// of this one.
 	OutOfSight []string
+	// IsUnsettled, Lost and Unsure are what the scan cannot say anything of (syncdecide.Listing).
+	IsUnsettled bool
+	Lost        []synctree.FileIdentity
+	Unsure      map[string]bool
 }
 
 // ProtectedPath is what a name here is kept for.
@@ -642,7 +645,7 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	here.Began, here.Unsure = look, l.options.Unsure
+	here.Began, here.IsUnsettled, here.Lost, here.Unsure = look, l.options.IsUnsettled, l.options.Lost, l.options.Unsure
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)
 	}

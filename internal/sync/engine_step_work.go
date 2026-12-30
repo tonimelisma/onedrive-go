@@ -38,7 +38,7 @@ func (flow *engineFlow) readItemLook(
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected, Shortcuts: shortcuts,
-		Unsure: local.unsure,
+		IsUnsettled: local.isUnsettled, Lost: local.lost, Unsure: local.unsure,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	missed := map[syncdecide.Read]bool{}
@@ -66,7 +66,7 @@ func (flow *engineFlow) readItemLook(
 			maps.Copy(missed, lacks)
 
 			gaps := gapsOf(missed, protected, look)
-			gaps.replaced = local.replaced
+			gaps.lost = len(local.lost) > 0
 
 			return &itemLook{known: known, seen: seen, gaps: gaps}, nil
 		}

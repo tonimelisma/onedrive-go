@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/tree_readings.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -107,10 +107,8 @@ except that the type had once been public.
 | A folder renamed, or renamed away and back, stays watched whatever finds it first at its new name, and a followed link takes no watch from the folder it leads to, nor ends the drive's watching when it leads elsewhere and goes. | `TestWatch_ARenamedFolderKeepsItsWatch`, `TestWatch_AFolderWithTwoNamesKeepsBoth`, `TestWatch_ALinkThatLeadsElsewhereCanGo`, `TestWatchFolder_GivesUpOnlyItsOwnOldNames` |
 | A deleted or renamed-away directory drops the watches of its whole subtree, deepest first, so the re-added tree reports its new paths. | `TestHandleFsEvent_ADeletedDirectoryRemovesDescendantWatchesDeepestFirst`, `TestWatch_RenamedDirectoryDescendantEventsUseNewPath`, `TestHandleFsEvent_AReplacedDirectoryDropsStaleDescendantWatches`, `TestHandleFsEvent_ADuplicateDirectoryCreateDoesNotWalkItsTreeAgain`, `TestWatchRegistry_SubtreeLookupFollowsTheIndexAndUnlinksEmptyBranches` |
 | The hash fast path trusts the synced hash only when size, full-precision mtime, ctime and identity (device, inode, birth time) all match and the file is outside the racily-clean window; an in-place edit with a restored mtime and a different file renamed over the synced one are re-read, and transfers record ctime and identity so the fast path applies after them (R-2.2.4). | `TestFullScan_ContentChangedWithRestoredMtimeIsDetected`, `TestFullScan_IdentityChangeForcesRehash`, `TestFullScan_SubsecondMtimeDifferenceForcesRehash`, `TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash`, `TestCanReuseSyncedHash_CtimeOrIdentityMismatchRequiresHash`, `TestCanReuseSyncedHash_SubsecondMtimeDifferenceRequiresHash`, `TestRunOnce_InPlaceEditWithRestoredMtimeUploads`, `TestRunOnce_InPlaceEditWithRestoredMtimeConflictsWithRemoteEdit`, `TestRunOnce_TransfersRecordLocalCtimeAndIdentity` |
-| What moves from a folder not yet read into one already read is in no row, and is not gone. So when a walk lacks synced items the tree is walked once more, whole, and only that walk counts (`LocalObserver.findEntries`). What both walks lack is gone, however busy the folders are, unless a folder that it was in moved meanwhile (`TestRunOnce_ADeleteInAFolderThatMovesInEveryLookWaitsUntilItRests`). What only the second lacks is not known until the next scan (`ScanResult.Unsure`): the item, at its path or elsewhere, and what is in it. A dry run goes by that too, and a new file with the number of a deleted one is not that one. | `TestRunOnce_ADryRunAnnouncesNoDeleteOfWhatMovedDuringTheScan`, `TestFullScan_AReusedNumberKeepsNoDeleteBack`, `TestSteps_WhatMovesOnceDuringTheScanIsNotDeleted`, `TestSteps_WhatMovedDuringTheScanIsNotDeleted`, `TestSteps_WhatMovedDuringTheScanIsNotDeletedForItsOtherName`, `TestFullScan_ABusyFolderHidesNoDelete`, `TestFullScan_WhatMovesBehindItsBackIsNotGone`, `TestFullScan_WhatGaveItsPlaceToAnotherIsNotGone`, `TestFullScan_WhatIsInAFolderThatMovedIsNotGone`, `TestFullScan_ATreeIsReadAgainOnlyWhenSomethingIsMissing`, `TestFullScan_RandomRaces` |
-| A folder is opened some time after the folder it is in was read, and its disk can go or come in that time. The folder that is opened is asked whether it is the one that was met (`synctree.Root.ReadDirOf`), and another one is not read in its place: its old copies of the same files would look edited. The tree is walked once more, and when a folder is replaced in that walk too, nothing in it is known until the next look, which follows at once (`ScanResult.Replaced`). On a disk that keeps no birth times only another disk is another folder, since such a disk may number its folders anew at every look. | `TestRoot_ReadDirOf_ReadsOnlyTheFolderThatWasSeen`, `TestFullScan_AFolderIsNotReadAsTheOneThatWasThereBefore`, `TestSteps_AFolderThatIsReplacedBeforeItIsOpenedIsLookedAtAgain`, `TestRunOnce_WhatIsInAFolderThatIsReplacedAtEveryLookIsNotDeleted` |
-| An item that moves while the tree is read can be met at two paths, or at one that it has left since. It keeps its row where it still is when the walk ends (`fullScan.dropLeft`), and in both places when it is in both, as a hard link is. Something else at the path takes the row only from an item met at another path too: a file saved by a rename in every walk, and a folder that its disk numbers anew at every look, are there. | `TestFullScan_WhatIsMetTwiceIsWhereItWent`, `TestFullScan_WhatLeftAFolderThatMovedIsNotGone`, `TestFullScan_WhatGetsAnotherNumberInEveryWalkIsThere`, `TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs` |
-| An item that slips past both walks is taken for deleted. It goes to OneDrive's recycle bin, stays here, and is uploaded as a new item after the next scan. | `TestSteps_AStormOfMovesDuringTheScansLosesNothing`, `TestWatch_VirtualTime_AStormOfMovesDuringTheScansLosesNothing` |
+| What moves from a folder not yet read into one already read is in no row, and is not gone. So nothing is taken for gone unless the folders show a moment at which it was nowhere (`LocalObserver.findEntries`, `treeReadings`). When a walk lacks something synced (what stands at its path counts only when it is a file or a folder as the item is), meets something twice, or opens another folder than the one it met (`folderReading.isAnother`; its disk can go or come before it is opened, and old copies of the same files would look edited), the folders that changed since they were read, or are not at their place any more, are read again until none is, and the walk goes over what was read. A followed link that leads to another folder by then has that one read. What it lacks then is gone, and what it meets is where it was at that moment, in one place, or in two when it has two names. | `TestRunOnce_ADryRunAnnouncesNoDeleteOfWhatMovedDuringTheScan`, `TestFullScan_AReusedNumberKeepsNoDeleteBack`, `TestFullScan_ALinkThatLeadsElsewhereShowsWhatIsThereNow`, `TestSteps_WhatMovesOnceDuringTheScanIsNotDeleted`, `TestSteps_WhatMovedDuringTheScanIsNotDeleted`, `TestSteps_WhatMovedDuringTheScanIsNotDeletedForItsOtherName`, `TestFullScan_WhatMovesBehindItsBackIsNotGone`, `TestFullScan_WhatGaveItsPlaceToAnotherIsNotGone`, `TestRunOnce_WhatIsInFoldersThatChangePlacesAndBackIsNotDeleted`, `TestFullScan_WhatIsInAFolderThatMovedIsNotGone`, `TestFullScan_WhatIsMetTwiceIsWhereItWent`, `TestFullScan_WhatLeftAFolderThatMovedIsNotGone`, `TestFullScan_WhatGetsAnotherNumberInEveryWalkIsThere`, `TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs`, `TestFullScan_ATreeIsReadAgainOnlyWhenSomethingIsMissing`, `TestFullScan_ADiskThatGoesBetweenTwoReadingsDeletesNothing`, `TestFullScan_AFolderIsNotReadAsTheOneThatWasThereBefore`, `TestFolderReading_IsAnother`, `TestSteps_AFolderThatIsReplacedBeforeItIsOpenedIsLookedAtAgain`, `TestRunOnce_WhatIsInAFolderThatIsReplacedAtEveryLookIsNotDeleted`, `TestFullScan_AFileRenamedInEveryReadingOfItsFolderIsNotGone`, `TestFullScan_CoarseChangeTimesHideNoMoveAndNoDelete`, `TestFullScan_EveryTwoEventsDuringAScan`, `TestRunOnce_WhatMovedAndLeftItsNameToAnotherKindIsNotDeleted`, `TestFullScan_RandomRaces` |
+| While a folder never rests, or new ones keep coming, something can go from one name to another unseen: what is missing is then not known until the next scan (`ScanResult.IsUnsettled`), which a watch makes by itself, and a dry run says that its preview leaves it out. That takes some fifty changes a second, in one folder or in several: in a small tree, one every 15 ms had each of 20 scans give up after 0.2 s, one every 25 ms none. | `TestSteps_AFolderThatChangesInEveryScanKeepsNoDeleteBack`, `TestFullScan_ADeleteWaitsUntilABusyFolderRests`, `TestRunOnce_ADryRunSaysThatTheFolderNeverRested`, `TestRunOnce_ADeleteWaitsWhileTwoFoldersNeverRest`, `TestWatch_VirtualTime_ADeleteWaitsWhileTwoFoldersNeverRest`, `TestRunOnce_ADeleteInAFolderThatMovesInEveryLookWaitsUntilItRests`, `TestSteps_AStormOfMovesDuringTheScansLosesNothing`, `TestWatch_VirtualTime_AStormOfMovesDuringTheScansLosesNothing` |
 | A full scan records the hashes it computes for files the synced state does not know (`local_hash_cache`, written in batches of 256 from the hash phase, `hashCacheRecorder`), and the next scan trusts a recorded hash for a new file under the synced-hash fast path's own conditions (`cachedHashForNewFile`): the first scan of a large tree does not start over after a kill or a restart. A failed cache write is one Warn and the scan goes on; a dry run installs no cache; a committed local snapshot prunes rows the synced state owns and rows of files that are gone (R-2.2.8). | `TestFullScan_RecordedHashesSpareTheNextScanTheRead`, `TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow`, `TestLocalHashCache_StoreRoundTripAndPrune` |
 | A written file marks the sync folder as changed once it is quiet, within a bounded wait while writes go on, and ever less often when it never settles. | `TestHandleWrite_MarksOnceTheFileIsQuiet`, `TestHandleWrite_WritesThatGoOnMarkWithinTheMaxWait`, `TestHandleWrite_AFileThatKeepsBeingWrittenBacksOff`, `TestForgetSettledWrites_KeepsWhatIsStillToBeMarked`, `TestWatch_AStopEndsTheWaitsForQuietFiles` |
 | Observer and scan hashing run through the context-aware hasher, so a canceled run stops a whole-file read within one chunk (R-6.3.6). | `TestComputeQuickXorHashFromReaderContext_StopsAtCancel`, `TestComputeQuickXorHashContext_CanceledContextDoesNotHashTheFile` (driveops), with the observer's injected hasher exercised by `TestFullScan_HashEIOProducesNoUploadAndNoDelete` |
@@ -435,13 +433,54 @@ changed nothing, our own download among them, costs that one scan at most, and
 the plan is empty. A scan costs about 1.1 s for 100,000 unchanged files, and
 there is one for each quiet period with changes in it, not one for each event.
 A scan that lacks a synced item, after a delete or a move or while a delete is
-held, reads the tree twice and hashes nothing twice: 2.9 to 3.3 s instead of 1.4 to 1.9 s for
-100,000 files on a RAM disk in a test engine.
+held, reads every folder twice and hashes nothing twice (1.3 s instead of 0.7 s for
+100,000 files on a RAM disk on a busy machine, the scan alone).
 The one reader of `local_state` between plans is the count of local changes in
 `status`, which so counts an edit from the plan's scan on (R-2.10.50). A full scan's
 rows are the whole of local truth: a synced item that is gone has no row,
 which reads as a local delete, and the scan walks no synced state to
-find it (`TestFullScan_DeletedSyncedFileHasNoRow`). A scan holds every path of
+find it (`TestFullScan_DeletedSyncedFileHasNoRow`). 
+
+**How a scan knows what is gone.** Two readings of a tree do not show that something is
+nowhere: it can move behind the back of both. A disk changes a folder's change time whenever an
+entry comes or goes, so a folder with the change time it was read with held what was read all
+that time. When that is so of every folder, the tree looked just like that when the last reading
+ended (`treeReadings`). A change time belongs to a folder and a reading to a place, and two folders
+made in one go have one change time. So a reading holds only while the folder that was read is
+still at its place (`folderReading.isHeld`), and each folder is asked after all that are in it
+(`treeReadings.fromLeaves`, `TestFullScan_AFolderIsAskedAfterWhatIsInIt`). What this rests on:
+
+- The first walk reads each folder once. If nothing is missing, nothing was met twice and every
+  folder was the one that was met, that is all. Otherwise every folder is read once more, since a change just after a folder's last one can
+  leave the same change time. That needs no comparison of the disk's clock with the system's. A
+  reading counts only when it began a tick or more after its folder's change time was first seen:
+  two seconds where change times are whole seconds, as on FAT, else 20 ms: the system
+  clock steps by 1/64 s on Windows, which can be the file server, and by 1/100 s at most on Linux.
+  The time between is measured on a clock that nobody sets (`diskClock`).
+- Of the folders that still change, only those are read again. All must hold, also when one
+  alone is left: a reading of a folder can miss an entry that is renamed in it meanwhile, and
+  the change time need not show that within a tick.
+- The walk then goes over what was read, with the facts of that moment, and decides by its own
+  rules what to go into, so filters, links and mounts need none here. A folder it finds that has
+  not been read says that the readings are not whole, and all is asked again. What a folder is, and
+  whether a disk is mounted there, comes from the same reading as what is in it, since a mount
+  leaves the change time of the folder around it as it was.
+- After ten rounds of asking and reading again (`settleRounds`) the scan gives up and says so.
+
+A disk that keeps no change times has every folder read twice when something is missing, which
+finds one move but not every one. A network disk whose client remembers what a folder held can
+show an old state of it, whole, until the client asks the server again. What another machine moved
+there meanwhile can look gone. A disk that gave a folder another change time at every look would
+have every delete wait; none is known. On a disk that keeps no birth times, a folder is known only by
+its disk (`folderReading.isAnother`), since some of these number their folders anew at every look:
+there two folders with one change time that swap places during a scan can still hide what is in them.
+
+What is at an item's path and of its type counts as the item, whatever file it is. So when a file
+moves into a folder that was read already and another file gets its name, that scan sees an edit.
+The next one finds the moved file as a new one. No content is lost; OneDrive's version history of
+the first goes on with the second.
+
+A scan holds every path of
 the drive until its rows are committed, so it holds each fact once: one row and
 one small record of what the walk knows, found by one index (`fullScan`), and
 each folder's names as a list that is indexed only when a new or changed entry
@@ -899,7 +938,7 @@ subtree:
   hashed (it moved, was deleted, or a folder or a link that sync does not follow took its place,
   `isFileThere`; or it was not found, and an app that saves by a delete and a new file has put one
   there since, `TestRunOnce_AFileThatIsBackAfterItWasHashedIsNoFinding`) has no finding and no row: what was synced at its path, or was that file before
-  it moved there, is not known until the next scan (`ScanResult.Unsure`, `fullScan.lose`,
+  it moved there, is not known until the next scan (`ScanResult.Lost`, `ScanResult.Unsure`,
   `TestRunOnce_AFileThatIsGoneWhenItIsHashedWasNotEdited`,
   `TestRunOnce_AFileThatIsGoneWhenItIsHashedWasNotDeleted`,
   `TestRunOnce_AFileThatCannotBeHashedWasNotEdited`). When a file is, the scan looks at the sync
@@ -924,8 +963,8 @@ subtree:
   the synced item, keeps the bit (`LocalMountTop`). The mounts or devices compared are read together and
   kept nowhere, because their numbers are given again. The sync folder is proven to be the
   synced one at the start of every walk (`validateFullScanRoot`). A disk that comes
-  or goes between the look at a folder and its listing makes nothing gone, since what the first
-  walk met and the second lacks is not known (`ScanResult.Unsure`,
+  or goes between the look at a folder and its listing makes nothing gone: the walk then reads
+  another folder than it met, and the folders are read again (`folderReading.isAnother`,
   `TestRealMounts_OneThatComesOrGoesDuringTheScanIsNotDeleted`);
 - a scan does not judge whether a folder is the one that was synced at its place: the decision
   does (sync-decision.md, Not seen is not gone), and what it finds is the

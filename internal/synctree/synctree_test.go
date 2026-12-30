@@ -671,82 +671,37 @@ func TestRoot_CreateFailureKeepsItsErrno(t *testing.T) {
 	}
 }
 
-// unbornHandle is on a disk that keeps no birth times.
-type unbornHandle struct{ Handle }
-
-func (h unbornHandle) FS() fs.FS { return unbornFS{h.Handle.FS()} }
-
-type unbornFS struct{ fs.FS }
-
-func (f unbornFS) Open(name string) (fs.File, error) {
-	file, err := f.FS.Open(name)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // the file system's own answer
-	}
-
-	folder, ok := file.(fs.ReadDirFile)
-	if !ok {
-		return file, nil
-	}
-
-	return unbornFile{folder}, nil
-}
-
-type unbornFile struct{ fs.ReadDirFile }
-
-func (f unbornFile) Stat() (fs.FileInfo, error) {
-	info, err := f.ReadDirFile.Stat()
-
-	return unbornInfo{info}, err //nolint:wrapcheck // as above
-}
-
-type unbornInfo struct{ fs.FileInfo }
-
-func (unbornInfo) BirthTime() (int64, bool) { return 0, false }
-
 // Validates: R-2.4.12
 //
-// A folder is read only as the one that was seen there. Without birth times, a disk may number
-// its folders anew at every look, and only another disk is another folder.
-func TestRoot_ReadDirOf_ReadsOnlyTheFolderThatWasSeen(t *testing.T) {
+// A folder is read with each entry as it is then, and described as the folder that was read.
+func TestRoot_ReadFolder_SaysWhatWasReadWhen(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	for _, folder := range []string{"in", "other"} {
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, folder, "b"), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, folder, "a"), nil, 0o600))
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "in", "b"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "in", "a"), nil, 0o600))
 	root, err := Open(dir)
 	require.NoError(t, err)
-	seen, err := root.IdentityNoFollow("in")
+	want, err := root.IdentityNoFollow("in")
 	require.NoError(t, err)
-	other, err := root.IdentityNoFollow("other")
-	require.NoError(t, err)
-	disk := seen
-	disk.Device++
-	numbersAnew := root.Interpose(func(h Handle) Handle { return unbornHandle{h} })
 
-	for _, c := range []struct {
-		name string
-		tree *Root
-		seen FileIdentity
-		want error
-	}{
-		{"the same", root, seen, nil},
-		{"nobody knows which", root, FileIdentity{}, nil},
-		{"another", root, other, ErrFolderReplaced},
-		{"another number without birth times", numbersAnew, other, nil},
-		{"another disk without birth times", numbersAnew, disk, ErrFolderReplaced},
-	} {
-		entries, readErr := c.tree.ReadDirOf("in", c.seen)
-		require.ErrorIs(t, readErr, c.want, c.name)
-		if c.want == nil {
-			require.Len(t, entries, 2, c.name)
-			assert.Equal(t, "a", entries[0].Name())
-			_, err = entries[1].Info()
-			require.NoError(t, err)
-		}
+	is, entries, err := root.ReadFolder("in")
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "in")))
+
+	read, known := IdentityFromFileInfo(is)
+	require.True(t, known)
+	assert.Equal(t, want, read)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "a", entries[0].Name())
+	for _, entry := range entries {
+		_, err = entry.Info()
+		require.NoError(t, err)
 	}
-	_, err = root.ReadDirOf("in/a", FileIdentity{})
-	require.Error(t, err, "a file")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0o600))
+	_, _, err = root.ReadFolder("file")
+	require.Error(t, err)
+	_, _, err = root.ReadFolder("in")
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

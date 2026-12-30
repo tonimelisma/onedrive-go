@@ -2,7 +2,6 @@ package syncobserve
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -54,15 +53,6 @@ func (f *walkedFolder) storedPath() string {
 	return f.dbRelPath
 }
 
-func (f *walkedFolder) entries() ([]fs.DirEntry, error) {
-	entries, err := f.folder.ReadDirOf(f.seen)
-	if err != nil {
-		return nil, fmt.Errorf("read folder: %w", err)
-	}
-
-	return entries, nil
-}
-
 // walkFolder records what is in a folder, and in the folders there. It is the
 // one way a folder is read, so what is said of an entry does not hang on the way
 // to it. A folder is watched before it is read.
@@ -75,18 +65,12 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 		return fmt.Errorf("read what is synced in %s: %w", in.dbRelPath, err)
 	}
 	defer func() { scan.noteUnmet(in.synced) }()
-	entries, err := in.entries()
+	entries, err := scan.readings.read(in)
 	if err != nil && in.dbRelPath == "." {
 		// A read boundary would be recorded at ".", which no path lies under, so
 		// every synced file would look deleted. Nothing about the tree is known:
 		// stop the scan.
 		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
-	}
-	if errors.Is(err, synctree.ErrFolderReplaced) {
-		o.logSkip("another folder is there than when the one it is in was read", in.dbRelPath)
-		scan.replaced[in.dbRelPath] = true
-
-		return nil
 	}
 	if err != nil {
 		o.recordUnreadable(scan, in.dbRelPath, err, unreadableDirectoryDetail)
@@ -132,6 +116,9 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 		kind, stat = observedKindFromInfo(target), knownInfo(target)
 	}
 
+	if r := scan.readings.at[at.fsPath]; r != nil && r.err == nil {
+		stat = knownInfo(r.info) // a disk that came or went here changed nothing in the folder this is in
+	}
 	if enters, err := o.recordEntry(ctx, scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
 		return err
 	}

@@ -43,7 +43,7 @@ func TestFullScan_EntryLstatFailureIsReadBoundaryNotDelete(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 	for _, failure := range []error{syscall.EIO, syscall.ESTALE, syscall.EACCES} {
-		scan := newFullScan("/sync", 0)
+		scan := newFullScan("/sync", 0, readingsForTest())
 		in := &walkedFolder{fsPath: "/sync", dbRelPath: "."}
 
 		require.NoError(t, obs.walkEntry(t.Context(), scan, in, failingInfoDirEntry{name: "a.txt", err: failure}))
@@ -111,7 +111,7 @@ func TestAdmitScannedFolder_GoesIntoAMountOnlyWhenItMay(t *testing.T) {
 				ContentFilter: syncdomain.ContentFilterConfig{CrossFilesystems: tc.crosses},
 				Hooks:         Hooks{MountTop: func(fs.FileInfo) bool { return tc.top }},
 			})
-			scan := newFullScan("", 0)
+			scan := newFullScan("", 0, readingsForTest())
 			at := &walkedFolder{fsPath: dir, dbRelPath: "nas"}
 
 			assert.Equal(t, tc.entered, obs.admitScannedFolder(scan, at, info))
@@ -120,7 +120,7 @@ func TestAdmitScannedFolder_GoesIntoAMountOnlyWhenItMay(t *testing.T) {
 				require.Len(t, scan.skipped, 1)
 				assert.Equal(t, syncdomain.IssueLocalMountBoundary, scan.skipped[0].Reason)
 				assert.True(t, scan.skipped[0].BlocksReadBoundary)
-				assert.True(t, scan.isPresent("nas"))
+				assert.True(t, scan.isMet(&syncdomain.SyncedEntry{Path: "nas", ItemType: syncdomain.ItemTypeFolder}))
 
 				return
 			}

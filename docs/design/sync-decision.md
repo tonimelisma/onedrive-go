@@ -179,9 +179,12 @@ out.
      one unreadable folder keeps no later delete back, however long it stays so
      (`TestRecognize_APartHidesOnlyWhatWentWithIt`,
      `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
-     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). An item that went missing
-     while the scan read the tree is neither there nor gone either (`Listing.Unsure`, from
-     `ScanResult.Unsure`), whatever else is missing. That is for this look alone and has no
+     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). What is missing
+     from a scan of a tree that never held still is neither there nor gone either
+     (`Listing.IsUnsettled`), nor is a file that went before it was hashed (`Listing.Lost`, by the identity it had here, which
+     also an item has that OneDrive lost, and `Listing.Unsure`, what is synced at its path). Both
+     say it only of what was there before
+     (`TestRecognize_AnUnsettledLookLacksOnlyWhatWasThere`). That is for this look alone and has no
      date: the next one is the first that can say since when the item is missing
      (`TestReadLook_WhatAScanCannotSayIsNotGone`). Until then the item takes no part in names
      and keeps no folder (`row.later`). So what has the name it was synced at waits, and gets no
@@ -325,19 +328,13 @@ out.
    the item is called so: a run can end between the note and the rename
    (`TestModel_Seed310076292_ANoteNeverCarriedOutKeepsTheNameKnownBefore`).
    What stands under such a name is the item it was given to, and never a new one.
-   So the item is not forgotten, nor another file taken for it, at the first look here that
-   lacks it (`reading.isAwaited`): what moves while a scan reads the folders can slip past it,
-   and of an item that OneDrive never had the scan cannot say so. That look counts the
-   item as missed and leaves alone what it would else have taken for the item: a file where sync was
-   moving it to or from, or a new one with its content (`reading.pair`). When the next look lacks the
-   name too, the item is what stands there, whether saved anew or put back as it was, and keeps its
-   ID on OneDrive; with nothing there it is gone
-   (`TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs`,
-   `TestModel_SeedsOfTemporaryNamesThatAScanMisses`). Nothing need change here for that
-   look, so this one asks for it (`Seen.Lacks`): a watch takes it by itself
-   (`TestWatch_VirtualTime_WhatALookLacksUnderATemporaryNameIsLookedForAgain`), and a sync
-   that runs once leaves the item to the next one and says so
-   (`TestRunOnce_WhatALookLacksUnderATemporaryNameIsLeftForTheNextSync`).
+   A look that cannot say where such an item is does not forget it, nor take another entry for it,
+   or its temporary name would be a new item once it is seen again: what stands where the item was
+   or was going is left alone until the next look (`reading.pair`,
+   `TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs`,
+   `TestModel_SeedsOfTemporaryNamesThatAScanMisses`). What a settled look lacks is gone at once
+   (`TestRecognize_WhatIsNotAwaitedUnderATemporaryName`,
+   `TestRunOnce_WhatIsNoMoreUnderATemporaryNameIsGone`).
 6. **A new ID is a new item.** What OneDrive has under another ID at an item's
    name is the item only while this side still has the old one just there: the
    same file put back. When this side deleted or moved it, that was the one that

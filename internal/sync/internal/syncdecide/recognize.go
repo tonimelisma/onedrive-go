@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Entry is one file or folder a look found.
@@ -59,9 +60,12 @@ type Listing struct {
 	// Unread is the Began of the look at which the last of the parts that this
 	// one could not read went out of sight, zero when it read everything.
 	Unread int64
-	// Unsure are the items the look says nothing of when it lacks them, by their IDs on
-	// OneDrive.
-	Unsure map[string]bool
+	// IsUnsettled says that the side changed while it was read, so that the look says nothing
+	// of what it lacks. Of a file that is one of Lost here, or an item whose ID on OneDrive is in
+	// Unsure, it says nothing then in any case.
+	IsUnsettled bool
+	Lost        []synctree.FileIdentity
+	Unsure      map[string]bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
 	// (Now).
 	Answers map[Read]*Entry
@@ -123,7 +127,7 @@ type row struct {
 	// frozen says that a side did not show the item clearly: no step touches
 	// it or anything in it.
 	frozen bool
-	// later says that this look cannot say where the item is (Listing.Unsure, isAwaited). Until the next
+	// later says that this look cannot say where the item is (Listing.IsUnsettled, Listing.Unsure). Until the next
 	// one it takes no part in names and keeps no folder. That is more than frozen, which an item
 	// on a disk that is away is for weeks.
 	later bool
@@ -372,9 +376,9 @@ func (r *reading) pair(x *row, n *node) bool {
 	if n == nil || n.row != nil || r.of[x.Key] != nil || n.Type != x.Type {
 		return false
 	}
-	if r.isAwaited(x) && isAnotherEntry(&x.Sides[Here].Facts, &n.Facts) {
+	if held := &x.Sides[r.side]; held.isAside() && r.isUnsure(x) && isAnotherEntry(&held.Facts, &n.Facts) {
 		unclear := *n.Entry
-		unclear.LeftAlone, n.Entry = true, &unclear
+		unclear.LeftAlone, n.Entry = true, &unclear // the item can still be under the name sync gave it
 
 		return false
 	}
@@ -383,14 +387,9 @@ func (r *reading) pair(x *row, n *node) bool {
 	return true
 }
 
-// isAwaited reports whether the item stands here under a name that sync gave it, and no look
-// before this one lacked it. A look that lacks it does not say that it is gone: only the next
-// one does. Else that name would be taken for a new item of the user's once it is seen again.
-func (r *reading) isAwaited(x *row) bool {
-	held := &x.Sides[Here]
-
-	return r.side == Here && held.Presence == Has && held.Missed == 0 &&
-		(held.Aside != "" || held.Begun != nil && held.Begun.Kind == SetAside)
+// isAside reports whether the item stands under a temporary name, or was about to.
+func (h *Held) isAside() bool {
+	return h.Aside != "" || h.Begun != nil && h.Begun.Kind == SetAside
 }
 
 // places are the items by the names they stood at or were being given, temporary
@@ -415,9 +414,7 @@ func (r *reading) places() map[slot][]*row {
 	return at
 }
 
-// matchPlace gives n the item whose name it has. Where an item goes that is awaited
-// (isAwaited), the next look says whether that is the item, saved anew, or something else, so
-// this one leaves it alone.
+// matchPlace gives n the item whose name it has.
 func (r *reading) matchPlace(n *node, at map[slot][]*row) {
 	place, _ := n.place()
 	for _, x := range at[slotOf(place)] {
@@ -598,11 +595,23 @@ func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
 // letsGo reports whether what the side lacks was let go (Known.Releasing).
 func (r *reading) letsGo() bool { return r.side == Here && r.known.Releasing }
 
+// isUnsure reports whether the look says nothing of x when it lacks it. Of what was not there
+// before, it says that it still is not.
+func (r *reading) isUnsure(x *row) bool {
+	held := &x.Sides[r.side]
+	isLost := func(is synctree.FileIdentity) bool {
+		return sameEntry(&held.Facts, &Facts{HasIdentity: true, Identity: is})
+	}
+
+	return held.Presence == Has && !r.letsGo() &&
+		(r.IsUnsettled || r.Unsure[x.was.Sides[OneDrive].Facts.ID] || slices.ContainsFunc(r.Lost, isLost))
+}
+
 // takeInAbsence records that the side did not show x.
 func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
 	hidden, in := r.hides(held)
-	x.later = !r.letsGo() && r.Unsure[x.was.Sides[OneDrive].Facts.ID]
+	x.later = r.isUnsure(x)
 	switch {
 	case r.letsGo():
 		x.NeverHad(r.side)
@@ -614,8 +623,6 @@ func (r *reading) takeInAbsence(x *row) {
 		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
 			held.Begun = nil
 		}
-	case r.isAwaited(x) && !x.later:
-		held.Missed, x.frozen, x.later = r.Began, true, true
 	case begun != nil && begun.Kind == Delete && !x.later: // or the scan met it
 		id := held.Facts.ID
 		held = x.empty(r.side)

@@ -515,13 +515,13 @@ the user. Another pass runs in five cases:
   engine never guesses this from counts. No further pass runs when this one made
   no progress or failed an action: failures wait in retry backoff, and the
   summary already says that they will be retried;
+- a file was gone when the scan was to hash it (`lookGaps.lost`), a new one too, which no item
+  could tell of (`TestRunOnce_ANewFileThatMovesWhenItIsHashedIsLookedForAgain`);
 - an action was superseded: truth changed between the look and the step
   (`TestRunOnce_ReplansASupersededMoveInTheSameRun`);
 - a shared folder's place is taken by an ordinary folder that this pass moves
   away (`lookGaps.covered`), and after a while when it cannot, since the folder is
   another engine's (`lookGaps.blocked`);
-- a folder here was replaced while the look read the sync folder, twice
-  (`lookGaps.replaced`): what is in it now is not known;
 - a throttle or service pause holds work and ends within ten minutes
   (`oneShotScopeWaitLimit`): a one-shot run waits it out first (`waitOutPause`,
   `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`); a watch's loop
@@ -1230,7 +1230,7 @@ completion, and when the start's passes end, with or without work,
 `TestRunWatch_LooksAgainAfterAnUnansweredFirstLookWithNothingToDo`). Once the plan's
 actions have settled (empty outbox, nothing running) it looks again at once when
 the plan made progress and failed nothing, since the end of that work may be
-what the look lacked, or when a place was taken (R-2.1.7). Otherwise, and while
+what the look lacked, or when a place was taken or a file was gone when it was hashed (R-2.1.7). Otherwise, and while
 actions still run, the next look comes after a delay (`keepLookWait`). The delay
 grows when the look it asked for lacks the same again. A plan made because
 something else changed neither postpones that look nor lengthens the delay, and

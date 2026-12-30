@@ -39,6 +39,13 @@ func (o *LocalObserver) isFileThere(job *hashJob) bool {
 	return info.Mode().IsRegular()
 }
 
+// saysGone reports whether the error of a second look at an entry (synctree.Folder.Entry) says
+// that it is not where the walk met it: nothing has its name there, or a folder on the way is
+// a file or a link by now. Any other error says nothing.
+func saysGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, synctree.ErrUnsafePath)
+}
+
 // hashPhase hashes the jobs on at most checkWorkers goroutines and returns a
 // row for every hashed file, the ones whose content differs from the
 // synced state, the skipped items of files that could not be read or
