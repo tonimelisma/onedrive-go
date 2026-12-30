@@ -191,6 +191,7 @@ func newTestEngineInDirWith(
 	if configure != nil {
 		configure(inputs)
 	}
+	skipOffTheScenarioVolume(t)
 
 	eng, err := newEngine(ctx, inputs)
 	require.NoError(t, err, "NewEngine")

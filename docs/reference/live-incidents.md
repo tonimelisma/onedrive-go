@@ -1607,7 +1607,7 @@ keyed its failed tests and would have opened the seed issue for
 ## LI-20261121-01: The full tier's `internal/sync` race+coverage run ran past go test's 20-minute per-package deadline
 
 First seen: 2026-11-20
-Last seen: 2026-12-29
+Last seen: 2026-12-30
 Area: `internal/devtool/verify.go` (`unitTestBaseTimeout`)
 Suite / test: nightly `verify public`, reported as
 `internal/sync.TestReverseDispatch_RunOnceScenariosPass`
@@ -1630,11 +1630,20 @@ Evidence:
   times between runs of the same tests.
 - The named test was the one in flight when the deadline expired; no test
   of the package was hung.
+- 2026-12-30: three full runs on macOS took 3221 s, 3511 s and 4034 s of the
+  4200 s. Of 4531 s of processor time that the package takes on Linux with race
+  and coverage, 820 s were `TestCaseInsensitiveVolume_RunOnceScenariosPass`, in
+  which 418 of 506 scenarios built no engine on the emulated volume and ran
+  again as they had run by themselves. On macOS, whose volume is
+  case-insensitive, all of them did.
 
 Fix: the full tier's base deadline is 70 minutes on a host with at least 3
 cores (`unitTestBaseTimeout`), still inside the 90-minute `verify-full` job
 timeout (`TestCIJobTimeoutsCoverEveryGoTestDeadline`); the small-host budget
 of 180 core-minutes is unchanged.
+The run on the emulated volume leaves out what only repeats
+(`TestCaseInsensitiveVolume_SkipsWhatIsNotOnIt`): 116 s instead of 820 s of
+processor time on Linux, and next to none on macOS.
 
 ## LI-20261115-01: Graph answered an ordinary folder move with 400 `Invalid request`
 
