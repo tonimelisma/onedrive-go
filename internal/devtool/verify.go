@@ -17,7 +17,6 @@ type VerifyProfile string
 
 const (
 	defaultCoveragePattern           = "onedrive-go-cover.*"
-	fullE2ECompileArtifactName       = "onedrive-go-e2e-full.test"
 	authPreflightTestName            = "TestE2E_AuthPreflight_Fast"
 	fastE2EFixturePreflight          = "TestE2E_FixturePreflight_Fast"
 	fullE2EFixturePreflight          = "TestE2E_FixturePreflight_Full"
