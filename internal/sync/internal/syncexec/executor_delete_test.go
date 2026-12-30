@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -394,6 +395,45 @@ func TestDeleteLocalFolder_DisposableDirWithNonDisposableChildIsKept(t *testing.
 
 	require.NoError(t, outcome.Err)
 	assert.FileExists(t, filepath.Join(macDir, "important.txt"), "content inside an ignored folder is never deleted")
+}
+
+// Validates: R-2.17.2
+//
+// What sync never syncs, whatever its name, keeps its folder here for good. A link that is followed
+// is synced, so one that is still in the folder is in the way of its delete.
+func TestDeleteLocalFolder_IsKeptForALinkThatIsNotFollowedOrAPipe(t *testing.T) {
+	t.Parallel()
+
+	link := func(at string) error { return os.Symlink("nowhere", at) }
+	pipe := func(at string) error { return syscall.Mkfifo(at, 0o600) }
+	for name, tc := range map[string]struct {
+		follows, isKept bool
+		make            func(at string) error
+	}{
+		"a link":                         {make: link, isKept: true},
+		"a link, and it is followed":     {make: link, follows: true},
+		"a pipe":                         {make: pipe, isKept: true},
+		"a pipe, and links are followed": {make: pipe, follows: true, isKept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			e, syncRoot := newDeleteTestExecutor(t)
+			e.contentFilter = syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{FollowSymlinks: tc.follows})
+			at := filepath.Join(syncRoot, "folder", "in")
+			require.NoError(t, os.Mkdir(filepath.Dir(at), 0o700))
+			require.NoError(t, tc.make(at))
+
+			action := &StepForTest{Does: LocalDeleteForTest, Path: "folder", ItemID: "id1", Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder}}
+			work := action.Work()
+			outcome := e.DeleteLocalFolder(t.Context(), work, "folder")
+
+			assert.Equal(t, tc.isKept, outcome.Err == nil)
+			assert.Equal(t, tc.isKept, work.Kept)
+			_, err := os.Lstat(at)
+			assert.NoError(t, err)
+		})
+	}
 }
 
 // A visible file still blocks the folder delete with a reason.

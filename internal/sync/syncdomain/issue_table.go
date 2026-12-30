@@ -74,7 +74,8 @@ type StatusText struct {
 // local_interrupted_removal sits at an internal name the content filter hides
 // on both sides, so no synced path can read as deleted through it;
 // removed_folder_kept names what a removed shared folder's release left in
-// place, whose truth is whatever the next scan finds; every other one is a
+// place, whose truth is whatever the next scan finds; change_waits says what the last
+// decision could not do, and no look reads it (SyncStore.ReadLook); every other one is a
 // runtime condition that retry_work or a block scope carries and observation
 // never stores. A subtree is bounded by a read scope key on the issue
 // (truthReadBoundaryIssues), except under a remote twin, which has none.
@@ -527,14 +528,16 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 			},
 		},
 		{
-			issueType: IssueLocalBehindLink,
-			family:    ConditionLocalBehindLink,
+			issueType: IssueChangeWaits,
+			family:    ConditionChangeWaits,
 			words: ConditionWords{
-				Label: "behind a symbolic link",
+				Label: "with a change that waits",
 				Status: StatusText{
-					Title:  "Behind a symbolic link",
-					Reason: "A change on OneDrive would go through a symbolic link, or lead a relative one elsewhere, and sync does neither.",
-					Action: "Make the change yourself, in what the link leads to or to the link, or undo it on OneDrive.",
+					Title:  "Changes that wait",
+					Reason: "Sync has seen these changes and can't make them now. Beside each is what it waits for.",
+					Action: "Clear what is in the way, such as a name that is taken, a folder that can't be read or something left in a " +
+						"folder. What would go through a symbolic link you can do yourself, in the folder it leads to. Sync then " +
+						"makes the rest by itself.",
 				},
 			},
 		},

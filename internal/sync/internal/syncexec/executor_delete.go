@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	slashpath "path"
@@ -115,6 +116,8 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 		return e.failed(work, stalePreconditionError("local delete source %s changed type", local), syncdomain.PermissionCapabilityLocalWrite)
 	}
 	if info.IsDir() {
+		work.KeptAsOf = syncdomain.StoredTimeNano(info.ModTime())
+
 		return e.DeleteLocalFolder(ctx, work, local)
 	}
 
@@ -168,7 +171,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, work *StepWork, relPat
 		if len(blockers) > 0 {
 			if e.allBlockersIgnored(relPath, blockers) {
 				// Everything left is content sync deliberately does not own
-				// (an ignored dir, a dotfile under ignore_dotfiles). Failing
+				// (an ignored dir, a dotfile under ignore_dotfiles, a link it does not follow). Failing
 				// here retried forever. The folder's synced identity
 				// is gone on OneDrive, so drop it from the synced state and keep
 				// the folder with what it still holds. The outcome names the
@@ -367,7 +370,7 @@ func (e *Executor) RemoveDisposableChildren(relPath string, entries []os.DirEntr
 }
 
 // allBlockersIgnored reports whether every child blocking a folder delete is
-// hidden by the content filter, so sync never synced it and cannot own it.
+// hidden by the content filter or of a kind that is never synced, so sync cannot own it.
 func (e *Executor) allBlockersIgnored(relPath string, blockers []string) bool {
 	for _, blocker := range blockers {
 		childPath := filepath.ToSlash(filepath.Join(relPath, blocker))
@@ -379,12 +382,25 @@ func (e *Executor) allBlockersIgnored(relPath string, blockers []string) bool {
 		if info.IsDir() {
 			itemType = syncdomain.ItemTypeFolder
 		}
-		if e.contentFilter.Visible(childPath, itemType) {
+		if e.contentFilter.Visible(childPath, itemType) && !e.isNeverSynced(info.Mode()) {
 			return false
 		}
 	}
 
 	return true
+}
+
+// isNeverSynced reports whether sync leaves everything of the kind alone: a link that is not
+// followed, a pipe, a socket or a device.
+func (e *Executor) isNeverSynced(mode fs.FileMode) bool {
+	switch mode.Type() { //nolint:exhaustive // the rest is a pipe, a socket or a device
+	case 0, fs.ModeDir:
+		return false
+	case fs.ModeSymlink:
+		return !e.contentFilter.ShouldFollowSymlinks()
+	default:
+		return true
+	}
 }
 
 // folderNotEmptyError is the user-facing reason a folder deleted on OneDrive

@@ -16,6 +16,8 @@ type StoredConditionGroup struct {
 	ScopeKey      syncdomain.ScopeKey
 	Count         int
 	Paths         []string
+	// WaitsFor says of a path what the change there waits for (syncdomain.IssueChangeWaits).
+	WaitsFor map[string]string
 	// Hides says that what is missing elsewhere here may have been moved to the
 	// paths (DriveStatusSnapshot.WaitingDeletes).
 	Hides bool
@@ -48,6 +50,9 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 		}
 		group.Count++
 		group.Hides = group.Hides || issue.HidesWhatIsHere()
+		if issue.WaitsFor != "" {
+			group.WaitsFor[issue.Path] = issue.WaitsFor
+		}
 		if issue.Path != "" {
 			group.Paths = append(group.Paths, issue.Path)
 		}
@@ -194,6 +199,7 @@ func ensureStoredConditionGroup(
 		ConditionKey:  conditionKey,
 		ConditionType: conditionType,
 		ScopeKey:      scopeKey,
+		WaitsFor:      map[string]string{},
 	})
 	groupIndex[key] = len(*groups) - 1
 

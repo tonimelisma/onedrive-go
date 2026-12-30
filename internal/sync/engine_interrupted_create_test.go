@@ -196,19 +196,14 @@ func TestRunOnce_UploadOnlyCreateOntoADifferentlySpelledRemoteNameIsADurableColl
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
-	require.Equal(t, 1, report.Failed)
-	joined := ""
-	for _, e := range report.Errors {
-		joined += e.Error() + "\n"
-	}
-	assert.True(t, strings.Contains(joined, "straße.txt") && strings.Contains(joined, "STRASSE.txt"),
-		"the failure names both the local and the remote name: %s", joined)
+	assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "it is not done, and the run says so")
+	assert.Contains(t, waitsOf(t, eng)["STRASSE.txt"], "straße.txt has the name; rename one of the two")
 
 	uploads := remote.uploads
 	clock.Advance(durableRecheckDelay / 2)
 	report, err = eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, uploads, remote.uploads, "held with backoff, not retried as is on the next pass")
+	assert.Equal(t, uploads, remote.uploads, "it is not tried")
 	assert.Zero(t, report.Failed+report.Succeeded, "nothing ran while the collision stands: %+v", report)
 	assert.Equal(t, "theirs\n", remote.tree()["straße.txt"])
 }
@@ -282,8 +277,8 @@ func TestRunOnce_RefusedCreateWaitsOnTheDurableCurveAndClearsItsIntent(t *testin
 //
 // OneDrive's children route can lag behind an item (LI-20260405-09), its
 // change list does not. In upload-only mode the change list names a
-// differently spelled remote name before anything is sent: the upload ends as
-// failed work that names both spellings, OneDrive gets no create it would
+// differently spelled remote name before anything is sent: the upload waits, and
+// status names both spellings, OneDrive gets no create it would
 // refuse, and the other device's file is never written to.
 func TestRunOnce_UploadOnlyCollisionTheListingLagsBehindIsNamedBeforeACreate(t *testing.T) {
 	t.Parallel()
@@ -309,18 +304,8 @@ func TestRunOnce_UploadOnlyCollisionTheListingLagsBehindIsNamedBeforeACreate(t *
 	assert.Equal(t, 2, lagLeft, "no name was read directly")
 	assert.Zero(t, creates.Load(), "OneDrive would refuse the create")
 	assert.Zero(t, report.Superseded)
-	require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
-	joined := ""
-	for _, e := range report.Errors {
-		joined += e.Error() + "\n"
-	}
-	assert.True(t, strings.Contains(joined, "straße.txt") && strings.Contains(joined, "STRASSE.txt"),
-		"the failure names both: %s", joined)
-	rows, err := eng.store.ListRetryWork(t.Context())
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, syncdomain.IssueCaseCollision, rows[0].ConditionType)
-	assert.Equal(t, 1, rows[0].AttemptCount, "one failure")
+	assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "it is not done, and the run says so")
+	assert.Contains(t, waitsOf(t, eng)["STRASSE.txt"], "straße.txt has the name; rename one of the two")
 	assert.Equal(t, map[string]string{"straße.txt": "theirs\n"}, remote.tree())
 }
 
@@ -418,13 +403,8 @@ func TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurab
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
-	require.Equal(t, 1, report.Failed)
-	joined := ""
-	for _, e := range report.Errors {
-		joined += e.Error() + "\n"
-	}
-	assert.True(t, strings.Contains(joined, `"Docs"`) && strings.Contains(joined, `"docs"`),
-		"the failure names both the local and the remote name: %s", joined)
+	assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "it is not done, and the run says so")
+	assert.Contains(t, waitsOf(t, eng)["docs"], "Docs has the name; rename one of the two")
 
 	creates := len(remote.folderCreates)
 	// A pass a few seconds later, however long the first one took (over a
@@ -433,7 +413,7 @@ func TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurab
 	clock.Advance(durableRecheckDelay / 2)
 	report, err = eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
-	assert.Len(t, remote.folderCreates, creates, "held with backoff, not retried as is on the next pass")
+	assert.Len(t, remote.folderCreates, creates, "it is not tried")
 	assert.Zero(t, report.Failed+report.Succeeded, "nothing ran while the collision stands: %+v", report)
 }
 

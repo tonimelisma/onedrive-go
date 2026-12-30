@@ -104,7 +104,7 @@ func (d *decider) holdShortcuts(shortcuts []Shortcut, reason syncdomain.DeleteSa
 			continue
 		}
 		if folder != nil {
-			d.littered[OneDrive][folder.Key] = true
+			d.litter(OneDrive, folder.Key, "")
 		}
 		d.Held = append(d.Held, HeldDelete{ItemDelete: ItemDelete{ID: shortcut.ID, From: OneDrive}, Reason: why})
 	}

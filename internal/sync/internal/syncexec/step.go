@@ -56,6 +56,8 @@ type StepWork struct {
 	Result *syncdecide.Result
 	// Kept says that the folder to delete here stayed for what sync ignores.
 	Kept bool
+	// KeptAsOf is the modification time of the folder to delete here, from before what it holds was read.
+	KeptAsOf int64
 
 	// earlier is the note an earlier try to make the item left. The note this
 	// try writes is no evidence of an earlier one.

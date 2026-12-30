@@ -338,6 +338,31 @@ func TestBuildStatusConditionJSON_OnlyWhatHidesSomethingHasWaitingDeletes(t *tes
 	}, waiting)
 }
 
+// Validates: R-2.10.73
+func TestStatus_SaysOfAChangeThatWaitsWhatForInTextAndJSON(t *testing.T) {
+	t.Parallel()
+
+	waits := "sending it to OneDrive waits: n has the name; rename one of the two"
+	conditions := buildStatusConditionJSON(&syncstore.DriveStatusSnapshot{
+		DriveConditions: syncstore.DriveConditions{ObservationIssues: []syncdomain.ObservationIssueRow{
+			{Path: "CON", IssueType: syncdomain.IssueInvalidFilename},
+			{Path: "n", IssueType: syncdomain.IssueChangeWaits, WaitsFor: waits},
+		}},
+	}, statusStoreRootDrive, false, defaultVisiblePaths)
+	said := map[string]map[string]string{}
+	for i := range conditions {
+		said[conditions[i].ConditionType] = conditions[i].WaitsFor
+	}
+	assert.Equal(t, map[string]map[string]string{
+		string(syncdomain.IssueInvalidFilename): nil, string(syncdomain.IssueChangeWaits): {"n": waits},
+	}, said)
+
+	var text bytes.Buffer
+	require.NoError(t, printIssueSection(&text, "", conditions))
+	assert.Contains(t, text.String(), "  n: "+waits+"\n")
+	assert.Contains(t, text.String(), "  CON\n")
+}
+
 func TestPrintDriveSyncSections_WritesHeadingAndConditions(t *testing.T) {
 	t.Parallel()
 

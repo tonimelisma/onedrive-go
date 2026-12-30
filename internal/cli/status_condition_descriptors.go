@@ -23,6 +23,8 @@ type statusConditionJSON struct {
 	Scope         string   `json:"scope,omitempty"`
 	Count         int      `json:"count"`
 	Paths         []string `json:"paths,omitempty"`
+	// WaitsFor says of each path what the change there is and waits for.
+	WaitsFor map[string]string `json:"waits_for,omitempty"`
 	// WaitingDeletes is how many items are missing here and kept on OneDrive
 	// because they may have been moved to where sync cannot see.
 	WaitingDeletes int `json:"waiting_deletes,omitempty"`
@@ -77,6 +79,12 @@ func buildStatusConditionJSON(
 			Count:         group.Count,
 			Paths:         sampleStrings(group.Paths, verbose, examplesLimit),
 		})
+		if len(group.WaitsFor) > 0 {
+			output[i].WaitsFor = map[string]string{}
+			for _, path := range output[i].Paths {
+				output[i].WaitsFor[path] = group.WaitsFor[path]
+			}
+		}
 		if group.Hides { // the deletes wait for every such group
 			output[i].WaitingDeletes = snapshot.WaitingDeletes
 		}

@@ -156,8 +156,9 @@ that are not automatic retry scheduling. Representative rows include:
 - local file read denied
 - hash/inspection failure
 - policy-disallowed content
+- a change that waits (`change_waits`, with what for in `waits_for`), which each decision writes anew
 
-Observation is the sole durable owner of `observation_issues`. Worker-result
+Observation is the sole durable owner of the other rows of `observation_issues`. Worker-result
 handling may discover a condition that should later appear there, but execution
 does not upsert observation rows directly. The next observation pass is
 responsible for proving and persisting that current-truth problem.
@@ -323,8 +324,8 @@ the same inode on the same filesystem is accepted; the delete-safety hold
 longer has and that stayed here because they hold only content sync ignores.
 The step that deletes such a folder writes the row. While it is there, the
 folder is neither new here nor deleted, so sync does not make it on OneDrive
-again, empty (R-2.17.2). It holds while the folder is as the decision to delete
-it saw it, at `mtime`. The store passes the rows on (`Known.Kept`) and `Recognize`, which knows
+again, empty (R-2.17.2). It holds while the folder is as the step that would
+delete it found it, at `mtime`. The store passes the rows on (`Known.Kept`) and `Recognize`, which knows
 the folder's entry from that of a link to it, compares the time: once anything has come or gone in the folder, the delete is
 tried again, and the folder goes when nothing is left in it
 (`TestSteps_AFolderKeptHereGoesOnceNothingIsLeftInIt`). A row goes when the
