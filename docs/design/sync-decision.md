@@ -395,6 +395,20 @@ out.
    itself, no two items share a name unless they wait for a held delete or the next look, and
    some side holds each wanted content.
    Otherwise `ErrBroken`: nothing is saved and no step runs.
+9. **One place, one item.** What the look here did not find stays remembered, and may
+   be anywhere, such as in a folder that cannot be read, but not where the look shows another item or a shared folder. It
+   gives up its name there (`givePlaces`), unless it belongs there: then the other one
+   gets another name, and what the user puts there next is an edit of the first. That is done in the same sync,
+   but for an item that the scan is unsure of, as in a folder that never rests (`row.later`): until a scan is
+   sure, both stay at the place. A name in another case is the same place, as it is when items are
+   recognized. With two at one
+   place, the next look could take a file that was saved anew by a rename for the wrong one, and write it
+   over the other's content on OneDrive. This is saved before any step. All else that is known of the
+   item stays, so OneDrive keeps it and it is known again wherever it is; one that OneDrive has nothing of
+   keeps its place, since nothing of it there can be overwritten
+   (`TestDecide_WhatIsNotFoundHasNoPlaceWhereAnotherStands`,
+   `TestRunOnce_AFileInThePlaceOfAMissingOneIsItself`, `TestRunOnce_ASharedFolderInThePlaceOfAMissingFolder`). The store cannot hold this by itself: what is one
+   place depends on how names fold, and two entries that the user swaps are saved one after the other.
 
 ### Carry out
 
