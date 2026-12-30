@@ -637,7 +637,10 @@ That is enough only if a settled item is recognized as itself, in any part and i
 the whole drive: what its entry shares with another item, such as a file identity, must
 never outweigh that it stands where the item stood. Otherwise an item that is
 passed seems to have moved to where a settled one is, and what is around that place was
-left out.
+left out. Nor may a settled item bear on which entry another item gets, not even through
+the order in which items are matched: one that has its entry takes no further turn
+(`folderMatch.matchElsewhere`,
+`TestModel_Seeds770010813And790009545_WhatIsLeftOutDoesNotChooseForOthers`).
 
 `Recognize` and `Decide` refuse a part that is too small with `ErrPart`, before
 anything is saved. The whole drive is not read instead: a decision that asks for more

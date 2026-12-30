@@ -6,19 +6,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Validates: R-2.4.6, R-2.17.1
-//
-// A link that sync follows and the folder it leads to are two items with one file
-// identity here, and so is everything in them. Each stays the item it is, whether
-// the decision is made on all of the drive or on a part of it.
-func TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre(t *testing.T) {
-	t.Parallel()
+type linkHistory struct {
+	name, start string
+	steps       []string
+	want, same  string
+}
 
-	for _, c := range []struct {
-		name, start string
-		steps       []string
-		want, same  string
-	}{
+// linkHistories are what a user does with a folder and the links to it, and what that ends as.
+func linkHistories() []linkHistory {
+	return []linkHistory{
 		{
 			"a link is made to a synced folder", "c/x/in/f c/y a/",
 			[]string{"here: ln-s c/x a/l; put a/f =f; put c/z =z"},
@@ -97,7 +93,26 @@ func TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre(t *testing.T) {
 			"g/f/a h/ e/s/l/a=g/f/a z/w/v/q2/a=g/f/a d/P2/l/a=g/f/a",
 			"g/f>g/f h/q>z/w/v/q2 d/P>d/P2 d/P/l>d/P2/l e/s>e/s e/s/l>e/s/l",
 		},
-	} {
+		{
+			// a/y stays as it is and has a second entry in b. The part leaves it out.
+			"a link in a folder that another link shows is moved, and what it leads to holds more", "a/y/f w/",
+			[]string{
+				"here: ln-s a w/l", "sync", "here: mkdir a/x; mv w/l a/x/l; ln-s a/x z", "sync", "here: mv a/x/l b",
+			},
+			"a/x/ a/y/f w/ z/ b/x/ b/y/f=a/y/f", "a>a a/y>a/y w/l>b w/l/y>b/y",
+		},
+	}
+}
+
+// Validates: R-2.4.6, R-2.17.1
+//
+// A link that sync follows and the folder it leads to are two items with one file
+// identity here, and so is everything in them. Each stays the item it is, whether
+// the decision is made on all of the drive or on a part of it.
+func TestDecide_AFolderAndTheLinksToItStayTheItemsTheyAre(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range linkHistories() {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
