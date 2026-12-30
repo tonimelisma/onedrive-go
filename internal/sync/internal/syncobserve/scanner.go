@@ -164,7 +164,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 // findEntries walks the tree. When everything synced is in it, in one place each, it is where
 // the walk met it. What moves meanwhile can be missing, or met twice, and a folder can be another
 // one by the time it is read, as when its disk goes. Then the folders are read
-// again until all hold still (treeReadings.settle), and the walk goes over what was read: that
+// again until all hold still (treeReadings.prove), and the walk goes over what was read: that
 // is what was there at one moment, and what is missing in it was nowhere. When the folders never
 // hold still, what is missing can have been in one or another all the time, and nobody knows
 // until the next scan.
@@ -175,23 +175,22 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 // scan: each has one of its own, while no step runs.
 func (o *LocalObserver) findEntries(ctx context.Context, tree *synctree.Root) (*fullScan, error) {
 	readings := newTreeReadings(o.disk)
-	held := false
-	for {
-		scan, err := o.walk(ctx, tree, readings)
-		if err != nil || held && !readings.isAnew || len(scan.missing) == 0 && !readings.isMixed && (!scan.meetsTwice() || readings.hold()) {
-			return scan, err
-		}
-		if readings.rounds == settleRounds {
-			o.logger.Debug("the sync folder changes all the time: the next scan says what is missing",
-				slog.Int("missing", len(scan.missing)))
-			scan.isUnsettled = true
-
-			return scan, nil
-		}
-		if held, err = readings.settle(ctx); err != nil {
-			return nil, err
-		}
+	var scan *fullScan
+	settled, err := readings.prove(ctx, func() (err error) {
+		scan, err = o.walk(ctx, tree, readings)
+		return err
+	}, func() bool {
+		return len(scan.missing) == 0 && !readings.isMixed && (!scan.meetsTwice() || readings.hold())
+	})
+	if err != nil {
+		return nil, err
 	}
+	if scan.isUnsettled = !settled; scan.isUnsettled {
+		o.logger.Debug("the sync folder changes all the time: the next scan says what is missing",
+			slog.Int("missing", len(scan.missing)))
+	}
+
+	return scan, nil
 }
 
 // walk is the first phase of a scan: it collects the paths found, new folders,
@@ -204,7 +203,6 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root, readings 
 	scan := newFullScan(syncRoot, o.scanLog.synced, readings)
 	scan.startNano = o.clock.Now().UnixNano()
 	o.scanLog.unchanged, o.scanLog.cachedHashes = 0, 0
-	readings.walked, readings.isAnew, readings.isMixed = map[string]*folderReading{}, false, false
 	var err error
 	if scan.folder, err = tree.Folder(); err != nil {
 		return nil, fmt.Errorf("%w: %w", syncdomain.ErrMountRootUnavailable, err)
@@ -219,7 +217,6 @@ func (o *LocalObserver) walk(ctx context.Context, tree *synctree.Root, readings 
 
 		return nil, fmt.Errorf("syncobserve: walking %s: %w", syncRoot, err)
 	}
-	readings.at = readings.walked
 	if err := o.findMissing(ctx, scan); err != nil {
 		return nil, fmt.Errorf("syncobserve: %w", err)
 	}

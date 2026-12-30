@@ -1,9 +1,13 @@
 package syncobserve
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,6 +132,7 @@ func sharedFolderSightingCases() []sharedFolderSightingCase {
 		{name: "moved to a disk that was synced", act: move("Disk/Docs"), disk: "Disk", knownDisk: true, says: there("Disk/Docs")},
 		{name: "deleted beside a disk that was synced", act: remove(was), disk: "Disk", knownDisk: true, says: gone},
 		{name: "nowhere, and a disk came", act: remove(was), disk: "Disk", says: outOfSight},
+		{name: "nowhere, and a disk is in a folder sync ignores", act: remove(was), ignored: "Hidden", disk: "Hidden/Disk", says: outOfSight},
 		{
 			name: "a copy in its place as a disk came", act: replace(was, "folder"), disk: "Disk",
 			says: syncshortcut.FolderSighting{Unsure: syncshortcut.FolderReplaced, Path: was, DiskChanged: true},
@@ -151,6 +156,11 @@ func sharedFolderSightingsBesideALink() []sharedFolderSightingCase {
 	}
 
 	return []sharedFolderSightingCase{
+		{name: "a link to another shared folder in its place", act: func(t *testing.T, root string) {
+			t.Helper()
+			require.NoError(t, os.RemoveAll(filepath.Join(root, sharedFolderWas)))
+			require.NoError(t, os.Symlink(filepath.Join(root, "Theirs"), filepath.Join(root, sharedFolderWas)))
+		}, says: syncshortcut.FolderSighting{Unsure: syncshortcut.FolderReplaced, Path: sharedFolderWas}, followsLinks: true},
 		at("a followed link leads to it too", sharedFolderWas, func(t *testing.T, root string) {
 			t.Helper()
 			require.NoError(t, os.Symlink(filepath.Join(root, sharedFolderWas), filepath.Join(root, "A link")))
@@ -401,38 +411,252 @@ func TestFullScan_AnOwnFolderAtAKeptNameThatOneDriveRefusesIsLeftOutWhole(t *tes
 	assert.Empty(t, eventPaths(result.Rows))
 }
 
-// A folder that goes from where the look has not been to where it has been is met
-// nowhere. That what it went into changed since is all that says so.
+// A folder that goes to and fro, always to where the scan has been, is met nowhere, neither by
+// the walk nor by the look after it. A clock that steps, or a program that puts it back, leaves
+// the folders it went through with the time they had. The look finds it once it rests.
 //
 // Validates: R-2.4.22
-func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
+func TestFullScan_ASharedFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	elsewhere := t.TempDir()
-	ahead := filepath.Join(elsewhere, "Docs")
-	require.NoError(t, os.Mkdir(ahead, 0o700))
-	require.NoError(t, os.Mkdir(filepath.Join(root, "Box"), 0o700))
-	longAgo := time.Unix(1_700_000_000, 0)
-	require.NoError(t, os.Chtimes(filepath.Join(root, "Box"), longAgo, longAgo))
-	identity, err := syncfixture.MustOpenSyncTree(t, elsewhere).FolderIdentity("Docs")
-	require.NoError(t, err)
-	folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: sharedFolderWas, Identity: &identity}
-	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
-	look := folderLook{
-		o: obs, scan: newFullScan(root, 0, readingsForTest()),
-		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*seenFolder{},
+	for name, tc := range map[string]struct {
+		moves int
+		says  syncshortcut.FolderSighting
+	}{
+		"it rests":       {moves: 4, says: syncshortcut.FolderSighting{Folder: syncshortcut.FolderThere, Path: "Box/Docs"}},
+		"it never rests": {moves: 1000, says: syncshortcut.FolderSighting{Unsure: syncshortcut.FolderKeptMoving}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newRacedTree(t, "Box/a", "Shared/b")
+			require.NoError(t, os.Mkdir(filepath.Join(r.root, sharedFolderWas), 0o700))
+			identity, err := r.tree.FolderIdentity(sharedFolderWas)
+			require.NoError(t, err)
+			folder := syncshortcut.ProtectedRoot{BindingID: "binding", LocalPath: sharedFolderWas, Identity: &identity}
+			inputs := r.inputs(syncfixture.NewSyncedSnapshot(r.entries))
+			inputs.ProtectedRoots = func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{folder} }
+			moves := map[string][2]string{"Box": {"Box/Docs", sharedFolderWas}, "Shared": {sharedFolderWas, "Box/Docs"}}
+			longAgo := time.Unix(1_700_000_000, 0)
+			r.onOpen = func(opened string) {
+				move, moved := moves[opened]
+				if !moved || tc.moves == 0 {
+					return
+				}
+				tc.moves--
+				if _, statErr := os.Stat(filepath.Join(r.root, move[0])); statErr == nil {
+					r.move(move[0], move[1])
+				}
+				for at := range moves {
+					assert.NoError(t, os.Chtimes(filepath.Join(r.root, at), longAgo, longAgo))
+				}
+			}
+
+			result, err := NewLocalObserver(inputs).FullScan(t.Context(), r.tree)
+
+			require.NoError(t, err)
+			require.Len(t, result.SharedFolders, 1)
+			got := result.SharedFolders[0]
+			got.ID, got.Was, got.Identity = "", "", synctree.RootIdentity{}
+			assert.Equal(t, tc.says, got)
+		})
 	}
-	look.scan.folder, err = syncfixture.MustOpenSyncTree(t, root).Folder()
+}
+
+// The folder moves from one that sync leaves out, and then it moves back or a disk is mounted
+// over it, each before any one thing the scan asks the disk. It is somewhere all the time, so no
+// scan says that it is gone. A mount changes no folder around it: only what was read there tells.
+//
+// Validates: R-2.4.22
+func TestFullScan_ASharedFolderThatMovesDuringAScanIsNeverGone(t *testing.T) {
+	t.Parallel()
+
+	const most = 60 // more than is asked in a scan that settles after one move
+	for _, isCovered := range []bool{false, true} {
+		for first := 1; first < most; first++ {
+			t.Run(fmt.Sprintf("covered %v, move at %d", isCovered, first), func(t *testing.T) {
+				t.Parallel()
+				for second := first + 1; second <= most; second++ {
+					if asked := scanWithAMovingSharedFolder(t, first, second, isCovered); asked < second {
+						break
+					}
+				}
+			})
+		}
+	}
+}
+
+// scanWithAMovingSharedFolder scans while the folder moves, and returns how many things the scan
+// asked.
+func scanWithAMovingSharedFolder(t *testing.T, first, second int, isCovered bool) (asked int) {
+	t.Helper()
+
+	const hidden, open = "Hidden/Docs", "Box/Docs"
+	r := newRacedTree(t, "Box/a", "Hidden/b")
+	require.NoError(t, os.Mkdir(filepath.Join(r.root, hidden), 0o700))
+	folder := sharedFolderAt(t, r, "binding", hidden)
+	box, err := r.tree.IdentityNoFollow("Box")
 	require.NoError(t, err)
-	require.NoError(t, look.everywhere(t.Context()))
-	require.Equal(t, syncshortcut.FolderGone, look.answer(&folder).Folder)
+	shim, covered := synctest.NewIdentityShim(), filepath.Join(t.TempDir(), "Docs")
+	r.isTop = func(info fs.FileInfo) bool {
+		met, _ := synctree.IdentityFromFileInfo(info)
+		return met.Inode == box.Inode+1
+	}
+	r.tree = r.tree.Interpose(shim.Wrap)
+	asked, seen := scanDisturbed(t, r, []syncshortcut.ProtectedRoot{folder}, map[int]func(){
+		first: func() { r.move(hidden, open) },
+		second: func() {
+			if !isCovered {
+				r.move(open, hidden)
+				return
+			}
+			shim.Set(synctest.IdentityRule{Path: "Box", Inode: box.Inode + 1, IsMount: true})
+			assert.NoError(t, os.Rename(filepath.Join(r.root, open), covered))
+		},
+	})
+	assert.NotEqual(t, syncshortcut.FolderGone, seen[0].Folder, "moved at %d and at %d", first, second)
 
-	require.NoError(t, os.Rename(ahead, filepath.Join(root, "Box", "Docs")))
+	return asked
+}
 
-	assert.Equal(t, syncshortcut.FolderSighting{
-		ID: folder.ID(), Was: sharedFolderWas, Path: "Box", Unsure: syncshortcut.FolderPathChanging,
-	}, look.answer(&folder))
+// sharedFolderAt is the shared folder of a binding whose folder is at the path.
+func sharedFolderAt(t *testing.T, r *racedTree, binding, at string) syncshortcut.ProtectedRoot {
+	t.Helper()
+	identity, err := r.tree.FolderIdentity(at)
+	require.NoError(t, err)
+
+	return syncshortcut.ProtectedRoot{BindingID: binding, LocalPath: at, Identity: &identity}
+}
+
+// scanDisturbed scans r with these shared folders and without the folder Hidden. Each of events
+// happens before the thing with its number that the scan asks the disk, or says in the log. It
+// returns how many there were, and what the scan says of each shared folder.
+func scanDisturbed(
+	t *testing.T, r *racedTree, folders []syncshortcut.ProtectedRoot, events map[int]func(),
+) (asked int, seen []syncshortcut.FolderSighting) {
+	t.Helper()
+	ask := func(string) {
+		asked++
+		if happens := events[asked]; happens != nil {
+			happens()
+		}
+	}
+	r.onOpen = ask
+	inputs := r.inputs(syncfixture.NewSyncedSnapshot(r.entries))
+	inputs.Logger = slog.New(askedLog{Handler: slog.DiscardHandler, ask: ask})
+	inputs.ContentFilter.IgnoredDirs = []string{"Hidden"}
+	inputs.ProtectedRoots = func() []syncshortcut.ProtectedRoot { return folders }
+	tree := r.tree.Interpose(func(h synctree.Handle) synctree.Handle { return askedHandle{Handle: h, ask: ask} })
+
+	result, err := NewLocalObserver(inputs).FullScan(t.Context(), tree)
+
+	require.NoError(t, err)
+	require.Len(t, result.SharedFolders, len(folders))
+
+	return asked, result.SharedFolders
+}
+
+// What stood where the folder was goes while the scan runs, and the folder moves. One look says
+// both what stands there and whether a proof is needed, so it is not gone by the time that is said.
+//
+// Validates: R-2.4.22
+func TestFullScan_WhatStoodInTheWayAndWentMakesNoSharedFolderGone(t *testing.T) {
+	t.Parallel()
+
+	const most = 70 // more than is asked
+	const moving, other = "Hidden/Docs", "Hidden/Other"
+	for first := 1; first < most; first++ {
+		t.Run(fmt.Sprint(first), func(t *testing.T) {
+			t.Parallel()
+			for second := first + 1; second <= most; second++ {
+				r := newRacedTree(t, "Box/a", "Hidden/b", "First", "Stood")
+				for _, folder := range []string{moving, other} {
+					require.NoError(t, os.Mkdir(filepath.Join(r.root, folder), 0o700))
+				}
+				deleted, moves := sharedFolderAt(t, r, "first", other), sharedFolderAt(t, r, "second", moving)
+				deleted.LocalPath, moves.LocalPath = "First", "Stood"
+				require.NoError(t, os.Remove(filepath.Join(r.root, other)))
+
+				asked, seen := scanDisturbed(t, r, []syncshortcut.ProtectedRoot{deleted, moves}, map[int]func(){
+					first:  func() { r.move(moving, "Box/Docs") },
+					second: func() { assert.NoError(t, os.Remove(filepath.Join(r.root, "Stood"))) },
+				})
+
+				assert.NotEqual(t, syncshortcut.FolderGone, seen[1].Folder, "moved at %d, free at %d", first, second)
+				if asked < second {
+					break
+				}
+			}
+		})
+	}
+}
+
+// One shared folder is gone, which takes a proof, and another moves before that is there: it is
+// said to be where the proof has it.
+//
+// Validates: R-2.4.22
+func TestFullScan_ASharedFolderThatMovesWhileAnotherIsProvenGoneIsWhereItWent(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "Box/a", "Shelf/b")
+	for _, folder := range []string{"Gone", "Shelf/Docs"} {
+		require.NoError(t, os.Mkdir(filepath.Join(r.root, folder), 0o700))
+	}
+	folders := []syncshortcut.ProtectedRoot{sharedFolderAt(t, r, "first", "Gone"), sharedFolderAt(t, r, "second", "Shelf/Docs")}
+	folders[1].LocalPath = "Team"
+	require.NoError(t, os.Remove(filepath.Join(r.root, "Gone")))
+	inputs := r.inputs(syncfixture.NewSyncedSnapshot(r.entries))
+	inputs.ProtectedRoots = func() []syncshortcut.ProtectedRoot { return folders }
+	behindTheWalk := sync.OnceFunc(func() { r.move("Shelf/Docs", "Box/Docs") })
+	beforeTheProof := sync.OnceFunc(func() { r.move("Box/Docs", "Shelf/Docs") })
+	r.onOpen = func(folder string) {
+		if folder == "Shelf" {
+			behindTheWalk()
+		}
+	}
+	obs := NewLocalObserver(inputs)
+	wait := obs.disk.wait
+	obs.disk.wait = func(ctx context.Context, until time.Duration) error {
+		beforeTheProof()
+
+		return wait(ctx, until)
+	}
+
+	result, err := obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	require.Len(t, result.SharedFolders, 2)
+	assert.Equal(t, syncshortcut.FolderGone, result.SharedFolders[0].Folder)
+	assert.Equal(t, "Shelf/Docs", result.SharedFolders[1].Path)
+}
+
+// askedLog says before each line of the log that there is one.
+type askedLog struct {
+	slog.Handler
+
+	ask func(name string)
+}
+
+func (l askedLog) Enabled(context.Context, slog.Level) bool { return true }
+
+//nolint:gocritic // slog.Handler fixes the by-value Record parameter.
+func (l askedLog) Handle(_ context.Context, r slog.Record) error {
+	l.ask(r.Message)
+
+	return nil
+}
+
+// askedHandle says before each thing that is asked of an entry that it is.
+type askedHandle struct {
+	synctree.Handle
+
+	ask func(name string)
+}
+
+func (h askedHandle) Lstat(name string) (fs.FileInfo, error) {
+	h.ask(name)
+
+	return h.Handle.Lstat(name) //nolint:wrapcheck // the disk's own answer
 }
 
 // What nobody can look at is not said to be another file or folder.

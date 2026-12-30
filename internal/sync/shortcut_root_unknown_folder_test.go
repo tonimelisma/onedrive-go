@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // These tests are the third answer to where a shared folder's folder is: not
@@ -277,6 +279,61 @@ func TestRunOnce_ASharedFolderMovedDuringTheScanIsNotDeleted(t *testing.T) {
 			assert.Equal(t, "/", remote.tree()["archive/Team"], "the shortcut follows its folder")
 		})
 	}
+}
+
+// Validates: R-2.4.22, R-2.4.26
+//
+// A program moves a shared folder's folder to and fro while a scan runs, always to where the scan
+// has looked, and the disk's clock does not step meanwhile. The shortcut stays, and what the
+// friends have in the folder is not uploaded as the user's own.
+func TestRunOnce_ASharedFolderMovedToAndFroDuringTheScanIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	hook := &openHook{name: "docs"}
+	back := &openHook{name: "archive"}
+	remote, eng, syncRoot := syncedSharedFolder(t, "item-docs", func(inputs *engineInputs) {
+		inputs.hooks.interposeSyncTree = func(h synctree.Handle) synctree.Handle { return back.wrap(hook.wrap(h)) }
+	})
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "archive"), 0o700))
+	runScenarioPass(t, eng)
+	here, there := filepath.Join(syncRoot, "docs", "Team"), filepath.Join(syncRoot, "archive", "Team")
+	stopped := time.Unix(1_700_000_000, 0)
+	move := func(from, to string) func() {
+		return func() {
+			if _, err := os.Stat(from); err == nil {
+				assert.NoError(t, os.Rename(from, to))
+			}
+			assert.NoError(t, os.Chtimes(filepath.Dir(from), stopped, stopped))
+			assert.NoError(t, os.Chtimes(filepath.Dir(to), stopped, stopped))
+		}
+	}
+	hook.always, back.always = true, true
+	hook.arm(move(here, there))
+	back.arm(move(there, here))
+
+	runScenarioPass(t, eng)
+	assertNothingSharedChanged(t, remote)
+
+	hook.arm(func() {})
+	back.arm(func() {})
+	runScenarioPassTwice(t, eng)
+	assertNothingSharedChanged(t, remote)
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, onlyShortcutRoot(t, eng).State)
+}
+
+// Validates: R-2.4.22
+//
+// The user deletes a shared folder's folder, and a copy of it stands under a name that OneDrive
+// takes for the same. That is at its place: the copy is not uploaded as the user's own.
+func TestRunOnce_ACopyWithTheSharedFoldersNameInAnotherCaseIsNotUploaded(t *testing.T) {
+	t.Parallel()
+
+	remote, eng, syncRoot := syncedSharedFolder(t, "root", nil)
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "Team")))
+	syncfixture.WriteTestFile(t, syncRoot, "team/friends.txt", friendsContent)
+	runScenarioPassTwice(t, eng)
+
+	assertSharedFolderWaits(t, remote, eng, syncshortcut.FolderReplaced.Sentence("team", false))
 }
 
 // Validates: R-6.2.12, R-2.4.22

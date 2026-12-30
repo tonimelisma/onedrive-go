@@ -91,10 +91,10 @@ sync leaves out too:
 | finds it where sync looks, since it moved during the walk, or in another shared folder's folder | there |
 | finds it in an ignored or excluded folder or behind a link | unknown, `FolderOutOfReach` |
 | finds a folder with its number on a disk without creation times, where neither it nor a move of this client's was | unknown, `FolderMaybeAt` |
-| finds something else where it was | unknown, `FolderReplaced` |
+| finds something else where it was, also under another name that OneDrive takes for the same (`TestRunOnce_ACopyWithTheSharedFoldersNameInAnotherCaseIsNotUploaded`) | unknown, `FolderReplaced` |
 | finds another disk where the folder was than the one it was on, or none, or meets a disk that was not there when its folder was synced (`folderLook.noteDisk`), or an earlier look did and none has found the folder since | unknown, `FolderOutOfSight` |
 | cannot read a folder, meets a disk that sync does not go into, or a followed link leads nowhere | unknown, `FolderPathUnread` |
-| finds that a folder it read has changed since | unknown, `FolderPathChanging` |
+| finds the folders changing all the while, ten readings long | unknown, `FolderKeptMoving` |
 | none of these | gone |
 
 A disk is new to one look only: the decision after it takes the disk as synced. So that a
@@ -104,6 +104,12 @@ own have (`synctree.IsOutOfSight`): from the look at which a disk came or went u
 finds the folder (`TestRealMounts_ASharedFolderMovedUnderADiskIsNotGone`,
 `TestPlanFolderSightings_AFolderOutOfSightIsGoneOnlyAfterItWasFound`). A folder that the user
 deleted between the same two looks waits as well; removing the shortcut on OneDrive settles that.
+Nothing is kept of a folder that sync leaves out, so a disk in one always counts as new: the shared
+folder can have been moved there before the disk came. So with
+`cross_filesystems` a folder that the user deleted while there is such a disk waits, also once the
+disk is gone; without the setting one waits for as long as any disk is there. One that was
+deleted on its own disk, which is still mounted, is gone
+(`TestRealMounts_ASharedFolderDeletedOnItsDiskIsGone`).
 
 Removing the shortcut cannot be taken back by the user, and waiting costs
 nothing, so only that last line says gone. It is not recorded: it goes from the
@@ -113,9 +119,19 @@ sentence `status` shows; nothing decides by it. Meanwhile the path where the
 folder was is kept from the drive's own sync, so a copy standing there is not
 uploaded as the user's own.
 
-A folder is read as changed by its modification time, compared after the look.
-Linux before 6.13 stamps those by the clock tick, so there a move within the
-same few milliseconds as another change of the folder can be missed.
+One look at folder after folder is no proof: a folder that moves meanwhile to where the look
+has been is met nowhere. So before it says gone, the look proves what the scan proves of the
+drive's own items, by the same method (`treeReadings.prove`,
+[sync-observation.md](sync-observation.md)): the folders it read, those sync leaves out too, all
+held at one moment what was read. An answer other than gone needs no such proof and costs one
+look. The answers are made of what was read alone, once each time the look has gone through the
+folders: what stood where the folder was, and which disks were on the way there
+(`metAtPlace`). Asked of the disk again, what spoke against gone could have ended, with nothing
+proved (`TestFullScan_WhatStoodInTheWayAndWentMakesNoSharedFolderGone`,
+`TestRealMounts_ADiskThatComesBackDuringAScanMakesNoSharedFolderGone`,
+`TestFullScan_ASharedFolderMovedBehindTheLookIsNotGone`,
+`TestFullScan_ASharedFolderThatMovesDuringAScanIsNeverGone`,
+`TestRunOnce_ASharedFolderMovedToAndFroDuringTheScanIsNotDeleted`).
 
 A folder has one path of its own, and with `follow_symlinks` others behind a link that
 leads to it. The sighting names its own path, whichever the scan meets first: nothing is
@@ -480,7 +496,7 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | A folder that the user's filters left out while OneDrive deleted it waits, and is the user's own after a sync without it (R-2.4.22, R-2.4.23). | `TestRunOnce_AFolderThatWasLeftOutMeanwhileWaits` |
 | What is put at the place while it is compared is not taken (R-2.4.22). | `TestRunOnce_AFolderPutThereWhileItsPlaceIsComparedIsNotTaken` |
 | A removed shared folder's folder that sync does not reach is never the user's own (R-2.4.18). | `TestRunOnce_AFolderLeftWhereSyncDoesNotLookIsNeverUploaded`, `TestRunOnce_AShortcutAddedAgainFindsTheFolderThatWasLeft` |
-| A folder is forgotten only once it was seen gone, also when its shortcut went away and came back meanwhile. | `TestRunOnce_ASharedFolderNotFoundWhileItsShortcutWasAwayIsStillKnown`, `TestRunOnce_ASharedFolderBehindALinkThatLeadsNowhereIsNotGone`, `TestFolderLook_AFolderMovedBehindTheLookIsNotGone`, `TestFullScan_APlaceNobodyCanReadIsNotCalledTaken` |
+| A folder is forgotten only once it was seen gone, also when its shortcut went away and came back meanwhile. | `TestRunOnce_ASharedFolderNotFoundWhileItsShortcutWasAwayIsStillKnown`, `TestRunOnce_ASharedFolderBehindALinkThatLeadsNowhereIsNotGone`, `TestFullScan_ASharedFolderMovedBehindTheLookIsNotGone`, `TestFullScan_APlaceNobodyCanReadIsNotCalledTaken` |
 | Deleting the folders here is held with the drive's own deletes (R-2.4.23, R-6.2.5), and a watch removes the shortcut in the same run. | `TestRunOnce_ShortcutsAreHeldWithTheDeletesOfAnEmptiedFolder`, `TestDecide_ShortcutsAreHeldWithTheOtherDeletes`, `TestRunOnce_AFolderIsHeldWithTheSharedFolderInIt`, `TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere`, `TestRunOnce_ASharedFolderGoesWhereADeletedOneWas` |
 | A shared folder that is not at its shortcut's place syncs where it is, and `status` says why (R-2.4.18). | `TestRunOnce_ANameThatOneDriveRefusesIsSaid`, `TestRunOnce_AShortcutInAnExcludedFolderSaysWhyItHasNoFolder`, `TestRunOnce_ASharedFolderMovedWhereSyncDoesNotLookThenRemoved`, `TestRunOnce_ARemovedFolderWaitsForATwoWaySync` |
 | One shared folder in another is not uploaded there and syncs where it is, or syncs its last changes there once it is removed; nothing is planned at the name it has there (R-2.4.10, R-2.4.8). | `TestRunOnce_ASharedFolderInAnotherIsNotUploadedThere`, `TestRunOnce_ARemovedSharedFolderInAnotherSyncsItsLastChanges`, `TestRunOnce_ASharedFolderAtANameOfAnother`, `TestRunOnce_ASharedFolderAddedAgainGetsItsOldFolder`, `TestRunOnce_ARemovedSharedFolderHoldsAnother`, `TestRunOnce_ASharedFolderInAnOwnFolderPutIntoAnother`, `TestRunOnce_TheEndOfTheOuterSharedFolderLeavesTheInnerOnesDownload`, `TestRunOnce_AFinalDrainKeepsASharedFolderNamedLikeJunk`, `TestEngine_NoPlanMakesAFolderWhereAnotherSharedFoldersIs`, `TestGapsOf`, `TestWhatNext` |

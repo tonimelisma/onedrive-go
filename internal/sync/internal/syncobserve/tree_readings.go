@@ -166,6 +166,31 @@ func (t *treeReadings) loose() []*folderReading {
 	return loose
 }
 
+// prove has walk go through the tree, and again over what was read each time the folders have
+// come to hold still, until it went over folders that all held at one moment, or isDone says that
+// what it met needs no such proof. It answers false when the folders never hold still: what the
+// walk did not meet can have been in one or another all the time.
+func (t *treeReadings) prove(ctx context.Context, walk func() error, isDone func() bool) (bool, error) {
+	held := false
+	for {
+		t.walked, t.isAnew, t.isMixed = map[string]*folderReading{}, false, false
+		if err := walk(); err != nil {
+			return false, err
+		}
+		t.at = t.walked
+		if held && !t.isAnew || isDone() {
+			return true, nil
+		}
+		if t.rounds == settleRounds {
+			return false, nil
+		}
+		var err error
+		if held, err = t.settle(ctx); err != nil {
+			return false, err
+		}
+	}
+}
+
 // settle reads the folders again that do not hold, until all do, and reports whether that
 // was so before the scan has to give up.
 func (t *treeReadings) settle(ctx context.Context) (bool, error) {

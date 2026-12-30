@@ -290,7 +290,8 @@ full scan returns one `FolderSighting` for each: where it is, that it is gone, o
 that this cannot be told, and why. One the walk did not meet is looked for once
 more by `folderLook`, which reads only folders and goes into every one, those
 the walk leaves out too, so that what a scan leaves out is judged here and not
-by each reader ([sync-shortcut.md](sync-shortcut.md) has the answers). A watch
+by each reader ([sync-shortcut.md](sync-shortcut.md) has the answers), and says that one is gone
+only with the proof the scan has of what is gone (`treeReadings.prove`, below). A watch
 event about a shared folder wakes the engine, which scans.
 The path of a shortcut's place is kept free of the drive's own rows too; the scan
 still goes into a folder of the user's that stands there, only to look for shared
@@ -460,7 +461,8 @@ still at its place (`folderReading.isHeld`), and each folder is asked after all 
 - Of the folders that still change, only those are read again. All must hold, also when one
   alone is left: a reading of a folder can miss an entry that is renamed in it meanwhile, and
   the change time need not show that within a tick.
-- The walk then goes over what was read, with the facts of that moment, and decides by its own
+- The walk, or the look for a shared folder (`folderLook`), then goes over what was read, with
+  the facts of that moment, and decides by its own
   rules what to go into, so filters, links and mounts need none here. A folder it finds that has
   not been read says that the readings are not whole, and all is asked again. What a folder is, and
   whether a disk is mounted there, comes from the same reading as what is in it, since a mount
