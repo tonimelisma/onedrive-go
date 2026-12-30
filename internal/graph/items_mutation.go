@@ -105,7 +105,7 @@ func (c *Client) readBackCreatedFolder(
 		},
 		func() (*Item, error) { return c.createdFolderNamed(ctx, driveID, parentID, name) })
 	if err != nil {
-		return nil, fmt.Errorf("graph: create folder empty success response: %w", err)
+		return nil, readBackFailure("create folder", err)
 	}
 	c.logItem("created folder", item)
 
@@ -168,7 +168,10 @@ func (c *Client) MoveItem(
 	return c.MoveItemIfMatch(ctx, driveID, itemID, newParentID, newName, MoveOptions{KeepModified: keepModified})
 }
 
-// MoveItemIfMatch moves and/or renames an item as opts qualify.
+// MoveItemIfMatch moves and/or renames an item as opts qualify. The eTag it
+// returns is the move's own, and empty when OneDrive's answer did not carry the
+// item: one read back afterwards may cover an edit made since, and whoever
+// recorded it as the moved content's would never see that edit.
 func (c *Client) MoveItemIfMatch(
 	ctx context.Context,
 	driveID driveid.ID,
@@ -224,15 +227,15 @@ func (c *Client) MoveItemIfMatch(
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	var dir driveItemResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dir); err != nil {
-		return nil, fmt.Errorf("graph: decoding move response: %w", err)
-	}
+	return c.decodeMutatedItem(ctx, resp.Body, "move", func(ctx context.Context) (*Item, error) {
+		item, err := c.GetItem(ctx, driveID, itemID)
+		if err != nil {
+			return nil, err
+		}
+		item.ETag = ""
 
-	item := dir.toItem(c.logger)
-	c.logItem("moved item", &item)
-
-	return &item, nil
+		return item, nil
+	})
 }
 
 // updateFileSystemInfoRequest is the JSON body for PATCH requests that set
@@ -362,7 +365,7 @@ func (c *Client) decodeMutatedItem(
 
 	item, err = readback(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("graph: reading back item after %s: %w", desc, err)
+		return nil, readBackFailure(desc, err)
 	}
 
 	return item, nil
