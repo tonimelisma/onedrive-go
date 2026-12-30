@@ -93,8 +93,8 @@ func sessionVerdictCases() []sessionVerdictCase {
 		{name: "the last fragment's 404, landed", err: finalFragment(notFound), item: itemOfThisUpload},
 		{name: "a session gone, landed", err: gone, item: itemOfThisUpload},
 		{name: "a finished session, landed", err: graph.ErrUploadSessionComplete, item: itemOfThisUpload},
-		{name: "completed without the item, landed", err: graph.ErrUploadCompletedWithoutItem, item: itemOfThisUpload},
-		{name: "completed without the item, stored something else", err: graph.ErrUploadCompletedWithoutItem, wantErr: ErrUploadVerificationFailed},
+		{name: "completed without the item, landed", err: finalFragment(graph.ErrUploadCompletedWithoutItem), item: itemOfThisUpload},
+		{name: "completed without the item, stored something else", err: finalFragment(graph.ErrUploadCompletedWithoutItem), wantErr: ErrUploadVerificationFailed},
 		// Nobody can say: nothing is concluded.
 		{name: "the last fragment's answer lost, not readable", err: finalFragment(conflict), item: itemUnreadable, wantErr: errVerdictLookup, wantKept: true},
 		{name: "a session gone, not readable", err: gone, item: itemUnreadable, wantErr: errVerdictLookup, wantKept: true},
@@ -127,6 +127,53 @@ func TestSessionUpload_WhatBecomesOfASessionIsJudgedAlikeFreshAndResumed(t *test
 	}
 }
 
+// Validates: R-5.6.12
+//
+// A small file's session has no record, and the Graph client has canceled it
+// when its last fragment fails. The upload then ends as a large file's does.
+func TestUploadFileToItem_AFailedLastFragmentIsJudgedAlikeWithoutARecord(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range sessionVerdictCases() {
+		if !graph.IsFinalFragmentUncertain(tc.err) {
+			continue
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			localPath, data, hash := sessionTestFile(t, t.TempDir())
+			ul := &verdictUploader{failure: tc.err}
+			ul.getItemFn = tc.lookup(int64(len(data)), hash)
+
+			result, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFileToItem(
+				t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{PlannedRemoteETag: "planned"})
+
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "ours", result.Item.ETag)
+		})
+	}
+}
+
+// lookup answers a read of the upload's item, whose content has the given size
+// and hash when it is this upload's.
+func (tc *sessionVerdictCase) lookup(size int64, hash string) func(context.Context, driveid.ID, string) (*graph.Item, error) {
+	return func(context.Context, driveid.ID, string) (*graph.Item, error) {
+		switch tc.item {
+		case itemUnreadable:
+			return nil, errVerdictLookup
+		case itemOfThisUpload:
+			return &graph.Item{ID: "item-1", ETag: "ours", Size: size, QuickXorHash: hash}, nil
+		case itemOfAnother:
+		}
+
+		return &graph.Item{ID: "item-1", ETag: "theirs", Size: size, QuickXorHash: tmHashBytes([]byte("theirs"))}, nil
+	}
+}
+
 func testSessionVerdict(t *testing.T, tc sessionVerdictCase, resumed bool) {
 	t.Helper()
 
@@ -144,17 +191,7 @@ func testSessionVerdict(t *testing.T, tc sessionVerdictCase, resumed bool) {
 	}
 
 	ul := &verdictUploader{sessionExpires: expires, failure: tc.err}
-	ul.getItemFn = func(context.Context, driveid.ID, string) (*graph.Item, error) {
-		switch tc.item {
-		case itemUnreadable:
-			return nil, errVerdictLookup
-		case itemOfThisUpload:
-			return &graph.Item{ID: "item-1", ETag: "ours", Size: int64(len(data)), QuickXorHash: hash}, nil
-		case itemOfAnother:
-		}
-
-		return &graph.Item{ID: "item-1", ETag: "theirs", Size: int64(len(data)), QuickXorHash: tmHashBytes([]byte("theirs"))}, nil
-	}
+	ul.getItemFn = tc.lookup(int64(len(data)), hash)
 
 	result, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFileToItem(
 		t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{PlannedRemoteETag: "planned"})
@@ -189,6 +226,12 @@ func (u *verdictUploader) CreateUploadSessionForItem(
 	context.Context, driveid.ID, string, string, int64, time.Time,
 ) (*graph.UploadSession, error) {
 	return &graph.UploadSession{UploadURL: verdictSessionURL, ExpirationTime: u.sessionExpires}, nil
+}
+
+func (u *verdictUploader) UploadToItem(
+	_ context.Context, _ driveid.ID, _, _ string, content io.ReaderAt, size int64, _ time.Time, _ graph.ProgressFunc,
+) (*graph.Item, error) {
+	return u.send(content, size)
 }
 
 func (u *verdictUploader) UploadFromSession(
