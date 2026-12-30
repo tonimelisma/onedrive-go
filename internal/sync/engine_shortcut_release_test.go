@@ -2,14 +2,18 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
 	"os"
+	slashpath "path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	stdsync "sync"
 	"sync/atomic"
 	"syscall"
@@ -733,6 +737,17 @@ func unreadableRootAnswers() []struct {
 // it gets answer from then on.
 func newSharedFolderReleaseEngine(t *testing.T, answer *rootReadAnswer) (*testEngine, string) {
 	t.Helper()
+	eng, syncRoot, _ := newSharedFolderReleaseEngineOn(t, answer, nil)
+
+	return eng, syncRoot
+}
+
+// newSharedFolderReleaseEngineOn is newSharedFolderReleaseEngine on a disk that interpose
+// has a hand in, with its OneDrive.
+func newSharedFolderReleaseEngineOn(
+	t *testing.T, answer *rootReadAnswer, interpose func(synctree.Handle) synctree.Handle,
+) (*testEngine, string, *moveScenarioRemote) {
+	t.Helper()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFolder(sharedFolderReleaseRootID, syncdomain.StrRoot, "Shared")
@@ -749,12 +764,13 @@ func newSharedFolderReleaseEngine(t *testing.T, answer *rootReadAnswer) (*testEn
 	}
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(inputs *engineInputs) {
 		inputs.RemoteRootItemID = sharedFolderReleaseRootID
+		inputs.hooks.interposeSyncTree = interpose
 	})
 	runScenarioPass(t, eng)
 	require.FileExists(t, filepath.Join(syncRoot, filepath.FromSlash(releaseFileA)))
 	require.FileExists(t, filepath.Join(syncRoot, releaseFileTop))
 
-	return eng, syncRoot
+	return eng, syncRoot, remote
 }
 
 // sharedFolderListing is the recursive listing of folderID: every item below
@@ -876,6 +892,251 @@ func TestRunOnce_AFileWhereASyncedFolderWasIsNotLetGo(t *testing.T) {
 
 	assert.Equal(t, KeptEntries{Count: 1, Examples: []string{releaseSyncedFolder}}, report.LocalTreeHolds().KeptNotUploaded)
 	assert.Equal(t, "mine alone\n", harnessLocalTree(t, syncRoot)[releaseSyncedFolder])
+}
+
+// Validates: R-2.4.8
+//
+// What a sync set aside to swap two names, and could not put in its place before the shared
+// folder could be read no more, is let go under the name the user knows: what matches the
+// synced state leaves, and a change that cannot be uploaded is kept and named so. Where
+// the other of the two has that name already, it gets a conflict name.
+func TestRunOnce_WhatWasSetAsideIsLetGoUnderItsOwnName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		changes map[string]string // what the user writes
+		swapped bool              // the file has the folder's name already
+		// unrecorded says that only the note of the step names the temporary name
+		unrecorded bool
+		kept       []string
+	}{
+		{name: "nothing changed"},
+		{name: "killed before the rename was recorded", unrecorded: true},
+		{name: "a changed file", changes: map[string]string{asideOf(releaseFileTop): "mine\n"}, kept: []string{releaseFileTop}},
+		{
+			name: "a changed file in a folder", changes: map[string]string{asideOf(releaseSyncedFolder) + "/" + asideOf("a.txt"): "mine\n"},
+			kept: []string{releaseSyncedFolder, releaseFileA},
+		},
+		{
+			name: "the other of the two has the name", swapped: true,
+			kept: []string{releaseSyncedFolder, releaseSyncedFolder + syncdomain.ConflictMark, releaseSyncedFolder + syncdomain.ConflictMark + "/a.txt"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var rootAnswer rootReadAnswer
+			eng, syncRoot := newSharedFolderReleaseEngine(t, &rootAnswer)
+			switch {
+			case tc.unrecorded:
+				renameHere(t, eng, syncRoot, releaseFileTop, asideOf(releaseFileTop),
+					`l_begun = json_object('Kind', 'set aside', 'To', json_object('Parent', 0, 'Name', ?), 'Version', l_version)`)
+			case tc.swapped:
+				renameHere(t, eng, syncRoot, releaseSyncedFolder, asideOf(releaseSyncedFolder), `l_aside = ?`)
+				renameHere(t, eng, syncRoot, releaseFileTop, releaseSyncedFolder, `l_name = ?`)
+			default:
+				for _, path := range []string{releaseFileA, releaseSyncedFolder, releaseFileTop} {
+					renameHere(t, eng, syncRoot, path, asideOf(filepath.Base(path)), `l_aside = ?`)
+				}
+			}
+			for path, content := range tc.changes {
+				syncfixture.WriteLocalFile(t, syncRoot, path, content)
+			}
+
+			rootAnswer.err = graph.ErrForbidden
+			runReleaseDrain(t, eng)
+
+			tree, err := readModelLocalTree(syncRoot)
+			require.NoError(t, err)
+			second := regexp.MustCompile(`\d{8}-\d{6}`)
+			var left []string
+			for path := range tree {
+				left = append(left, second.ReplaceAllString(path, ""))
+			}
+			assert.ElementsMatch(t, tc.kept, left)
+		})
+	}
+}
+
+// Validates: R-2.4.8
+//
+// What has a temporary name when a shared folder that cannot be read any more is let go
+// cannot always get its own back: its folder cannot be written to, another file takes the
+// name first, or sync ends in the middle of it. It then stays with its record, is named, and
+// gets its name at a later drain, or once the folder is shared again. The temporary name
+// never comes to OneDrive, and what the user wrote is there or here.
+func TestRunOnce_WhatKeepsItsTemporaryNameIsNotLetGo(t *testing.T) {
+	t.Parallel()
+
+	aside := slashpath.Join(releaseSyncedFolder, asideOf("a.txt"))
+	for _, isChanged := range []bool{false, true} {
+		for _, tc := range []struct {
+			name  string
+			fails func(t *testing.T, eng *testEngine, folder string, take *nameTaker)
+			ends  func(t *testing.T, eng *testEngine, folder string)
+			stays bool // the disk has the temporary name after the first drain
+			taken bool // another file has the item's name
+		}{
+			{
+				name: "its folder cannot be written to", stays: true,
+				fails: func(t *testing.T, _ *testEngine, folder string, _ *nameTaker) {
+					t.Helper()
+					require.NoError(t, os.Chmod(folder, 0o500)) //nolint:gosec // a test folder
+				},
+				ends: func(t *testing.T, _ *testEngine, folder string) {
+					t.Helper()
+					require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a test folder
+				},
+			},
+			{
+				name: "another file takes the name", stays: true, taken: true,
+				fails: func(_ *testing.T, _ *testEngine, folder string, take *nameTaker) {
+					take.arm(filepath.Join(folder, "a.txt"))
+				},
+				ends: func(*testing.T, *testEngine, string) {},
+			},
+			{
+				name: "sync ends once it is renamed",
+				fails: func(_ *testing.T, eng *testEngine, _ string, _ *nameTaker) {
+					eng.armExecCrash(func(point string) error {
+						if point == syncdomain.CrashPointLocalMoveDone {
+							return errors.New("sync ends here")
+						}
+
+						return nil
+					})
+				},
+				ends: func(_ *testing.T, eng *testEngine, _ string) { eng.armExecCrash(func(string) error { return nil }) },
+			},
+		} {
+			for _, isSharedAgain := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, changed %t, shared again %t", tc.name, isChanged, isSharedAgain), func(t *testing.T) {
+					t.Parallel()
+
+					var rootAnswer rootReadAnswer
+					var take nameTaker
+					eng, syncRoot, remote := newSharedFolderReleaseEngineOn(t, &rootAnswer, take.on)
+					folder := filepath.Join(syncRoot, releaseSyncedFolder)
+					renameHere(t, eng, syncRoot, releaseFileA, asideOf("a.txt"), `l_aside = ?`)
+					content := releaseContentA
+					if isChanged {
+						content = "mine\n"
+						syncfixture.WriteLocalFile(t, syncRoot, aside, content)
+					}
+					rootAnswer.err = graph.ErrForbidden
+					tc.fails(t, eng, folder, &take)
+					report := runReleaseDrain(t, eng)
+
+					assert.True(t, report.LocalTreeHolds().Any(), "it stays, so the tree is not let go")
+					assert.Contains(t, releaseSyncedPaths(t, eng), releaseFileA, "its record stays")
+					tree, err := readModelLocalTree(syncRoot)
+					require.NoError(t, err)
+					assert.Equal(t, tc.stays, tree[aside] == content, "%v", tree)
+					tc.ends(t, eng, folder)
+
+					if isSharedAgain {
+						rootAnswer.err = nil
+						for range 3 {
+							_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+							require.NoError(t, err)
+						}
+					} else {
+						runReleaseDrain(t, eng)
+						runReleaseDrain(t, eng)
+					}
+					want := treeOnceItHasItsName(content, isChanged, isSharedAgain, tc.taken)
+					second := regexp.MustCompile(`\d{8}-\d{6}`)
+					tree, err = readModelLocalTree(syncRoot)
+					require.NoError(t, err)
+					got := map[string]string{}
+					for at, content := range tree {
+						got[second.ReplaceAllString(at, "")] = content
+					}
+					assert.Equal(t, want, got)
+					for at := range remote.tree() {
+						assert.NotContains(t, at, ".swap-")
+					}
+					assert.Empty(t, remote.deletes)
+				})
+			}
+		}
+	}
+}
+
+// treeOnceItHasItsName is what is here in the end, when Docs/a.txt had a temporary name and
+// has the content: the shared folder as it is, or what a release keeps of it. The user's own
+// file can have taken the name.
+func treeOnceItHasItsName(content string, isChanged, isSharedAgain, isTaken bool) map[string]string {
+	const conflict = "Docs/a.conflict-.txt"
+	want := map[string]string{}
+	if isChanged || isSharedAgain {
+		want[releaseFileA] = content
+	}
+	switch {
+	case isTaken && isSharedAgain: // the item keeps its name
+		want[conflict] = nameTakerContent
+	case isTaken:
+		want[conflict], want[releaseFileA] = content, nameTakerContent
+	}
+	if len(want) > 0 {
+		want[releaseSyncedFolder] = syncfixture.ModelFolderSentinel
+	}
+	if isSharedAgain {
+		want[releaseFileTop] = "top\n"
+	}
+
+	return want
+}
+
+// nameTaker is a disk on which a file comes to be at a path once it was seen to be free. That
+// takes nameTakerLooks looks, the last by the step that is to rename something to it.
+type nameTaker struct {
+	at    atomic.Pointer[string]
+	looks atomic.Int32
+}
+
+const (
+	nameTakerLooks   = 5
+	nameTakerContent = "the user's"
+)
+
+func (n *nameTaker) arm(at string) { n.at.Store(&at) }
+
+func (n *nameTaker) on(h synctree.Handle) synctree.Handle {
+	return nameTakerHandle{Handle: h, taker: n}
+}
+
+type nameTakerHandle struct {
+	synctree.Handle
+	taker *nameTaker
+}
+
+func (h nameTakerHandle) Lstat(name string) (os.FileInfo, error) {
+	info, err := h.Handle.Lstat(name)
+	at := h.taker.at.Load()
+	if at != nil && errors.Is(err, os.ErrNotExist) && strings.HasSuffix(*at, string(filepath.Separator)+name) &&
+		h.taker.looks.Add(1) == nameTakerLooks {
+		if writeErr := os.WriteFile(*at, []byte(nameTakerContent), 0o600); writeErr != nil {
+			return nil, writeErr //nolint:wrapcheck // the test's own
+		}
+	}
+
+	return info, err //nolint:wrapcheck // the test's own
+}
+
+// asideOf is the temporary name of what is called name.
+func asideOf(name string) string { return ".swap-1-a-" + name }
+
+// renameHere leaves the synced entry at path as a sync does that ends in the middle of a
+// swap of names, once it has renamed it to name, which goes into the store by set.
+func renameHere(t *testing.T, eng *testEngine, syncRoot, path, name, set string) {
+	t.Helper()
+
+	folder, was := filepath.Split(filepath.FromSlash(path))
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE items SET `+set+` WHERE l_name = ?`, name, was)
+	require.NoError(t, err)
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, folder, was), filepath.Join(syncRoot, folder, name)))
 }
 
 // Validates: R-2.4.8, R-6.5.2

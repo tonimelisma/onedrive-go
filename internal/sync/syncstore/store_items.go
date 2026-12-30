@@ -298,6 +298,42 @@ func queryItemsTx(ctx context.Context, tx sqlTxRunner, where string, args ...any
 		func(rows *sql.Rows) (syncdecide.Item, error) { return scanItem(rows) })
 }
 
+// SetAside is an item that stands here under a temporary name.
+type SetAside struct {
+	Key  syncdecide.Key
+	ID   string // OneDrive's
+	Type syncdomain.ItemType
+	Held syncdecide.Held
+	Path string // where it stands
+	Name string // what the user knows it by
+}
+
+// SetAsideHere returns what has a temporary name here.
+func (s *SyncStore) SetAsideHere(ctx context.Context) (aside []SetAside, err error) {
+	tx, err := beginPerfReadTx(ctx, s.db, s.logger)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: beginning to read temporary names: %w", err)
+	}
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: ending a read of temporary names") }()
+	items, err := queryItemsTx(ctx, tx, `l_aside <> '' AND l_presence = ?`, syncdecide.Has)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		held := items[i].Sides[syncdecide.Here]
+		path, err := sidePathTx(ctx, tx, syncdecide.Here, held.On())
+		if err != nil {
+			return nil, err
+		}
+		aside = append(aside, SetAside{
+			Key: items[i].Key, ID: items[i].Sides[syncdecide.OneDrive].Facts.ID, Type: items[i].Type,
+			Held: held, Path: path, Name: held.Place.Name,
+		})
+	}
+
+	return aside, nil
+}
+
 // collectRows runs a query and scans each of its rows.
 func collectRows[T any](
 	ctx context.Context, tx sqlTxRunner, query string, args []any, scan func(*sql.Rows) (T, error),
