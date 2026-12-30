@@ -50,14 +50,6 @@ func (s *askedState) UnsyncedFolders(ctx context.Context) ([]string, error) {
 	return s.SyncedState.UnsyncedFolders(ctx) //nolint:wrapcheck // the state's own answer
 }
 
-func (s *askedState) SyncedWithInode(ctx context.Context, inode uint64) ([]syncdomain.SyncedEntry, error) {
-	if err := s.onAsk("with inode"); err != nil {
-		return nil, err
-	}
-
-	return s.SyncedState.SyncedWithInode(ctx, inode) //nolint:wrapcheck // the state's own answer
-}
-
 func (s *askedState) CountSynced(ctx context.Context) (items, folders int, err error) {
 	if err := s.onAsk("count"); err != nil {
 		return 0, 0, err
@@ -82,10 +74,11 @@ func (r *racedTree) asked(onAsk func(question string) error) *askedState {
 func TestFullScan_AQuestionWithoutAnAnswerEndsIt(t *testing.T) {
 	t.Parallel()
 
-	// Here a synced folder is gone with what was in it, and a synced file has a name that
-	// sync leaves out, so that a scan has every question, and all but the first twice: once
-	// for each time it reads the tree.
-	walk := []string{"in ", "in k", "with inode", "unsynced folders", "in gone"}
+	// Here a synced folder is gone with what was in it, and a synced file and a new one have
+	// names that sync leaves out. A scan has every question then, those of the walk once for
+	// each time it reads the tree, and none for a name that sync leaves out: there can be very
+	// many of these.
+	walk := []string{"in ", "in k", "unsynced folders", "in gone"}
 	questions := slices.Concat([]string{"count"}, walk, walk)
 	for i := range len(questions) + 1 {
 		t.Run(fmt.Sprint(i, append(questions, "none")[i]), func(t *testing.T) {
@@ -93,6 +86,7 @@ func TestFullScan_AQuestionWithoutAnAnswerEndsIt(t *testing.T) {
 
 			r := newRacedTree(t, "a", "gone/f", "k/b")
 			r.move("a", "~$a")
+			syncfixture.WriteTestFile(t, r.root, "~$new", "new")
 			require.NoError(t, os.RemoveAll(filepath.Join(r.root, "gone")))
 			var asked []string
 			noAnswer := errors.New("the store does not answer")

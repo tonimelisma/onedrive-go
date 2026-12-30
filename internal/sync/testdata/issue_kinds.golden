@@ -17,7 +17,7 @@ first retry on the durable curve: true
 truth at its path: {Local:case_collision Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
-hides what is here: true, with a read boundary true
+hides what is here: false, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 
@@ -109,7 +109,7 @@ first retry on the durable curve: false
 truth at its path: {Local:file_too_large Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
-hides what is here: true, with a read boundary true
+hides what is here: false, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 
@@ -178,7 +178,7 @@ first retry on the durable curve: false
 truth at its path: {Local:invalid_filename Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
-hides what is here: true, with a read boundary true
+hides what is here: false, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 
@@ -362,7 +362,7 @@ first retry on the durable curve: false
 truth at its path: {Local:local_mount_boundary Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
-hides what is here: true, with a read boundary true
+hides what is here: false, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 
@@ -500,7 +500,7 @@ first retry on the durable curve: false
 truth at its path: {Local:local_unsyncable_replacement Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
-hides what is here: true, with a read boundary true
+hides what is here: false, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 
@@ -546,7 +546,7 @@ first retry on the durable curve: false
 truth at its path: {Local:path_too_long Remote:}
 truth beneath it: {Local: Remote:}
 blocks local truth: true
-hides what is here: true, with a read boundary true
+hides what is here: false, with a read boundary true
 cleared by a full local scan: true
 cleared by a root observation: false
 

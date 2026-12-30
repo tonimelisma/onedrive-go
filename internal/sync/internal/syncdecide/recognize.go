@@ -66,6 +66,9 @@ type Listing struct {
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
 	Unsure      map[string]bool
+	// AwayAt are the paths here at which items stand that cannot go up from there, by their ID on
+	// OneDrive: another name that OneDrive refuses, say, or one that is ignored.
+	AwayAt map[string]string
 	// LinksUnfollowed says that the look here went by the links without following them.
 	LinksUnfollowed bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
@@ -519,6 +522,7 @@ func (r *reading) takeIn() {
 			if isIt && n.isInFront() {
 				held.OutOfSight = true
 			}
+			held.AwayAt = cmp.Or(r.AwayAt[n.row.Sides[OneDrive].Facts.ID], held.AwayAt)
 			r.taken[r.side][slotOf(place)] = known
 
 			continue // the side keeps its old facts, its old place among them
@@ -542,7 +546,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
 	}
-	held.Presence, held.Missed, held.OutOfSight = Has, 0, false
+	held.Presence, held.Missed, held.OutOfSight, held.AwayAt = Has, 0, false, ""
 	if held.Aside = e.ifCalled(held.Aside); held.Aside != "" {
 		place.Name = held.Place.Name // a temporary name is never a place
 	}
@@ -646,7 +650,7 @@ func (r *reading) takeInAbsence(x *row) {
 	case x.later:
 		x.frozen = true
 	default:
-		held.Presence, held.Missed, held.Begun = Gone, 0, nil
+		held.Presence, held.Missed, held.AwayAt, held.Begun = Gone, 0, "", nil
 	}
 }
 

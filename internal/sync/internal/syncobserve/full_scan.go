@@ -48,12 +48,18 @@ type fullScan struct {
 	// synced items that it did not enter (findMissing).
 	missing []syncdomain.SyncedEntry
 	unread  []string
-	// outOfReach are the synced items that skipped entries have the identity of.
-	outOfReach []outOfReach
+	// elsewhere are the synced items that the walk did not meet at their places, or met there as
+	// another folder than the synced one: those that an entry which cannot go up may be.
+	elsewhere []syncdomain.SyncedEntry
 	// isUnsettled is ScanResult.IsUnsettled, unsure ScanResult.Unsure and lost ScanResult.Lost.
 	isUnsettled bool
 	unsure      map[string]bool
 	lost        []synctree.FileIdentity
+	// leftOut are the entries the walk found that cannot go up, and awayAt ScanResult.AwayAt.
+	leftOut []leftOut
+	awayAt  map[string]string
+	// awayFolders are the synced paths of the folders among those, each with a slash at the end.
+	awayFolders []string
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
 	// of folder twins' subtrees, whose hash jobs the walk queued before the
 	// synced item's own entry claimed the row.
@@ -87,6 +93,7 @@ func newFullScan(root string, expected int, readings *treeReadings) *fullScan {
 		droppedHashJobs: map[string]struct{}{},
 		readings:        readings,
 		unsure:          map[string]bool{},
+		awayAt:          map[string]string{},
 	}
 }
 
@@ -268,6 +275,9 @@ func (s *fullScan) noteUnmet(synced []syncdomain.SyncedEntry) {
 		if !s.isMet(entry) {
 			s.missing = append(s.missing, *entry)
 		}
+		if s.hasNewFolderAt(entry) || !s.hasKindAt(entry) {
+			s.elsewhere = append(s.elsewhere, *entry)
+		}
 		if entry.ItemType == syncdomain.ItemTypeFolder && !s.isEntered(entry.Path) {
 			s.unread = append(s.unread, entry.Path)
 		}
@@ -302,18 +312,29 @@ func (o *LocalObserver) findMissing(ctx context.Context, scan *fullScan) error {
 	return nil
 }
 
-// isAtItsPlace reports whether the walk met something of a synced item's kind at its path. If that
-// is another folder than the synced one, it has to have met each item synced in that so too.
-func (s *fullScan) isAtItsPlace(entry *syncdomain.SyncedEntry) bool {
+// hasKindAt reports whether the walk met something of a synced item's kind at its path.
+func (s *fullScan) hasKindAt(entry *syncdomain.SyncedEntry) bool {
 	i, came := s.byPath[entry.Path]
-	if !came || !s.paths[i].hasRow || s.rows[i].ItemType != entry.ItemType {
+
+	return came && s.paths[i].hasRow && s.rows[i].ItemType == entry.ItemType
+}
+
+// hasNewFolderAt reports whether that is another folder than the synced one.
+func (s *fullScan) hasNewFolderAt(entry *syncdomain.SyncedEntry) bool {
+	if entry.ItemType != syncdomain.ItemTypeFolder || !s.hasKindAt(entry) {
 		return false
 	}
 	was, _ := entry.FileIdentity()
-	is, _ := s.rows[i].FileIdentity()
+	is, _ := s.rows[s.byPath[entry.Path]].FileIdentity()
 
-	return entry.ItemType == syncdomain.ItemTypeFile || synctree.SameIdentity(is, was) ||
-		!slices.ContainsFunc(s.missing, func(in syncdomain.SyncedEntry) bool { return strings.HasPrefix(in.Path, entry.Path+"/") })
+	return !synctree.SameIdentity(is, was)
+}
+
+// isAtItsPlace reports whether the walk met something of a synced item's kind at its path. If that
+// is another folder than the synced one, it has to have met each item synced in that so too.
+func (s *fullScan) isAtItsPlace(entry *syncdomain.SyncedEntry) bool {
+	return s.hasKindAt(entry) && (!s.hasNewFolderAt(entry) ||
+		!slices.ContainsFunc(s.missing, func(in syncdomain.SyncedEntry) bool { return strings.HasPrefix(in.Path, entry.Path+"/") }))
 }
 
 // meetsTwice reports whether the walk met a file or a folder in two places: it moved

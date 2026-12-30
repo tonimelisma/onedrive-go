@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 59
+	currentSyncStoreGeneration = 60
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -192,7 +192,7 @@ CREATE VIEW synced_items AS
         NULLIF(l_mtime, 0) AS local_mtime,
         CASE WHEN l_version = agreed_version THEN l_ctime ELSE 0 END AS local_ctime,
         l_device AS local_device, l_inode AS local_inode, l_birth AS local_birth_time,
-        l_has_identity AS local_has_identity, l_mount_top AS local_mount_top, l_link AS local_link
+        l_has_identity AS local_has_identity, l_mount_top AS local_mount_top, l_link AS local_link, l_away_at AS local_away_at
     FROM items
     WHERE agreed = 1 AND r_id <> '' AND l_presence <> 0 AND r_presence <> 0 AND (l_presence = 1 OR r_presence = 1);
 
@@ -223,6 +223,7 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT
     l_out_of_sight INTEGER NOT NULL DEFAULT 0,
     l_parent INTEGER NOT NULL DEFAULT 0,
     l_name TEXT NOT NULL DEFAULT '', l_version INTEGER NOT NULL DEFAULT 0, l_aside TEXT NOT NULL DEFAULT '',
+    l_away_at TEXT NOT NULL DEFAULT '',
     l_id TEXT NOT NULL DEFAULT '', l_etag TEXT NOT NULL DEFAULT '', l_hash TEXT NOT NULL DEFAULT '',
     l_size INTEGER NOT NULL DEFAULT 0, l_size_unknown INTEGER NOT NULL DEFAULT 0,
     l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
@@ -232,6 +233,7 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT
     r_out_of_sight INTEGER NOT NULL DEFAULT 0,
     r_parent INTEGER NOT NULL DEFAULT 0,
     r_name TEXT NOT NULL DEFAULT '', r_version INTEGER NOT NULL DEFAULT 0, r_aside TEXT NOT NULL DEFAULT '',
+    r_away_at TEXT NOT NULL DEFAULT '',
     r_id TEXT NOT NULL DEFAULT '', r_etag TEXT NOT NULL DEFAULT '', r_hash TEXT NOT NULL DEFAULT '',
     r_size INTEGER NOT NULL DEFAULT 0, r_size_unknown INTEGER NOT NULL DEFAULT 0,
     r_mtime INTEGER NOT NULL DEFAULT 0, r_ctime INTEGER NOT NULL DEFAULT 0, r_device INTEGER NOT NULL DEFAULT 0,

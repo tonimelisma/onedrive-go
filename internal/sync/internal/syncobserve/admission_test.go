@@ -156,7 +156,7 @@ func TestHandleFsEvent_ASyncedItemOutOfReachIsFoundByTheScanThatFollows(t *testi
 		identity, ok := synctree.IdentityFromFileInfo(info)
 		require.True(t, ok)
 		synced = append(synced, &syncdomain.SyncedEntry{
-			Path: name + ".txt", ItemType: syncdomain.ItemTypeFile, LocalHash: "h",
+			Path: name + ".txt", ItemID: "id " + name, ItemType: syncdomain.ItemTypeFile, LocalHash: "h",
 			LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 		})
 	}

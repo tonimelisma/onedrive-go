@@ -129,7 +129,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 	if r := scan.readings.at[at.fsPath]; r != nil && r.err == nil {
 		stat = knownInfo(r.info) // a disk that came or went here changed nothing in the folder this is in
 	}
-	if enters, err := o.recordEntry(ctx, scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
+	if enters, err := o.recordEntry(scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
 		return err
 	}
 	folder, enters, err := o.enterFolder(in.folder, entry.Name(), at.dbRelPath, isSymlink)
@@ -155,7 +155,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 // recordEntry records the entry at at, and reports whether it is a folder that
 // the walk goes into. The rules on what it is and is called come first.
 func (o *LocalObserver) recordEntry(
-	ctx context.Context, scan *fullScan, at *walkedFolder, entry fs.DirEntry, isSymlink bool,
+	scan *fullScan, at *walkedFolder, entry fs.DirEntry, isSymlink bool,
 	kind syncdomain.ObservedKind, stat func() (fs.FileInfo, error),
 ) (enters bool, err error) {
 	named := o.admitName(at.fsPath, at.dbRelPath, isSymlink, kind, stat)
@@ -167,9 +167,7 @@ func (o *LocalObserver) recordEntry(
 
 		return false, nil
 	case named.verdict == entryIsFiltered:
-		if asideErr := o.setAsideFilteredEntry(ctx, scan, at.dbRelPath, &named, entry.Type().IsRegular(), stat); asideErr != nil {
-			return false, asideErr
-		}
+		o.setAsideFilteredEntry(scan, at.dbRelPath, &named, entry, stat)
 
 		return kind == syncdomain.ObservedKindDir && o.entersFolder(at.dbRelPath, &named), nil
 	case named.verdict == entryIsProtectedRoot && isSymlink:

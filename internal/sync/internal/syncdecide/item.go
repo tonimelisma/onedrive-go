@@ -110,6 +110,10 @@ type Held struct {
 	// the synced one (Entry.InFront), and has not been found since (synctree.IsOutOfSight).
 	// When it is missing after that, nobody saw it being deleted, so its delete is held.
 	OutOfSight bool
+	// AwayAt is the path here at which the item was last seen where it cannot go up (Listing.AwayAt).
+	// What is saved over it there is the item still, and the next scan knows it by this path (SyncedEntry.LocalAwayAt).
+	// It is empty once the item was seen at a place, or was gone.
+	AwayAt string
 	// Place is where the side has the item, or had it when it is gone. A side that is
 	// None has a file's place when it was told to have it there, as its own file became
 	// another item's, and a folder's when it once had it there (empty). What the last
