@@ -86,8 +86,8 @@ func (d *decider) shortcutsOn(on Side) (shortcuts []Shortcut) {
 	return shortcuts
 }
 
-// holdShortcuts holds the shortcuts for the reason their side has, or for that of a
-// missing mount point. The folder of one that is held waits with it.
+// holdShortcuts holds the shortcuts for the reason their side has, or because they are
+// in a mount point that is missing. The folder of one that is held waits with it.
 func (d *decider) holdShortcuts(shortcuts []Shortcut, reason syncdomain.DeleteSafetyReason) {
 	for _, shortcut := range shortcuts {
 		var folder *row
@@ -97,7 +97,7 @@ func (d *decider) holdShortcuts(shortcuts []Shortcut, reason syncdomain.DeleteSa
 			folder = d.rows[at]
 		}
 		why := reason
-		if why == "" && (shortcut.MountPoint || d.belowMissingMountPoint(folder)) {
+		if why == "" && d.belowMissingMountPoint(folder) {
 			why = syncdomain.DeleteSafetyReasonMountPointGone
 		}
 		if why == "" {
@@ -152,9 +152,12 @@ func (d *decider) keptForShared(side Side) map[Key]bool {
 	return kept
 }
 
+// belowMissingMountPoint reports whether the item, or a folder that it was in, is gone from a
+// place where a mount began at the last look, or where another folder stood in front of it
+// (Held.OutOfSight): it went with what covers it or holds it, and not by a delete that anybody saw.
 func (d *decider) belowMissingMountPoint(x *row) bool {
 	for n := 0; x != nil && n < len(d.rows); n++ {
-		if d.policy.MountPoints[x.Key] && x.Sides[Here].Presence == Gone {
+		if held := &x.Sides[Here]; held.Presence == Gone && (held.Facts.Identity.MountTop || held.OutOfSight) {
 			return true
 		}
 		x = d.by[x.Sides[Here].Place.Parent]

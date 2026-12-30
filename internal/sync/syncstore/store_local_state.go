@@ -17,10 +17,12 @@ import (
 
 const (
 	sqlInsertLocalState = `INSERT OR REPLACE INTO local_state
-		(path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
+		 local_mount_top)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlListLocalState = `SELECT
-		path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity
+		path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity,
+		local_mount_top
 		FROM local_state
 		ORDER BY path`
 )
@@ -33,8 +35,6 @@ type LocalSnapshotCommit struct {
 	Findings *syncdomain.ObservationFindingsBatch
 	// Bind, when not nil, is recorded as the sync folder's identity.
 	Bind *synctree.RootIdentity
-	// CrossedMounts are the mount points the scan crossed.
-	CrossedMounts []string
 	// SharedFolders is where the scan saw the shared folders' folders.
 	SharedFolders []syncshortcut.FolderSighting
 }
@@ -47,15 +47,11 @@ type LocalSnapshotCommitResult struct {
 	SharedFolders syncshortcut.SightingOutcome
 	// Bound is the identity the store holds after a bind.
 	Bound *synctree.RootIdentity
-	// MountBoundaries are the folders recorded as crossed mount points
-	// after the commit.
-	MountBoundaries []string
 }
 
 // CommitLocalSnapshot commits one full local scan in one transaction: its
-// findings, then its rows, its root binding and its crossed mounts. A failure
-// anywhere stores none of them, so a scan's rows never land without
-// its findings or its mounts. Only the rows that differ are written: watch
+// findings, then its rows and its root binding. A failure anywhere stores none
+// of them, so a scan's rows never land without its findings. Only the rows that differ are written: watch
 // mode commits a snapshot at every five-minute safety scan, and rewriting an
 // idle 100k-file tree each time was gigabytes a day of SSD wear.
 func (s *SyncStore) CommitLocalSnapshot(
@@ -90,8 +86,6 @@ func (s *SyncStore) CommitLocalSnapshot(
 			slog.Bool("sync_root_bound", change.syncRootBound),
 			slog.Int64("kept_folders_forgotten", change.keptFoldersForgotten),
 			slog.Int64("cached_hashes_dropped", change.cachedHashesDropped),
-			slog.Int64("mounts_recorded", change.mountsRecorded),
-			slog.Int64("mounts_forgotten", change.mountsForgotten),
 			slog.Bool("shared_folders_changed", change.sharedFoldersChanged),
 			slog.Duration("duration", syncdomain.WallSince(tx.startedAt)),
 		)
@@ -110,8 +104,6 @@ type localSnapshotChange struct {
 	itemsRenumbered      int64
 	keptFoldersForgotten int64
 	cachedHashesDropped  int64
-	mountsRecorded       int64
-	mountsForgotten      int64
 	sharedFoldersChanged bool
 }
 
@@ -146,20 +138,12 @@ func (s *SyncStore) commitLocalSnapshotTx(
 		}
 		change.syncRootBound = true
 	}
-	if mountErr := recordMountBoundariesTx(ctx, tx, commit.CrossedMounts, &change); mountErr != nil {
-		return change, mountErr
-	}
 	seen, err := s.recordFolderSightings(ctx, commit.SharedFolders, before.SyncRootIdentity == nil)
 	if err != nil {
 		return change, err
 	}
 	result.SharedFolders = seen
 	change.sharedFoldersChanged = result.SharedFolders.Changed
-	boundaries, err := listMountBoundariesTx(ctx, tx)
-	if err != nil {
-		return change, err
-	}
-	result.MountBoundaries = boundaries
 
 	return change, nil
 }
@@ -280,6 +264,7 @@ func upsertLocalStateRowTx(ctx context.Context, tx sqlTxRunner, row syncdomain.L
 		int64(row.LocalInode),
 		row.LocalBirthTime,
 		boolInt(row.LocalHasIdentity),
+		boolInt(row.LocalMountTop),
 	); err != nil {
 		return fmt.Errorf("syncstore: inserting local_state row for %s: %w", row.Path, err)
 	}
@@ -362,6 +347,7 @@ func forEachLocalStateRow(
 			&localInode,
 			&row.LocalBirthTime,
 			&localHasIdentity,
+			&row.LocalMountTop,
 		); err != nil {
 			return fmt.Errorf("syncstore: scanning local_state row: %w", err)
 		}
@@ -384,42 +370,6 @@ func forEachLocalStateRow(
 	}
 
 	return nil
-}
-
-// recordMountBoundariesTx remembers folders a scan crossed into another
-// filesystem, and forgets flags for folders that are neither synced nor
-// present any more. A flag outlives an unmount on purpose: it is what tells
-// the next scan that the empty folder is a disk that is not mounted.
-func recordMountBoundariesTx(ctx context.Context, tx sqlTxRunner, crossed []string, change *localSnapshotChange) error {
-	for _, boundary := range crossed {
-		result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO mount_boundaries (path) VALUES (?)`, boundary)
-		if err != nil {
-			return fmt.Errorf("syncstore: recording mount boundary %s: %w", boundary, err)
-		}
-		change.mountsRecorded += changedRows(result)
-	}
-	result, err := tx.ExecContext(ctx, `DELETE FROM mount_boundaries
-		WHERE path NOT IN (SELECT path FROM synced) AND path NOT IN (SELECT path FROM local_state)`)
-	if err != nil {
-		return fmt.Errorf("syncstore: pruning mount boundaries: %w", err)
-	}
-	change.mountsForgotten = changedRows(result)
-
-	return nil
-}
-
-// ListMountBoundaries returns the folders recorded as crossed mount points.
-func (s *SyncStore) ListMountBoundaries(ctx context.Context) ([]string, error) {
-	return listMountBoundariesTx(ctx, s.db)
-}
-
-func listMountBoundariesTx(ctx context.Context, runner sqlTxRunner) ([]string, error) {
-	paths, err := collectRows(ctx, runner, `SELECT path FROM mount_boundaries ORDER BY path`, nil, scanOne[string])
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: listing mount boundaries: %w", err)
-	}
-
-	return paths, nil
 }
 
 // pruneKeptFolderItemsTx forgets the kept folders (keepFolderTx) that OneDrive

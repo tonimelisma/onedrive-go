@@ -201,6 +201,12 @@ jobs:
           go install golang.org/x/tools/cmd/goimports@v0.41.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
+      # The tests with real mounts are skipped where the system refuses them, so
+      # every Linux job that runs them proves first that this runner does not
+      # (TestCIJobsThatRunTheUnitTestsAllowMounts).
+      - name: Allow the mounts of the tests
+        run: scripts/ci-allow-mounts.sh
+
       # --check-format lists what the formatters would change and fails on it;
       # without it the format step rewrites the checkout and cannot fail.
       - name: Verify quick (format, repository rules, builds, short unit tier)
@@ -230,6 +236,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
+      # The tests with real mounts are skipped where the system refuses them, so
+      # every Linux job that runs them proves first that this runner does not
+      # (TestCIJobsThatRunTheUnitTestsAllowMounts).
+      - name: Allow the mounts of the tests
+        run: scripts/ci-allow-mounts.sh
 
       - name: Verify race (the sync tree under the race detector)
         run: go run ./cmd/devtool verify race
@@ -284,6 +296,13 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+      # The tests with real mounts are skipped where the system refuses them, so
+      # every Linux job that runs them proves first that this runner does not
+      # (TestCIJobsThatRunTheUnitTestsAllowMounts).
+      - name: Allow the mounts of the tests
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/ci-allow-mounts.sh
+
       # The coverage gate is a single authoritative number, measured across
       # packages (-coverpkg=./...) and stated only in requirement R-6.10.4,
       # which devtool reads; this file carries no copy of it. Only the Linux
@@ -328,6 +347,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      # The tests with real mounts are skipped where the system refuses them, so
+      # every Linux job that runs them proves first that this runner does not
+      # (TestCIJobsThatRunTheUnitTestsAllowMounts).
+      - name: Allow the mounts of the tests
+        run: scripts/ci-allow-mounts.sh
 
       - name: Stress verify
         run: go run ./cmd/devtool verify stress --summary-json "${RUNNER_TEMP}/stress-verify-summary.json"

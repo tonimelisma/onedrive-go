@@ -23,24 +23,16 @@ func TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs(t *testing.T) {
 	t.Parallel()
 
 	ignored := []string{"build"}
-	flags := []string{"Docs/nas"}
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced:             syncfixture.EmptySyncedState(),
-		Logger:             synctest.TestLogger(t),
-		ContentFilter:      syncdomain.ContentFilterConfig{IgnoredDirs: ignored},
-		MountBoundaryFlags: flags,
+		Synced:        syncfixture.EmptySyncedState(),
+		Logger:        synctest.TestLogger(t),
+		ContentFilter: syncdomain.ContentFilterConfig{IgnoredDirs: ignored},
 	})
 	ignored[0] = changedValue
-	flags[0] = changedValue
 
 	assert.Equal(t, []string{"build"}, obs.filterConfig.IgnoredDirs)
 	assert.Empty(t, obs.protectedRoots(), "no reader given is no shared folder")
-	assert.Contains(t, *obs.mountBoundaryFlags.Load(), "Docs/nas")
 	assert.Equal(t, syncdomain.RealClock{}, obs.clock, "no clock given is the real clock")
-
-	obs.ReplaceMountBoundaryFlags([]string{"Media/usb"})
-	assert.Equal(t, map[string]struct{}{"Media/usb": {}}, *obs.mountBoundaryFlags.Load(),
-		"the runtime update replaces the set whole")
 }
 
 // Validates: R-6.10.29

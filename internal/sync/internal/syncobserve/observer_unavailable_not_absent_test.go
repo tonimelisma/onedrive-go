@@ -14,7 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // failingInfoDirEntry is a directory entry whose stat fails with err.
@@ -43,7 +42,7 @@ func TestFullScan_EntryLstatFailureIsReadBoundaryNotDelete(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 	for _, failure := range []error{syscall.EIO, syscall.ESTALE, syscall.EACCES} {
-		scan := newFullScan("/sync", 10, 0)
+		scan := newFullScan("/sync", 0)
 		in := &walkedFolder{fsPath: "/sync", dbRelPath: "."}
 
 		require.NoError(t, obs.walkEntry(t.Context(), scan, in, failingInfoDirEntry{name: "a.txt", err: failure}))
@@ -85,84 +84,56 @@ func TestFullScan_HashEIOProducesNoUploadAndNoDelete(t *testing.T) {
 
 // Validates: R-6.2.15
 //
-// Only current devices decide: a folder on another filesystem than its parent
-// is a mount point, crossed when cross_filesystems is set, and a recorded one
-// on its parent's is a disk that is not mounted. A user who empties a disk
-// that is still mounted is deleting files.
-func TestJudgeMount(t *testing.T) {
+// A scan goes into the top of a mount only with cross_filesystems. One that it does not go
+// into keeps everything beneath it unavailable.
+func TestAdmitScannedFolder_GoesIntoAMountOnlyWhenItMay(t *testing.T) {
 	t.Parallel()
 
-	info, _, err := statObservedPath(t.TempDir())
+	dir := t.TempDir()
+	info, _, err := statObservedPath(dir)
 	require.NoError(t, err)
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	require.True(t, ok)
-	own, other := identity.Device, identity.Device+1
 
 	for name, tc := range map[string]struct {
-		parent   uint64
-		crosses  bool
-		recorded []string
-		want     mountVerdict
-		entered  bool
+		crosses bool
+		top     bool
+		entered bool
 	}{
-		"on its parent's filesystem":      {parent: own, want: folderIsNoMount, entered: true},
-		"its parent's is unknown":         {parent: 0, recorded: []string{"nas"}, want: folderIsNoMount, entered: true},
-		"another filesystem":              {parent: other, want: folderIsForeignMount},
-		"another filesystem, crossed":     {parent: other, crosses: true, want: folderIsCrossedMount, entered: true},
-		"a recorded disk still mounted":   {parent: other, crosses: true, recorded: []string{"nas"}, want: folderIsCrossedMount, entered: true},
-		"a recorded disk not mounted":     {parent: own, crosses: true, recorded: []string{"nas"}, want: folderLostItsMount},
-		"another folder was recorded":     {parent: own, crosses: true, recorded: []string{"usb"}, want: folderIsNoMount, entered: true},
-		"not mounted, no longer to cross": {parent: own, recorded: []string{"nas"}, want: folderLostItsMount},
+		"an ordinary folder":        {entered: true},
+		"the top of a mount":        {top: true},
+		"one that it may go across": {crosses: true, top: true, entered: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			obs := NewLocalObserver(&LocalObserverInputs{
 				Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
-				ContentFilter:      syncdomain.ContentFilterConfig{CrossFilesystems: tc.crosses},
-				MountBoundaryFlags: tc.recorded,
+				ContentFilter: syncdomain.ContentFilterConfig{CrossFilesystems: tc.crosses},
+				Hooks:         Hooks{MountTop: func(fs.FileInfo) bool { return tc.top }},
 			})
+			scan := newFullScan("", 0)
+			at := &walkedFolder{fsPath: dir, dbRelPath: "nas"}
 
-			verdict := obs.judgeMount("nas", info, tc.parent, *obs.mountBoundaryFlags.Load())
+			assert.Equal(t, tc.entered, obs.admitScannedFolder(scan, at, info))
 
-			assert.Equal(t, tc.want, verdict)
-			assert.Equal(t, tc.entered, verdict.isEntered())
+			if !tc.entered {
+				require.Len(t, scan.skipped, 1)
+				assert.Equal(t, syncdomain.IssueLocalMountBoundary, scan.skipped[0].Reason)
+				assert.True(t, scan.skipped[0].BlocksReadBoundary)
+				assert.True(t, scan.isPresent("nas"))
+
+				return
+			}
+			var row syncdomain.LocalStateRow
+			obs.recordFolder(scan, at, &row)
+			assert.Empty(t, scan.skipped)
+			assert.Equal(t, tc.top, row.LocalMountTop)
+			assert.Equal(t, syncdomain.LocalStateRow{LocalMountTop: tc.top}, row, "its identity is recorded with its row")
 		})
 	}
 }
 
-// Validates: R-6.2.15
-//
-// A scan records what the verdict on a folder means: the finding of one it
-// does not go into, which keeps everything beneath it unavailable, and the
-// mount point it crossed.
-func TestAdmitScannedFolder_RecordsTheMountPoint(t *testing.T) {
-	t.Parallel()
-
-	info, _, err := statObservedPath(t.TempDir())
-	require.NoError(t, err)
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	require.True(t, ok)
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t),
-	})
-	scan := newFullScan("", identity.Device+1, 0)
-
-	assert.False(t, obs.admitScannedFolder(scan, &walkedFolder{fsPath: "/nas", dbRelPath: "nas"}, info))
-	require.Len(t, scan.skipped, 1)
-	assert.Equal(t, syncdomain.IssueLocalMountBoundary, scan.skipped[0].Reason)
-	assert.True(t, scan.skipped[0].BlocksReadBoundary)
-
-	obs.filterConfig.CrossFilesystems = true
-	assert.True(t, obs.admitScannedFolder(scan, &walkedFolder{fsPath: "/usb", dbRelPath: "usb"}, info))
-	assert.Equal(t, []string{"usb"}, scan.crossedMounts)
-	assert.True(t, obs.admitScannedFolder(scan, &walkedFolder{fsPath: "/usb/below", dbRelPath: "usb/below"}, info), "the filesystem crossed into is its parent's")
-	assert.Equal(t, []string{"usb"}, scan.crossedMounts)
-	assert.Len(t, scan.skipped, 1)
-}
-
 // Validates: R-6.2.13
-func TestRootDeviceForScan_UnreadableRootAbortsScan(t *testing.T) {
+func TestFullScan_ASyncFolderThatIsGoneStopsTheScan(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "sync")
@@ -170,6 +141,7 @@ func TestRootDeviceForScan_UnreadableRootAbortsScan(t *testing.T) {
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 	require.NoError(t, os.Remove(dir))
 
-	_, err := rootDeviceForScan(tree)
-	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable)
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
+	_, err := obs.FullScan(t.Context(), tree)
+	require.ErrorIs(t, err, syncdomain.ErrSyncRootGone)
 }

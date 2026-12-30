@@ -37,6 +37,7 @@ type SyncedEntry struct {
 	LocalInode       uint64
 	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
 	LocalHasIdentity bool
+	LocalMountTop    bool // synctree.FileIdentity.MountTop
 }
 
 // StoredPathOf turns a path relative to the sync tree, as spelled on disk

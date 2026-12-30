@@ -422,7 +422,6 @@ func (flow *engineFlow) scanAndCommitLocal(
 		slog.String("run_id", flow.runID),
 		slog.Int("rows", len(localResult.Rows)),
 		slog.Int("skipped", len(localResult.Skipped)),
-		slog.Int("crossed_mounts", len(localResult.CrossedMounts)),
 		slog.Bool("rows_changed", committed.RowsChanged),
 		slog.Bool("issues_changed", committed.FindingsChanged),
 		slog.Bool("shared_folders_changed", committed.SharedFolders.Changed),
@@ -457,23 +456,18 @@ func (flow *engineFlow) observeLocal(
 			return syncobserve.ScanResult{}, cacheErr
 		}
 	}
-	mountFlags, err := flow.deps.store.ListMountBoundaries(ctx)
-	if err != nil {
-		return syncobserve.ScanResult{}, err
-	}
 	obs := flow.local.observer(&syncobserve.LocalObserverInputs{
 		Synced: flow.deps.store,
 		Logger: flow.deps.logger,
 		// This scan runs no timers. Its racily-clean window is measured on
 		// the run's clock, the one every other time decision of the run
 		// reads.
-		Clock:              flow.deps.clock,
-		HashCache:          cache,
-		ContentFilter:      flow.cfg.contentFilter,
-		ProtectedRoots:     flow.roots.current,
-		IsOwn:              flow.isOwn(ctx),
-		ObservationRules:   flow.cfg.localRules,
-		MountBoundaryFlags: mountFlags,
+		Clock:            flow.deps.clock,
+		HashCache:        cache,
+		ContentFilter:    flow.cfg.contentFilter,
+		ProtectedRoots:   flow.roots.current,
+		IsOwn:            flow.isOwn(ctx),
+		ObservationRules: flow.cfg.localRules,
 	})
 
 	result, err := obs.FullScan(ctx, flow.cfg.syncTree)
@@ -529,9 +523,8 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	flow.logSkippedObservationFindings(localResult.Skipped, flow.knownObservationIssues(ctx))
 	localFindings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, localResult.Skipped)
 	if _, commitErr := scratchStore.CommitLocalSnapshot(ctx, &syncstore.LocalSnapshotCommit{
-		Rows:          localResult.Rows,
-		Findings:      &localFindings,
-		CrossedMounts: localResult.CrossedMounts,
+		Rows:     localResult.Rows,
+		Findings: &localFindings,
 	}); commitErr != nil {
 		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
 	}

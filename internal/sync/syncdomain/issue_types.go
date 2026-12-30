@@ -72,12 +72,10 @@ const (
 	// IssueLocalMountBoundary marks a folder on another filesystem inside the
 	// sync folder; sync does not cross into it (R-6.2.15).
 	IssueLocalMountBoundary IssueType = "local_mount_boundary"
-	// IssueLocalMountMissing marks a folder sync crossed into as the mount
-	// point of another filesystem (cross_filesystems) that is not mounted
-	// now. Its synced content is unavailable truth, never deleted, until the
-	// disk is back or the user removes the folder; `drive rebind-root` keeps
-	// the mount point (R-6.2.15).
-	// Unlike at an IssueLocalMountBoundary, what is there cannot be seen.
+	// IssueLocalMountMissing marks a folder that is another one than was synced
+	// at its place or behind the link there, where a mount is or was. What was
+	// synced in it is unknown truth, never deleted, until the synced folder is
+	// back, or the user has this one taken or removes it (R-6.2.15, R-6.2.18).
 	IssueLocalMountMissing IssueType = "local_mount_missing"
 	// IssueLocalInterruptedRemoval marks a file sync set aside while removing
 	// it and never moved out, because a run was interrupted. It is the

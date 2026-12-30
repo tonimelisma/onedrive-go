@@ -252,14 +252,17 @@ func TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain(t *testing.T) {
 			syncRoot := t.TempDir()
 			capture, logger := synctest.NewLogCapture()
 			marks, scans := 0, make(chan *syncobserve.ScanResult, 1)
+			tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+			root, err := tree.RootIdentity()
+			require.NoError(t, err)
 			obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
 				Synced:       syncfixture.EmptySyncedState(),
 				Logger:       logger,
 				CheckWorkers: 1,
+				RootIdentity: syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &root}, ""),
 				Changed:      func() { marks++ },
 				Scans:        scans,
 			})
-			tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 
 			blinded := blind(t, tree)
 			obs.RunSafetyScanForTest(t.Context(), blinded)
@@ -280,7 +283,7 @@ func TestLoop_AFallbackScanThatCouldNotLookIsTriedAgain(t *testing.T) {
 // Validates: R-2.8.8, R-2.8.22
 //
 //stress:repeat
-func TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether(t *testing.T) {
+func TestLoop_ASnapshotCommitsRowsAndFindingsTogether(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -288,23 +291,22 @@ func TestLoop_ASnapshotCommitsRowsFindingsAndMountsTogether(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 	snapshot := syncobserve.ScanResult{
-		Rows:          []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
-		Skipped:       []syncdomain.SkippedItem{{Path: "bad:name.txt", Reason: syncdomain.IssueInvalidFilename}},
-		CrossedMounts: []string{"disk"},
+		Rows:    []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
+		Skipped: []syncdomain.SkippedItem{{Path: "bad:name.txt", Reason: syncdomain.IssueInvalidFilename}},
 	}
 
 	// A finding the local findings batch does not manage fails the commit
-	// part way: none of the three is stored.
+	// part way: neither is stored.
 	failing := snapshot
 	failing.Skipped = append([]syncdomain.SkippedItem{{Path: "quota", Reason: syncdomain.IssueQuotaExceeded}}, snapshot.Skipped...)
 	require.Error(t, rt.handleLocalScan(ctx, &failing))
-	assertLocalSnapshotStored(t, eng, nil, nil, nil)
+	assertLocalSnapshotStored(t, eng, nil, nil)
 
 	applyScan(t, rt, &snapshot)
-	assertLocalSnapshotStored(t, eng, []string{"disk"}, []string{"bad:name.txt"}, []string{"disk"})
+	assertLocalSnapshotStored(t, eng, []string{"disk"}, []string{"bad:name.txt"})
 }
 
-func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings, mounts []string) {
+func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings []string) {
 	t.Helper()
 
 	ctx := t.Context()
@@ -320,39 +322,9 @@ func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings, mo
 	for i := range issues {
 		storedFindings = append(storedFindings, issues[i].Path)
 	}
-	storedMounts, err := eng.store.ListMountBoundaries(ctx)
-	require.NoError(t, err)
 
 	assert.ElementsMatch(t, rows, storedRows, "rows")
 	assert.ElementsMatch(t, findings, storedFindings, "findings")
-	assert.ElementsMatch(t, mounts, storedMounts, "mounts")
-}
-
-// Validates: R-2.8.22
-//
-//stress:repeat
-func TestLoop_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	setupWatchEngine(t, eng)
-	rt := testEngineFlow(t, eng)
-	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Synced:             syncfixture.EmptySyncedState(),
-		Logger:             eng.logger,
-		CheckWorkers:       1,
-		MountBoundaryFlags: nil,
-	})
-	rt.resources.localObs = obs
-
-	applyScan(t, rt, &syncobserve.ScanResult{
-		Rows:          []syncdomain.LocalStateRow{{Path: "disk", ItemType: syncdomain.ItemTypeFolder}},
-		CrossedMounts: []string{"disk"},
-	})
-
-	flags := obs.MountBoundaryFlagsForTest()
-	require.NotNil(t, flags)
-	assert.Contains(t, flags, "disk", "a disk mounted during the watch is flagged for the next scan")
 }
 
 // A sync folder that cannot be looked at is looked at again after a wait that grows,

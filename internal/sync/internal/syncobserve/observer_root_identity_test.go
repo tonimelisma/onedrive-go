@@ -25,7 +25,7 @@ func TestFullScan_ASyncFolderThatCannotBeReadStopsTheScan(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	scan := newFullScan(syncRoot, 10, 0)
+	scan := newFullScan(syncRoot, 0)
 	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
 	require.NoError(t, os.Remove(syncRoot))
 	require.NoError(t, os.WriteFile(syncRoot, nil, 0o600))

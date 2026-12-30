@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
@@ -25,6 +26,82 @@ type FileIdentity struct {
 	// BirthTime is the entry's creation time in Unix nanoseconds, or zero
 	// when the filesystem or platform does not report one.
 	BirthTime int64
+	// MountTop says of a folder that it is the top of a mount, or that a link to it
+	// leads into one (IsMountTop). A scan fills it in. It is no part of which entry this is.
+	MountTop bool
+}
+
+// MayHide reports whether the folder now, found where was used to be, may only
+// stand in front of it: it is another folder, and one of the two is the top of a
+// mount. A disk that is not mounted leaves the folder it was mounted on, and one
+// that is mounted covers the folder there.
+func (was FileIdentity) MayHide(now FileIdentity) bool {
+	return (was.MountTop || now.MountTop) && !was.IsStill(now)
+}
+
+// IsStill reports whether the folder now, found where was used to be, is that one. A
+// disk can have another device number each time that it is mounted, so the inode and the
+// birth time say it.
+func (was FileIdentity) IsStill(now FileIdentity) bool {
+	was.Device = now.Device
+
+	return SameIdentity(was, now)
+}
+
+// IsOutOfSight is the one rule for whether a synced folder that a look did not find is only
+// out of sight, and not gone: from the look at which a disk came or went where it can be
+// (MayHide) until a look finds it. before is what the look before this one said.
+func IsOutOfSight(before, diskChanged, isFound bool) bool {
+	return !isFound && (before || diskChanged)
+}
+
+// mountReporter is implemented by a FileInfo that knows which mount its entry is in (Linux
+// 5.8). The number is given again once the mount is gone, so it says something only of
+// entries that are looked at together, and is never kept.
+type mountReporter interface {
+	mount() uint64
+}
+
+// IsMountTop reports whether the folder at absPath, or the one that a link there leads to,
+// with info, is in another mount than the folder that has the name: a mount begins at it, or
+// the link leads into another one, where the disk with its target can come and go too. The device
+// says it where the system does not, and of what has one of its own without a mount, such as
+// a btrfs subvolume.
+func IsMountTop(info fs.FileInfo, absPath string) bool {
+	folder := filepath.Dir(absPath)
+	around, err := os.Stat(folder)
+	if err != nil {
+		return false // it is gone, or cannot be read
+	}
+	is, isKnown := IdentityFromFileInfo(info)
+	in, _ := IdentityFromFileInfo(around)
+	if isKnown && is.Device != in.Device {
+		return true
+	}
+	its, knowsIts := info.(mountReporter)
+	that, knowsThat := AttachBirthTime(around, folder).(mountReporter)
+
+	return knowsIts && knowsThat && its.mount() != that.mount()
+}
+
+// InMount is the top of the innermost mount that is there now at or above absPath, which is
+// rel in the sync folder, and zero when none begins below the sync folder. It has no device
+// number, which says nothing of a mount later on (IsStill).
+func InMount(absPath, rel string) FileIdentity {
+	for rel = filepath.Clean(rel); rel != "."; absPath, rel = filepath.Dir(absPath), filepath.Dir(rel) {
+		info, err := os.Stat(absPath)
+		if err != nil {
+			continue // it is not there, and what is above it may be
+		}
+		if info = AttachBirthTime(info, absPath); info.IsDir() && IsMountTop(info, absPath) {
+			top, _ := IdentityFromFileInfo(info)
+			top.Device, top.MountTop = 0, true
+
+			return top
+		}
+	}
+
+	return FileIdentity{}
 }
 
 // BirthTimeReporter is implemented by a FileInfo that states its entry's

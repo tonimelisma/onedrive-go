@@ -171,6 +171,7 @@ func (s *partStore) putHere(
 		rows = append(rows, syncdomain.LocalStateRow{
 			Path: path, ItemType: e.Type, Hash: f.Hash, Size: f.Size, Mtime: f.ModTime, Ctime: f.ChangeTime,
 			LocalDevice: f.Identity.Device, LocalInode: f.Identity.Inode, LocalBirthTime: f.Identity.BirthTime, LocalHasIdentity: f.HasIdentity,
+			LocalMountTop: f.Identity.MountTop,
 		})
 	}
 	if err := s.ReplaceLocalStateForTest(ctx, rows); err != nil {

@@ -50,7 +50,7 @@ func TestRunInChild_AChildKilledAtItsBoundSaysSo(t *testing.T) {
 		return
 	}
 
-	result := runInChildWithin(t, childKillProbeBound)
+	result := runInChildWithin(t, childKillProbeBound, nil)
 	assert.NotEqual(t, 0, result.ExitCode, result.Output)
 	assert.Contains(t, result.Output, "the child test binary was killed at its "+childKillProbeBound.String()+" bound")
 }

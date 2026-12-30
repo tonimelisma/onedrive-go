@@ -144,7 +144,8 @@ func (r *ShortcutRootRecord) FolderStays() bool {
 // now go by.
 func (r *ShortcutRootRecord) Placed(localPath string, identity synctree.RootIdentity, place Place) *ShortcutRootRecord {
 	known := *r
-	known.LocalPath, known.LocalRootIdentity, known.Agreed, known.Doubt = localPath, &identity, place, ""
+	known.LocalPath, known.LocalRootIdentity, known.Agreed = localPath, &identity, place
+	known.Doubt, known.OutOfSight = "", false
 
 	return known.GoingOn()
 }

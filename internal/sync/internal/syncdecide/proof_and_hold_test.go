@@ -178,14 +178,14 @@ func TestDecide_AMountPointIsMissingWithItsFolderAlone(t *testing.T) {
 			t.Parallel()
 
 			known, look := benchDrive(400)
+			known.Items[folder].Sides[Here].Facts.Identity.MountTop = true
 			mount := look[Here].Entries[folder]
+			mount.Facts.Identity.MountTop = true
 			look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool {
 				return e.Ref == mount.Ref || e.Parent == mount.Ref
 			})
 			c.look(look, mount)
-			d, err := decideOn(t, known, look, &Policy{
-				Now: modelNow(), MountPoints: map[Key]bool{known.Items[folder].Key: true},
-			})
+			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 			require.NoError(t, err)
 			require.Len(t, d.Held, c.held)
 			deletes := 0
@@ -245,7 +245,8 @@ func TestDecide_WhatBelongsBelowAMissingMountPointKeepsTheFoldersAboveIt(t *test
 				if movedHere {
 					move(Here, look[Here].Entries[0].Ref)
 				}
-				policy := &Policy{Now: modelNow(), MountPoints: map[Key]bool{disk: true}, Approved: map[ItemDelete]bool{}}
+				known.Items[slices.IndexFunc(known.Items, func(i Item) bool { return i.Key == disk })].Sides[Here].Facts.Identity.MountTop = true
+				policy := &Policy{Now: modelNow(), Approved: map[ItemDelete]bool{}}
 				if confirmed {
 					policy.Approved[ItemDelete{ID: "disk", From: OneDrive}] = true
 					policy.Approved[ItemDelete{ID: "album", From: OneDrive}] = true

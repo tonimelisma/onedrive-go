@@ -105,7 +105,7 @@ still kept as two files rather than resolved in the direction of the mode.
   that already went through in the last 24 hours count too, so a slow trickle
   of deletions (a failing disk, a misbehaving app, a scheduled cleanup) is
   held once it adds up, not only a single large batch. Deletes on OneDrive of
-  a disk sync crossed into (`cross_filesystems`) whose folder is gone are
+  a disk that was synced and whose folder is gone are
   held however few they are. Everything
   else keeps syncing. `status` lists them as "Deletes held for confirmation",
   the sync summary says "Held N deletes on OneDrive for confirmation" (or "on
@@ -139,15 +139,42 @@ still kept as two files rather than resolved in the direction of the mode.
   hashed, is reported in `status` and left alone on OneDrive. Once the path
   holds an ordinary file or folder again, the next sync clears the report and
   syncs it as usual.
-- **A disk mounted inside the sync folder.** A folder that is the mount point
-  of another filesystem is not entered (unless `cross_filesystems = true`),
-  and a disk that was synced and is later not mounted reads as unavailable,
-  not as deleted, also after a `drive rebind-root`. A folder that stops being
-  a mount point syncs again on the next sync, as does a disk that is mounted
-  again. When the empty folder of such a disk is missing (you removed it
-  because the disk is gone for good, or a restored sync folder lacks it), every
-  delete of its content on OneDrive is held, however few, until you run
+- **A disk mounted inside the sync folder.** A folder that a disk is mounted on
+  is not entered (unless `cross_filesystems = true`). With `follow_symlinks`, a
+  link to any folder on another disk counts as one too. When a disk is mounted or
+  unmounted on a synced folder, or around the folder that a link leads to, another
+  folder is there than the one that was synced. Sync then leaves it alone, here and on OneDrive, and `status` says
+  "Another folder in place of a synced one". That ends when the synced
+  folder is back.
+  A link that you have lead to another folder on another disk looks the same, and so does
+  a folder there that you replaced, a new disk with a copy of the old one, and a folder that
+  you moved to a bigger disk, with a link in its place: sync waits, since nothing tells it that
+  you meant the change.
+  A disk that is mounted on another folder, new or with nothing in it, is not waited for: its
+  folder is moved on OneDrive, and what someone has put online into the folder it covers meanwhile
+  goes to a folder with a conflict name. That folder stays when the disk is gone, and each time
+  this happens there is one more: merge them by hand.
+  A shared folder that is on such a disk, or in a folder that a disk covers, waits in the same way,
+  also when its mount point is gone: its shortcut stays, and `status` says that its disk is missing.
+  To have the folder synced that is there now, start the drive over: mount
+  the drive's other disks, then run `onedrive-go drive reset-sync-state --drive <drive>`. Sync
+  then compares everything with OneDrive as if both were new, and deletes nothing. The price:
+  what you deleted here or online since the last sync comes back, a file that you moved may be
+  there twice, a folder whose disk is not mounted is filled from OneDrive (and sync waits there
+  once the disk is mounted again), and every file is read again to compare it. The command does
+  not reach into a shared folder: a folder in one waits until the synced one is back.
+  A new version of onedrive-go can start the drive over by itself. A folder whose disk is not mounted
+  at that moment is then filled from OneDrive too, on the disk that the sync folder is on.
+  When the empty folder of
+  such a disk is missing (you removed it because the disk is gone for good, or a
+  restored sync folder lacks it), or a folder or link is that sync was waiting at, every delete of its files on OneDrive is held,
+  however few, until you run
   `onedrive-go sync --confirm-deletes`.
+  Some filesystems, such as those of some network drives, may give a disk another
+  identity each time that it is mounted. Sync then takes it for another disk every time:
+  after each mount `status` shows the folder and nothing in it is synced. If that
+  happens to you, keep the
+  sync folder off that disk, or leave the disk mounted.
 - **An item missing from a full listing.** Before an item that a full listing
   did not return is deleted locally, OneDrive is asked for it by ID; only a
   definite "gone" answer deletes it.
@@ -238,11 +265,10 @@ given, because files it created would be owned by root.
   where everyone it is shared with sees it. Move it out of the sync folder, sync, and
   put it back under another name. If
   one is not where it was, nothing of the drive syncs until you put it there, or an
-  empty folder to have it downloaded again. The rebind keeps every recorded mount point
-  inside the folder, so a disk that is not mounted now still reads as
-  unavailable, not as deleted, while its empty folder is there. If that
-  folder is missing from the folder you rebind, every delete of the disk's
-  content on OneDrive is held, however few, until you run
+  empty folder to have it downloaded again. A disk inside the folder that is
+  not mounted now still reads as unavailable, not as deleted, while its empty
+  folder is there. If that folder is missing from the folder you rebind, every
+  delete of the disk's files on OneDrive is held, however few, until you run
   `onedrive-go sync --confirm-deletes`. To let go of a disk that is gone for
   good, remove its empty folder and confirm those deletes.
 
@@ -255,6 +281,12 @@ limits of the protection **today**.
 | Today | What to do meanwhile |
 | --- | --- |
 | **A folder re-created at the sync path can pass the identity check on a few filesystems.** onedrive-go marks the sync folder with an extended attribute and, where the filesystem has none, falls back to its inode, filesystem ID and creation time. On a filesystem that records neither user extended attributes nor creation times, a folder deleted and re-created at the same path that happens to get the same inode is accepted; the delete hold is then the only guard. | Keep `sync_dir` on a local disk filesystem, or `pause` the drive (or stop the service) before unmounting or restoring it. |
+| **An older copy of a disk looks like the disk.** A clone, a restored image or an older snapshot of a disk, mounted at the same place, has the same identity as the original, so files that it lacks read as deleted. So do those of a disk pool that was mounted with a member missing. The delete hold is then the only guard. | Stop sync before you mount a copy in place of a synced disk, and check `status` after. |
+| **Two disks can look like one.** Only a number and a creation time tell which folder is at a mount point, and the top folders of two disks have the same number on many filesystems. The creation time does not tell them apart where there is none (FAT, exFAT on Linux, ext4 with 128-byte inodes, some network mounts) and on two ext4 disks that were formatted in the same second. If one is then mounted in the place of the other, the files it lacks read as deleted. | Give each such disk a folder of its own. |
+| **On Linux before 5.8, a folder of the same disk that is mounted in a second place (a bind mount) cannot be told from an ordinary folder.** Once it is unmounted, the files in it read as deleted. | Use a newer kernel, or stop sync before you unmount it. |
+| **A file you move into the folder that is there in place of the synced one can be deleted on OneDrive** (to the recycle bin). One moved onto a disk that covers a synced folder is, at the next sync. One moved into the folder below while the disk is away is, when the disk is back before sync has run; when sync did run in between, its delete is held. The file is safe where you put it, and out of sight there. | Put nothing you need into a folder that `status` names as "Another folder in place of a synced one". |
+| **A file you move into an empty folder just before a disk is mounted on it is deleted on OneDrive** (to the recycle bin) when sync has not run in between. Nothing was synced in the folder, so sync takes the disk without asking, and the file is missing. It is safe in the covered folder, and is uploaded again once sync sees it. The same goes for a file moved onto a disk that is unmounted before sync ever saw it there. | Let sync finish before you mount or unmount. |
+| **With `cross_filesystems = true`, a folder or link that you rename and that a disk covers before sync has run is deleted on OneDrive** (to the recycle bin). Sync finds nothing at the old name and takes the disk at the new one for a new folder. The files are safe in the covered folder, but sync does not see them there. | Let sync finish between the rename and the mount. Otherwise unmount the disk, and move the files to a folder of another name: they are uploaded again. |
 | **Fewer than 50 deletes (or under 30 % of your files) within a day are not held.** The delete hold is for mass loss, not for individual mistakes. | Deletes on either side can be undone from OneDrive's recycle bin. |
 | **A file that is moved again and again while sync reads the folder can be taken for deleted.** Sync reads the folder a second time before it believes that something is gone, so one move is always found. A file that slips past both readings goes to OneDrive's recycle bin and is uploaded at the next look as a new file; your copy is not touched. Sharing links, permissions and version history stay with the file in the recycle bin. | If the file was shared or its old versions matter, restore it from the recycle bin. Pause sync while a program moves files about. |
 | **What you delete on your computer in a folder that is moved during every scan stays on OneDrive** until one scan finds the folder at rest. What you delete online in such a folder can come back. | Delete it again once the folder stays where it is. |
