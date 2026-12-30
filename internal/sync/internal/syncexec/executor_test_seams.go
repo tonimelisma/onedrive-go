@@ -66,17 +66,17 @@ func (cfg *ExecutorConfig) NowForTest() time.Time {
 
 // UploadNewFileForTest uploads localPath as a new item (uploadNewFile).
 func (e *Executor) UploadNewFileForTest(
-	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, localPath string,
 ) (*driveops.UploadResult, error) {
-	return e.uploadNewFile(ctx, work, driveID, parentID, source, localPath)
+	return e.uploadNewFile(ctx, work, driveID, parentID, localPath)
 }
 
 // FinishIntoPlaceholderForTest finishes a create into its placeholder
 // (finishIntoPlaceholder).
 func (e *Executor) FinishIntoPlaceholderForTest(
-	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, itemID, source, localPath string,
+	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, itemID, localPath string,
 ) (*driveops.UploadResult, bool, error) {
-	return e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, source, localPath)
+	return e.finishIntoPlaceholder(ctx, work, driveID, parentID, itemID, localPath)
 }
 
 // ExecuteStepForTest runs one step on the calling goroutine, as a worker
@@ -198,7 +198,7 @@ func RemoteDeleteForTest(item int64, id ...string) syncdecide.Step {
 
 // StepForTest is a step as a test writes it down: what it does, what the
 // look saw of the item here (Local) and on OneDrive (Remote), what else it saw
-// at Path here or above it (ReplacedBy), and OneDrive's IDs of the folders by path.
+// at Path here or above it (ReplacedBy, In), and OneDrive's IDs of the folders by path.
 type StepForTest struct {
 	Does       StepMakerForTest
 	DriveID    driveid.ID
@@ -210,6 +210,7 @@ type StepForTest struct {
 	Local      *HereForTest
 	Remote     *ThereForTest
 	ReplacedBy *HereForTest
+	In         *HereForTest // a folder above Path here
 	Folders    map[string]string
 	Begun      *syncdecide.Begun // the note of an earlier try
 }
@@ -274,6 +275,9 @@ func (a *StepForTest) Work() *StepWork {
 		work.StandsHere = &Standing{
 			Path: cmp.Or(a.ReplacedBy.At, a.Path), Type: a.ReplacedBy.ItemType, Facts: localFactsForTest(a.ReplacedBy),
 		}
+	}
+	if a.In != nil {
+		work.StandsAbove = []Standing{{Path: a.In.At, Type: a.In.ItemType, Facts: localFactsForTest(a.In)}}
 	}
 
 	return work

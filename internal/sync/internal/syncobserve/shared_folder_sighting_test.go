@@ -303,7 +303,7 @@ func TestFullScan_OnlyWhatIsTheDrivesOwnIsSeenAtAKeptName(t *testing.T) {
 			identity, err := tree.FolderIdentity(sharedFolderWas)
 			require.NoError(t, err)
 			tc.make(t, root)
-			info, _, err := statObservedPath(filepath.Join(root, "Place"))
+			info, _, err := synctree.StatFollowed(filepath.Join(root, "Place"))
 			require.NoError(t, err)
 			at, known := synctree.IdentityFromFileInfo(info)
 			require.True(t, known)
@@ -354,7 +354,7 @@ func TestFullScan_AFolderKeptForOneIsNotSeenBecauseTheOneAboveItIsOwn(t *testing
 			root := t.TempDir()
 			syncfixture.WriteTestFile(t, root, "Place/mine.txt", "mine")
 			syncfixture.WriteTestFile(t, root, "Place/in/b.txt", "the friend's")
-			info, _, err := statObservedPath(filepath.Join(root, "Place"))
+			info, _, err := synctree.StatFollowed(filepath.Join(root, "Place"))
 			require.NoError(t, err)
 			own, known := synctree.IdentityFromFileInfo(info)
 			require.True(t, known)
@@ -423,7 +423,7 @@ func TestFolderLook_AFolderMovedBehindTheLookIsNotGone(t *testing.T) {
 		o: obs, scan: newFullScan(root, 0),
 		roots: []syncshortcut.ProtectedRoot{folder}, missing: map[string]*seenFolder{},
 	}
-	look.scan.chain, err = chainOf(root, root)
+	look.scan.folder, err = syncfixture.MustOpenSyncTree(t, root).Folder()
 	require.NoError(t, err)
 	require.NoError(t, look.everywhere(t.Context()))
 	require.Equal(t, syncshortcut.FolderGone, look.answer(&folder).Folder)

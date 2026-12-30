@@ -47,6 +47,9 @@ type StepWork struct {
 	// PutInto is what the look saw here of the folder that is to have the item.
 	// Nil is the sync folder itself.
 	PutInto *syncdecide.Facts
+	// StandsAbove are, for a delete on OneDrive, the folders above Path that are
+	// known to stand here.
+	StandsAbove []Standing
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
 	// Clash is why the step cannot run at all, and what it ends with.
@@ -75,17 +78,18 @@ type Standing struct {
 	Facts syncdecide.Facts
 }
 
-// isStill reports whether live is that entry. A disk that numbers no files
-// tells entries apart by their facts.
+// isStill reports whether live is surely that entry. A disk that numbers no files
+// tells files apart by their facts, and folders not at all.
 func (s *Standing) isStill(live os.FileInfo) bool {
-	if live.IsDir() != (s.Type == syncdomain.ItemTypeFolder) {
+	isFolder := s.Type == syncdomain.ItemTypeFolder
+	if live.IsDir() != isFolder {
 		return false
 	}
 	if identity, known := synctree.IdentityFromFileInfo(live); known && s.Facts.HasIdentity {
 		return synctree.SameIdentity(identity, s.Facts.Identity)
 	}
 
-	return live.IsDir() || live.Size() == s.Facts.Size && live.ModTime().UnixNano() == s.Facts.ModTime
+	return !isFolder && live.Size() == s.Facts.Size && live.ModTime().UnixNano() == s.Facts.ModTime
 }
 
 // here and there are what the look saw of the item on each side.
