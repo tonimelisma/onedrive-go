@@ -520,3 +520,15 @@ func TestModel_Seed139_ALinkThatLeadsBackKeepsWhatWasInIt(t *testing.T) {
 
 	playSeed(t, "nested followed links", 139)
 }
+
+// Validates: R-2.4.12, R-2.17.1
+//
+// A folder that a scan cannot find gives its place here to another item. What was in it is looked
+// for where OneDrive has the folder.
+func TestModel_Seeds880028335And880045612_AFolderThatGaveItsPlaceUpStillLeadsToWhatIsInIt(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []int64{880028335, 880030631, 880036464, 880045612} {
+		playSeed(t, "slips and crashes", seed)
+	}
+}

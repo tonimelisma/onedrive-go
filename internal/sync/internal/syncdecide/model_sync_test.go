@@ -570,10 +570,22 @@ func (m *modelSync) checkFolders() {
 		if place.Name == "" || place.Parent == Root || x.isFile() && x.Sides[Here].Presence == None {
 			continue
 		}
-		if up := m.decision.seen.by[place.Parent]; up == nil || up.Sides[Here].Place.Name == "" {
+		if !hasPlaceHere(m.decision.seen.by[place.Parent]) {
 			m.breachf("item %d has a place here in %d, which has none", x.Key, place.Parent)
 		}
 	}
+}
+
+// hasPlaceHere reports whether a folder has a place here, if only under a temporary name. One that
+// is remembered here and that this look did not find may have given its place up (givePlaces), and
+// is looked for where OneDrive has it.
+func hasPlaceHere(folder *row) bool {
+	if folder == nil {
+		return false
+	}
+	isMissing := folder.unmet && folder.Sides[Here].Presence == Has && folder.Sides[OneDrive].Presence != None
+
+	return isMissing || folder.Sides[Here].On().Name != ""
 }
 
 // checkAsksAgain checks that the next look is asked for when this one left open what became of an
@@ -581,7 +593,8 @@ func (m *modelSync) checkFolders() {
 func (m *modelSync) checkAsksAgain(seen *Seen, here *Listing) {
 	lacks := seen.Lacks()
 	for _, x := range seen.rows {
-		if x.Sides[Here].Missed == here.Began && here.Unread == 0 && !lacks[Read{Here: x.Key}] {
+		isOpen := x.unmet && x.Sides[Here].Presence == Has && !x.elsewhere && !x.leftAlone[Here]
+		if isOpen && here.Unread == 0 && !lacks[Read{Here: x.Key}] {
 			m.breachf("nothing asks what became of item %d here", x.Key)
 		}
 	}
