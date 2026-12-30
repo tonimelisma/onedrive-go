@@ -11,11 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
-const (
-	perfCaptureDefaultDuration = 15 * time.Second
-	perfCaptureMinDuration     = 5 * time.Second
-	perfCaptureMaxDuration     = 60 * time.Second
-)
+const perfCaptureDefaultDuration = 15 * time.Second
 
 func newPerfCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -51,13 +47,6 @@ func runPerfCapture(cmd *cobra.Command, _ []string) error {
 	duration, err := cmd.Flags().GetDuration("duration")
 	if err != nil {
 		return fmt.Errorf("read --duration flag: %w", err)
-	}
-	if duration < perfCaptureMinDuration || duration > perfCaptureMaxDuration {
-		return fmt.Errorf(
-			"--duration must be between %s and %s",
-			perfCaptureMinDuration,
-			perfCaptureMaxDuration,
-		)
 	}
 
 	outputDir, err := cmd.Flags().GetString("output")
