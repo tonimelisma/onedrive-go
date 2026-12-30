@@ -64,13 +64,18 @@ func (d *decider) nameApart() {
 // and keeps the one here: whoever wants the name waits until it is free.
 func (x *row) needsName() bool { return !x.later && !x.leftAlone[OneDrive] }
 
-// claim orders those who want one name: who has it on OneDrive comes first.
+// claim orders those who want one name: who has it on OneDrive comes first, and who is known not
+// to be at the name here either (row.elsewhere) last.
 func claim(x *row, at slot) int {
-	if there := &x.Sides[OneDrive]; there.Presence == Has && slotOf(there.Place) == at {
+	there := &x.Sides[OneDrive]
+	switch {
+	case there.Presence == Has && slotOf(there.Place) == at:
 		return 0
+	case !x.elsewhere[Here]:
+		return 1
+	default:
+		return 2
 	}
-
-	return 1
 }
 
 // areOne reports whether an item on OneDrive and one known only here are the
