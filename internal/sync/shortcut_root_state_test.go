@@ -47,15 +47,34 @@ func TestEngine_AFinishedFinalSyncRemovesTheEmptiedFolder(t *testing.T) {
 // The parent never walks a removed shared folder's tree. A root that still
 // holds something when the child acknowledges its drain (it arrived after the
 // child's release) stays as it is, and the binding goes back to the final
-// drain, so the child runs again and releases or reports what is there.
+// drain, so the child runs again and releases or reports what is there: a
+// file, or a symbolic link, which the child names and does not sync.
 func TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain(t *testing.T) {
 	t.Parallel()
+
+	for name, arrives := range map[string]func(t *testing.T, folder string){
+		"a file": func(*testing.T, string) {},
+		"a file and a link": func(t *testing.T, folder string) {
+			t.Helper()
+			require.NoError(t, os.Symlink("nowhere", filepath.Join(folder, "a-link")))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testNonEmptyRootGoesBackToTheFinalDrain(t, arrives)
+		})
+	}
+}
+
+func testNonEmptyRootGoesBackToTheFinalDrain(t *testing.T, arrives func(t *testing.T, folder string)) {
+	t.Helper()
 
 	eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	haveSharedFolder(t, eng, syncRoot, "Docs", syncshortcut.ShortcutRootStateRemovedFinalDrain)
 	late := filepath.Join(syncRoot, "Docs", "sub", "arrived-late.txt")
 	require.NoError(t, os.Mkdir(filepath.Dir(late), 0o700))
 	require.NoError(t, os.WriteFile(late, []byte("mine"), 0o600))
+	arrives(t, filepath.Join(syncRoot, "Docs"))
 
 	snapshot, err := acknowledgeFinalSync(t, eng, "binding-1")
 

@@ -1494,7 +1494,7 @@ sync, not a no-op. The parent engine first persists
 `removed_release_pending`, then removes the shared folder's folder, which the child has
 emptied, only as an empty directory (`RemoveEmptyDirNoFollow`; it never walks
 a tree it does not sync). A root that is not empty at that moment (something arrived after
-the child's release) goes back to `removed_final_drain`, so the child runs
+the child's release, be it a file or a link) goes back to `removed_final_drain`, so the child runs
 again (`TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain`,
 `TestShortcutRootRecord_Released`);
 it stays `removed_release_pending` with the reason when no drain can fix that now: removing the
