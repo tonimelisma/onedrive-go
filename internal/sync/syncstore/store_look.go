@@ -624,7 +624,7 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 	}
 	l.paths[side][key] = "" // a folder in itself has no path
 	x := l.byKey[key]
-	if x == nil || x.Sides[side].Presence != syncdecide.Has {
+	if x == nil || x.Sides[side].Presence != syncdecide.Has || x.Sides[side].Place.Name == "" {
 		return "", false
 	}
 	held := &x.Sides[side]

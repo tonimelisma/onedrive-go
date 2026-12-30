@@ -139,6 +139,8 @@ type row struct {
 	// (Entry.Elsewhere). Its delete on OneDrive waits for the user, and with nothing
 	// there either it is forgotten.
 	elsewhere bool
+	// unmet says that the look here did not show the item, gone or not.
+	unmet bool
 }
 
 // Seen is what the sides hold, by item.
@@ -153,6 +155,8 @@ type Seen struct {
 	littered [sides]map[Key]bool
 	// shared are the taken names that a shared folder has, or that are kept for one.
 	shared [sides]map[slot]bool
+	// guests are the names here at which the look shows a shared folder's folder.
+	guests map[slot]bool
 	// stays are the folders on a side that a shared folder keeps (Entry.Stays).
 	stays [sides]map[Key]bool
 	// empty says that a side showed nothing at all, and vanished that deletes
@@ -241,6 +245,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 	s := &Seen{
 		known: known, began: look[OneDrive].Began - look[OneDrive].Lag, takenAt: look[OneDrive].TakenAt,
 		rows: make([]*row, len(known.Items)), by: make(map[Key]*row, len(known.Items)),
+		guests: map[slot]bool{},
 	}
 	rows := make([]row, len(known.Items))
 	for i := range known.Items {
@@ -442,6 +447,9 @@ func (r *reading) takeNew(n *node) {
 	if n.LeftAlone {
 		r.taken[r.side][slotOf(place)] = true
 		r.shared[r.side][slotOf(place)] = n.Shared
+		if n.Shared && !n.Reserved && r.side == Here {
+			r.guests[slotOf(place)] = true
+		}
 		if !n.Reserved {
 			r.littered[r.side][place.Parent] = true
 		}
@@ -610,6 +618,7 @@ func (r *reading) isUnsure(x *row) bool {
 // takeInAbsence records that the side did not show x.
 func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
+	x.unmet = r.side == Here
 	hidden, in := r.hides(held)
 	x.later = r.isUnsure(x)
 	switch {

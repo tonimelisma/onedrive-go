@@ -78,6 +78,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	if err := d.check(); err != nil {
 		return nil, err
 	}
+	d.givePlaces()
 	d.Notes, d.approved = d.notes, d.Approved
 	for _, x := range d.rows {
 		d.agree(x)
@@ -148,6 +149,9 @@ func (i *Item) only() Agreement {
 		place, how := held.Place, i.moved(side)
 		if i.isFile() && other.Presence == None && other.Place.Name != "" &&
 			(how == stayed || how == respelled && slotOf(other.Place) != slotOf(place)) {
+			place = other.Place
+		}
+		if place.Name == "" { // it stands nowhere (givePlaces)
 			place = other.Place
 		}
 
@@ -418,4 +422,45 @@ func (x *row) refolder(from, to Key) {
 			place.Parent = to
 		}
 	}
+}
+
+// givePlaces takes the name here from each item that the look did not show, once the look shows
+// another item or a shared folder there: a place here is one item's, and the next look would not
+// know whose the entry there is. Places are compared by slot, as in recognition, so a name in
+// another case is that place too. An item that belongs at the place keeps it: the other one gets
+// another name, once the look can say where the first is (nameApart), and what the user puts there
+// next is the first's. This is saved before anything comes to the place. The rest that is known
+// stays, the folder too, so the item is known again wherever it is. One that OneDrive has nothing
+// of keeps its place, by which alone it is known: nothing of it there can be overwritten.
+func (d *decider) givePlaces() {
+	if !slices.ContainsFunc(d.rows, (*row).isUnmet) {
+		return
+	}
+	stands := d.standing()
+	for _, x := range d.rows {
+		held := &x.Sides[Here]
+		was := slotOf(held.On())
+		if !x.isUnmet() || !stands[was] || x.lives && slotOf(x.want.Place) == was || x.Sides[OneDrive].Presence == None {
+			continue
+		}
+		held.Place.Name, held.Aside = "", ""
+		d.note(x.Key, "not met here: its place is another's")
+	}
+}
+
+// standing are the places here at which the look shows an item or a shared folder.
+func (d *decider) standing() map[slot]bool {
+	stands := maps.Clone(d.guests)
+	for _, y := range d.rows {
+		if held := &y.Sides[Here]; held.Presence == Has && !y.unmet && !y.leftAlone[Here] {
+			stands[slotOf(held.On())] = true
+		}
+	}
+
+	return stands
+}
+
+// isUnmet reports whether the item has a place here at which the look did not show it.
+func (x *row) isUnmet() bool {
+	return x.unmet && x.Sides[Here].Presence == Has && x.Sides[Here].On().Name != ""
 }
