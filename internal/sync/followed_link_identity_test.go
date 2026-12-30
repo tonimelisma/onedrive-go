@@ -3,11 +3,13 @@ package sync
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // followLink makes the link at name lead to the folder at target, both in root.
@@ -205,4 +208,134 @@ func TestRunOnce_FollowSymlinks_AFolderWithALinkToItselfMovesWithItsBrokenLink(t
 			assert.Empty(t, remote.deletes)
 		})
 	}
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// A link to a folder is put in that folder, which another link shows. It then leads back to
+// the folder it is in, so no scan goes into it again. What OneDrive has in the link moves
+// with it and stays, also what is there behind a link that is out of reach, at any depth,
+// which can be the only copy. That this link is deleted changes nothing there: nobody looks.
+// In reach again, it is seen in the outer folder, and its item is there.
+func TestRunOnce_FollowSymlinks_ALinkMovedIntoItsOwnFolderKeepsWhatWasInIt(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, broken string }{
+		{name: "a broken link in the folder itself", broken: "k"},
+		{name: "a broken link in a folder in it", broken: "sub/deep/k"},
+	} {
+		for _, isMended := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, mended %t", tt.name, isMended), func(t *testing.T) {
+				t.Parallel()
+
+				remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+				eng, root := newFollowSymlinksTestEngine(t, remote.client(t))
+				out := t.TempDir()
+				folder, target := filepath.Join(out, "F"), filepath.Join(out, "T")
+				link := filepath.Join(folder, filepath.FromSlash(tt.broken))
+				syncfixture.WriteLocalFile(t, folder, "f", "f")
+				syncfixture.WriteLocalFile(t, target, "t", "t")
+				require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+				require.NoError(t, os.Symlink(target, link))
+				require.NoError(t, os.Symlink(folder, filepath.Join(root, "L")))
+				runScenarioPass(t, eng)
+				inLink := treeBelow(remote.tree(), "L")
+				require.Equal(t, "t", inLink[tt.broken+"/t"])
+
+				require.NoError(t, os.Rename(target, target+".away"))
+				require.NoError(t, os.Symlink(folder, filepath.Join(root, "M")))
+				runScenarioPass(t, eng)
+				require.NoError(t, os.Rename(filepath.Join(root, "L"), filepath.Join(folder, "A")))
+				for range 3 {
+					runScenarioPass(t, eng)
+				}
+				assert.Equal(t, inLink, treeBelow(remote.tree(), "M/A"))
+				assert.NotContains(t, remote.tree(), "L")
+				assert.NotContains(t, remote.tree(), "M/"+tt.broken)
+
+				if isMended {
+					require.NoError(t, os.Rename(target+".away", target))
+				} else {
+					require.NoError(t, os.Remove(link))
+				}
+				for range 3 {
+					runScenarioPass(t, eng)
+				}
+				if isMended {
+					delete(inLink, tt.broken)
+					delete(inLink, tt.broken+"/t")
+					assert.Equal(t, "t", remote.tree()["M/"+tt.broken+"/t"])
+				}
+				assert.Equal(t, inLink, treeBelow(remote.tree(), "M/A"))
+				assert.Empty(t, remote.deletes)
+
+				// Out of the folder again, it shows what is there, and deleted, it goes with all.
+				require.NoError(t, os.Rename(filepath.Join(folder, "A"), filepath.Join(root, "L")))
+				for range 3 {
+					runScenarioPass(t, eng)
+				}
+				assert.Equal(t, treeBelow(remote.tree(), "M"), treeBelow(remote.tree(), "L"))
+				require.NoError(t, os.Remove(filepath.Join(root, "L")))
+				for range 3 {
+					runScenarioPass(t, eng)
+				}
+				assert.Empty(t, treeBelow(remote.tree(), "L"))
+				requireScenarioQuietPlan(t, eng)
+			})
+		}
+	}
+}
+
+// treeBelow is what a tree has in the folder at a path, by the paths in it.
+func treeBelow(tree map[string]string, at string) map[string]string {
+	in := map[string]string{}
+	for path, content := range tree {
+		if rest, isIn := strings.CutPrefix(path, at+"/"); isIn {
+			in[rest] = content
+		}
+	}
+
+	return in
+}
+
+// Validates: R-2.4.6, R-2.4.12
+//
+// A link is moved into the folder of the sync folder that it leads to. What OneDrive has in
+// it stays, though the folder shows it too. What is deleted there after that is no more than
+// forgotten here, and the link goes when it is deleted there.
+func TestRunOnce_FollowSymlinks_WhatALinkInItsOwnFolderHeldCanBeDeletedOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	eng, root := newFollowSymlinksTestEngine(t, remote.client(t))
+	clock := syncfixture.NewManualClock(time.Now())
+	eng.hooks.clock = clock
+	syncfixture.WriteLocalFile(t, root, "x/f", "f")
+	syncfixture.WriteLocalFile(t, root, "x/sub/g", "g")
+	require.NoError(t, os.Symlink(filepath.Join(root, "x"), filepath.Join(root, "l")))
+	runScenarioPass(t, eng)
+	in := map[string]string{"f": "f", "sub": "/", "sub/g": "g"}
+	require.Equal(t, in, treeBelow(remote.tree(), "l"))
+
+	require.NoError(t, os.Rename(filepath.Join(root, "l"), filepath.Join(root, "x", "l")))
+	for range 3 {
+		runScenarioPass(t, eng)
+	}
+	assert.Equal(t, in, treeBelow(remote.tree(), "x/l"))
+	assert.Empty(t, remote.deletes)
+
+	clock.Advance(2 * syncstore.ListingLag)
+	remote.deleteAt(t, "x/l/f")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.Equal(t, map[string]string{"sub": "/", "sub/g": "g"}, treeBelow(remote.tree(), "x/l"))
+	assert.FileExists(t, filepath.Join(root, "x", "f"))
+	requireScenarioQuietPlan(t, eng)
+
+	remote.deleteAt(t, "x/l")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	_, err := os.Lstat(filepath.Join(root, "x", "l"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.Equal(t, map[string]string{"x": "/", "x/f": "f", "x/sub": "/", "x/sub/g": "g"}, remote.tree())
 }

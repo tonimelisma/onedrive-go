@@ -142,6 +142,8 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 		return nil
 	}
 	if !enters {
+		scan.leadsBack(at.dbRelPath)
+
 		return nil
 	}
 	at.folder = folder

@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 56
+	currentSyncStoreGeneration = 57
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -90,7 +90,9 @@ CREATE TABLE local_state (
     local_birth_time INTEGER NOT NULL DEFAULT 0,
     local_has_identity INTEGER NOT NULL DEFAULT 0 CHECK(local_has_identity IN (0, 1)),
     -- a folder that is the top of a mount
-    local_mount_top INTEGER NOT NULL DEFAULT 0 CHECK(local_mount_top IN (0, 1))
+    local_mount_top INTEGER NOT NULL DEFAULT 0 CHECK(local_mount_top IN (0, 1)),
+    -- a followed link to a folder it is in
+    leads_back INTEGER NOT NULL DEFAULT 0 CHECK(leads_back IN (0, 1))
 );
 
 -- path and old_path are where the work was at its last attempt or plan.

@@ -177,6 +177,21 @@ func (s *fakeSide) followLinks() {
 	maps.DeleteFunc(s.things, func(id string, t *thing) bool { return t.seenBy && !shown[id] })
 }
 
+// leadsBack reports whether the thing is a link to a folder it is in.
+func (s *fakeSide) leadsBack(id string) bool {
+	t := s.things[id]
+	if s.side != Here || t == nil || !t.folder || t.broken {
+		return false
+	}
+	for up := s.things[t.parent]; up != nil; up = s.things[up.parent] {
+		if up.body == t.body {
+			return true
+		}
+	}
+
+	return false
+}
+
 // renewLinks has each link show what is at the name it leads to now: another file can have
 // replaced the one that was there.
 func (s *fakeSide) renewLinks() {
@@ -350,6 +365,7 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 	if b.folder {
 		e.Type = syncdomain.ItemTypeFolder
 	}
+	e.LeadsBack = s.leadsBack(t.id)
 	e.LeftAlone = s.dark[t.id] || s.alone[t.id] || t.broken // as the store tells each
 	if t.broken {
 		e.Facts = Facts{}

@@ -1053,7 +1053,9 @@ sync folder and out of it, disks that come and go, changes between the look and 
 delete, and deletes that OneDrive does not answer. It judges each delete on OneDrive by a
 walk of its own, demands that no sync takes away anything here, and that both sides end
 alike once every link leads somewhere. What stays different then is only what sync would
-have to change here through a link, which waits for the user. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
+have to change here through a link, which waits for the user, and what OneDrive has in a
+link that leads back to a folder it is in. A delete of what was last seen in such a link is
+judged wrong. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
 `ONEDRIVE_GO_LINK_SEED_START` a run of them.
 
 This policy is redundant with `synctree`, which already fails such calls closed
