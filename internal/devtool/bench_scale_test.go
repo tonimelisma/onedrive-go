@@ -26,8 +26,8 @@ func TestBenchScaleScenario_MeasuresThroughTheEnginesTest(t *testing.T) {
 	assert.Positive(t, sample.UserCPUMicros+sample.SystemCPUMicros)
 	assert.Positive(t, sample.PeakRSSBytes)
 	require.NotNil(t, sample.PerfSummary)
-	assert.Equal(t, 1, sample.PerfSummary.PlanRunCount)
-	assert.Zero(t, sample.PerfSummary.DownloadCount)
+	assert.InDelta(t, 1, sample.PerfSummary["plan_run_count"], 0)
+	assert.NotContains(t, sample.PerfSummary, "download_count")
 }
 
 // Validates: R-6.1.8

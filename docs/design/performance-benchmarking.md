@@ -495,9 +495,11 @@ For this first scenario, explanation metrics come from the performance summary
 the command writes to its log file, which the scenario's config places in its
 isolated runtime folder (`readPerformanceSummary`). The log names each counter
 as the counters' JSON document does (`perf.snapshotAttrs` takes the names from
-`Snapshot`'s JSON tags), and the runner's own copy of the type is held to those
-names by `TestBenchPerfSummary_NamesEachCounterAsTheClientDoes`: a counter
-under another name read as zero in every result.
+`Snapshot`'s JSON tags), and the result's `perf_summary` keeps every number of
+the record under the client's name for it: the runner has no list of its own,
+which left out each counter nobody added to it. It keeps none of the record's
+text, so a published result cannot name a path, an account or a host
+(`TestReadPerformanceSummary_ReadsTheRecordAmongOthers`).
 
 The engine scale scenarios (`internal/devtool/bench_scale.go`) each measure one
 phase of the sync engine at 10,000 or 100,000 files of about 25 bytes, 100 to a

@@ -19,7 +19,7 @@ import (
 const (
 	DefaultBenchSubjectID = "onedrive-go"
 
-	benchSchemaVersion = 3
+	benchSchemaVersion = 4
 
 	benchFailureExcerptLimit = 512
 	linuxMaxRSSUnitBytes     = 1024
@@ -152,7 +152,7 @@ type benchSample struct {
 	StdoutBytes     int64             `json:"stdout_bytes"`
 	StderrBytes     int64             `json:"stderr_bytes"`
 	FailureExcerpt  string            `json:"failure_excerpt,omitempty"`
-	PerfSummary     *benchPerfSummary `json:"perf_summary,omitempty"`
+	PerfSummary     benchPerfSummary  `json:"perf_summary,omitempty"`
 }
 
 type benchSampleSetup struct {
@@ -259,49 +259,26 @@ type benchMeasuredProcess struct {
 	Stderr          []byte
 }
 
-type benchPerfLogLine struct {
-	Msg string `json:"msg"`
-	benchPerfSummary
-}
+// benchPerfSummary is the client's counters, by the names the client gives
+// them: a result keeps every one, and devtool knows none.
+type benchPerfSummary map[string]float64
 
-type benchPerfSummary struct {
-	DurationMS int64  `json:"duration_ms"`
-	Result     string `json:"result,omitempty"`
+// UnmarshalJSON keeps the numbers of the client's document or log record and
+// nothing else. A result can be published, and only text could name a path, an
+// account or a host.
+func (s *benchPerfSummary) UnmarshalJSON(data []byte) error {
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf("decode counters: %w", err)
+	}
+	*s = benchPerfSummary{}
+	for name, value := range fields {
+		if number, ok := value.(float64); ok {
+			(*s)[name] = number
+		}
+	}
 
-	CommandItems int   `json:"command_items,omitempty"`
-	CommandBytes int64 `json:"command_bytes,omitempty"`
-
-	HTTPRequestCount      int   `json:"http_request_count,omitempty"`
-	HTTPSuccessCount      int   `json:"http_success_count,omitempty"`
-	HTTPClientErrorCount  int   `json:"http_client_error_count,omitempty"`
-	HTTPServerErrorCount  int   `json:"http_server_error_count,omitempty"`
-	HTTPTransportErrors   int   `json:"http_transport_errors,omitempty"`
-	HTTPRetryCount        int   `json:"http_retry_count,omitempty"`
-	HTTPRequestTimeMS     int64 `json:"http_request_time_ms,omitempty"`
-	HTTPRetryBackoffMS    int64 `json:"http_retry_backoff_ms,omitempty"`
-	DBTransactionCount    int   `json:"db_transaction_count,omitempty"`
-	DBTransactionTimeMS   int64 `json:"db_transaction_time_ms,omitempty"`
-	DownloadCount         int   `json:"download_count,omitempty"`
-	DownloadBytes         int64 `json:"download_bytes,omitempty"`
-	UploadCount           int   `json:"upload_count,omitempty"`
-	UploadBytes           int64 `json:"upload_bytes,omitempty"`
-	TransferTimeMS        int64 `json:"transfer_time_ms,omitempty"`
-	ObserveRunCount       int   `json:"observe_run_count,omitempty"`
-	ObservedPathCount     int   `json:"observed_path_count,omitempty"`
-	ObserveTimeMS         int64 `json:"observe_time_ms,omitempty"`
-	PlanRunCount          int   `json:"plan_run_count,omitempty"`
-	ActionableActionCount int   `json:"actionable_action_count,omitempty"`
-	PlanTimeMS            int64 `json:"plan_time_ms,omitempty"`
-	ExecuteRunCount       int   `json:"execute_run_count,omitempty"`
-	ExecuteActionCount    int   `json:"execute_action_count,omitempty"`
-	ExecuteSucceededCount int   `json:"execute_succeeded_count,omitempty"`
-	ExecuteFailedCount    int   `json:"execute_failed_count,omitempty"`
-	ExecuteTimeMS         int64 `json:"execute_time_ms,omitempty"`
-	RefreshRunCount       int   `json:"refresh_run_count,omitempty"`
-	RefreshEventCount     int   `json:"refresh_event_count,omitempty"`
-	RefreshTimeMS         int64 `json:"refresh_time_ms,omitempty"`
-	WatchBatchCount       int   `json:"watch_batch_count,omitempty"`
-	WatchPathCount        int   `json:"watch_path_count,omitempty"`
+	return nil
 }
 
 type startupDriveListJSONOutput struct {
@@ -775,7 +752,7 @@ func validateStartupEmptyConfigOutput(stdout []byte) error {
 // readPerformanceSummary reads the measured command's counters from the
 // "performance summary" record of its log file, whose fields are named as the
 // counters' JSON document names them.
-func readPerformanceSummary(logPath string) (*benchPerfSummary, error) {
+func readPerformanceSummary(logPath string) (benchPerfSummary, error) {
 	data, err := readFile(logPath)
 	if err != nil {
 		return nil, fmt.Errorf("read perf summary: %w", err)
@@ -788,14 +765,18 @@ func readPerformanceSummary(logPath string) (*benchPerfSummary, error) {
 			continue
 		}
 
-		var record benchPerfLogLine
-		if err := json.Unmarshal(line, &record); err != nil {
+		var record struct {
+			Msg string `json:"msg"`
+		}
+		if err := json.Unmarshal(line, &record); err != nil || record.Msg != "performance summary" {
 			continue
 		}
-		if record.Msg == "performance summary" {
-			snapshot := record.benchPerfSummary
-			return &snapshot, nil
+		var summary benchPerfSummary
+		if err := json.Unmarshal(line, &summary); err != nil {
+			return nil, fmt.Errorf("read perf summary: %w", err)
 		}
+
+		return summary, nil
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("scan perf log: %w", err)
