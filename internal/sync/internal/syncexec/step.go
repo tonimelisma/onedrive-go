@@ -44,6 +44,9 @@ type StepWork struct {
 	// StandsHere is, for a delete on OneDrive, what is known to stand at
 	// Path here, or the file at a folder above it. Nil is nothing.
 	StandsHere *Standing
+	// PutInto is what the look saw here of the folder that is to have the item.
+	// Nil is the sync folder itself.
+	PutInto *syncdecide.Facts
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
 	// Clash is why the step cannot run at all, and what it ends with.

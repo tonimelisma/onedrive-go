@@ -144,8 +144,10 @@ still kept as two files rather than resolved in the direction of the mode.
   link to any folder on another disk counts as one too. When a disk is mounted or
   unmounted on a synced folder, or around the folder that a link leads to, another
   folder is there than the one that was synced. Sync then leaves it alone, here and on OneDrive, and `status` says
-  "Another folder in place of a synced one". That ends when the synced
-  folder is back.
+  "Another folder in place of a synced one". Nothing is downloaded or moved
+  into the other folder either, also when the disk goes while sync runs: at most one new, empty
+  folder is left there, when the disk goes in the instant that sync makes it. That ends when the
+  synced folder is back.
   A link that you have lead to another folder on another disk looks the same, and so does
   a folder there that you replaced, a new disk with a copy of the old one, and a folder that
   you moved to a bigger disk, with a link in its place: sync waits, since nothing tells it that
