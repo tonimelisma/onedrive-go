@@ -360,7 +360,7 @@ func TestFailureKeptForRetry_TheFeedAndThePassCountAgree(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 	var activities []Activity
-	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
+	flow.deps.activityFeed = func(a Activity) { activities = append(activities, a) }
 
 	for _, class := range []errclass.Class{
 		errclass.ClassRetryableTransient,
@@ -374,7 +374,7 @@ func TestFailureKeptForRetry_TheFeedAndThePassCountAgree(t *testing.T) {
 		completion := syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "a.txt"}, Err: errors.New("refused")})
 
 		decision := &syncdomain.ResultDecision{Class: class}
-		eng.emitActivity(completion, decision, true)
+		flow.tellCompletion(completion, decision, true)
 		flow.recordError(decision, completion)
 
 		require.Len(t, activities, 1, "class %v", class)

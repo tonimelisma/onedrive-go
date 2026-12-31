@@ -161,6 +161,9 @@ func (rt *engineFlow) runPass(ctx context.Context, p *runPipeline, opts RunOptio
 		rt.logPlanExecuted(report, planned, executed, err)
 		rt.deps.perf.RecordExecute(planned, report.Succeeded, report.Failed, executed)
 	}
+	did := rt.results.did
+	rt.results.did = nil
+	report.count(did)
 	if err != nil {
 		report.Errors = append(report.Errors, err)
 	}
@@ -168,7 +171,7 @@ func (rt *engineFlow) runPass(ctx context.Context, p *runPipeline, opts RunOptio
 	done.gaps = runtime.Gaps
 	done.report = done.report.withPass(report)
 	if err == nil {
-		rt.logPassComplete(report, planned)
+		rt.logPassComplete(report, planned > 0 || len(did) > 0)
 	}
 
 	return err

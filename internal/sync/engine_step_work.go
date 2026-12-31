@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -376,6 +377,8 @@ func (flow *engineFlow) buildPlan(
 	plan := forecast.plan
 	steps.leftOut = forecast.leftOut
 	plan.DeferredByMode = steps.deferred()
+	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
+	plan.addShortcuts(observation, mode)
 	if !opts.DryRun {
 		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
@@ -392,7 +395,6 @@ func (flow *engineFlow) buildPlan(
 	}
 	gaps := observation.items.gaps
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
-	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
 	duration := flow.deps.since(start)
 	flow.deps.perf.RecordPlan(plan.Count(), duration)
 	flow.deps.logger.Debug("plan built",
@@ -405,7 +407,7 @@ func (flow *engineFlow) buildPlan(
 		slog.Int("deferred_by_mode", plan.DeferredByMode.Total()),
 		slog.Duration("duration", duration),
 	)
-	report := buildReportFromCounts(forecast.counts, plan.DeferredByMode, mode, opts)
+	report := &Report{Mode: mode, DryRun: opts.DryRun, DeferredByMode: plan.DeferredByMode}
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	observation.items = nil // the steps have what they need of it
@@ -914,11 +916,29 @@ type stepPlan struct {
 	// many more there are.
 	Steps    []*syncexec.StepWork
 	Unlisted int
+	// Shortcuts are the paths that the shared folders deleted here had, whose shortcuts
+	// go. That is no step: the placement of the shared folders does it.
+	Shortcuts []string
 	// DeferredByMode is the work the selected sync direction leaves.
 	DeferredByMode syncdomain.DeferredCounts
 	// HeldDeletes are the deletes the delete-safety hold keeps back until the
 	// user confirms them.
 	HeldDeletes []syncdomain.HeldDelete
+}
+
+// addShortcuts adds the removal of the shortcuts that the hold let go, which the
+// placement of the shared folders does, or leaves to a sync of the other direction.
+func (p *stepPlan) addShortcuts(observation *currentObservation, mode syncdomain.SyncMode) {
+	for i := range observation.deletedShortcuts {
+		shortcut := &observation.deletedShortcuts[i]
+		switch {
+		case !observation.shortcuts.deletes[shortcut.ItemID]:
+		case syncshortcut.PlaceStepRemoveShortcut.AllowedIn(mode):
+			p.Shortcuts = append(p.Shortcuts, shortcut.Path)
+		default:
+			p.DeferredByMode.RemoteDeletes++
+		}
+	}
 }
 
 // Count is how many steps the plan has.

@@ -309,6 +309,11 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 	}
 	scan.transfers = flow.sched.RunningCount() > 0
 	did, err := flow.shortcuts.place(ctx, scan)
+	for _, path := range did.removed {
+		activity := shortcutRemoval(path)
+		activity.Success = true
+		flow.tell(activity)
+	}
 	if err != nil || !did.changed && !publish {
 		return did, err
 	}

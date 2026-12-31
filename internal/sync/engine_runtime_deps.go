@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -25,12 +24,9 @@ type runtimeDeps struct {
 	// wall is the engine's real clock, whose timer panics end the run a
 	// callback panicked in, whatever clock the run reads (clock).
 	wall syncdomain.RealClock
-	// activityFeed publishes a classified completion to the engine's
-	// activity feed, and activityListens reports whether that feed says a
-	// condition starts with a failure (Engine.emitActivity,
-	// Engine.activitySaysConditionStarts); nil publishes nothing.
-	activityFeed    func(*syncexec.Completion, *syncdomain.ResultDecision, bool)
-	activityListens func(*syncdomain.ResultDecision, *syncexec.Completion, bool) bool
+	// activityFeed is the engine's activity listener, which engineFlow.tell tells;
+	// nil tells nobody.
+	activityFeed func(Activity)
 	// progressFeed publishes live progress (Engine.emitProgress); nil
 	// publishes nothing.
 	progressFeed func(Progress)
@@ -40,31 +36,15 @@ type runtimeDeps struct {
 // hooks give it.
 func newRuntimeDeps(engine *Engine, hooks *engineHooks) runtimeDeps {
 	return runtimeDeps{
-		logger:          engine.logger,
-		store:           engine.store,
-		clock:           hooks.runClock(engine.wallClock),
-		events:          engine.emitDebugEvent,
-		perf:            engine.collector(),
-		wall:            engine.wallClock,
-		activityFeed:    engine.emitActivity,
-		activityListens: engine.activitySaysConditionStarts,
-		progressFeed:    engine.emitProgress,
+		logger:       engine.logger,
+		store:        engine.store,
+		clock:        hooks.runClock(engine.wallClock),
+		events:       engine.emitDebugEvent,
+		perf:         engine.collector(),
+		wall:         engine.wallClock,
+		activityFeed: engine.listeners.Activity,
+		progressFeed: engine.emitProgress,
 	}
-}
-
-// activity publishes a classified completion to the activity feed.
-func (d runtimeDeps) activity(r *syncexec.Completion, decision *syncdomain.ResultDecision, conditionStarts bool) {
-	if d.activityFeed != nil {
-		d.activityFeed(r, decision, conditionStarts)
-	}
-}
-
-// activitySaysConditionStarts reports whether the activity feed tells its
-// consumer that the condition that refused this failure starts with it.
-func (d runtimeDeps) activitySaysConditionStarts(
-	decision *syncdomain.ResultDecision, r *syncexec.Completion, conditionStarts bool,
-) bool {
-	return d.activityListens != nil && d.activityListens(decision, r, conditionStarts)
 }
 
 // now reads the run's clock. Every timing decision in a run reads the same
