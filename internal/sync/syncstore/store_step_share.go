@@ -2,7 +2,6 @@ package syncstore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	stdsync "sync"
@@ -17,9 +16,6 @@ type stepWrites struct {
 	// waiting are the writes of the next transaction, in the order they came.
 	waiting []*stepWrite
 	writing bool
-	// prepared are the statements steps use, by their text. They live as long
-	// as the store's connection and belong to whoever writes.
-	prepared map[string]*sql.Stmt
 }
 
 // stepWrite is what one caller has to write.
@@ -163,16 +159,13 @@ func (s *SyncStore) writeTogether(ctx context.Context, batch []*stepWrite) (err 
 		return fmt.Errorf("syncstore: beginning to write steps: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, perf, "syncstore: rollback steps") }()
-	tx := &preparedTx{sqlTxRunner: perf, inTx: perf.StmtContext, prepared: s.stepWrites.prepared}
-	err = writeAll(ctx, tx, batch)
+	err = writeAll(ctx, perf, batch)
 	if err != nil {
 		return err
 	}
 	if err = perf.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing steps: %w", err)
 	}
-
-	s.prepareSteps(ctx, tx.missing)
 
 	return nil
 }
@@ -193,50 +186,4 @@ func writeAll(ctx context.Context, tx sqlTxRunner, batch []*stepWrite) error {
 	}
 
 	return nil
-}
-
-// preparedTx runs the statements the store has prepared as such, and notes the
-// others: the transaction has the store's one connection, so they can only be
-// prepared after it.
-type preparedTx struct {
-	sqlTxRunner
-
-	inTx     func(context.Context, *sql.Stmt) *sql.Stmt
-	prepared map[string]*sql.Stmt
-	missing  []string
-}
-
-func (tx *preparedTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if prepared := tx.prepared[query]; prepared != nil {
-		return tx.inTx(ctx, prepared).ExecContext(ctx, args...) //nolint:wrapcheck,sqlclosecheck // as Tx.ExecContext; the transaction closes it
-	}
-	tx.missing = append(tx.missing, query)
-
-	return tx.sqlTxRunner.ExecContext(ctx, query, args...) //nolint:wrapcheck // as Tx.ExecContext
-}
-
-func (tx *preparedTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	if prepared := tx.prepared[query]; prepared != nil {
-		return tx.inTx(ctx, prepared).QueryRowContext(ctx, args...) //nolint:sqlclosecheck // the transaction closes it
-	}
-	tx.missing = append(tx.missing, query)
-
-	return tx.sqlTxRunner.QueryRowContext(ctx, query, args...)
-}
-
-// prepareSteps prepares what steps have used. The statements are constants, so
-// there are few. One that cannot be prepared runs as it is.
-func (s *SyncStore) prepareSteps(ctx context.Context, queries []string) {
-	for _, query := range queries {
-		if s.stepWrites.prepared[query] != nil {
-			continue
-		}
-		statement, err := s.db.PrepareContext(ctx, query) //nolint:sqlclosecheck // it lives as long as the store's database, which closes it
-		if err != nil {
-			s.logger.Debug("could not prepare a statement of the steps", "error", err)
-
-			return
-		}
-		s.stepWrites.prepared[query] = statement
-	}
 }
