@@ -12,8 +12,6 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
 // ErrDetachRaced reports that the entry at a path stopped being the file that
@@ -233,8 +231,10 @@ func (r *Root) setAsideVerified(v *verifiedFile, rel string) (string, error) {
 		checkErr = unchangedSince(file, stamp)
 	}
 	if checkErr != nil {
-		if restoreErr := r.linkBackNoReplace(parent, tempName, name); restoreErr != nil {
-			return "", fmt.Errorf("%w; putting %s back: %w", checkErr, rel, restoreErr)
+		// Without replacing what appeared at the name meanwhile: when it is
+		// taken, both versions stay, this one under its temporary name.
+		if restoreErr := r.renameNoReplaceAt(parent, tempName, parent, name); restoreErr != nil {
+			return "", fmt.Errorf("%w; putting %s back (kept as %s): %w", checkErr, rel, tempName, restoreErr)
 		}
 		return "", fmt.Errorf("removing %s: %w", rel, checkErr)
 	}
@@ -307,32 +307,6 @@ func sameFileAt(dir *os.File, name string, want os.FileInfo) error {
 		return ErrDetachRaced
 	}
 	return nil
-}
-
-// linkBackNoReplace returns a set-aside file to its name without replacing
-// anything that appeared there meanwhile: link fails with EEXIST instead of
-// overwriting. On a filesystem that cannot make the link
-// (localpath.IsLinkUnsupported) the file is renamed back instead, with the
-// system's no-replace flag or, where that is refused too, the check that the
-// name is free and the plain rename the no-replace rename falls back to
-// (renameExclusiveOrChecked). If the name is taken, the set-aside file stays
-// under its temporary name rather than destroying either version.
-func (r *Root) linkBackNoReplace(dir *os.File, tempName string, name string) error {
-	linkErr := r.ops.link(dir, tempName, dir, name)
-	switch {
-	case linkErr == nil:
-		if err := r.ops.unlink(dir, tempName); err != nil {
-			return fmt.Errorf("removing %s after restoring it as %s: %w", tempName, name, err)
-		}
-		return nil
-	case localpath.IsLinkUnsupported(linkErr):
-		if err := r.renameExclusiveOrChecked(dir, tempName, dir, name); err != nil {
-			return fmt.Errorf("restoring %s (kept as %s): %w", name, tempName, err)
-		}
-		return nil
-	default:
-		return fmt.Errorf("restoring %s (kept as %s): %w", name, tempName, linkErr)
-	}
 }
 
 // renameExclusiveOrChecked renames from in fromDir to to in toDir without

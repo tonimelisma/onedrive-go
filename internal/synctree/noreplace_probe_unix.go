@@ -32,8 +32,7 @@ func IsProbeArtifactName(name string) bool {
 }
 
 // NoReplaceSupport is what the sync folder's filesystem offers a no-replace
-// rename (RenameNoReplace) and the put-back of a set-aside file
-// (linkBackNoReplace).
+// rename (RenameNoReplace) and the put-back of a set-aside file, which is one.
 type NoReplaceSupport struct {
 	// Flag is the system's no-replace rename flag (renameat2
 	// RENAME_NOREPLACE, renameatx_np RENAME_EXCL).
