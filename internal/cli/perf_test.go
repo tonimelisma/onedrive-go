@@ -77,21 +77,32 @@ func TestMainWithWriters_PerfCaptureJSON_ForOneShotOwner(t *testing.T) {
 	assert.NotEmpty(t, decoded.Result.TracePath)
 }
 
-// Validates: R-6.6.16
-func TestMainWithWriters_PerfCaptureRejectsInvalidDuration(t *testing.T) {
+// How long a capture may last is the running sync's to say, since the capture
+// holds its profilers: the command sends what was asked and shows the answer.
+//
+// Validates: R-6.6.16, R-2.9.7
+func TestMainWithWriters_PerfCaptureDurationIsTheOwnersToJudge(t *testing.T) {
 	setTestDriveHome(t)
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := mainWithWriters([]string{
-		"perf",
-		"capture",
-		"--duration=4s",
-	}, &stdout, &stderr)
+	var asked []int64
+	startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch}, func(w http.ResponseWriter, r *http.Request) {
+		var request synccontrol.PerfCaptureRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		asked = append(asked, request.DurationMS)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		assert.NoError(t, json.NewEncoder(w).Encode(synccontrol.MutationResponse{
+			Status: synccontrol.StatusError, Code: synccontrol.ErrorInvalidRequest, Message: "the owner's limit",
+		}))
+	})
 
-	assert.Equal(t, 1, exitCode)
-	assert.Empty(t, stdout.String())
-	assert.Contains(t, stderr.String(), "--duration must be between 5s and 1m0s")
+	for _, duration := range []string{"1s", "2m", "1h"} {
+		var stdout, stderr bytes.Buffer
+		assert.Equal(t, 1, mainWithWriters([]string{"perf", "capture", "--duration=" + duration}, &stdout, &stderr))
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, stderr.String(), "the owner's limit")
+	}
+	assert.Equal(t, []int64{1000, 120_000, 3_600_000}, asked)
 }
 
 // Validates: R-6.6.16

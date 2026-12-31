@@ -1293,7 +1293,9 @@ from what observation saw on both sides; clients
 cannot submit sync decisions over the socket.
 
 Client timeouts (`control_client.go`): the owner probe and `status --perf`
-wait `controlClientTimeout` (2 s); a capture waits its duration plus 10 s; a
+wait `controlClientTimeout` (2 s); a capture waits its duration plus 10 s, and
+the sync that runs it alone says how long it may last (at most 5 minutes, R-2.9.7,
+`TestMainWithWriters_PerfCaptureDurationIsTheOwnersToJudge`); a
 reload waits `controlReloadClientTimeout`, the sum of the sync owner's waits
 (`synccontrol.LoopAcceptTimeout` + `ReloadAnswerTimeout` +
 `ReplyWriteTimeout`) plus a 2 s margin, so the client hears `busy` or
