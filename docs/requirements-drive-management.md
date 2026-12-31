@@ -128,7 +128,7 @@ The system shall support all four drive types:
 - R-3.7.1: The system shall keep an account's address as one attribute of its catalog record, beside the user ID Microsoft Graph gives the account. [verified]
 - R-3.7.2: When OneDrive reports a new address for an account, the system shall record it in one write of the catalog and rename and move nothing, also while a sync has the account's state open. The default name of a drive shall show the present address; a name the user gave shall stay. [verified]
 - R-3.7.4: When a saved sign-in answers as another user than its account's, the system shall keep the account's address and log a warning naming the account. [verified]
-- R-3.7.5: A running `sync --watch` shall be told at once of a new address, and shall start no sync for an account the catalog no longer holds. [verified]
+- R-3.7.5: A running `sync --watch` shall be told at once of a new address. No sync, a single one included, shall start for an account the catalog no longer holds, nor for a folder shared with it. [verified]
 
 ## R-3.8 Migration [future]
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
-	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sdnotify"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -180,10 +180,7 @@ func runSyncDaemon(ctx context.Context, run *syncDaemonRun) (err error) {
 	if len(drives) == 0 {
 		return config.ErrNoDrives
 	}
-	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
-	logStandaloneSelection(&standaloneSelection, logger)
-
-	runtime := cc.syncSessionRuntime(logger)
+	cfg := syncOrchestratorConfig(ctx, cc, holder, drives, logger, run.controlSocketPath)
 
 	debugEventHook, closeDebugEvents, err := openSyncDebugEventHookFromEnv(logger)
 	if err != nil {
@@ -202,28 +199,18 @@ func runSyncDaemon(ctx context.Context, run *syncDaemonRun) (err error) {
 		}()
 	}
 
-	activity := startActivityLog(holder, logger, standaloneSelection.Mounts, run.mode, true, false)
+	activity := startActivityLog(holder, logger, cfg.StandaloneMounts, run.mode, true, false)
 	defer func() { activity.End(ctx, err) }()
 
-	orch := run.newOrchestrator(&multisync.OrchestratorConfig{
-		Holder:                 holder,
-		StandaloneMounts:       standaloneSelection.Mounts,
-		InitialStartupResults:  standaloneSelection.StartupResults,
-		ReloadStandaloneMounts: reloadStandaloneMountsFunc(run.selectors, logger),
-		Runtime:                runtime,
-		DataDir:                config.DefaultDataDir(),
-		Logger:                 logger,
-		ControlSocketPath:      run.controlSocketPath,
-		StartWarning:           watchStartWarning(cc),
-		DescribeStartFailure:   watchStartFailure,
-		DebugEventHook:         debugEventHook,
-		ActivityHook:           activity.Hook(console.Activity),
-		ProgressHook:           console.ProgressHook(),
-		WatchLifecycle:         activity.Lifecycle(serviceNotifier.lifecycle),
-		PerfParent:             perf.FromContext(ctx),
-		ApplyLogLevel:          applyLogLevelFunc(ctx),
-		AccountInCatalog:       catalogHoldsAccount,
-	})
+	cfg.ReloadStandaloneMounts = reloadStandaloneMountsFunc(run.selectors, logger)
+	cfg.StartWarning = watchStartWarning(cc)
+	cfg.DescribeStartFailure = watchStartFailure
+	cfg.DebugEventHook = debugEventHook
+	cfg.ActivityHook = activity.Hook(console.Activity)
+	cfg.ProgressHook = console.ProgressHook()
+	cfg.WatchLifecycle = activity.Lifecycle(serviceNotifier.lifecycle)
+	cfg.ApplyLogLevel = applyLogLevelFunc(ctx)
+	orch := run.newOrchestrator(cfg)
 
 	if beating, ok := orch.(interface {
 		LoopAlive() (bool, string, time.Duration)
@@ -232,7 +219,7 @@ func runSyncDaemon(ctx context.Context, run *syncDaemonRun) (err error) {
 		serviceNotifier.loopAlive.Store(&alive)
 	}
 
-	console.Watching(standaloneSelection.Mounts, run.mode)
+	console.Watching(cfg.StandaloneMounts, run.mode)
 
 	// A keepalive's panic is the cause of this function's own context, which
 	// main cannot see: it replaces the stop it caused and joins any failure
@@ -283,15 +270,17 @@ func reloadStandaloneMountsFunc(
 	}
 }
 
-// catalogHoldsAccount reports whether the catalog holds account, the check a
-// watch runner makes before it starts an engine
+// requireAccountInCatalog fails with graph.ErrNotLoggedIn when the catalog does not hold
+// account, which is asked before an engine is made
 // (multisync.OrchestratorConfig.AccountInCatalog).
-func catalogHoldsAccount(account driveid.CanonicalID) (bool, error) {
+func requireAccountInCatalog(account driveid.CanonicalID) error {
 	catalog, err := config.LoadCatalog()
 	if err != nil {
-		return false, fmt.Errorf("load the catalog: %w", err)
+		return fmt.Errorf("load the catalog: %w", err)
 	}
-	_, found := catalog.AccountByCanonicalID(account)
+	if _, found := catalog.AccountByCanonicalID(account); !found {
+		return graph.ErrNotLoggedIn
+	}
 
-	return found, nil
+	return nil
 }

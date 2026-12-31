@@ -78,13 +78,14 @@ type OrchestratorConfig struct {
 	// changed level reaches the log file without a restart (R-2.8.1). Nil
 	// when the caller's logger has no adjustable file level.
 	ApplyLogLevel func(level string)
-	// AccountInCatalog reports whether the catalog still holds the account
-	// whose sign-in a mount syncs with. A watch runner asks it each time it
-	// starts an engine and starts none for an account the catalog no longer
-	// has: after a `logout --purge` the runner still has the mount until the
-	// watch reloads, and an engine started for it would create the store the
-	// purge deleted. Nil asks nothing (tests that build mounts by hand).
-	AccountInCatalog func(account driveid.CanonicalID) (bool, error)
+	// AccountInCatalog fails unless the catalog still holds the account
+	// whose sign-in a mount syncs with. It is asked each time an engine is
+	// made, and none is made for an account the catalog no longer has. After a
+	// `logout --purge` a watch has the mount until it reloads, and an engine
+	// made for it would create the store the purge deleted; a single run has
+	// the sign-in it read until it ends, and would sync shared folders with it.
+	// Nil asks nothing (tests that build mounts by hand).
+	AccountInCatalog func(account driveid.CanonicalID) error
 }
 
 // Orchestrator manages per-mount sync runners. It is always used, even for a
@@ -188,6 +189,58 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 	o.heartbeat = newLoopHeartbeat(func() time.Time { return o.clockNow() })
 
 	return o
+}
+
+// newMountEngine makes mount's engine, over a session of its own, for a single run
+// and for a watch alike. What the engine publishes of a drive's shared folders goes to
+// childWork, and the engine puts its collector, which rolls up to the owner aggregate
+// and the command collector, on its own run context. The caller names the drive in what
+// it says of an error.
+func (o *Orchestrator) newMountEngine(
+	ctx context.Context, mount *mountSpec, childWork *parentChildWorkSnapshots,
+) (engineRunner, error) {
+	if err := o.requireAccountInCatalog(mount); err != nil {
+		return nil, err
+	}
+	session, err := o.cfg.Runtime.SyncSession(mount.syncSessionConfig())
+	if err != nil {
+		return nil, fmt.Errorf("connect to OneDrive: %w", err)
+	}
+
+	o.attachParentChildWorkSink(mount, childWork)
+	engine, err := o.engineFactory(ctx, engineFactoryRequest{
+		Session:       session,
+		Mount:         mount,
+		Logger:        o.logger,
+		PerfCollector: o.registerMountPerfCollector(mount.id.String()),
+	})
+	if err != nil {
+		o.removeMountPerfCollector(mount.id.String())
+		return nil, err
+	}
+
+	return engine, nil
+}
+
+// requireAccountInCatalog refuses to start an engine for a mount whose
+// account the catalog no longer holds, and refuses on a catalog it cannot
+// read: starting is what the check guards, so an unknown answer starts
+// nothing. The start failure goes the way of every other: a watch tries again
+// with the drive's backoff, until the reload that follows a logout removes the
+// mount.
+func (o *Orchestrator) requireAccountInCatalog(mount *mountSpec) error {
+	if o.cfg.AccountInCatalog == nil {
+		return nil
+	}
+	account := mount.tokenOwnerCanonical
+	if account.IsZero() {
+		return nil
+	}
+	if err := o.cfg.AccountInCatalog(account); err != nil {
+		return fmt.Errorf("find the account %s: %w", account, err)
+	}
+
+	return nil
 }
 
 // connectSharedFolder signs in, with the account of the drive parentID, to the

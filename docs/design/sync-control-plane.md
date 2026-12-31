@@ -505,16 +505,20 @@ selection is not a refusal at all. Its message names the one failure, or
 counts the drives and the shared folders below them apart, each once
 (`TestWatchStartupError_CountsDrivesAndSharedFoldersApart`).
 
-A watch runner checks, each time it starts an engine, that the catalog
-still holds the account the mount syncs with
+A single run and a watch make their engines in one place (`newMountEngine`). It
+first asks whether the catalog still holds the account the mount syncs with
 (`OrchestratorConfig.AccountInCatalog`, which the CLI fills with a catalog
-read; nil asks nothing). An account the catalog no longer has (a
-logout another command made), or a catalog that cannot be read,
-starts no engine: the start fails like any other and is retried with the
-drive's backoff, and the reload that follows the change replaces the mount.
-An engine started for a purged account would open a fresh store and plan
-against an empty synced state (R-3.7.5,
-`TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds`).
+read; nil asks nothing). An account the catalog no longer has (a logout another
+command made) counts as not signed in, and neither it nor a catalog that cannot
+be read gets an engine: the start fails like any other. A watch retries it with
+the drive's backoff, and the reload that follows the change replaces the mount.
+A single run makes the engines of a drive's shared folders only once the drive
+has synced, with the sign-in it still holds: the user's changes would go to the
+people who share the folders after the user signed out. An engine made for a drive
+of a purged account would open a fresh store and plan against an empty synced state
+(R-3.7.5, `TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds`,
+`TestRunOnce_ASharedFolderOfAnAccountSignedOutMeanwhileIsNotSynced`,
+`TestRunSyncOnce_AnAccountTheCatalogNoLongerHoldsIsNotSynced`).
 
 Every reconcile tick, reload, and runner event re-runs the start logic, and
 the carried-over CLI conversion failures ride along on each pass. The watch
