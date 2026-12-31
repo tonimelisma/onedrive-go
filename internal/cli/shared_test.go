@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-3.6.4, R-3.6.6, R-3.6.7
@@ -273,7 +274,7 @@ func TestPrintSharedText_ExplainsRetryableOwnerIdentityGapAndShowsDegradedSectio
 	var out bytes.Buffer
 
 	err := printSharedText(&out, []sharedDiscoveryTarget{{
-		ID:           driveid.MustCanonicalID("shared:user-example-com:drive:item"),
+		ID:           synctest.CanonicalID("shared:user-example-com:drive:item"),
 		IsFolder:     true,
 		Name:         "Shared Folder",
 		AccountEmail: "user@example.com",

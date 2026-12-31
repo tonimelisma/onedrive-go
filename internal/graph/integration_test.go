@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
@@ -90,7 +91,7 @@ func newIntegrationClient(t *testing.T) *Client {
 
 	logger := testLogger(t)
 
-	cid := driveid.MustCanonicalID(drive)
+	cid := synctest.CanonicalID(drive)
 
 	tokenPath := config.DriveTokenPath(cid)
 	require.NotEmpty(t, tokenPath, "cannot determine token path for drive %q", drive)
@@ -132,7 +133,7 @@ func driveIDForTest(t *testing.T) driveid.ID {
 	drive := os.Getenv(driveEnvVar)
 	require.NotEmpty(t, drive, "ONEDRIVE_TEST_DRIVE not set")
 
-	cid := driveid.MustCanonicalID(drive)
+	cid := synctest.CanonicalID(drive)
 
 	catalog, err := config.LoadCatalog()
 	require.NoError(t, err, "reading catalog for drive %q", drive)

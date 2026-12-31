@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-3.4.3
@@ -45,11 +46,11 @@ func TestTokenAccount_OfEveryDriveKind(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dataDir := setTestDataDir(t)
-			cid := driveid.MustCanonicalID(tc.drive)
+			cid := synctest.CanonicalID(tc.drive)
 			if tc.seed {
 				seedCatalogDrive(t, cid, nil)
 				if tc.owner != "" {
-					seedCatalogAccount(t, driveid.MustCanonicalID(tc.owner), nil)
+					seedCatalogAccount(t, synctest.CanonicalID(tc.owner), nil)
 				}
 			}
 

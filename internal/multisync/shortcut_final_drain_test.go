@@ -12,6 +12,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func testFinalDrainMount(t *testing.T, childID string, bindingID string) *mountSpec {
@@ -20,7 +21,7 @@ func testFinalDrainMount(t *testing.T, childID string, bindingID string) *mountS
 	return &mountSpec{
 		mountSettings: mountSettings{
 			id: mountID(childID), parentMountID: "parent", remoteDriveID: driveid.New("0000000000000002"),
-			tokenOwnerCanonical: driveid.MustCanonicalID("personal:owner-example-com"),
+			tokenOwnerCanonical: synctest.CanonicalID("personal:owner-example-com"),
 		},
 		command: &syncshortcut.ShortcutChildRunCommand{
 			Mode:   syncshortcut.ShortcutChildRunModeFinalDrain,

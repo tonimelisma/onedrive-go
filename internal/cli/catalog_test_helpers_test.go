@@ -11,6 +11,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // emailForTest is the address a test's account has: its ID is the address
@@ -30,7 +31,7 @@ func emailForTest(cid driveid.CanonicalID) string {
 // personalAccountAt is the personal account whose address emailForTest gives
 // back as email.
 func personalAccountAt(email string) driveid.CanonicalID {
-	return driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + strings.NewReplacer("@", "-", ".", "-").Replace(email))
+	return synctest.CanonicalID(driveid.DriveTypePersonal + ":" + strings.NewReplacer("@", "-", ".", "-").Replace(email))
 }
 
 func seedCatalogAccount(

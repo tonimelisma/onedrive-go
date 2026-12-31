@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // disagreeingDriveRoute is the drive part of every route disagreeingDrive
@@ -118,7 +119,7 @@ func (f *disagreeingDrive) tried() []string {
 func disagreeingDriveContext(t *testing.T, fake *disagreeingDrive) *CLIContext {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID(jsonContractDrive)
+	cid := synctest.CanonicalID(jsonContractDrive)
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	require.NoError(t, os.MkdirAll(filepath.Dir(config.DriveStatePath(cid)), 0o700))

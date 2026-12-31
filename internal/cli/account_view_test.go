@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -41,7 +42,7 @@ func requireAccountViewByEmail(t *testing.T, views []accountView, email string) 
 func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:ready-example-com")
+	cid := synctest.CanonicalID("personal:ready-example-com")
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{SyncDir: "~/OneDrive"}
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready-example-com.json")
@@ -69,7 +70,7 @@ func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testi
 func TestBuildAccountViews_OrphanedProfileWithoutTokenRequiresAuthentication(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan-example-com")
+	cid := synctest.CanonicalID("personal:orphan-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewTestOrphanUser
 	})
@@ -110,7 +111,7 @@ func TestBuildAccountViews_TokenBackedCatalogAccountIsIncluded(t *testing.T) {
 func TestBuildAccountViews_StateDBWithoutCatalogIsExcluded(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan-example-com")
+	cid := synctest.CanonicalID("personal:orphan-example-com")
 	require.NoError(t, touchStateDBForAccount(t, cid))
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
@@ -124,11 +125,11 @@ func TestBuildAccountViews_StateDBWithoutCatalogIsExcluded(t *testing.T) {
 func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUsable(t *testing.T) {
 	setTestDriveHome(t)
 
-	usableCID := driveid.MustCanonicalID("personal:usable-example-com")
+	usableCID := synctest.CanonicalID("personal:usable-example-com")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_usable-example-com.json")
 	seedAuthScope(t, usableCID)
 
-	missingCID := driveid.MustCanonicalID("personal:missing-example-com")
+	missingCID := synctest.CanonicalID("personal:missing-example-com")
 	seedCatalogAccount(t, missingCID, func(account *config.CatalogAccount) {
 		account.DisplayName = "Missing User"
 	})
@@ -155,8 +156,8 @@ func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUs
 //
 // Validates: R-2.10.45, R-2.10.47, R-3.5.2
 func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
-	business := driveid.MustCanonicalID("business:work-twin-example-com")
-	personal := driveid.MustCanonicalID("personal:twin-example-com")
+	business := synctest.CanonicalID("business:work-twin-example-com")
+	personal := synctest.CanonicalID("personal:twin-example-com")
 
 	for _, marked := range []driveid.CanonicalID{business, personal} {
 		t.Run(marked.DriveType(), func(t *testing.T) {
@@ -200,8 +201,8 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 // Validates: R-3.5.2, R-2.10.47, R-3.1.6
 func TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries(t *testing.T) {
 	setTestDriveHome(t)
-	business := driveid.MustCanonicalID("business:work-twin-rows-example-com")
-	personal := driveid.MustCanonicalID("personal:twin-rows-example-com")
+	business := synctest.CanonicalID("business:work-twin-rows-example-com")
+	personal := synctest.CanonicalID("personal:twin-rows-example-com")
 	for _, account := range []driveid.CanonicalID{business, personal} {
 		writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.AccountID()+".json")
 		seedCatalogAccount(t, account, nil)

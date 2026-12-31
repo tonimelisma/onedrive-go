@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -113,7 +114,7 @@ func TestDriveSearch_NoBusinessAccounts(t *testing.T) {
 func TestDriveSearch_RefreshesIdentityOnceBeforeSharePointSearch(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
+	cid := synctest.CanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -157,7 +158,7 @@ const testGraphSitesPath = "/sites"
 func TestDriveSearch_FailedSearchFailsInsteadOfReportingNoSites(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
+	cid := synctest.CanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -221,7 +222,7 @@ func TestLogoutCommand_PurgeRemovesCatalogAccountAndDrive(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
+	cid := synctest.CanonicalID("business:alice-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -267,8 +268,8 @@ func TestLogoutCommand_ListsEachDriveWithTheFolderItHas(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	withFolder := driveid.MustCanonicalID("business:folder-example-com")
-	without := driveid.MustCanonicalID("sharepoint:folder-example-com:site:Documents")
+	withFolder := synctest.CanonicalID("business:folder-example-com")
+	without := synctest.CanonicalID("sharepoint:folder-example-com:site:Documents")
 	require.NoError(t, os.WriteFile(cfgPath, []byte(
 		"[\""+withFolder.String()+"\"]\nsync_dir = \"~/Work\"\n\n[\""+without.String()+"\"]\n"), 0o600))
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_folder-example-com.json")
@@ -287,7 +288,7 @@ func TestLogoutCommand_PurgeFallsBackWhenValidatedStateIsBroken(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
+	cid := synctest.CanonicalID("business:alice-contoso-com")
 	syncDir := filepath.Join(t.TempDir(), "sync")
 	require.NoError(t, os.MkdirAll(syncDir, 0o700))
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
@@ -322,8 +323,8 @@ func TestLogoutCommand_PurgeFallsBackWhenValidatedStateIsBroken(t *testing.T) {
 
 // Validates: R-3.3.8, R-3.1.5
 func TestDriveRemove_PurgePreservesCatalogAccount(t *testing.T) {
-	account := driveid.MustCanonicalID("business:alice-contoso-com")
-	for _, cid := range []driveid.CanonicalID{account, driveid.MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs")} {
+	account := synctest.CanonicalID("business:alice-contoso-com")
+	for _, cid := range []driveid.CanonicalID{account, synctest.CanonicalID("sharepoint:alice-contoso-com:marketing:Docs")} {
 		t.Run(cid.DriveType(), func(t *testing.T) {
 			setTestDriveHome(t)
 
@@ -382,7 +383,7 @@ func TestPauseCommand_PersistsTimedPause(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause-example-com")
+	cid := synctest.CanonicalID("personal:pause-example-com")
 	seedCatalogAccount(t, cid, nil)
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
@@ -409,7 +410,7 @@ func TestPauseCommand_BadDurationLeavesDriveUnpaused(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause-example-com")
+	cid := synctest.CanonicalID("personal:pause-example-com")
 	seedCatalogAccount(t, cid, nil)
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
@@ -430,7 +431,7 @@ func TestPauseCommand_SelectsTheOnlyDriveAndAcceptsDisplayNames(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause-example-com")
+	cid := synctest.CanonicalID("personal:pause-example-com")
 	seedCatalogAccount(t, cid, nil)
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
@@ -452,7 +453,7 @@ func TestResumeCommand_ClearsPausedKeys(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:resume-example-com")
+	cid := synctest.CanonicalID("personal:resume-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
 
@@ -476,7 +477,7 @@ func TestResumeCommand_NamesDriveByDisplayName(t *testing.T) {
 
 	var out bytes.Buffer
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:resume-example-com")
+	cid := synctest.CanonicalID("personal:resume-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "display_name", "Home"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
@@ -570,8 +571,8 @@ func TestRecycleBinEmpty_QuietStillNamesTheItemsThatFailed(t *testing.T) {
 func twinAddressAccounts(t *testing.T) (cfgPath string, personal, business driveid.CanonicalID) {
 	t.Helper()
 
-	personal = driveid.MustCanonicalID("personal:twin-select-example-com")
-	business = driveid.MustCanonicalID("business:work-twin-select-example-com")
+	personal = synctest.CanonicalID("personal:twin-select-example-com")
+	business = synctest.CanonicalID("business:work-twin-select-example-com")
 	cfgPath = filepath.Join(t.TempDir(), "config.toml")
 	for _, account := range []driveid.CanonicalID{personal, business} {
 		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, account, "~/"+account.DriveType()))

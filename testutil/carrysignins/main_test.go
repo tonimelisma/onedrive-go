@@ -13,6 +13,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
@@ -99,7 +100,7 @@ func TestCarry_NamesEveryAccountOfTheBundleByItsID(t *testing.T) {
 	catalog, err := config.LoadCatalogForDataDir(j.dir)
 	require.NoError(t, err)
 	assert.Len(t, catalog.Accounts, 2, "an account without a user ID is left out")
-	assert.Equal(t, "planted.one@example.test", catalog.AccountEmail(driveid.MustCanonicalID(personal)))
+	assert.Equal(t, "planted.one@example.test", catalog.AccountEmail(synctest.CanonicalID(personal)))
 	assert.Equal(t, "00a1b2c3d4e5f607", catalog.Drives[personal].RemoteDriveID)
 	assert.Equal(t, "planted-user-2", catalog.Accounts[business].UserID)
 	shared := "shared:" + businessID + ":b!other:01ITEM"
@@ -108,8 +109,8 @@ func TestCarry_NamesEveryAccountOfTheBundleByItsID(t *testing.T) {
 
 	cfg, err := config.LoadOrDefault(filepath.Join(j.dir, "config.toml"), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	assert.Equal(t, "~/One", cfg.Drives[driveid.MustCanonicalID(personal)].SyncDir)
-	assert.Equal(t, "~/Two", cfg.Drives[driveid.MustCanonicalID(shared)].SyncDir)
+	assert.Equal(t, "~/One", cfg.Drives[synctest.CanonicalID(personal)].SyncDir)
+	assert.Equal(t, "~/Two", cfg.Drives[synctest.CanonicalID(shared)].SyncDir)
 
 	testutil.EnsureTestCredentialBundle(j.dir, []string{personal, business})
 	token, err := os.ReadFile(filepath.Join(j.dir, testutil.TokenFileName(business)))

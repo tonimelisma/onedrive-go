@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.2.12
@@ -35,7 +35,7 @@ func TestRunDriveRebindRoot_RequiresDrive(t *testing.T) {
 func TestRunDriveRebindRoot_ADriveWithoutASyncDirSaysHowToGiveItOne(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:rebind-no-folder-example-com")
+	cid := synctest.CanonicalID("personal:rebind-no-folder-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\n"), 0o600))
 	cc := newCommandContext(&bytes.Buffer{}, cfgPath)
@@ -52,7 +52,7 @@ func TestRunDriveRebindRoot_KeepsStateAndReportsRebind(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:rebind-example-com")
+	cid := synctest.CanonicalID("personal:rebind-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(syncDir, "a.txt"), []byte("a"), 0o600))
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
@@ -105,7 +105,7 @@ func TestRunDriveRebindRoot_RequiresConfirmationWithoutYes(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:rebind-example-com")
+	cid := synctest.CanonicalID("personal:rebind-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 	statePath := config.DriveStatePath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
@@ -133,7 +133,7 @@ func TestRunDriveRebindRoot_UnreadableStateStillRebindsWithYes(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:rebind-example-com")
+	cid := synctest.CanonicalID("personal:rebind-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 	statePath := config.DriveStatePath(cid)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
@@ -165,7 +165,7 @@ func TestRunDriveRebindRoot_CountsFilesInATildeSyncDir(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:tilde-example-com")
+	cid := synctest.CanonicalID("personal:tilde-example-com")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, "sync", "sub"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, "sync", "a.txt"), []byte("a"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(home, "sync", "sub", "b.txt"), []byte("b"), 0o600))

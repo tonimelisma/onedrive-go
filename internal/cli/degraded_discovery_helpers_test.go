@@ -9,6 +9,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-3.3.1, R-6.8.16
@@ -45,11 +46,11 @@ func TestAccountViewAdd_ChangesItsOwnAccountsNotices(t *testing.T) {
 	t.Parallel()
 
 	stored := accountView{
-		AccountCanonicalID: driveid.MustCanonicalID("business:work-user-example-com"), Email: "user@example.com",
+		AccountCanonicalID: synctest.CanonicalID("business:work-user-example-com"), Email: "user@example.com",
 		DriveType: driveid.DriveTypeBusiness, StateDBCount: 2, SignIn: authstate.ReasonSyncAuthRejected,
 	}
 	ready := accountView{
-		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"), Email: "user@example.com",
+		AccountCanonicalID: synctest.CanonicalID("personal:user-example-com"), Email: "user@example.com",
 		DriveType: driveid.DriveTypePersonal,
 	}
 	views := []accountView{stored, ready}

@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestLoadCatalog_RejectsAFileItDoesNotKnow(t *testing.T) {
@@ -97,8 +98,8 @@ func TestLoadCatalog_KeepsEveryLoginOfAFileWithFieldsItDoesNotKnow(t *testing.T)
 	setConfigTestHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	personal := driveid.MustCanonicalID("personal:a-example-com")
-	business := driveid.MustCanonicalID("business:b-example-com")
+	personal := synctest.CanonicalID("personal:a-example-com")
+	business := synctest.CanonicalID("business:b-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, personal, "~/A"))
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, business, "~/B"))
 	path := CatalogPathForDataDir(DefaultDataDir())

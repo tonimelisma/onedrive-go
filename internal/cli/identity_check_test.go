@@ -119,7 +119,7 @@ func canonicalIDOfUser(t *testing.T, driveType, userID string) driveid.Canonical
 	accountID, err := driveid.AccountID(driveType, userID)
 	require.NoError(t, err)
 
-	return driveid.MustCanonicalID(driveType + ":" + accountID)
+	return synctest.CanonicalID(driveType + ":" + accountID)
 }
 
 func newIdentityTestRun(t *testing.T, graphURL string, dueAt string) *identityTestRun {
@@ -549,7 +549,7 @@ func TestSharedTarget_AFailedIdentityCheckDoesNotFailTheCommand(t *testing.T) {
 
 	account := run.cid
 	clients, err := run.cc.sharedTargetClients(t.Context(), &sharedTarget{
-		ID:      driveid.MustCanonicalID("shared:" + account.AccountID() + ":b!remote-drive:remote-item"),
+		ID:      synctest.CanonicalID("shared:" + account.AccountID() + ":b!remote-drive:remote-item"),
 		Account: account,
 		Email:   identityTestEmail,
 	})

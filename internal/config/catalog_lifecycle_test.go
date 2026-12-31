@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 func TestClearAccountAuthRequirement_ClearsAuthRequirementAndPreservesInventory(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("personal:user-example-com")
+	accountCID := synctest.CanonicalID("personal:user-example-com")
 	seedCatalogAccount(t, accountCID, func(account *CatalogAccount) {
 		account.UserID = catalogLifecycleUserID
 		account.DisplayName = catalogLifecycleDisplayName
@@ -42,8 +42,8 @@ func TestClearAccountAuthRequirement_ClearsAuthRequirementAndPreservesInventory(
 func TestApplyPurgeLogout_LeavesTheOtherAccountAtTheSameAddress(t *testing.T) {
 	setConfigTestHome(t)
 
-	personal := driveid.MustCanonicalID("personal:first-example-com")
-	business := driveid.MustCanonicalID("business:second-example-com")
+	personal := synctest.CanonicalID("personal:first-example-com")
+	business := synctest.CanonicalID("business:second-example-com")
 	atOneAddress := func(account *CatalogAccount) { account.Email = "one@example.com" }
 	seedCatalogAccount(t, personal, atOneAddress)
 	seedCatalogAccount(t, business, atOneAddress)
@@ -66,10 +66,10 @@ func TestApplyPurgeLogout_LeavesTheOtherAccountAtTheSameAddress(t *testing.T) {
 func TestApplyPurgeLogout_RemovesAccountAndOwnedDrives(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("business:user-example-com")
-	otherCID := driveid.MustCanonicalID("business:other-example-com")
-	ownedDriveCID := driveid.MustCanonicalID("sharepoint:user-example-com:site-123:Docs")
-	otherDriveCID := driveid.MustCanonicalID("sharepoint:other-example-com:site-456:Docs")
+	accountCID := synctest.CanonicalID("business:user-example-com")
+	otherCID := synctest.CanonicalID("business:other-example-com")
+	ownedDriveCID := synctest.CanonicalID("sharepoint:user-example-com:site-123:Docs")
+	otherDriveCID := synctest.CanonicalID("sharepoint:other-example-com:site-456:Docs")
 
 	seedCatalogAccount(t, accountCID, nil)
 	seedCatalogAccount(t, otherCID, nil)
@@ -97,9 +97,9 @@ func TestApplyPurgeLogout_RemovesAccountAndOwnedDrives(t *testing.T) {
 func TestPruneDriveAfterPurge_KeepsPrimaryDriveButDeletesNonPrimaryDrive(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("business:user-example-com")
-	primaryCID := driveid.MustCanonicalID("business:user-example-com")
-	secondaryCID := driveid.MustCanonicalID("sharepoint:user-example-com:site-123:Docs")
+	accountCID := synctest.CanonicalID("business:user-example-com")
+	primaryCID := synctest.CanonicalID("business:user-example-com")
+	secondaryCID := synctest.CanonicalID("sharepoint:user-example-com:site-123:Docs")
 
 	seedCatalogAccount(t, accountCID, nil)
 	seedCatalogDrive(t, primaryCID, nil)

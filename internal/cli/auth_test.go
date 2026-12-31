@@ -67,14 +67,14 @@ func TestAccountView_SelectableForLogout(t *testing.T) {
 func TestAccountTarget_DrivesAreTheNamedAccountsAlone(t *testing.T) {
 	t.Parallel()
 
-	business := driveid.MustCanonicalID("business:work-alice-example-com")
-	site := driveid.MustCanonicalID("sharepoint:work-alice-example-com:marketing:Docs")
-	shared := driveid.MustCanonicalID("shared:work-alice-example-com:b!drive:01ITEM")
+	business := synctest.CanonicalID("business:work-alice-example-com")
+	site := synctest.CanonicalID("sharepoint:work-alice-example-com:marketing:Docs")
+	shared := synctest.CanonicalID("shared:work-alice-example-com:b!drive:01ITEM")
 	cfg := &config.Config{
 		Drives: map[driveid.CanonicalID]config.Drive{
 			business: {}, site: {}, shared: {},
-			driveid.MustCanonicalID("personal:alice-example-com"): {},
-			driveid.MustCanonicalID("personal:bob-example-com"):   {},
+			synctest.CanonicalID("personal:alice-example-com"): {},
+			synctest.CanonicalID("personal:bob-example-com"):   {},
 		},
 	}
 
@@ -324,14 +324,14 @@ func TestResolveLogoutAccount_PurgeAutoSelectsSingleKnownAccountWithoutSavedLogi
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, synctest.CanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
 		account.UserID = authTestUserID1
 		account.DisplayName = authTestDisplayNameAlice
 	})
 
 	target, err := chooseLogoutAccount(t, true)
 	require.NoError(t, err)
-	assert.Equal(t, &accountTarget{Label: "alice@outlook.com", Account: driveid.MustCanonicalID("personal:alice-outlook-com")}, target)
+	assert.Equal(t, &accountTarget{Label: "alice@outlook.com", Account: synctest.CanonicalID("personal:alice-outlook-com")}, target)
 }
 
 // Validates: R-3.1.3
@@ -341,7 +341,7 @@ func TestResolveLogoutAccount_PlainLogoutRequiresUsableSavedLogin(t *testing.T) 
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, synctest.CanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
 		account.UserID = authTestUserID1
 	})
 
@@ -359,7 +359,7 @@ func TestResolveLogoutAccount_AutoSelectsSingleKnownAccountWithUsableSavedLogin(
 
 	target, err := chooseLogoutAccount(t, false)
 	require.NoError(t, err)
-	assert.Equal(t, &accountTarget{Label: "alice@outlook.com", Account: driveid.MustCanonicalID("personal:alice-outlook-com")}, target)
+	assert.Equal(t, &accountTarget{Label: "alice@outlook.com", Account: synctest.CanonicalID("personal:alice-outlook-com")}, target)
 }
 
 // Validates: R-3.1.3
@@ -384,13 +384,13 @@ func TestCatalogAuthRequirements_FindsOfflineAuthRequiredAccounts(t *testing.T) 
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
 	// Catalog account without token -> auth required.
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, synctest.CanonicalID("personal:alice-outlook-com"), func(account *config.CatalogAccount) {
 		account.UserID = authTestUserID1
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
 	})
 
 	// Catalog account WITH token -> still authenticated.
-	seedCatalogAccount(t, driveid.MustCanonicalID("business:bob-contoso-com"), func(account *config.CatalogAccount) {
+	seedCatalogAccount(t, synctest.CanonicalID("business:bob-contoso-com"), func(account *config.CatalogAccount) {
 		account.UserID = "u2"
 		account.DisplayName = "Bob Jones"
 	})
@@ -439,7 +439,7 @@ func TestPurgeOrphanedFiles(t *testing.T) {
 	))
 
 	logger := slog.Default()
-	err := purgeOrphanedFiles(t.Context(), io.Discard, driveid.MustCanonicalID("personal:alice-outlook-com"), nil, logger)
+	err := purgeOrphanedFiles(t.Context(), io.Discard, synctest.CanonicalID("personal:alice-outlook-com"), nil, logger)
 	require.NoError(t, err)
 
 	// Alice's retained state should be gone.
@@ -458,7 +458,7 @@ func TestRunStatusCommand_ClearsPersistedAuthScopeAfterSuccessfulAuthenticatedPr
 	const primaryDrivePath = "/me/drive"
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)

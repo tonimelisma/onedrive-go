@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-4.8.4, R-6.2.8
@@ -40,7 +40,7 @@ func TestRunLs_DoesNotMutateManagedState(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("personal:user-example-com"),
+		synctest.CanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodGet, r.Method)
 			assert.Equal(t, "/drives/0000000drive-123/items/root/children", r.URL.Path)
@@ -67,7 +67,7 @@ func TestRunRm_RequiresExplicitPathBeforeGraphMutation(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("personal:user-example-com"),
+		synctest.CanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			graphCalls.Add(1)
 			http.Error(w, "unexpected graph call", http.StatusInternalServerError)

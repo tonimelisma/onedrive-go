@@ -17,6 +17,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -189,7 +190,7 @@ func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	assert.Equal(t, mounts[0].remoteDriveID, cfg.DriveID)
 	assert.Equal(t, shared.CanonicalID.DriveType(), cfg.DriveType)
 	assert.Equal(t, mounts[0].accountEmail, cfg.AccountEmail)
-	assert.Equal(t, driveid.MustCanonicalID("business:owner-example-com"), cfg.AccountCanonicalID,
+	assert.Equal(t, synctest.CanonicalID("business:owner-example-com"), cfg.AccountCanonicalID,
 		"the engine marks and clears the sign-in requirement of the token's owner")
 	assert.Equal(t, mounts[0].remoteRootItemID, cfg.RemoteRootItemID)
 	assert.Equal(t, mounts[0].remoteRootDeltaCapable, cfg.RemoteRootDeltaCapable)
@@ -290,7 +291,7 @@ func TestBuildRuntimeWork_AddsASharedFolderAfterItsParent(t *testing.T) {
 	assert.True(t, childMount.canonicalID.IsZero())
 	assert.Equal(t, filepath.Join(parent.SyncRoot, "Shortcuts", "Docs"), childMount.syncRoot)
 	assert.Equal(t, config.MountStatePathForDataDir(dataDir, config.ChildMountID(parent.CanonicalID.String(), "binding-child-docs")), childMount.statePath)
-	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), childMount.tokenOwnerCanonical)
+	assert.Equal(t, synctest.CanonicalID("personal:owner-example-com"), childMount.tokenOwnerCanonical)
 	assert.Equal(t, testAccountEmail, childMount.accountEmail)
 	assert.Equal(t, 7, childMount.transferWorkers)
 	assert.Equal(t, 8, childMount.checkWorkers)
@@ -301,7 +302,7 @@ func TestBuildRuntimeWork_AddsASharedFolderAfterItsParent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, driveid.New("remote-drive"), engineCfg.DriveID)
 	assert.Equal(t, "remote-root", engineCfg.RemoteRootItemID)
-	assert.Equal(t, driveid.MustCanonicalID("personal:owner-example-com"), engineCfg.AccountCanonicalID,
+	assert.Equal(t, synctest.CanonicalID("personal:owner-example-com"), engineCfg.AccountCanonicalID,
 		"a shortcut child syncs with its parent's account")
 	assert.Empty(t, engineCfg.DriveType)
 	assert.False(t, engineCfg.LocalRules.RejectSharePointRootForms)
@@ -492,19 +493,19 @@ func TestMountSpecsEquivalentForWatchRestart_KnowsEverySettingOfADrive(t *testin
 	t.Parallel()
 	dataDir := t.TempDir()
 	base := StandaloneMountConfig{
-		CanonicalID:         driveid.MustCanonicalID("personal:owner-example-com"),
-		TokenOwnerCanonical: driveid.MustCanonicalID("personal:owner-example-com"),
+		CanonicalID:         synctest.CanonicalID("personal:owner-example-com"),
+		TokenOwnerCanonical: synctest.CanonicalID("personal:owner-example-com"),
 	}
 	changes := map[string]func(cfg *StandaloneMountConfig){
 		"CanonicalID": func(cfg *StandaloneMountConfig) {
-			cfg.CanonicalID = driveid.MustCanonicalID("personal:other-example-com")
+			cfg.CanonicalID = synctest.CanonicalID("personal:other-example-com")
 		},
 		"DisplayName":      func(cfg *StandaloneMountConfig) { cfg.DisplayName = "Other" },
 		"SyncRoot":         func(cfg *StandaloneMountConfig) { cfg.SyncRoot = "/other" },
 		"RemoteDriveID":    func(cfg *StandaloneMountConfig) { cfg.RemoteDriveID = driveid.New("other") },
 		"RemoteRootItemID": func(cfg *StandaloneMountConfig) { cfg.RemoteRootItemID = "other" },
 		"TokenOwnerCanonical": func(cfg *StandaloneMountConfig) {
-			cfg.TokenOwnerCanonical = driveid.MustCanonicalID("personal:other-example-com")
+			cfg.TokenOwnerCanonical = synctest.CanonicalID("personal:other-example-com")
 		},
 		"AccountEmail":           func(cfg *StandaloneMountConfig) { cfg.AccountEmail = "other@example.com" },
 		"EnableWebsocket":        func(cfg *StandaloneMountConfig) { cfg.EnableWebsocket = true },
