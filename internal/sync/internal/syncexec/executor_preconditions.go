@@ -24,7 +24,7 @@ import (
 // RemoteItemGoneError reports that a live read found a remote item missing:
 // positive evidence it was deleted, even when delta never said so (an item
 // moved into a folder that was then deleted is not reported again). It wraps
-// ErrStepPreconditionChanged, so the step is superseded as before, and
+// ErrStepPreconditionChanged, so the step is superseded, and
 // the engine also drops the item from remote_state so the next plan stops
 // targeting it instead of superseding the same step on every pass.
 type RemoteItemGoneError struct {

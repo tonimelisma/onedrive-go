@@ -70,7 +70,7 @@ are inserted, updated, pruned, and validated.
 `logfile.Open` creates the log file `0600` and any missing parent directory
 `0700`, and re-applies the file mode on an existing file. Logs name the files
 being synced and the accounts they belong to, and the threat model counts
-other local users reading them as an actor; `0644` logs handed that to every
+other local users reading them as an actor; `0644` logs would hand that to every
 account on the machine. A directory the user already owns keeps its mode.
 
 ## Two Logs, On By Default
@@ -136,8 +136,8 @@ becomes `.1`, each rotation moves one on, the oldest is dropped. A watch and
 every other command append to one log at once, so once a second, and before it
 rotates, a File compares the file it holds with the one the path names and
 reopens when they differ, which also follows logrotate. A record written in
-between lands in the file just rotated. Comparing before every record cost
-146 us a record against about 5 us now (`BenchmarkFile_Write`), which a debug
+between lands in the file just rotated. Comparing before every record would
+cost 146 us a record against about 5 us (`BenchmarkFile_Write`), which a debug
 log cannot afford. Only
 the holder of a lock file beside the log (`.<name>.lock`) renames; one that
 finds it taken writes where it is and follows at its next check, so logging
@@ -172,10 +172,9 @@ that cannot be removed never grows unseen
 ## Account Names Are Untrusted Input
 
 Account names reach the CLI from the config file and the catalog, both of which
-the user can edit by hand. Building a canonical ID from one with a `Must`
-constructor treated a hand-edited name as a programmer error: an empty account,
-or one containing a colon, panicked `status` and the auth health check with a
-stack trace instead of reporting a problem.
+the user can edit by hand. An account name that is empty or holds a colon is
+therefore a problem to report, not a programmer error: a panic on it would end
+`status` and the auth health check with a stack trace.
 
 Token fallback constructs the canonical ID through the checked constructor
 and degrades to the zero value, which every caller already treats as "no login
@@ -204,9 +203,9 @@ signal it is waiting on the context, which stop cancels. After a first signal
 it is waiting for the second one, and nothing else it could watch fires when
 the command completes: the context is already canceled, and the parent is
 `context.Background()` at the real entry point. So stop also closes a release
-channel that second wait selects on. Before that, a command interrupted once
-left its goroutine and its `signal.Notify` registration behind for the rest
-of the process (R-6.3.6).
+channel that second wait selects on. Without it a command interrupted once
+would leave its goroutine and its `signal.Notify` registration behind for the
+rest of the process (R-6.3.6).
 
 The signal logger writes to the status stream because the configured command
 logger does not exist yet when the handler is installed -- log configuration is
@@ -659,7 +658,7 @@ instead (`failedService`): "Microsoft sign-in did not answer in time", "the
 secure connection to Microsoft sign-in failed (...)", "the connection to
 Microsoft sign-in was interrupted", "can't reach Microsoft sign-in (...)". The
 presentation layer compares no host names. An answer the sign-in service gave
-(an expired or refused sign-in) is a sign-in problem as before, with its exit
+(an expired or refused sign-in) is a sign-in problem, with its exit
 status. `status`'s note and the sync console use the same words, through
 `plainErrorReason` (`TestCommandErrorText_ASignInFailureNamesMicrosoftSignIn`,
 `TestCommandErrorText_AnExpiredSignInStillSaysSignInAgain`,
@@ -790,7 +789,7 @@ runnable command therefore does one of two things:
   `recycle-bin empty`), the document lists what succeeded and what failed, and
   the exit status still reports the failure.
 - **Refuses `--json` as a `usageError`** (exit 2) before any side effect, when
-  that form has no result to print: today only `drive add` with no drive,
+  that form has no result to print: only `drive add` with no drive,
   which prints guidance and points at `drive list --json`.
 
 One encoder writes every byte of that JSON. `json_output.go` holds the only
@@ -965,14 +964,10 @@ made, so a name from someone else's shared folder cannot write to the terminal
 Installing the handler is only half of the contract. A command that calls
 `context.Background()` on its own behalf silently opts out of cancellation: the
 signal still fires, the command context is still canceled, and the work the
-command is actually doing never learns about it.
-
-`status` did exactly that. It read `cmd.Context()` only to recover the
-`CLIContext` from it and then discarded the context itself, so the account
-snapshot load, the live overlay (which performs an OAuth token refresh and
-Graph calls), the runtime overlay, and the perf overlay all ran under a
-detached background context. Interrupting `onedrive-go status` could not stop a
-token refresh already in flight.
+command is actually doing never learns about it. A command that reads
+`cmd.Context()` only to recover the `CLIContext` from it makes the same
+mistake: interrupting such a `status` could not stop a token refresh already
+in flight.
 
 The rule is therefore stated positively: a command entry point threads
 `cmd.Context()` into its command function as the first parameter, and every
@@ -981,7 +976,7 @@ belongs only at the process entry point in `root.go`, where the root context is
 created and the signal handler is attached to it.
 
 This is a behavioral requirement rather than a style preference, which is why
-R-6.3.6 is now evidenced by a test asserting the command's context reaches the
+R-6.3.6 is evidenced by a test asserting the command's context reaches the
 live overlay, not only by a test asserting the handler cancels the context it
 owns. The two are independently falsifiable and the second does not imply the
 first.
@@ -1143,7 +1138,7 @@ condition keys remain private implementation details.
   `plainErrorReason`. `runStatusCommand` prints one stderr line per such
   account ("Note: showing what is known locally for <account>: <reason>."),
   and the error chain is logged at INFO for `--verbose`. A 401 is an answer:
-  the account is marked as needing sign-in as before. Any other storage
+  the account is marked as needing sign-in. Any other storage
   failure (a shared drive's owner quota, for one) leaves that drive's storage
   out at DEBUG. A stopped command adds no note
   (`TestStatus_SaysWhyOneDriveGaveNoDetails`,
@@ -1270,7 +1265,7 @@ it for:
 One-shot owners expose status/perf and reject live control mutations. Watch
 owners expose the remaining daemon controls above.
 
-The control-socket protocol is now mount-shaped:
+The control-socket protocol is mount-shaped:
 
 - `GET /v1/status` returns `mounts`, not `drives`
 - `GET /v1/status` includes `start_failures`: for each mount that should sync and did
@@ -1353,8 +1348,8 @@ orphaned state) or `onedrive-go logout --purge --account <account ID>` (which
 finds the account's remaining stores by the ID in their names). The other drives of a
 logout are purged anyway, and the logout still removes the account and its
 drives from the catalog; `drive remove` keeps a kept drive's catalog record
-until the finishing purge prunes it. Deleting first, as before, removed a
-store under a runner still writing it. Plain `logout` tells the watch too,
+until the finishing purge prunes it. Deleting first would remove a store under
+a runner still writing it. Plain `logout` tells the watch too,
 after removing the sections, and so does a logout that removed only the
 saved login: the reload drops the watch's token sources, so none goes on
 refreshing the removed sign-in (`TestLogout_NotifiesDaemon`). Logout deletes

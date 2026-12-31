@@ -319,9 +319,9 @@ Evidence: `TestTransferManager_Upload_PersonalHashMismatchFails`,
 `TestTransferManager_Upload_CompletionWithoutItemIsLookedUp`,
 `TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState`.
 
-Before 2026-10-25 files up to 4 MiB were PUT and then PATCHed, which live
-probe 7 showed makes two versions per upload on Personal as well as Business
-for the same two requests a session takes. Evidence:
+Small files are no exception: a PUT followed by a PATCH of the times makes two
+versions per upload, on Personal as well as Business (live probe 7), for the
+same two requests a session takes. Evidence:
 `TestUpload_SmallFileUsesSessionWithFileSystemInfo`,
 `TestUpload_ZeroByteMtimePatchFailureReturnsUploadedItem`,
 `TestUploadFile_ZeroByteMtimeNotAppliedStillSucceeds`.
@@ -399,11 +399,11 @@ path recovery in the same owner:
   visibility gate instead of trusting a one-shot path lookup; when the exact
   path route still lies with `itemNotFound`, the visibility gate confirms the
   path by exact-name parent/ancestor listing before it spends more retry
-  budget. The deterministic wait now keeps the `32s` cap for three capped
+  budget. The deterministic wait keeps the `32s` cap for two capped
   sleeps, which yields about `95.75s` of scheduled wait before request
   overhead and roughly a two-minute wall-clock budget, because live Graph
   evidence has shown a path can become readable, regress to `404 itemNotFound`,
-  and only recover again well after the older ~32-second budget
+  and only recover again well after 32 seconds
 - mount-root path creation still starts from the configured subtree root
   item, not the backing drive root, so recursive `mkdir` walks create
   descendants in the same subtree that later `ResolveItem()` /
@@ -626,9 +626,7 @@ name leaves the record of the overwrite that follows it
 (`TestUploadFile_ARefusedCreateLeavesAnOverwritesRecord`). When the file
 changed after its create was interrupted, the session is canceled and the
 create goes on in the empty item with a new one
-(`TestUploadFile_ChangedContentGoesOnInTheInterruptedCreatesEmptyItem`). The soak of
-2026-11-02 found this: a 2 GiB create killed at 1.2 GiB was sent again from
-byte 0 after the restart, with the create's record left beside the new one.
+(`TestUploadFile_ChangedContentGoesOnInTheInterruptedCreatesEmptyItem`).
 The transfer manager never deletes a placeholder itself. It hands the item's
 ID and the place it was made to `Uploader.RemoveEmptyItem`, the Graph client's bounded
 read-back and conditional delete ([graph-client.md](graph-client.md),

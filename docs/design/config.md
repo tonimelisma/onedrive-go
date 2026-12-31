@@ -534,8 +534,8 @@ state error that must be repaired explicitly.
 
 `MountStatePath(mountID)` gives each managed child mount a stable retained-state
 DB path independent of configured drive canonical IDs. Configured standalone
-drives still use `DriveStatePath(...)`; managed child mounts now own their own
-durable store namespace instead of pretending to be synthetic configured drives.
+drives use `DriveStatePath(...)`; managed child mounts have a durable store
+namespace of their own, since they are no configured drives.
 The filename uses a fixed-length SHA-256 digest of the managed mount ID encoded
 with raw URL base64 under the `state_mount_*.db` prefix. That keeps every
 managed child state filename below common filesystem basename limits while

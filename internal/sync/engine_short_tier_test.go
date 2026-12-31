@@ -13,9 +13,9 @@ func TestShortTier_TheEngineHarnessRunsEveryTargetedTest(t *testing.T) {
 	t.Parallel()
 
 	// The per-PR lane is the short tier. A harness that skipped engine tests
-	// under -short by sample let targeted safety tests reach main untested
-	// on macOS (the 2026-11-23 nightly), so building a test engine must never
-	// skip; only a test marked exhaustive skips itself.
+	// under -short by sample would let what a targeted safety test proves reach
+	// main untested, so building a test engine must never skip; only a test
+	// marked exhaustive skips itself.
 	built := false
 	t.Run("build", func(t *testing.T) {
 		newTestEngineInputs(t, &syncfixture.EngineMockClient{}, t.TempDir())

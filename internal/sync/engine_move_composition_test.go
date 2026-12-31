@@ -141,8 +141,8 @@ func TestRunOnce_RemoteFolderRenameWithNewSubfolderConverges(t *testing.T) {
 // Validates: R-2.17.8
 //
 // A hard link is a second name for the synced file, not a move of it.
-// Paired as a move, the synced name looked moved away while it was
-// still there, and the new name was never uploaded.
+// Paired as a move, the synced name would look moved away while it is
+// still there, and the new name would never be uploaded.
 func TestRunOnce_HardLinkUploadsAsANewFile(t *testing.T) {
 	t.Parallel()
 

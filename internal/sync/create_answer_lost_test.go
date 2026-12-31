@@ -69,11 +69,11 @@ func loseCreateAnswers(remote *moveScenarioRemote, lose bool) {
 // Validates: R-5.6.15
 //
 // The request that creates a new file reached OneDrive and its answer never
-// reached the client (live, 2026-11-11, during a network outage). The attempt
-// cleared its intent as if nothing had been created, every retry got 409
-// "name already exists" on its own empty file, and the next observation read
-// that file as someone else's: a create conflict. The intent now outlives the
-// attempt, and the retry's 409 finishes the upload into the empty file by ID.
+// reached the client, as in a network outage. Were the intent cleared as if
+// nothing had been created, every retry would get 409 "name already exists" on
+// its own empty file, and the next observation would read that file as someone
+// else's: a create conflict. The intent outlives the attempt, and the retry's
+// 409 finishes the upload into the empty file by ID.
 func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T) {
 	t.Parallel()
 

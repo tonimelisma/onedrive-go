@@ -427,10 +427,10 @@ func TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead
 
 // Validates: R-6.6.21, R-6.6.30
 //
-// A shutdown cancels the context before the watch bootstrap's housekeeping
-// runs (live, 2026-11-10): the protected-root read failed on the canceled
-// context and warned "Could not refresh the shared-folder list" at a clean
-// stop. A canceled context is no read failure. The cleanup is skipped at
+// A shutdown can cancel the context before the watch bootstrap's housekeeping
+// runs. The protected-root read then fails on the canceled context, which is no
+// read failure: a clean stop does not warn "Could not refresh the shared-folder
+// list". The cleanup is skipped at
 // Debug and no failure streak starts, so the next pass cleans up without
 // announcing a recovery.
 //

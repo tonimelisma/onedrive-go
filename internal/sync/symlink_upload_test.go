@@ -65,9 +65,9 @@ func newFollowSymlinksTestEngine(t *testing.T, mock *syncfixture.EngineMockClien
 //
 // The whole pass, not just the executor: with follow_symlinks on, a folder
 // symlinked to a directory outside the sync root is created remotely and the
-// file inside it uploads with the target's content. Before the fix the upload
-// failed its source precondition because the rooted sync tree refused to stat
-// a name that resolves outside the root.
+// file inside it uploads with the target's content. The rooted sync tree refuses
+// a name that resolves outside the root, and the upload's source precondition
+// must not fail because of that.
 func TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot(t *testing.T) {
 	t.Parallel()
 

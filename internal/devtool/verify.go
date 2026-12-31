@@ -628,8 +628,7 @@ const (
 	// the cores. It is measured, not scaled from the base: a host that small
 	// is a developer's machine, slower per core than a CI runner and doing
 	// other work beside the run. On a shared 2-core host internal/sync took
-	// 63 minutes under -race with -coverpkg, 126 core-minutes, where twice the
-	// base deadline (40 minutes) had ended it as a hang. 180 leaves that run
+	// 63 minutes under -race with -coverpkg, 126 core-minutes. 180 leaves that run
 	// about 40% of headroom: 90 minutes on 2 cores, 180 on one.
 	unitTestSmallHostCoreBudget = 180 * time.Minute
 

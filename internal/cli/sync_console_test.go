@@ -390,10 +390,9 @@ func TestHeldBackSummary_CountsOneOfEachInTheSingular(t *testing.T) {
 
 // Validates: R-6.6.19, R-6.6.33
 //
-// Live, 2026-11-02: a one-shot confirm of 6,000 deletes met a 429 after
-// 5,557; the scope took the remaining 442 back and the pass ended with
-// "1 will be retried", counting only the failed one. The work a throttle
-// leaves for the next run is counted too.
+// A 429 near the end of thousands of deletes fails one of them, and its scope
+// takes back all that remain. The summary counts the work a throttle leaves for
+// the next run, not only the failed one.
 func TestSyncConsole_SummaryCountsWorkAThrottleLeftForTheNextSync(t *testing.T) {
 	t.Parallel()
 

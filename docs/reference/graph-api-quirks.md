@@ -109,7 +109,7 @@ cleanup workarounds.
 
 ### Simple Upload Cannot Set Metadata
 
-Simple upload (PUT `/content`) sends raw binary — there's no way to include `fileSystemInfo` in the same request, so the file gets the server receipt timestamp. The client now uses it only for zero-byte files, followed by a PATCH to `UpdateFileSystemInfo`. When that PATCH keeps failing, the content has still landed: the graph boundary returns the uploaded item with `MtimeNotAppliedError` and callers record the upload instead of re-sending it.
+Simple upload (PUT `/content`) sends raw binary — there's no way to include `fileSystemInfo` in the same request, so the file gets the server receipt timestamp. The client uses it only for zero-byte files, followed by a PATCH to `UpdateFileSystemInfo`. When that PATCH keeps failing, the content has still landed: the graph boundary returns the uploaded item with `MtimeNotAppliedError` and callers record the upload instead of re-sending it.
 
 That immediate follow-on PATCH can itself briefly race the new item's
 item-by-ID visibility and return `404 itemNotFound` even though the upload
@@ -458,8 +458,8 @@ Observed evidence on April 5, 2026 during `go run ./cmd/devtool verify
 e2e-full`:
 
 - `put /e2e-sync-ee-1775448127403708000/conflict-file.txt` completed after the
-  remote edit step of the historical nightly E2E
-  `TestE2E_Sync_EditEditConflict_ResolveKeepRemote` (since removed; see
+  remote edit step of the nightly E2E
+  `TestE2E_Sync_EditEditConflict_ResolveKeepRemote` (a test that is gone; see
   [live-incidents.md](live-incidents.md#historical-test-names))
 - the immediate follow-on `stat /e2e-sync-ee-1775448127403708000/conflict-file.txt`
   kept returning HTTP 404 `itemNotFound` with request ID
@@ -478,19 +478,19 @@ Runtime policy:
 - `mkdir`, single-file `put`, and `mv` retry destination-path reads on exact
   `itemNotFound` using a deterministic schedule that ramps
   `250ms`, `500ms`, `1s`, `2s`, `4s`, `8s`, `16s`, then holds the `32s` cap
-  for three capped sleeps, which yields about `95.75s` of scheduled wait
+  for two capped sleeps, which yields about `95.75s` of scheduled wait
   before request overhead and roughly a two-minute wall-clock budget
 - if the destination path still is not readable after that budget, the command
   returns `ErrPathNotVisible` instead of claiming success prematurely
 
-Observed extension trigger on April 5, 2026:
+Observed evidence on April 5, 2026 that a schedule ending at `8s` is too short:
 
 - `put /e2e-sync-bidi-1775450238168612000/data/info.txt` in
   `TestE2E_Sync_BidirectionalMerge` succeeded at the upload/PATCH layer, but
   the immediate post-success path check still got 7 consecutive `GET by path =
-  404 itemNotFound` responses under the older `250ms, 500ms, 1s, 2s, 4s, 8s`
+  404 itemNotFound` responses under a `250ms, 500ms, 1s, 2s, 4s, 8s`
   schedule
-- request IDs from that failed old-budget run:
+- request IDs from that failed run:
   `7664d8e9-3236-43bb-bd7f-10a1cb0bb877`,
   `3f7b9699-68b1-4401-805f-c1cc26ba9c2a`,
   `ee928458-b335-4fe7-be53-425f4c9b6ab6`,
@@ -498,14 +498,13 @@ Observed extension trigger on April 5, 2026:
   `346757be-67cf-4363-bfa1-aedf0f51f634`,
   `c4e63564-7be3-4e33-b62d-0633d13ee42f`,
   `0d54bce7-4842-4831-b246-617223a0fe71`
-- the production schedule was therefore first extended to include the final
-  `16s` step before surfacing `ErrPathNotVisible`
 
-Observed extension trigger on April 9, 2026 during `go run ./cmd/devtool verify
+Observed evidence on April 9, 2026 that one ending at `16s` is too short, during
+`go run ./cmd/devtool verify
 default`:
 
 - fast E2E `TestE2E_FileOps_RoundTrip/rm_permanent` proved the same family could
-  outlive the old ~32-second total budget after earlier substeps had already
+  outlive a ~32-second total budget after earlier substeps had already
   created, listed, and partially cleaned up `/onedrive-go-e2e-1775753944282690000`
 - the follow-on `put /onedrive-go-e2e-1775753944282690000/perm-test.txt` kept
   failing parent resolution for `/onedrive-go-e2e-1775753944282690000` through
@@ -513,14 +512,11 @@ default`:
   omitted the folder; representative late request IDs from that failing run
   included `54cd8b32-1efd-4927-8583-faa972d45e7a` and
   `38ebde5b-9ff5-487a-89db-45b85f704e4b`
-- the production schedule was therefore widened again to keep the `32s` cap for
-  three capped sleeps, which yields about `95.75s` of scheduled wait before
-  request overhead and roughly a two-minute wall-clock budget before surfacing
-  `ErrPathNotVisible`
-- fast E2E helpers mirror that split: generic fixture seeding waits for
-  user-visible availability, while exact-route assertions (`stat` or other
-  exact-path probes) use dedicated exact-route waits so unrelated tests do not
-  overassert the stricter read model
+
+Fast E2E helpers tell the two waits apart: generic fixture seeding waits for
+user-visible availability, while exact-route assertions (`stat` or other
+exact-path probes) use dedicated exact-route waits so unrelated tests do not
+overassert the stricter read model.
 
 ### Delete-By-ID Can Lag A Successful Path Lookup
 
@@ -540,9 +536,8 @@ Observed evidence on April 5, 2026 during `go test -tags='e2e e2e_full' ./e2e
   still returned HTTP 404 `itemNotFound`
 - Graph request ID for the failed delete: `335ea56d-e3a9-4d2f-8b4c-742da9088eec`
 
-Observed extension on April 7, 2026 during the historical isolated repro for
-`TestE2E_Sync_DeleteSafetyThreshold` (since removed with the delete-safety
-threshold; see [live-incidents.md](live-incidents.md#historical-test-names)):
+Observed evidence on April 7, 2026, for the path lookup before the delete, in
+`TestE2E_Sync_DeleteSafetyThreshold` (a test that is gone; see [live-incidents.md](live-incidents.md#historical-test-names)):
 
 - repeated sibling deletes in `/e2e-sync-bigdel-1775633571947871000` reached a
   state where `rm /e2e-sync-bigdel-1775633571947871000/file-10.txt` failed
@@ -552,7 +547,7 @@ threshold; see [live-incidents.md](live-incidents.md#historical-test-names)):
 - the same setup had created `file-10.txt` successfully earlier in the run,
   so one-shot exact-path resolution was not trustworthy enough to declare the
   delete target gone
-- runtime now treats that as the same delete-convergence family: delete intent
+- runtime treats that as the same delete-convergence family: delete intent
   stays authoritative on the path, and the session may need to consult the
   parent collection before deciding whether the file still exists
 
@@ -614,7 +609,7 @@ Observed CI evidence:
 
 - scheduled `e2e_full` run on April 5, 2026 (`23999446320`) got `GET /me = 200`
 - the same test then got 3 consecutive `/me/drives` failures over about 3.1
-  seconds under the old production retry budget
+  seconds
 - a later `whoami` command in the same run succeeded again roughly 10-12
   seconds later, so the failure window was transient rather than a durable
   auth rejection
@@ -651,7 +646,7 @@ Runtime policy:
   - `drive list` keeps configured/offline state, uses `/me/drive` fallback for
     the primary drive, and continues independent shared-folder and SharePoint
     discovery
-- retry exhaustion now also carries per-attempt request IDs, HTTP statuses,
+- retry exhaustion carries per-attempt request IDs, HTTP statuses,
   and most-specific Graph codes in a typed `graph.QuirkRetryError`, so CLI
   degraded-mode logs and incident triage can preserve the exact observed
   projection-lag evidence without changing runtime behavior
@@ -674,16 +669,15 @@ message `ProfileException` for
 
 Repo policy:
 
-- product runtime is unchanged; this did not become a new graph-client
-  semantic retry rule
-- the repo-owned strict auth preflight now gives `/me` its own bounded retry
+- the graph client has no semantic retry rule for this
+- the repo-owned strict auth preflight gives `/me` its own bounded retry
   window for transient 502/503/504 or transport-read failures
 - durable auth failures such as 401/403 on `/me` still fail the strict
   preflight immediately
 - `/me/drives` keeps its broader bounded poll because the documented discovery
   projection lag can manifest as repeated `403 accessDenied` rather than a
   single transient transport/service failure
-- strict-preflight failure output now includes the retry decision for each
+- strict-preflight failure output includes the retry decision for each
   attempt (`retry=true|false` plus a stable reason string such as
   `transient_gateway_status` or `drive_catalog_projection_lag`) so verifier
   artifacts can be read directly without reconstructing the classifier from raw
@@ -738,11 +732,11 @@ Webhook subscription renewal (PATCH to `/v1.0/subscriptions/{id}`) returns HTTP 
 
 ### Personal Async Copy And Upload Hosts
 
-Personal-account pre-auth URLs can use `*.microsoftpersonalcontent.com` rather than Graph or SharePoint hosts. This is now observed on both async-copy monitor URLs and upload-session URLs. The client treats this host family as trusted for those pre-auth flows only. This host is still not trusted for Graph base URLs.
+Personal-account pre-auth URLs can use `*.microsoftpersonalcontent.com` rather than Graph or SharePoint hosts. This is observed on both async-copy monitor URLs and upload-session URLs. The client treats this host family as trusted for those pre-auth flows only. This host is still not trusted for Graph base URLs.
 
-### Historical HTTP 400 "ObjectHandle is Invalid" Incident
+### HTTP 400 "ObjectHandle is Invalid"
 
-One multi-hour Microsoft-side backend incident was observed returning HTTP 400 with message text such as `"ObjectHandle is Invalid"` across Graph API calls. The repository no longer has recoverable CI payload evidence for the exact body shape, so the runtime does **not** implement a special classifier for this incident. If the behavior reappears and CI captures the payload, targeted handling can be reconsidered. Observed: one 3.5-hour incident.
+One multi-hour Microsoft-side backend incident was observed returning HTTP 400 with message text such as `"ObjectHandle is Invalid"` across Graph API calls. The repository has no payload evidence for the exact body shape, so the runtime does **not** implement a special classifier for this incident. If the behavior reappears and CI captures the payload, targeted handling can be reconsidered. Observed: one 3.5-hour incident.
 
 ### A Write Can Be Refused With A Bare 400
 
@@ -761,11 +755,9 @@ Twice in four days on Personal, OneDrive answered an ordinary write with HTTP
 
 Neither answer named anything about the request: neither the 400 messages
 that report a real length limit (`name is too long`, `400 characters or
-less`) nor a code. Neither log could show more than that. The error text and
-the debug record of a failed answer carried no code, and the client uses the
-raw body as the message when the answer has no `error.message`, so a
-plain-text body and a parsed `error.message` printed the same: whether
-either answer had a code, or a Graph error object at all, is not known.
+less`) nor a code. Whether either answer had a code, or a Graph error object at
+all, is not known: the logs of the two runs hold only the message, for which the
+client takes the raw body when the answer has no `error.message`.
 
 Both are classed as transient answers of the service, and the client has no
 rule for them. Sync keeps a bare 400 as per-item retry work with backoff (its
@@ -775,7 +767,7 @@ at all, so a one-shot command that fails this way is rerun by its user. Two
 occurrences without a code are not the payload evidence a runtime quirk rule
 needs ([graph-client.md](../design/graph-client.md), Design Constraints).
 
-Since 2026-11-15 a failed answer records that evidence. The error text names
+A failed answer records that evidence. The error text names
 the most specific code after the status when the answer has one
 (`graph: HTTP 400 <code> (request-id: <id>): <message>`), and the client's
 `request failed` debug record names the outer `code`, the `inner_codes` in
@@ -797,7 +789,7 @@ A full drive is not always 507: OneDrive also answers 403 with
 Available". A refusal of an unsupported operation is 501 (for example a folder
 create inside some Personal shared folders), 505, or a `notSupported` code.
 Classification therefore checks the code chain and message before the status;
-a 501 counted as a 5xx outage once let a handful of refusals block every drive.
+a 501 counted as a 5xx outage would let a handful of refusals block every drive.
 
 ### Tempauth Download URLs Retire On 2027-04-01
 
@@ -991,10 +983,8 @@ Runtime policy:
   `POST /items/{parent}/children`),
   and that create retries exactly `404 itemNotFound` and `409 resourceModified` as
   quirk `create-in-new-folder` with `retry.FreshParentPolicy()` (`9` total
-  attempts, `250ms` base, `8s` max, no jitter, about 32 s scheduled). It covers
-  the window the old two-stage budget did (a shorter session budget, then a
-  simple-upload replay of `7` attempts at up to `8s`) now that every create
-  uses this route
+  attempts, `250ms` base, `8s` max, no jitter, about 32 s scheduled). Every
+  create uses this route
 - sync marks a create into a folder it did not change just now
   (`graph.WithParentNotNew`), and its first 404 is the answer: the folder is gone.
   A CLI command cannot tell, since an earlier command may have made the folder, so
@@ -1240,7 +1230,7 @@ Reads by path (`GET root:/{path}:`) and listings by path, measured the same day 
 | `$value` | 400 `invalidRequest` "Invalid request" | 200, listed |
 | `V1.0`, `v2.0`, `v2.0.zip`, `beta`, `$plain`, `$count`, `$ref`, `$batch`, `$value.txt`, `$value.d`, `it's`, `50% off`, `a#b`, `children`, `content`, `delta`, `root`, `items`, `me`, `drive` | 200 | 200 |
 
-So `stat`, `get` and `ls` of such a path failed (404 as "not found", 400 as a raw Graph error) while `put`, `rm` and `mkdir` fell back to the parent's listing, each by its own rule, and `mkdir '$value'` created the folder and failed its visibility wait. Every read by path or by name now refuses such a name before any request (`graph.NameIsPathAddressable`, beside the colon below), and `driveops.MountSession` resolves a path holding one by reading the folder above it by path, finding the name in that folder's listing and walking the rest by name under IDs; a path read answered 400 for a name no rule knows is walked by name from the drive root. `graph.SeekChild` lists the parent for such a name without reading it, and after a 404 or a 400 of a read, so both names are still found after a 409.
+Every read by path or by name refuses such a name before any request (`graph.NameIsPathAddressable`, beside the colon below), and `driveops.MountSession` resolves a path holding one by reading the folder above it by path, finding the name in that folder's listing and walking the rest by name under IDs; a path read answered 400 for a name no rule knows is walked by name from the drive root. `graph.SeekChild` lists the parent for such a name without reading it, and after a 404 or a 400 of a read, so both names are still found after a 409.
 
 A colon ends the path in a path route, and `url.PathEscape` leaves it as it is. Measured 2026-11-16, Personal drive: a read and an upload of a path whose last name holds `:` each answer 400 `BadRequest` "Resource not found for the segment", with the path cut at the colon; nothing is created. A folder create with such a name in the body answers 400 `invalidRequest` "The provided name contains invalid character ':'", so a Personal drive holds no such name. Business and SharePoint are unprobed. Every read by path or by name refuses a name holding `:` before any request (`graph.ErrNameNotPathAddressable`).
 

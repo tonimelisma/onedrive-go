@@ -417,7 +417,7 @@ func TestWatch_EventOverflowRunsRecoveryScan(t *testing.T) {
 
 	synctest.ReceiveWithin(t, marks.next, "a mark for what was missed")
 
-	// Before the fix nothing rescanned until the five-minute safety scan.
+	// What was missed does not wait for the five-minute safety scan.
 	var timer capturedTimer
 	select {
 	case timer = <-timers:
@@ -604,7 +604,7 @@ func TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan(t *testi
 	timer.fn()
 	synctest.ReceiveWithin(t, scans, "recovery snapshot")
 
-	// Before the fix the directory stayed unwatched for the whole session.
+	// Its create event was lost, so nothing else would ever watch the directory.
 	assert.Contains(t, watcher.addedPaths(), missed, "the recovery scan watches the directory it found")
 	assert.Contains(t, watcher.addedPaths(), filepath.Join(missed, "inner"))
 	synctest.StopWatch(t, cancel, done)

@@ -17,8 +17,7 @@ import (
 // A folder that can be listed but not written (mode 0555) refuses every
 // download into it the same way. That is the directory's condition, with a
 // timed write trial, not a per-file denial revisited only by each file's own
-// retry: live on 2026-11-03 such a download was retried every 50 seconds with
-// no scope and no issue. A read denial inside the same folder is still the
+// retry, with no scope and no issue. A read denial inside the same folder is still the
 // file's own.
 func TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary(t *testing.T) {
 	t.Parallel()

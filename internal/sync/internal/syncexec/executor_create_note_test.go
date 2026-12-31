@@ -38,9 +38,9 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 // Validates: R-5.6.15
 //
 // The item exists on OneDrive from the moment the create answers, whatever
-// happens to the step after. A shutdown landing between the answer and the
-// record (live, 2026-11-10, e2e TestE2E_SyncWatch_PauseResume) failed the
-// write on the canceled step context, so only the intent was left.
+// happens to the step after. A shutdown can land between the answer and the
+// record: written on the canceled step context, the record would fail and only
+// the intent be left.
 //
 //stress:repeat
 func TestUploadNewFile_CreatedItemIsRecordedWhenTheStepIsCanceled(t *testing.T) {

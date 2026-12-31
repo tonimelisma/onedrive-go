@@ -690,8 +690,12 @@ Read-denied subtree boundaries do not persist as `block_scopes`. They remain
 tagged on `observation_issues` via `ScopeKey`, and truth-status reads derive
 blocked descendants from those boundary facts.
 
-`store_inspect.go` owns one read-side shape: `DriveStatusSnapshot`, the raw
-durable authorities used by `status` and watch. Truth availability over
+`store_inspect.go` owns the read-only inspector and what it reads:
+`DriveStatusSnapshot`, the raw durable authorities and counts for `status`;
+`DriveConditions`, the part of it that keeps items from syncing, which an engine
+reads alone (`SyncStore.ReadDriveConditions`), since it costs nothing on a
+healthy drive while each count goes through every item; and what the store at a
+path has recorded as synced (`ReadSyncedItems`). Truth availability over
 requested paths is derived from `observation_issues` and their boundary-tagged
 `ScopeKey` facts by `syncdomain.NewTruthAvailabilityIndex`, without materializing
 fake durable descendant rows.

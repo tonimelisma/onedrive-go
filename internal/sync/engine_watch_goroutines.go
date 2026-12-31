@@ -127,9 +127,9 @@ func finishWatchGoroutine(
 	}
 }
 
-// forgetExited drops the goroutines that have already returned, releasing
-// their contexts, so a long watch that starts a full refresh at every
-// interval keeps only the ones still running.
+// forgetExited drops the goroutines that are done, their exit reported, and
+// releases their contexts, so a long watch that starts a full refresh at every
+// interval keeps only the ones that are not.
 func (g *watchGoroutines) forgetExited() {
 	g.started = slices.DeleteFunc(g.started, func(started watchGoroutine) bool {
 		select {

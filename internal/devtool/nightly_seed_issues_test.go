@@ -126,9 +126,9 @@ func TestNightlyReportOpensOneIssuePerFailingSeed(t *testing.T) {
 //
 // GitHub's job logs carry the terminal escape sequences of the runner's
 // colored output, and newer gh releases refuse to print a response holding
-// one unless asked. The nightly report of 2026-11-23 read no red job's log
-// for that reason (LI-20261121-02), so a red night opened neither test keys
-// nor seed issues. A refused read is repeated once with the flag the refusal
+// one unless asked. A nightly report that takes the refusal for the answer
+// reads no red job's log, and a red night opens neither test keys nor seed
+// issues (LI-20261121-02). A refused read is repeated once with the flag the refusal
 // names, and the night's seeds and failed tests are reported.
 func TestNightlyReportReadsALogThatHoldsEscapeSequences(t *testing.T) {
 	t.Parallel()
