@@ -22,7 +22,7 @@ type passes struct {
 	report *Report
 	// gaps is what the last pass's look did not settle.
 	gaps lookGaps
-	// executed says that a pass carried out a plan that had actions.
+	// executed says that a pass carried out a plan that had steps.
 	executed bool
 	// next is what follows the last pass; pauseEnds is when the pause ends
 	// that nextLookAt waits for.
@@ -52,8 +52,8 @@ func (rt *engineFlow) begin(ctx context.Context) (context.Context, func()) {
 // outbox, until a worker takes it, so a scope that activates or a new plan can
 // still take it back (R-6.8.24, R-2.8.6). The completions channel has one
 // place for each worker and one more, which is as many as can wait at once:
-// the loop hands out an action only after it found the channel empty, when no
-// more than the workers' own actions can still finish. So a worker never waits
+// the loop hands out a step only after it found the channel empty, when no
+// more than the workers' own steps can still finish. So a worker never waits
 // to report, and none of its reports is dropped when the run is canceled.
 func (rt *engineFlow) startWorkers(ctx context.Context, mode syncdomain.SyncMode) *runPipeline {
 	rt.sched.ResetWindows()
@@ -147,7 +147,7 @@ func (rt *engineFlow) runPass(ctx context.Context, p *runPipeline, opts RunOptio
 	}
 
 	report := runtime.Report
-	planned := runtime.Plan.Count() // carrying it out takes the actions out of the plan
+	planned := runtime.Plan.Count() // carrying it out takes the steps out of the plan
 	executeStart := rt.deps.now()
 	err = rt.carryOut(ctx, p, runtime)
 	if planned == 0 {

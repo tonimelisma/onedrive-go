@@ -44,10 +44,10 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 	require.NoError(t, err)
 	rt.noteListing(rt.deps.now())
 
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly, localLook{})
+	runtime, err := rt.runWatchCurrentPlan(ctx, syncdomain.SyncDownloadOnly, localLook{})
 	require.NoError(t, err)
 	require.NotNil(t, runtime)
-	planned := plannedActions(t, runtime)
+	planned := plannedSteps(t, runtime)
 	require.Len(t, planned, 1)
 	assert.Zero(t, remoteCalls, "steady-state current-plan load must use committed truth instead of observing remote again")
 	assert.Equal(t, "make here", planned[0].Step.String())

@@ -26,7 +26,7 @@ func TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability(t *te
 	}, &Outcome{
 		Err:        stalePreconditionError("upload source changed"),
 		Capability: syncdomain.PermissionCapabilityLocalRead,
-	}, syncdomain.ErrActionPreconditionChanged)
+	}, syncdomain.ErrStepPreconditionChanged)
 	pool.sendResult(t.Context(), &StepWork{
 		ID:   2,
 		Step: RemoteDeleteForTest(0),
@@ -34,7 +34,7 @@ func TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability(t *te
 	}, &Outcome{
 		Err:        stalePreconditionError("remote source changed"),
 		Capability: syncdomain.PermissionCapabilityRemoteRead,
-	}, syncdomain.ErrActionPreconditionChanged)
+	}, syncdomain.ErrStepPreconditionChanged)
 
 	<-pool.Completions()
 	<-pool.Completions()
@@ -59,14 +59,14 @@ func TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapabilit
 		Path: "local.txt",
 	}, &Outcome{
 		Err: stalePreconditionError("upload source changed"),
-	}, syncdomain.ErrActionPreconditionChanged)
+	}, syncdomain.ErrStepPreconditionChanged)
 	pool.sendResult(t.Context(), &StepWork{
 		ID:   2,
 		Step: DownloadForTest(0),
 		Path: "remote.txt",
 	}, &Outcome{
 		Err: stalePreconditionError("download target changed"),
-	}, syncdomain.ErrActionPreconditionChanged)
+	}, syncdomain.ErrStepPreconditionChanged)
 
 	<-pool.Completions()
 	<-pool.Completions()

@@ -24,7 +24,7 @@ const liveETag = "e1"
 func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 	t.Parallel()
 
-	// OneDrive keeps an NFD name as uploaded (L-04); the action path is NFC.
+	// OneDrive keeps an NFD name as uploaded (L-04); the step path is NFC.
 	// The preflight read the raw NFD path as "moved to café.txt" and
 	// superseded the overwrite on every pass.
 	ul := &syncfixture.ExecutorMockUploader{
@@ -101,5 +101,5 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 	// Same name and same verbatim path, but under another folder ID: moved.
 	o = upload(t, live("another-folder"))
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 }

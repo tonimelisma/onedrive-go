@@ -215,8 +215,8 @@ func lastPassTestServerError() error {
 // Validates: R-2.1.7, R-6.6.28
 //
 // A file that failed in a pass and that the next pass of the same run has no
-// action for (the user removed it in between) is not left: the run's last
-// pass decides, and the failure's retry row went with the action.
+// step for (the user removed it in between) is not left: the run's last
+// pass decides, and the failure's retry row went with the step.
 func TestRunOnce_AFailureTheNextPassNoLongerNeedsIsNotLeft(t *testing.T) {
 	t.Parallel()
 
@@ -300,7 +300,7 @@ func TestRunOnce_AConflictCopyAtThePassBoundIsUploaded(t *testing.T) {
 // Validates: R-2.1.7, R-6.6.28
 //
 // Forgetting an item both sides no longer have is part of saving the decision
-// and no action of its own: a store that cannot do it fails the run, whatever
+// and no step of its own: a store that cannot do it fails the run, whatever
 // the pass, and the next run forgets the item.
 func TestRunOnce_AnItemGoneFromBothSidesThatCannotBeForgottenFailsTheRun(t *testing.T) {
 	t.Parallel()

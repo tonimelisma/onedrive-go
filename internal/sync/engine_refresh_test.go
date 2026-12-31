@@ -496,7 +496,7 @@ func TestWatchLoop_AppliesTheFullCheckThatIsDue(t *testing.T) {
 
 	select {
 	case ta := <-ready:
-		require.Failf(t, "periodic full remote refresh dispatched directly", "unexpected action %s", ta.Path)
+		require.Failf(t, "periodic full remote refresh dispatched directly", "unexpected step %s", ta.Path)
 	default:
 	}
 

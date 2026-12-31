@@ -146,7 +146,7 @@ func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testin
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	pipe := &runPipeline{mode: syncdomain.SyncBidirectional}
-	applied, err := rt.runSteadyStateReplan(ctx, pipe)
+	applied, err := rt.runWatchReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
 	pending, found, err := pendingCreateAt(ctx, eng.store, "doc.txt")
@@ -169,11 +169,11 @@ func TestLoop_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testin
 	require.NoError(t, err)
 	require.True(t, found)
 
-	applied, err = rt.runSteadyStateReplan(ctx, pipe)
+	applied, err = rt.runWatchReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
 	outbox := rt.currentOutbox()
-	require.Len(t, outbox, 1, "one action: the placeholder's delete")
+	require.Len(t, outbox, 1, "one step: the placeholder's delete")
 	assert.Equal(t, "delete on OneDrive", outbox[0].Step.String(), "not a download of the empty file")
 	assert.Equal(t, "doc.txt", outbox[0].Path)
 	assert.Equal(t, landed.ID, outbox[0].ItemID())

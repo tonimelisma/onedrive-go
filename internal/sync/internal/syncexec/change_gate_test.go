@@ -100,8 +100,8 @@ func TestChangeGate_WhatIsEndedStaysOut(t *testing.T) {
 			ended <- err
 		}()
 		synctest.Wait()
-		stopped.try.cancel(ErrActionReturned)
-		require.ErrorIs(t, <-ended, ErrActionReturned)
+		stopped.try.cancel(ErrStepReturned)
+		require.ErrorIs(t, <-ended, ErrStepReturned)
 	})
 }
 
@@ -151,7 +151,7 @@ func TestChangeGate_AnEndedTryStaysEnded(t *testing.T) {
 
 	second, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
-	g.end(first, ErrActionReturned)
+	g.end(first, ErrStepReturned)
 	g.begin(work, cancel)
 	g.goOut(first)
 	require.False(t, g.BeginLook(running), "a read that the first try gave up does not send the second one out")
@@ -167,7 +167,7 @@ func TestChangeGate_AnEndedTryStaysEnded(t *testing.T) {
 type refusingRecords struct{ *stepLog }
 
 func (refusingRecords) NoteStep(context.Context, *syncdecide.Step, *syncdecide.Begun) error {
-	return syncdomain.ErrActionPreconditionChanged
+	return syncdomain.ErrStepPreconditionChanged
 }
 
 // Validates: R-2.8.6
@@ -184,9 +184,9 @@ func TestExecutor_ARefusedNoteStaysRefused(t *testing.T) {
 	e.goOut()
 	require.True(t, g.BeginLook([]*StepWork{work}))
 	g.EndLook()
-	require.ErrorIs(t, e.comeIn(ctx, work), syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, e.comeIn(ctx, work), syncdomain.ErrStepPreconditionChanged)
 	e.goOut()
-	require.ErrorIs(t, e.comeIn(ctx, work), syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, e.comeIn(ctx, work), syncdomain.ErrStepPreconditionChanged)
 }
 
 // hasItAll is an uploader for a OneDrive that has all of the content already.
@@ -219,11 +219,11 @@ func TestWorkerPool_RecordsNothingDuringALook(t *testing.T) {
 	}}
 	synctest.Test(t, func(t *testing.T) {
 		gate, records := NewChangeGate(), anyRecords()
-		action := StepForTest{
+		step := StepForTest{
 			Does: UploadForTest, Path: "f", DriveID: driveid.New(syncfixture.TestDriveID), ItemID: "f-id",
 			Remote: &ThereForTest{ItemID: "f-id", ItemType: syncdomain.ItemTypeFile},
 		}
-		work := action.Work()
+		work := step.Work()
 		cfg.transferMgr = driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, &hasItAll{
 			content: "content", asked: func() { assert.True(t, gate.BeginLook([]*StepWork{work})) },
 		}, nil, slog.New(slog.DiscardHandler))

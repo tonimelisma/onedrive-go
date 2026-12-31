@@ -63,8 +63,8 @@ type Completion struct {
 
 // NewCompletion builds the completion of a step: the one constructor of every
 // production completion.
-func NewCompletion(work *StepWork, outcome *Outcome, actionErr error) Completion {
-	r := Completion{StepWork: work, Err: actionErr}
+func NewCompletion(work *StepWork, outcome *Outcome, stepErr error) Completion {
+	r := Completion{StepWork: work, Err: stepErr}
 
 	if outcome != nil {
 		r.Success = outcome.Err == nil
@@ -74,8 +74,8 @@ func NewCompletion(work *StepWork, outcome *Outcome, actionErr error) Completion
 			r.Err = outcome.Err
 			r.ErrMsg = outcome.Err.Error()
 		}
-	} else if actionErr != nil {
-		r.ErrMsg = actionErr.Error()
+	} else if stepErr != nil {
+		r.ErrMsg = stepErr.Error()
 	}
 
 	recordServerAnswer(&r, ExtractHTTPStatus(r.Err))

@@ -14,9 +14,9 @@ import (
 // Executor errors
 // ---------------------------------------------------------------------------
 
-// ErrActionPreconditionChanged is returned when executor-time revalidation
-// proves an action's preconditions no longer hold.
-var ErrActionPreconditionChanged = errors.New("file changed while it was being synced")
+// ErrStepPreconditionChanged is returned when executor-time revalidation
+// proves a step's preconditions no longer hold.
+var ErrStepPreconditionChanged = errors.New("file changed while it was being synced")
 
 // ---------------------------------------------------------------------------
 // Observer errors

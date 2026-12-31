@@ -79,7 +79,7 @@ func TestRunOnce_ActivityHookNamesEachCompletedFile(t *testing.T) {
 }
 
 // Validates: R-6.6.18
-func TestRunOnce_DryRunActivityListsPlannedActions(t *testing.T) {
+func TestRunOnce_DryRunActivityListsPlannedSteps(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -100,7 +100,7 @@ func TestRunOnce_DryRunActivityListsPlannedActions(t *testing.T) {
 }
 
 // A delete of a folder says so on its activity, done and planned, from the
-// planned action, and a report counts the folder deletes of a plan
+// planned step, and a report counts the folder deletes of a plan
 // apart, so the console's summary never calls a folder a file.
 //
 // Validates: R-6.6.18, R-6.6.19
@@ -111,7 +111,7 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 	var got []Activity
 	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
-	actions := []*syncexec.StepWork{
+	steps := []*syncexec.StepWork{
 		{Step: syncexec.LocalDeleteForTest(0), Path: "old"},
 		{Step: syncexec.LocalDeleteForTest(0), Path: "old/a.txt"},
 		{Step: syncexec.RemoteDeleteForTest(0), Path: "gone"},
@@ -119,14 +119,14 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 		{Step: syncexec.RemoteDeleteForTest(0), Path: "replaced"},
 	}
 	for _, i := range []int{0, 2, 3} {
-		actions[i].Step.Type = syncdomain.ItemTypeFolder
+		steps[i].Step.Type = syncdomain.ItemTypeFolder
 	}
 
 	for _, i := range []int{0, 3} {
-		completion := syncexec.NewCompletion(actions[i], nil, nil)
+		completion := syncexec.NewCompletion(steps[i], nil, nil)
 		eng.emitActivity(&completion, &syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false)
 	}
-	eng.emitPlannedActivity(&stepPlan{Steps: actions})
+	eng.emitPlannedActivity(&stepPlan{Steps: steps})
 
 	require.Len(t, got, 6)
 	assert.True(t, got[0].Folder, "the done delete of a folder")

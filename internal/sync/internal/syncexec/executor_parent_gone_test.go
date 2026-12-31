@@ -28,7 +28,7 @@ func TestExecutor_IntoAFolderThatIsGone(t *testing.T) {
 	driveID := driveid.New(synctest.TestDriveID)
 	for name, tt := range map[string]struct {
 		execute func(*Executor, context.Context, *StepWork) Outcome
-		action  StepForTest
+		step    StepForTest
 	}{
 		"an upload": {(*Executor).ExecuteUpload, StepForTest{Does: UploadForTest, Path: "folder/new.txt"}},
 		"a folder create": {(*Executor).ExecuteFolderCreate, StepForTest{
@@ -75,10 +75,10 @@ func TestExecutor_IntoAFolderThatIsGone(t *testing.T) {
 			cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
 			syncfixture.WriteExecTestFile(t, syncRoot, "folder/new.txt", "new")
 
-			tt.action.DriveID, tt.action.Folders = driveID, map[string]string{"folder": goneID}
-			o := tt.execute(NewExecution(cfg), t.Context(), tt.action.Work())
+			tt.step.DriveID, tt.step.Folders = driveID, map[string]string{"folder": goneID}
+			o := tt.execute(NewExecution(cfg), t.Context(), tt.step.Work())
 
-			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 			var gone *RemoteItemGoneError
 			require.ErrorAs(t, o.Err, &gone)
 			assert.Equal(t, goneID, gone.ItemID)

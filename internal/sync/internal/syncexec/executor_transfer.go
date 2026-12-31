@@ -256,7 +256,7 @@ func (t syncDownloadTarget) PrepareParent(dir string) error {
 }
 
 func downloadTransferFailureCapability(err error) syncdomain.PermissionCapability {
-	if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
+	if errors.Is(err, syncdomain.ErrStepPreconditionChanged) {
 		return syncdomain.PermissionCapabilityLocalWrite
 	}
 
@@ -275,7 +275,7 @@ func UploadTransferError(err error) error {
 		return err
 	}
 	if isRemoteTruthMovedOn(err) {
-		return fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, err)
+		return fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, err)
 	}
 
 	return err
@@ -302,9 +302,9 @@ func isRemoteTruthMovedOn(err error) bool {
 // is a local-read one.
 func uploadTransferFailureCapability(err error) syncdomain.PermissionCapability {
 	switch {
-	case errors.Is(err, syncdomain.ErrActionPreconditionChanged) && isRemoteTruthMovedOn(err):
+	case errors.Is(err, syncdomain.ErrStepPreconditionChanged) && isRemoteTruthMovedOn(err):
 		return syncdomain.PermissionCapabilityRemoteWrite
-	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
+	case errors.Is(err, syncdomain.ErrStepPreconditionChanged):
 		return syncdomain.PermissionCapabilityLocalRead
 	}
 
@@ -316,7 +316,7 @@ func uploaded(result *driveops.UploadResult) Outcome {
 	return Outcome{Facts: liveFacts(result.Item), Size: result.Size, SizeKnown: true}
 }
 
-// uploadOpts are the transfer options of action's upload.
+// uploadOpts are the transfer options of work's upload.
 func (e *Executor) uploadOpts(ctx context.Context, work *StepWork) driveops.UploadOpts {
 	return driveops.UploadOpts{
 		Changes: func(changes bool) error {
@@ -430,11 +430,11 @@ func (e *Executor) noteCreated(ctx context.Context, work *StepWork, parentID, it
 // caller knows an item exists.
 //
 // The item exists on OneDrive from the moment the create answers, whatever
-// happens to the action after, so the record is written on a context that
-// keeps the action's values but not its cancellation, bounded by
-// detachedStoreBound like a finished action's outcome commit
+// happens to the step after, so the record is written on a context that
+// keeps the step's values but not its cancellation, bounded by
+// detachedStoreBound like a finished step's outcome commit
 // (RunDetachedStoreAccess, so an expired bound is a store failure and never a
-// request that timed out). On the action's own context, a shutdown landing
+// request that timed out). On the step's own context, a shutdown landing
 // right after the create would fail the write and leave only the intent (e2e
 // TestE2E_SyncWatch_PauseResume).
 func (e *Executor) recordPendingCreate(
@@ -452,7 +452,7 @@ func (e *Executor) recordPendingCreate(
 }
 
 // detachedStoreBound is the bound of every store access the executor runs
-// detached from its action's context: OutcomeCommitTimeout unless a test
+// detached from its step's context: OutcomeCommitTimeout unless a test
 // shortened it.
 func (cfg *ExecutorConfig) detachedStoreBound() time.Duration {
 	if cfg.hooks.StoreAccessTimeout > 0 {
@@ -463,9 +463,9 @@ func (cfg *ExecutorConfig) detachedStoreBound() time.Duration {
 }
 
 // forgetNote takes the step's note back once nothing of the step is on the
-// side, on a context detached from the action's and bounded like an outcome's
+// side, on a context detached from the step's and bounded like an outcome's
 // commit (RunDetachedStoreAccess): that stays so whatever becomes of the
-// action. Best effort: a note left behind ends when a look sees that nothing
+// step. Best effort: a note left behind ends when a look sees that nothing
 // of the step is there.
 func (e *Executor) forgetNote(ctx context.Context, work *StepWork) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(forgetCtx context.Context) error {
@@ -611,7 +611,7 @@ func classifyCreateConflict(children []graph.Item, name string) (*graph.Item, cr
 	return nil, createConflictNothing
 }
 
-// finishIntoPlaceholder uploads action's content into the empty item itemID,
+// finishIntoPlaceholder uploads work's content into the empty item itemID,
 // conditional on the eTag it reads now (not the creation eTag, which a
 // canceled upload session moves). finished is false, and nothing was sent,
 // when the item is gone or is no longer the create's
@@ -652,11 +652,11 @@ func (e *Executor) finishIntoPlaceholder(
 	opts.IfMatch = eTag
 	result, err = e.transferMgr.UploadFileToItem(ctx, driveID, itemID, localPath, opts)
 
-	return result, true, err //nolint:wrapcheck // the action's outcome names the file
+	return result, true, err //nolint:wrapcheck // the step's outcome names the file
 }
 
 // claimLostCreate finishes the create that an earlier attempt asked for and
-// never heard back about: child is the empty file it left at action's path.
+// never heard back about: child is the empty file it left at work's path.
 // The claim is recorded before anything is written, so observation knows the
 // file as this client's own whatever becomes of this attempt, and the content
 // then goes into it by ID, conditional on the eTag read at that moment. An

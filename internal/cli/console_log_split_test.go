@@ -24,7 +24,7 @@ import (
 func syncSchemaFields() []any {
 	return []any{
 		slog.String("run_id", "run-1234"),
-		slog.Int64("action_id", 42),
+		slog.Int64("step_id", 42),
 		slog.String("condition_key", "upload_quota"),
 		slog.String("failure_class", "actionable"),
 		slog.String("log_owner", "sync"),
@@ -136,7 +136,7 @@ func TestCommandLogger_SyncSchemaFieldsOnlyInLogFileAndVerboseConsole(t *testing
 
 	record := logFileRecord(t, readLogFile(t, logPath), "Couldn't upload report.pdf: OneDrive is full")
 	for _, key := range []string{
-		"run_id", "action_id", "condition_key", "failure_class", "log_owner",
+		"run_id", "step_id", "condition_key", "failure_class", "log_owner",
 		"drive_id", "step", "path", "scope_key", "http_status",
 	} {
 		assert.Contains(t, record, key, "R-6.6.13: the log file keeps %s", key)

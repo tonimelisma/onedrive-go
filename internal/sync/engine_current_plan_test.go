@@ -285,7 +285,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 }
 
 // Validates: R-2.10.5
-func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrentPlan(t *testing.T) {
+func TestRunWatchReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrentPlan(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -312,7 +312,7 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 
 	setupWatchEngine(t, dirtyEng)
 	rt := testEngineFlow(t, dirtyEng)
-	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
+	applied, err := rt.runWatchReplan(ctx, &runPipeline{
 		mode: syncdomain.SyncBidirectional,
 	})
 	require.NoError(t, err)

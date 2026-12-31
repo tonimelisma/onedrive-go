@@ -155,7 +155,7 @@ func ParseScopeKey(s string) ScopeKey {
 	}
 }
 
-// IsGlobal returns true for block scopes that affect ALL actions. Target-scoped
+// IsGlobal returns true for block scopes that affect ALL steps. Target-scoped
 // throttles are intentionally not global; only service remains process-wide.
 func (sk ScopeKey) IsGlobal() bool {
 	return sk.Kind == ScopeService

@@ -22,9 +22,9 @@ import (
 // synced state records it.
 const syncedContent = "synced\n"
 
-// localDeleteActionFor is the local delete of path, a file whose the synced state
+// localDeleteStepFor is the local delete of path, a file whose the synced state
 // records syncedContent.
-func localDeleteActionFor(t *testing.T, path string) *StepForTest {
+func localDeleteStepFor(t *testing.T, path string) *StepForTest {
 	t.Helper()
 
 	hash := syncfixture.HashContentQuickXor(t, syncedContent)
@@ -44,7 +44,7 @@ func TestDeleteLocalFile_RemovesTheVerifiedFile(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, "docs/a.txt", syncedContent)
 
-	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt").Work())
+	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteStepFor(t, "docs/a.txt").Work())
 
 	require.NoError(t, outcome.Err)
 	assert.Empty(t, syncfixture.LocalNames(t, filepath.Join(syncRoot, "docs")), "neither the file nor a set-aside copy is left")
@@ -70,10 +70,10 @@ func TestDeleteLocalFile_FileReplacedMidHashSurvives(t *testing.T) {
 		return hash, nil
 	}
 
-	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt").Work())
+	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteStepFor(t, "a.txt").Work())
 
 	require.Error(t, outcome.Err)
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	data, err := os.ReadFile(target) //nolint:gosec // test reads its own temp tree
 	require.NoError(t, err)
 	assert.Equal(t, "new edit\n", string(data), "the new content must survive")
@@ -113,7 +113,7 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 
 	assert.Equal(t, 2, checks, "checked before the download and again before the rename")
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "app.db", "new edit\n")
 }
 
@@ -158,7 +158,7 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 				// The scan reused the stale synced hash for the edited file.
 				planned.Hash = syncfixture.TestQuickXor(synced)
 			}
-			action := &StepForTest{
+			step := &StepForTest{
 				Does:    DownloadForTest,
 				Path:    "doc.txt",
 				ItemID:  "item-doc",
@@ -170,10 +170,10 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 				},
 			}
 
-			o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
+			o := NewExecution(cfg).ExecuteDownload(t.Context(), step.Work())
 
 			require.Error(t, o.Err)
-			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 			data, err := os.ReadFile(target) //nolint:gosec // test reads its own temp tree
 			require.NoError(t, err)
 			assert.Equal(t, edited, string(data), "the unsynced local edit survives")

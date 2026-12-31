@@ -495,8 +495,8 @@ func TestLoop_DispatchWaitsForThePaceOfTheDrive(t *testing.T) {
 
 // Validates: R-6.8.25
 //
-// With every worker busy the outbox is not searched, whatever it holds: an
-// action no allowance gates waits for the next completion like the rest. The
+// With every worker busy the outbox is not searched, whatever it holds: a
+// step no allowance gates waits for the next completion like the rest. The
 // search is what made a first sync's cost grow with the square of its size.
 func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 	t.Parallel()

@@ -84,7 +84,7 @@ func newRestlessTree(t *testing.T, seed uint64, once bool) (*restlessTree, *test
 	eng, root := newTestEngineInDirWith(t, t.Context(), r.remote.client(t), t.TempDir(), func(in *engineInputs) {
 		in.ContentFilter.FollowSymlinks = r.follows
 		in.hooks.interposeSyncTree = func(h synctree.Handle) synctree.Handle { return restlessHandle{Handle: h, tree: r} }
-		in.hooks.recordFrontier = func(*syncexec.StepWork) { r.stirs(0) } // a step's own checks are not a scan's
+		in.hooks.recordDispatch = func(*syncexec.StepWork) { r.stirs(0) } // a step's own checks are not a scan's
 		in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 			return &syncfixture.MockFsWatcher{EventsCh: r.events, Errs: make(chan error)}, nil
 		}

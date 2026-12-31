@@ -120,7 +120,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	assert.Equal(t, map[syncdecide.ItemDelete]bool{
 		{ID: "item-a", From: syncdecide.OneDrive}: true, {ID: "item-b", From: syncdecide.OneDrive}: true,
 	}, rt.approved, "exactly the confirmed set")
-	planned, err := rt.runSteadyStateReplan(ctx, &runPipeline{mode: syncdomain.SyncBidirectional})
+	planned, err := rt.runWatchReplan(ctx, &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	require.True(t, planned)
 	assert.Empty(t, rt.approved, "these deletes are not wanted any more, as no such item is known")

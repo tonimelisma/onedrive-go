@@ -201,7 +201,7 @@ func TestEngineFlow_NormalizePersistedScopes_RemovesStaleScopeAndPreservesReadyR
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) {
+func TestEngineFlow_AdmitReady_BlocksNormalStepUnderActiveScope(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -295,7 +295,7 @@ func TestEngineFlow_AdmitReady_ATrialIsHandedOutAndStillWaits(t *testing.T) {
 }
 
 // Validates: R-6.8
-func TestReduceReadyFrontier_FailsClosedWhenWhatWaitsCannotBeSaved(t *testing.T) {
+func TestTakeUpReady_FailsClosedWhenWhatWaitsCannotBeSaved(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -317,7 +317,7 @@ func TestReduceReadyFrontier_FailsClosedWhenWhatWaitsCannotBeSaved(t *testing.T)
 
 	require.NoError(t, eng.store.Close(t.Context()))
 
-	dispatched, err := flow.reduceReadyFrontierStage(t.Context(), flow.admitReady(t.Context(), []*syncexec.StepWork{ready}))
+	dispatched, err := flow.takeUpReadyStage(t.Context(), flow.admitReady(t.Context(), []*syncexec.StepWork{ready}))
 	require.ErrorContains(t, err, "saving the block scopes")
 	assert.Empty(t, dispatched)
 	assert.Equal(t, 1, rt.sched.InFlight())

@@ -63,9 +63,9 @@ func TestRunOnce_TimedOutRequestIsKeptForRetryAndLeftWork(t *testing.T) {
 	assert.Equal(t, 1, rows[0].AttemptCount)
 }
 
-// A cancellation that reaches an action while its run goes on came from
+// A cancellation that reaches a step while its run goes on came from
 // something narrower than the run with no reason the engine names: the
-// action is kept for retry, not dropped as a shutdown, and said once at Warn
+// step is kept for retry, not dropped as a shutdown, and said once at Warn
 // with its path and kind.
 //
 // Validates: R-6.8.29

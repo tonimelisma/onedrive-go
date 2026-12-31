@@ -235,12 +235,12 @@ func queryRetryingRetryWorkRowsWithRunner(
 	return scanRetryWorkRows(rows)
 }
 
-// PruneRetryWorkToCurrentActions deletes every retry_work and waiting_work row
+// PruneRetryWorkToPlan deletes every retry_work and waiting_work row
 // whose work is not in work, in one transaction: a failure part way leaves every
 // row. A row of an item that is elsewhere by now follows it. It returns the keys
 // it deleted and those it moved, as they were, once committed, so the caller can
 // end what the work held outside the store for its path (an upload's session).
-func (s *SyncStore) PruneRetryWorkToCurrentActions(
+func (s *SyncStore) PruneRetryWorkToPlan(
 	ctx context.Context,
 	work []RetryWork,
 ) (pruned []RetryWork, err error) {

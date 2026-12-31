@@ -537,7 +537,7 @@ the answer says whether its content still belongs on that side
 to, which may be gone (`TestWork_EndsAWriteIntoAFileThatIsGone`).
 
 `Ready` hands out a bounded number of steps at a time, folders before what goes
-into them, so that a first sync does not hold an action for every file.
+into them, so that a first sync does not hold a step for every file.
 
 When nothing runs and a ring of items wait for each other, one that has a name
 another wants is set aside under a temporary name, made of the item's number and the

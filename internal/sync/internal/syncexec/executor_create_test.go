@@ -47,7 +47,7 @@ func TestExecutor_Upload_CreateConflictIsAStalePrecondition(t *testing.T) {
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability, "OneDrive's answer proved the remote side moved on")
 }
 
@@ -103,7 +103,7 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 		DriveID: driveid.New(synctest.TestDriveID),
 	}).Work())
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability,
 		"a post-preflight 412 is a remote-write precondition, as for a remote delete or move")
 }
@@ -159,7 +159,7 @@ func TestExecutor_CreateRemoteFolder_ConflictWithAnotherSpellingIsADurableCollis
 	require.Error(t, o.Err)
 	var taken *RemoteNameTakenError
 	require.ErrorAs(t, o.Err, &taken)
-	assert.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "not a precondition the next plan can fix")
+	assert.NotErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged, "not a precondition the next plan can fix")
 }
 
 // Validates: R-2.12.3, R-5.6.14
@@ -268,7 +268,7 @@ func TestExecutor_CreateRemoteFolder_ConflictBesideATwinAdoptsNothing(t *testing
 			var taken *RemoteNameTakenError
 			if !tc.taken {
 				assert.NotErrorAs(t, o.Err, &taken)
-				require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+				require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 				return
 			}
 			require.ErrorAs(t, o.Err, &taken)
@@ -389,7 +389,7 @@ func TestExecutor_CreateRemoteFolder_ConflictReadsTheNameBeforeListing(t *testin
 			require.Error(t, o.Err)
 			var taken *RemoteNameTakenError
 			assert.Equal(t, tc.wantTaken, errors.As(o.Err, &taken))
-			assert.Equal(t, tc.wantStale, errors.Is(o.Err, syncdomain.ErrActionPreconditionChanged))
+			assert.Equal(t, tc.wantStale, errors.Is(o.Err, syncdomain.ErrStepPreconditionChanged))
 			if !tc.wantTaken && !tc.wantStale {
 				require.ErrorIs(t, o.Err, graph.ErrServerError, "the read's own failure, not the 409")
 			}
@@ -450,7 +450,7 @@ func TestExecutor_Upload_CreateConflictReadsTheNameBeforeListing(t *testing.T) {
 
 			var taken *RemoteNameTakenError
 			assert.Equal(t, tc.wantTaken, errors.As(o.Err, &taken))
-			assert.Equal(t, tc.wantStale, errors.Is(o.Err, syncdomain.ErrActionPreconditionChanged))
+			assert.Equal(t, tc.wantStale, errors.Is(o.Err, syncdomain.ErrStepPreconditionChanged))
 			if !tc.wantTaken && !tc.wantStale {
 				require.ErrorIs(t, o.Err, graph.ErrServerError, "the read's own failure, not the 409")
 			}

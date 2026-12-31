@@ -24,9 +24,9 @@ import (
 // RemoteItemGoneError reports that a live read found a remote item missing:
 // positive evidence it was deleted, even when delta never said so (an item
 // moved into a folder that was then deleted is not reported again). It wraps
-// ErrActionPreconditionChanged, so the action is superseded as before, and
+// ErrStepPreconditionChanged, so the step is superseded as before, and
 // the engine also drops the item from remote_state so the next plan stops
-// targeting it instead of superseding the same action on every pass.
+// targeting it instead of superseding the same step on every pass.
 type RemoteItemGoneError struct {
 	Op     string
 	ItemID string
@@ -34,15 +34,15 @@ type RemoteItemGoneError struct {
 }
 
 func (e *RemoteItemGoneError) Error() string {
-	return fmt.Sprintf("%s: %s remote %s %s is missing", syncdomain.ErrActionPreconditionChanged, e.Op, e.Role, e.ItemID)
+	return fmt.Sprintf("%s: %s remote %s %s is missing", syncdomain.ErrStepPreconditionChanged, e.Op, e.Role, e.ItemID)
 }
 
-func (e *RemoteItemGoneError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
+func (e *RemoteItemGoneError) Unwrap() error { return syncdomain.ErrStepPreconditionChanged }
 
 // LocalContentChangedError reports that a check before a step read a local file
 // and found other content than the step was decided from: a proven fact about
 // the file, which its stat facts may not show. It wraps
-// ErrActionPreconditionChanged, so the step is superseded, and the engine also
+// ErrStepPreconditionChanged, so the step is superseded, and the engine also
 // clears the row's stored change time, so the next scan reads the file instead
 // of trusting the row (forgetLocalCtimeProvenChanged). Every check that reads
 // content answers with it: a plain refusal would come back at each pass, and
@@ -53,10 +53,10 @@ type LocalContentChangedError struct {
 }
 
 func (e *LocalContentChangedError) Error() string {
-	return fmt.Sprintf("%s: %s", syncdomain.ErrActionPreconditionChanged, e.detail)
+	return fmt.Sprintf("%s: %s", syncdomain.ErrStepPreconditionChanged, e.detail)
 }
 
-func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
+func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrStepPreconditionChanged }
 
 // holdsOtherContent is the answer of a check that read the step's file here, named
 // by role, and found the hash current where the step was decided from known.
@@ -70,7 +70,7 @@ func (w *StepWork) holdsOtherContent(role, known, current string) error {
 }
 
 func stalePreconditionError(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, fmt.Sprintf(format, args...))
+	return fmt.Errorf("%w: %s", syncdomain.ErrStepPreconditionChanged, fmt.Sprintf(format, args...))
 }
 
 // stillThere asks OneDrive whether the item still is what the step was decided
@@ -393,7 +393,7 @@ func (e *Executor) validateExistingDownloadTarget(
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
+	case errors.Is(err, syncdomain.ErrStepPreconditionChanged):
 		return err //nolint:wrapcheck // the verifier's own refusal, which names the file
 	case errors.Is(err, synctree.ErrDetachRaced), errors.Is(err, os.ErrNotExist):
 		return stalePreconditionError("download target %s changed while it was checked", work.Path)

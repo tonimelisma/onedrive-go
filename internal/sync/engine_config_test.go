@@ -270,7 +270,7 @@ func TestNewMountEngine_RequiresDriveID(t *testing.T) {
 //
 // The engine's clock is the one time capability (domain_clock.go), its store's
 // and executor's too. A retry scheduled by the wall clock would always be due by
-// an engine clock running ahead of it, and a failing action would be retried in
+// an engine clock running ahead of it, and a failing step would be retried in
 // a hot loop inside one pass.
 func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 	t.Parallel()

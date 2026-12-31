@@ -93,13 +93,13 @@ func TestExecutor_Download_SymlinkedAncestorIsBlocked(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "victim.txt")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:   DownloadForTest,
 		Path:   "alias/victim.txt",
 		ItemID: "item1",
 	}
 
-	o := f.exec.ExecuteDownload(t.Context(), action.Work())
+	o := f.exec.ExecuteDownload(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	assert.Contains(t, o.Err.Error(), "won't download alias/victim.txt: alias is a symbolic link")
 	f.requireTargetIntact(t, "victim.txt")
@@ -112,14 +112,14 @@ func TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "src.txt")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    LocalMoveForTest,
 		OldPath: "alias/src.txt",
 		Path:    "moved.txt",
 		ItemID:  "item1",
 	}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
+	o := f.exec.ExecuteLocalMove(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	assert.Contains(t, o.Err.Error(), "alias is a symbolic link")
 	f.requireTargetIntact(t, "src.txt")
@@ -133,14 +133,14 @@ func TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked(t *testing.T) 
 	f.writeTarget(t, "victim.txt")
 	syncfixture.WriteExecTestFile(t, f.syncRoot, "src.txt", "SOURCE")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    LocalMoveForTest,
 		OldPath: "src.txt",
 		Path:    "alias/victim.txt",
 		ItemID:  "item1",
 	}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
+	o := f.exec.ExecuteLocalMove(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	assert.Contains(t, o.Err.Error(), "alias is a symbolic link")
 	f.requireTargetIntact(t, "victim.txt")
@@ -153,13 +153,13 @@ func TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked(t *testing.T) {
 
 	f := newSymlinkBoundaryFixture(t)
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:   LocalFolderForTest,
 		Path:   "alias/newdir",
 		ItemID: "item1",
 	}
 
-	o := f.exec.ExecuteFolderCreate(t.Context(), action.Work())
+	o := f.exec.ExecuteFolderCreate(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	assert.Contains(t, o.Err.Error(), "won't create folder alias/newdir: alias is a symbolic link")
 	assert.NoDirExists(t, filepath.Join(f.outside, "target", "newdir"))
@@ -174,19 +174,19 @@ func TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink(t *testing.T
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "keep.txt")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:   LocalDeleteForTest,
 		Path:   "alias",
 		ItemID: "item1",
 	}
 
-	o := f.exec.ExecuteLocalDelete(t.Context(), action.Work())
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "the look saw no link there")
+	o := f.exec.ExecuteLocalDelete(t.Context(), step.Work())
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged, "the look saw no link there")
 	target, err := os.Readlink(filepath.Join(f.syncRoot, "alias"))
 	require.NoError(t, err)
 	assert.NotEmpty(t, target)
 
-	work := action.Work()
+	work := step.Work()
 	work.Step.Before.Facts.Identity.Link = f.alias()
 	o = f.exec.ExecuteLocalDelete(t.Context(), work)
 	require.NoError(t, o.Err)
@@ -204,12 +204,12 @@ func TestExecutor_LocalMove_AliasItselfIsRenamedAsALink(t *testing.T) {
 	f.writeTarget(t, "keep.txt")
 	was, err := os.Readlink(filepath.Join(f.syncRoot, "alias"))
 	require.NoError(t, err)
-	action := &StepForTest{Does: LocalMoveForTest, OldPath: "alias", Path: "renamed", ItemID: "item1"}
+	step := &StepForTest{Does: LocalMoveForTest, OldPath: "alias", Path: "renamed", ItemID: "item1"}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged, "the look saw no link there")
+	o := f.exec.ExecuteLocalMove(t.Context(), step.Work())
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged, "the look saw no link there")
 
-	work := action.Work()
+	work := step.Work()
 	work.Step.Type = syncdomain.ItemTypeFolder
 	work.Step.Before.Facts.Identity.Link = f.alias()
 	o = f.exec.ExecuteLocalMove(t.Context(), work)
@@ -229,14 +229,14 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	syncfixture.WriteExecTestFile(t, f.syncRoot, "plain/src.txt", "SOURCE")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    LocalMoveForTest,
 		OldPath: "plain/src.txt",
 		Path:    "plain/dst.txt",
 		ItemID:  "item1",
 	}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
+	o := f.exec.ExecuteLocalMove(t.Context(), step.Work())
 	require.NoError(t, o.Err)
 	assert.FileExists(t, filepath.Join(f.syncRoot, "plain", "dst.txt"))
 }
@@ -288,7 +288,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 	before, err := os.Stat(targetPath)
 	require.NoError(t, err)
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    UploadForTest,
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
@@ -296,7 +296,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 		Local:   plannedLocalStateFor(t, targetPath),
 	}
 
-	o := f.exec.ExecuteUpload(t.Context(), action.Work())
+	o := f.exec.ExecuteUpload(t.Context(), step.Work())
 	require.NoError(t, o.Err)
 	assert.Equal(t, "uploaded-under-alias", o.Facts.ID)
 	assert.Equal(t, outsideContent, uploaded)
@@ -328,7 +328,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 	planned := plannedLocalStateFor(t, targetPath)
 	require.NoError(t, os.WriteFile(targetPath, []byte(outsideContent+" and more"), 0o600))
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    UploadForTest,
 		Path:    "alias/photo.txt",
 		Folders: map[string]string{"alias": "alias-folder-id"},
@@ -336,9 +336,9 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 		Local:   planned,
 	}
 
-	o := f.exec.ExecuteUpload(t.Context(), action.Work())
+	o := f.exec.ExecuteUpload(t.Context(), step.Work())
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Contains(t, o.Err.Error(), "upload source alias/photo.txt changed size")
 }
 
@@ -391,13 +391,13 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "photo.txt")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    UploadForTest,
 		Path:    "../photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := f.exec.ExecuteUpload(t.Context(), action.Work())
+	o := f.exec.ExecuteUpload(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorContains(t, o.Err, "path leaves the sync folder")
 	require.ErrorIs(t, o.Err, synctree.ErrUnsafePath)
@@ -487,7 +487,7 @@ func TestExecuteRemoteDelete_BehindAFollowedLink(t *testing.T) {
 			if tc.deletes {
 				require.NoError(t, outcome.Err)
 			} else {
-				require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+				require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 			}
 		})
 	}
@@ -505,7 +505,7 @@ func TestFindAsObserved_AFolderThatGoesAwayWhileItIsReadIsUnknown(t *testing.T) 
 		return os.Rename(filepath.Join(f.outside, "target"), filepath.Join(f.outside, "away"))
 	})
 
-	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, err, syncdomain.ErrStepPreconditionChanged)
 	require.NotErrorIs(t, err, os.ErrNotExist)
 }
 
@@ -559,7 +559,7 @@ func TestFindAsObserved_WhatCannotHoldTheEntryTellsNothing(t *testing.T) {
 			since(t, &f)
 			_, err := f.exec.findAsObserved("d/f", nil)
 
-			require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, err, syncdomain.ErrStepPreconditionChanged)
 			require.NotErrorIs(t, err, os.ErrNotExist)
 		})
 	}
@@ -616,7 +616,7 @@ func TestExecuteRemoteDelete_BehindALinkToAFolderWithoutANumber(t *testing.T) {
 		In:     &HereForTest{At: "alias", ItemType: syncdomain.ItemTypeFolder},
 	}).Work())
 
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 }
 
 // Validates: R-2.8.10
@@ -658,7 +658,7 @@ func TestExecuteRemoteDelete_AFolderWithoutANumberInTheItemsPlace(t *testing.T) 
 
 			assert.Equal(t, tc.deletes, deleted)
 			if !tc.deletes {
-				require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+				require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 			}
 		})
 	}

@@ -24,7 +24,7 @@ func (flow *engineFlow) startRuntimeStage(
 
 	// The steps carry the plan out: its list, as long as the work, goes now.
 	plan.Steps = nil
-	outbox, err := flow.reduceReadyFrontierStage(ctx, nil)
+	outbox, err := flow.takeUpReadyStage(ctx, nil)
 	if err != nil {
 		flow.completeOutboxAsShutdown(outbox)
 		return nil, false, err
@@ -33,36 +33,36 @@ func (flow *engineFlow) startRuntimeStage(
 	return outbox, flow.sched.InFlight() > 0, nil
 }
 
-// reduceReadyFrontierStage owns the runtime handoff from "actions now ready"
-// to "worker-dispatchable frontier": it takes the steps that can run now and
-// releases the held retry and trial work that is due. Every frontier leaves
+// takeUpReadyStage owns the runtime handoff from "steps now ready"
+// to "worker-dispatchable batch": it takes the steps that can run now and
+// releases the held retry and trial work that is due. Every batch leaves
 // through the engine's dispatch order, once what waits for a scope is saved.
-func (flow *engineFlow) reduceReadyFrontierStage(
+func (flow *engineFlow) takeUpReadyStage(
 	ctx context.Context,
 	ready []*syncexec.StepWork,
 ) ([]*syncexec.StepWork, error) {
-	frontier := flow.reduceReadyFrontier(ctx, ready)
+	batch := flow.takeUpReady(ctx, ready)
 	err := flow.saveScopes(ctx)
-	if flow.hooks.dispatchOrder != nil && len(frontier) > 1 {
-		frontier = flow.hooks.dispatchOrder(frontier)
+	if flow.hooks.dispatchOrder != nil && len(batch) > 1 {
+		batch = flow.hooks.dispatchOrder(batch)
 	}
-	// On an error, or in a stopping run, the caller completes the frontier
+	// On an error, or in a stopping run, the caller completes the batch
 	// as shutdown instead of dispatching it, so nothing is recorded as
 	// dispatched.
 	if err == nil && !syncexec.RunHasEnded(ctx) {
-		for _, work := range frontier {
+		for _, work := range batch {
 			flow.hooks.recordDispatched(work)
 		}
 	}
 
-	return frontier, err
+	return batch, err
 }
 
-// reduceReadyFrontier adds to the frontier the steps that can run now and the
+// takeUpReady adds to the batch the steps that can run now and the
 // held work that is due. A stopping run does neither (syncexec.RunHasEnded): the
 // ready set comes back as it is, for the caller to complete as shutdown, and
 // held work stays held for the next sync.
-func (flow *engineFlow) reduceReadyFrontier(ctx context.Context, ready []*syncexec.StepWork) []*syncexec.StepWork {
+func (flow *engineFlow) takeUpReady(ctx context.Context, ready []*syncexec.StepWork) []*syncexec.StepWork {
 	if syncexec.RunHasEnded(ctx) {
 		return ready
 	}

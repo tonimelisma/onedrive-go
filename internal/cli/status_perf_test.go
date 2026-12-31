@@ -151,23 +151,23 @@ func TestStatusPerf_PrintStatusPerfText_UsesActionableCountFallback(t *testing.T
 	var out bytes.Buffer
 	state := &syncStateInfo{
 		Perf: &perf.Snapshot{
-			DurationMS:            (1250 * time.Millisecond).Milliseconds(),
-			HTTPRequestCount:      4,
-			HTTPRetryCount:        1,
-			HTTPTransportErrors:   2,
-			DBTransactionCount:    3,
-			DBTransactionTimeMS:   (240 * time.Millisecond).Milliseconds(),
-			DownloadCount:         5,
-			DownloadBytes:         64,
-			UploadCount:           6,
-			UploadBytes:           128,
-			ObserveTimeMS:         (100 * time.Millisecond).Milliseconds(),
-			PlanTimeMS:            (200 * time.Millisecond).Milliseconds(),
-			ExecuteTimeMS:         (300 * time.Millisecond).Milliseconds(),
-			RefreshTimeMS:         (400 * time.Millisecond).Milliseconds(),
-			ActionableActionCount: 7,
-			WatchBatchCount:       8,
-			WatchPathCount:        9,
+			DurationMS:          (1250 * time.Millisecond).Milliseconds(),
+			HTTPRequestCount:    4,
+			HTTPRetryCount:      1,
+			HTTPTransportErrors: 2,
+			DBTransactionCount:  3,
+			DBTransactionTimeMS: (240 * time.Millisecond).Milliseconds(),
+			DownloadCount:       5,
+			DownloadBytes:       64,
+			UploadCount:         6,
+			UploadBytes:         128,
+			ObserveTimeMS:       (100 * time.Millisecond).Milliseconds(),
+			PlanTimeMS:          (200 * time.Millisecond).Milliseconds(),
+			ExecuteTimeMS:       (300 * time.Millisecond).Milliseconds(),
+			RefreshTimeMS:       (400 * time.Millisecond).Milliseconds(),
+			PlanStepCount:       7,
+			WatchBatchCount:     8,
+			WatchPathCount:      9,
 		},
 	}
 
@@ -183,7 +183,7 @@ func TestStatusPerf_PrintStatusPerfText_UsesActionableCountFallback(t *testing.T
 	assert.Contains(t, rendered, "Phases:")
 	assert.Contains(t, rendered, "observe 0.1 s, plan 0.2 s, execute 0.3 s, refresh 0.4 s")
 	assert.Contains(t, rendered, "Activity:")
-	assert.Contains(t, rendered, "actions 7, watch batches 8, watch paths 9")
+	assert.Contains(t, rendered, "steps 7, watch batches 8, watch paths 9")
 }
 
 // Validates: R-6.6.17

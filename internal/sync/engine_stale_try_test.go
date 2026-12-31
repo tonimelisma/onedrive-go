@@ -26,7 +26,7 @@ func staleMoveForTest() *syncexec.Completion {
 }
 
 // Validates: R-2.8.10
-func TestApplySupersededCompletion_WarnsOnceWhenTheSameActionKeepsGoingStale(t *testing.T) {
+func TestApplySupersededCompletion_WarnsOnceWhenTheSameStepKeepsGoingStale(t *testing.T) {
 	t.Parallel()
 
 	flow := testEngineFlow(t, newSingleOwnerEngine(t))
@@ -37,7 +37,7 @@ func TestApplySupersededCompletion_WarnsOnceWhenTheSameActionKeepsGoingStale(t *
 		require.NoError(t, flow.applySupersededCompletion(t.Context(), endedForTest(flow, staleMoveForTest())))
 	}
 	logs := logBuf.String()
-	assert.Equal(t, staleTriesAtOnce+3, strings.Count(logs, "action superseded; replanning"), "every one is visible at Debug")
+	assert.Equal(t, staleTriesAtOnce+3, strings.Count(logs, "step superseded; replanning"), "every one is visible at Debug")
 	assert.Equal(t, 1, strings.Count(logs, "level=WARN"), "the stall warns once")
 
 	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), retryWorkOf(staleMoveForTest().StepWork)))
@@ -66,7 +66,7 @@ func TestStaleRetryDelay_IsNoneAndThenDoublesToACap(t *testing.T) {
 // A step refused as stale is due again at once, and status does not list it. The
 // third time it waits, which admission honors, so a watch stops planning it hot. The
 // count is in the store, so a run that starts in between goes on with it.
-func TestApplySupersededCompletion_TheThirdTimeTheActionWaits(t *testing.T) {
+func TestApplySupersededCompletion_TheThirdTimeTheStepWaits(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)

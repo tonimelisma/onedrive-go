@@ -166,7 +166,7 @@ func newLinkHistory(t *testing.T, seed uint64) *linkHistory {
 	h.eng.hooks.dispatchOrder, h.eng.hooks.serializeWorkers = dispatchOrderShuffle(seed), true
 	h.clock = syncfixture.NewManualClock(time.Now())
 	h.eng.hooks.clock = h.clock
-	h.eng.hooks.recordFrontier = func(work *syncexec.StepWork) {
+	h.eng.hooks.recordDispatch = func(work *syncexec.StepWork) {
 		h.steps[work.ItemID()] = work.Path
 		if step := work.Step; step.Side == syncdecide.Here && (step.Kind == syncdecide.Make || step.Kind == syncdecide.Move) {
 			h.comes[work.Path] = work.ItemID()

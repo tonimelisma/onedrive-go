@@ -162,7 +162,7 @@ func TestRunOnce_NoChanges(t *testing.T) {
 	total := report.Downloads + report.Uploads + report.LocalDeletes +
 		report.RemoteDeletes + report.FolderCreates + report.Moves +
 		report.ConflictCopies
-	assert.Equal(t, 0, total, "expected zero actions")
+	assert.Equal(t, 0, total, "expected zero steps")
 	assert.Equal(t, 0, report.Succeeded, "succeeded")
 	assert.Equal(t, 0, report.Failed, "failed")
 }
@@ -185,7 +185,7 @@ func TestRunOnce_SharePointRootFormsRecordsActionableFailure(t *testing.T) {
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err, "RunOnce")
-	assert.Equal(t, 0, report.Uploads, "reserved SharePoint root names must not produce upload actions")
+	assert.Equal(t, 0, report.Uploads, "reserved SharePoint root names must not produce upload steps")
 
 	failures := actionableObservationIssuesForTest(t, eng.store, t.Context())
 	require.Len(t, failures, 1)
@@ -441,7 +441,7 @@ func TestRunOnce_DryRun_NoExecution(t *testing.T) {
 }
 
 // Validates: R-2.1.5
-func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T) {
+func TestBuildDryRunCurrentStepPlan_UsesScratchCommittedSnapshots(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -846,7 +846,7 @@ func TestRunOnce_ExecutorPartialFailure(t *testing.T) {
 	ctx := t.Context()
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
-	// A failed action does not fail the run: the report counts it.
+	// A failed step does not fail the run: the report counts it.
 	require.NoError(t, err, "RunOnce")
 
 	// At least 1 succeeded and at least 1 failed.
@@ -1139,7 +1139,7 @@ func TestRunOnce_DeltaExpired_AutoRetry(t *testing.T) {
 }
 
 // TestRunOnce_EmptyPlan_NoPanic verifies that when changes exist but all
-// reconcile to no-op actions (producing an empty plan), the engine does not
+// reconcile to no-op steps (producing an empty plan), the engine does not
 // deadlock: the execution loop recognizes a runtime without any dispatchable
 // work as done.
 func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
@@ -1196,7 +1196,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	case <-done:
 		// Good — completed.
 	case <-time.After(synctest.EventWait):
-		require.Fail(t, "RunOnce deadlocked on empty action plan")
+		require.Fail(t, "RunOnce deadlocked on empty step plan")
 	}
 
 	require.NoError(t, runErr, "RunOnce")
@@ -1207,7 +1207,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 // Validates: R-2.15.1
 // TestRunOnce_DeltaTokenCommittedWithObservations verifies that the delta token
 // is committed atomically with observations in CommitObservation, even when
-// subsequent actions fail. Failed items are tracked in remote_state for retry
+// subsequent steps fail. Failed items are tracked in remote_state for retry
 // rather than relying on delta token rollback.
 func TestRunOnce_DeltaTokenCommittedWithObservations(t *testing.T) {
 	t.Parallel()
@@ -1225,11 +1225,11 @@ func TestRunOnce_DeltaTokenCommittedWithObservations(t *testing.T) {
 	// Failed items are tracked in remote_state, not by rolling back the token.
 	token := syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, syncfixture.EngineTestDriveID)
 	assert.Equal(t, "new-token-after-observation", token,
-		"delta token should advance with observations even when actions fail")
+		"delta token should advance with observations even when steps fail")
 }
 
 // Validates: R-6.6.28
-func TestRunOnce_FailedActionsRemainInReportErrorsAfterSummaryLogging(t *testing.T) {
+func TestRunOnce_FailedStepsRemainInReportErrorsAfterSummaryLogging(t *testing.T) {
 	t.Parallel()
 
 	eng, ctx := newRunOnceFailingDownloadEngine(t)

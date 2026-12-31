@@ -376,7 +376,7 @@ func TestRunOnce_LargeFileWhoseSessionRequestFailedFinishesIntoItsPlaceholder(t 
 	requireScenarioQuietPlan(t, eng)
 }
 
-// expireRetryWork models the retry backoff of a failed action running out.
+// expireRetryWork models the retry backoff of a failed step running out.
 func expireRetryWork(t *testing.T, eng *testEngine) {
 	t.Helper()
 

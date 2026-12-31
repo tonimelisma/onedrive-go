@@ -42,7 +42,7 @@ func playUnrecorded(t *testing.T, h *syncfixture.SyncHistory) {
 func (p *historyPlay) linkDuringSync(step string) {
 	edits := strings.TrimPrefix(step, "here: ")
 	var once stdsync.Once
-	p.sync.eng.hooks.recordFrontier = func(*syncexec.StepWork) {
+	p.sync.eng.hooks.recordDispatch = func(*syncexec.StepWork) {
 		once.Do(func() {
 			for edit := range strings.SplitSeq(edits, "; ") {
 				if words := strings.Fields(edit); words[0] == historyLink {

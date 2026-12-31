@@ -25,13 +25,13 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name   string
-		action StepForTest
-		run    func(*Executor, context.Context, *StepWork) Outcome
+		name string
+		step StepForTest
+		run  func(*Executor, context.Context, *StepWork) Outcome
 	}{
 		{
 			name: "a folder create that would adopt it",
-			action: StepForTest{
+			step: StepForTest{
 				Does:   LocalFolderForTest,
 				Path:   "a/pics",
 				ItemID: "item1",
@@ -39,13 +39,13 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 			run: (*Executor).ExecuteFolderCreate,
 		},
 		{
-			name:   "a download",
-			action: StepForTest{Does: DownloadForTest, Path: "a/pics/new.txt", ItemID: "item1"},
-			run:    (*Executor).ExecuteDownload,
+			name: "a download",
+			step: StepForTest{Does: DownloadForTest, Path: "a/pics/new.txt", ItemID: "item1"},
+			run:  (*Executor).ExecuteDownload,
 		},
 		{
 			name: "a move in",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    LocalMoveForTest,
 				OldPath: "own.txt",
 				Path:    "a/pics/own.txt",
@@ -55,7 +55,7 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 		},
 		{
 			name: "a move out",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    LocalMoveForTest,
 				OldPath: "a/pics/friends.txt",
 				Path:    "taken.txt",
@@ -64,9 +64,9 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
-			name:   "a delete",
-			action: StepForTest{Does: LocalDeleteForTest, Path: "a/pics/friends.txt", ItemID: "item1"},
-			run:    (*Executor).ExecuteLocalDelete,
+			name: "a delete",
+			step: StepForTest{Does: LocalDeleteForTest, Path: "a/pics/friends.txt", ItemID: "item1"},
+			run:  (*Executor).ExecuteLocalDelete,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,10 +86,10 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 				return relPath == "a/pics" && synctree.SameIdentity(shared, found)
 			}
 
-			outcome := tc.run(NewExecution(cfg), t.Context(), tc.action.Work())
+			outcome := tc.run(NewExecution(cfg), t.Context(), tc.step.Work())
 
 			require.Error(t, outcome.Err)
-			require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 			assert.Contains(t, outcome.Err.Error(), "a/pics is a shared folder's local folder now")
 			entries, err := os.ReadDir(filepath.Join(syncRoot, "a", "pics"))
 			require.NoError(t, err)
@@ -133,11 +133,11 @@ func TestExecuteRemoteDelete_ASharedFolderAtThePathIsNotTheDeletedItem(t *testin
 			syncfixture.WriteExecTestFile(t, syncRoot, folder+"/a.txt", "friend's")
 			cfg.isSharedFolder = func(relPath string, _ fs.FileInfo) bool { return relPath == folder }
 
-			action := StepForTest{
+			step := StepForTest{
 				Does: RemoteDeleteForTest, Path: path, ItemID: itemID,
 				Remote: &ThereForTest{ItemID: itemID, ItemType: itemType},
 			}
-			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 
 			require.NoError(t, outcome.Err)
 			assert.Equal(t, []string{itemID}, deleted)
@@ -162,8 +162,8 @@ func TestExecuteLocalDelete_ASharedFolderNamedLikeJunkIsNotJunk(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, at), 0o700))
 			cfg.isSharedFolder = func(relPath string, _ fs.FileInfo) bool { return relPath == at }
 
-			action := StepForTest{Does: LocalDeleteForTest, Path: "a", ItemID: "item1", Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder}}
-			work := action.Work()
+			step := StepForTest{Does: LocalDeleteForTest, Path: "a", ItemID: "item1", Local: &HereForTest{ItemType: syncdomain.ItemTypeFolder}}
+			work := step.Work()
 			outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), work)
 
 			require.NoError(t, outcome.Err)

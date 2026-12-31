@@ -53,7 +53,7 @@ func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, note *s
 		}
 		if changed == 0 {
 			return fmt.Errorf("%w: item %d or its folder %d is gone from the sync state",
-				syncdomain.ErrActionPreconditionChanged, step.Item, note.To.Parent)
+				syncdomain.ErrStepPreconditionChanged, step.Item, note.To.Parent)
 		}
 
 		return nil
@@ -186,7 +186,7 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 		s.logStep("step refused: the item it left is another one's", c.Step, c.Result.Facts.ID)
 
 		return fmt.Errorf("syncstore: recording the %s of item %d: item %s is another one's: %w",
-			c.Step.Kind, c.Step.Item, c.Result.Facts.ID, syncdomain.ErrActionPreconditionChanged)
+			c.Step.Kind, c.Step.Item, c.Result.Facts.ID, syncdomain.ErrStepPreconditionChanged)
 	}
 	if moved.to != moved.from {
 		s.moveSharedFolders(ctx, moved.from, moved.to)

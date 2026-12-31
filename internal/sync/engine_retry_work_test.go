@@ -91,7 +91,7 @@ func TestEngineFlow_OpenScope_KeepsWhatFailedBefore(t *testing.T) {
 	assert.Empty(t, waitingForTest(t, eng))
 }
 
-// An action that succeeds drops its cached row and its hold even when the
+// A step that succeeds drops its cached row and its hold even when the
 // store had no row for it.
 //
 // Validates: R-2.10.33
@@ -142,7 +142,7 @@ func TestEngineFlow_Prune_AnUploadThatGoesOnIsNotGivenUp(t *testing.T) {
 // retryWorkMutators are the store's methods that change retry_work.
 func retryWorkMutators() []string {
 	return []string{
-		"RecordRetryWorkFailure", "ResolveRetryWork", "PruneRetryWorkToCurrentActions",
+		"RecordRetryWorkFailure", "ResolveRetryWork", "PruneRetryWorkToPlan",
 		"UpsertRetryWorkForTest",
 	}
 }

@@ -1246,7 +1246,7 @@ func TestReleaseLocalTree_RunsOnlyWhenTheDrainLetsIt(t *testing.T) {
 // the drain's scan saw since does not count: an edit is not the synced file.
 //
 // Validates: R-6.2.4, R-6.4.9
-func TestReleaseAction_AFileIsNamedByItsSyncedContent(t *testing.T) {
+func TestReleaseStep_AFileIsNamedByItsSyncedContent(t *testing.T) {
 	t.Parallel()
 
 	scanned := &syncdecide.Facts{Hash: "edited"}
@@ -1260,7 +1260,7 @@ func TestReleaseAction_AFileIsNamedByItsSyncedContent(t *testing.T) {
 		{name: "neither", row: syncdomain.SyncedEntry{}},
 	} {
 		tc.row.Path, tc.row.ItemType = "released.txt", syncdomain.ItemTypeFile
-		work := releaseAction(&tc.row, scanned)
+		work := releaseStep(&tc.row, scanned)
 		assert.Equal(t, tc.want, work.Step.Before.Facts.Hash, tc.name)
 	}
 }

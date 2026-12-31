@@ -33,18 +33,18 @@ func (s *Scheduler) WindowPathCountForTest(key syncdomain.ScopeKey, now time.Tim
 	return window.uniqueCount(now), true
 }
 
-// IsHeldForTest reports whether an action is held under key.
+// IsHeldForTest reports whether a step is held under key.
 func (s *Scheduler) IsHeldForTest(key syncdecide.Task) bool {
 	_, ok := s.HeldWork(key)
 	return ok
 }
 
-// QueuedCountForTest is how many admitted actions wait for a worker.
+// QueuedCountForTest is how many admitted steps wait for a worker.
 func (s *Scheduler) QueuedCountForTest() int {
 	return len(s.queued)
 }
 
-// IsQueuedForTest reports whether action id is admitted and waiting for a worker.
+// IsQueuedForTest reports whether step id is admitted and waiting for a worker.
 func (s *Scheduler) IsQueuedForTest(id int64) bool {
 	_, ok := s.queued[id]
 	return ok

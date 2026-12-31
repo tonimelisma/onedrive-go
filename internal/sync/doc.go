@@ -8,7 +8,7 @@
 //   - build_current_plan: decide, save the decision, and open its steps
 //   - reconcile_runtime_state: prune/load durable retry and scope state
 //   - start_runtime: take the steps that can run, admit them, and release due held work
-//   - drain_runtime: apply completions, release held work, and append the ready frontier
+//   - drain_runtime: apply completions, release held work, and append the batch of ready steps
 //
 // Durable owners:
 //   - current truth and sync control state live in SyncStore tables
@@ -18,8 +18,8 @@
 //
 // Side-effect boundaries:
 //   - observation commit helpers own remote/local snapshot writes
-//   - reduceReadyFrontierStage takes the steps that can run and releases due held work
-//   - applyRuntimeCompletionStage owns exact-action completion mutation
+//   - takeUpReadyStage takes the steps that can run and releases due held work
+//   - applyRuntimeCompletionStage owns exact-step completion mutation
 //   - runLoop owns watch scheduling, when to plan for what changed, and
-//     shutdown: it cancels in-flight actions, then drains their completions
+//     shutdown: it cancels in-flight steps, then drains their completions
 package sync

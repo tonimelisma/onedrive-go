@@ -1,7 +1,7 @@
 // Scope-state helpers used by execution and scope-lifecycle flows.
 //
 // ScopeState maintains sliding windows for scope escalation. The engine
-// calls UpdateScope after each action completion; when a threshold is crossed,
+// calls UpdateScope after each step completion; when a threshold is crossed,
 // it returns a ScopeUpdateResult and the engine creates a BlockScope.
 //
 // Detection thresholds for shared blocker activation:
@@ -60,7 +60,7 @@ func NewScopeState(nowFunc func() time.Time, logger *slog.Logger) *ScopeState {
 	}
 }
 
-// UpdateScope feeds an action completion into scope detection. Returns a
+// UpdateScope feeds a step completion into scope detection. Returns a
 // ScopeUpdateResult indicating whether a new block scope should be created.
 //
 // Per the sync-engine scope taxonomy and activation rules:
@@ -118,7 +118,7 @@ func (ss *ScopeState) UpdateScope(r *syncexec.Completion) syncdomain.ScopeUpdate
 // disproves: own-quota and service availability. A success from any path in
 // the scope resets its unique-path failure counter.
 //
-// It deliberately takes no action argument. Per-drive and per-path scopes
+// It deliberately takes no step argument. Per-drive and per-path scopes
 // (throttle, local/remote permission) are not cleared here — clearing those is
 // owned by the engine's openScope, which knows which specific blocked
 // scope a trial was admitted against. Doing

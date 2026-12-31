@@ -28,14 +28,14 @@ import (
 // goneItemID is the remote item a stopping run's download found missing.
 const goneItemID = "gone-item"
 
-// failedUploads registers an upload for each path in actions, numbered from
+// failedUploads registers an upload for each path in steps, numbered from
 // 1, and returns what each reported as its run stopped: a 502 from
 // OneDrive, a result that already happened.
-func failedUploads(actions *syncsched.Scheduler, paths ...string) []syncexec.Completion {
+func failedUploads(steps *syncsched.Scheduler, paths ...string) []syncexec.Completion {
 	completions := make([]syncexec.Completion, 0, len(paths))
 	for i, path := range paths {
 		id := int64(i + 1)
-		actions.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt(path)), Path: path})
+		steps.Track(&syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt(path)), Path: path})
 		completions = append(completions, *syncexec.CompletionForTest(&syncexec.Completion{
 			StepWork:   &syncexec.StepWork{ID: id, Step: syncexec.UploadForTest(syncfixture.ItemAt(path)), Path: path},
 			RunEnded:   true,
@@ -48,12 +48,12 @@ func failedUploads(actions *syncsched.Scheduler, paths ...string) []syncexec.Com
 	return completions
 }
 
-// stoppingRunCompletions registers three actions in actions, seeds the remote
+// stoppingRunCompletions registers three steps in steps, seeds the remote
 // row of the item one of them finds gone, and returns what each reported as
 // its run stopped: an upload OneDrive answered with a 502, a download whose
 // item is gone, and a folder create whose outcome commit outlasted its bound.
 // Each is a result that already happened.
-func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Scheduler) []syncexec.Completion {
+func stoppingRunCompletions(t *testing.T, eng *testEngine, steps *syncsched.Scheduler) []syncexec.Completion {
 	t.Helper()
 
 	require.NoError(t, syncstoretest.CommitObservation(t.Context(), eng.store, []syncdomain.ObservedItem{{
@@ -65,13 +65,13 @@ func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Sc
 		ETag:     "etag-gone",
 	}}, "delta-1", eng.driveID))
 
-	completions := failedUploads(actions, "report.txt")
-	actions.Track(&syncexec.StepWork{
+	completions := failedUploads(steps, "report.txt")
+	steps.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("gone.txt"), goneItemID),
 		Path:    "gone.txt",
 		DriveID: eng.driveID,
 	})
-	actions.Track(&syncexec.StepWork{Step: syncexec.LocalFolderForTest(syncfixture.ItemAt("Projects")), Path: "Projects"})
+	steps.Track(&syncexec.StepWork{Step: syncexec.LocalFolderForTest(syncfixture.ItemAt("Projects")), Path: "Projects"})
 
 	return append(completions,
 		*syncexec.CompletionForTest(&syncexec.Completion{
@@ -622,7 +622,7 @@ func TestRun_HasAStoreContextThatOutlivesItsCancelByTheStopsBound(t *testing.T) 
 	}
 }
 
-// A stopping run releases no due held work: an action held for a retry that is
+// A stopping run releases no due held work: a step held for a retry that is
 // already due stays held when the stop drains a completion, instead of being
 // released and completed as a shutdown, and the next sync retries it.
 //
@@ -640,7 +640,7 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	require.NoError(t, recordAtStop(t, flow, &completions[0]))
 	require.NoError(t, flow.endStopDrain())
 
-	assert.True(t, flow.sched.IsHeldForTest(held.Step.Task()), "the due action stays held")
+	assert.True(t, flow.sched.IsHeldForTest(held.Step.Task()), "the due step stays held")
 }
 
 // runStoppedAt returns the context of a run of flow that was just canceled.

@@ -84,7 +84,7 @@ The product surface is easier to understand if you group it by capability:
 
 The product is not just "a CLI wrapper around Graph". The difficult part of
 the repo is the sync runtime: observing two worlds, planning deterministic
-actions, executing with safety policy, and persisting just enough durable state
+steps, executing with safety policy, and persisting just enough durable state
 to recover correctly.
 
 ### FAQ
@@ -439,7 +439,7 @@ depguard keep the imports one-way.
 
 | Package | Role |
 | --- | --- |
-| `internal/sync/syncdomain` | Vocabulary: row and action types, enums, sentinel errors, scope keys, content filter, sync-root identity, clock and IO interfaces, truth-status index |
+| `internal/sync/syncdomain` | Vocabulary: row and step types, enums, sentinel errors, scope keys, content filter, sync-root identity, clock and IO interfaces, truth-status index |
 | `internal/sync/syncshortcut` | Shortcut-root state machine, its deterministic planners, and the protected-root types |
 | `internal/sync/syncstore` | Durable SQLite state: schema, store compatibility, transactions, raw authority reads, writes, stored-condition projection, shortcut-root persistence, reset |
 | `internal/sync/internal/syncdecide` | Decision: recognize the items on both sides, decide where each belongs and order the steps |

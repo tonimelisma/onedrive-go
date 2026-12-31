@@ -17,7 +17,7 @@ func (rt *engineFlow) releaseDueHeldWork(ctx context.Context) ([]*syncexec.StepW
 	rt.mustAssertHeldReleaseAllowed("releaseDueHeldWork", "release due held work")
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventHeldReleaseStarted})
 
-	return rt.reduceReadyFrontierStage(ctx, nil)
+	return rt.takeUpReadyStage(ctx, nil)
 }
 
 // clearRetryWorkOnSuccess removes the retry_work row of successfully
@@ -27,7 +27,7 @@ func (rt *engineFlow) releaseDueHeldWork(ctx context.Context) ([]*syncexec.StepW
 // path: left behind, the row keeps `status` listing a file that just synced
 // as retrying and schedules a redundant retry.
 func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncstore.RetryWork) error {
-	// The action has already succeeded, so recording that is bookkeeping of
+	// The step has already succeeded, so recording that is bookkeeping of
 	// a finished effect: like the outcome commit it runs detached from
 	// cancellation, or a shutdown that lands between the effect and this
 	// write would leave the row behind and fail the completion. It has the

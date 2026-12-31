@@ -312,7 +312,7 @@ func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 
 	setupWatchEngine(t, h.eng)
 	rt := testEngineFlow(t, h.eng)
-	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+	applied, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.ErrorIs(t, err, syncdecide.ErrPart)
 	assert.False(t, applied)
 	assert.Empty(t, rt.currentOutbox())
@@ -352,16 +352,16 @@ func recordCreate(ctx context.Context, store *syncstore.SyncStore, pending *sync
 	return store.SeedCreateForTest(ctx, pending)
 }
 
-// plannedActions are the actions of a plan, which counts them and has them in
+// plannedSteps are the steps of a plan, which counts them and has them in
 // its steps. It uses the steps up.
-func plannedActions(t *testing.T, runtime *runtimePlan) []*syncexec.StepWork {
+func plannedSteps(t *testing.T, runtime *runtimePlan) []*syncexec.StepWork {
 	t.Helper()
 
-	var actions []*syncexec.StepWork
+	var steps []*syncexec.StepWork
 	require.NoError(t, runtime.Steps.forecast(func(work *syncexec.StepWork) {
-		actions = append(actions, work)
+		steps = append(steps, work)
 	}))
-	require.Len(t, actions, runtime.Plan.Count())
+	require.Len(t, steps, runtime.Plan.Count())
 
-	return actions
+	return steps
 }

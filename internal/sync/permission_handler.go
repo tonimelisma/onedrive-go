@@ -28,6 +28,6 @@ type permissionHandler struct {
 
 	// rootInaccessibleReported is set once an inaccessible sync folder has
 	// been warned about, and cleared when it is accessible again, so a
-	// queue of failing actions warns once rather than once per action.
+	// queue of failing steps warns once rather than once per step.
 	rootInaccessibleReported atomic.Bool
 }

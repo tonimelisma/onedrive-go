@@ -13,9 +13,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// localDeleteAction is the delete of path here, planned for what planned says
+// localDeleteStep is the delete of path here, planned for what planned says
 // of it: a file whose hashing failed has no hash.
-func localDeleteAction(path string, planned *HereForTest) *StepForTest {
+func localDeleteStep(path string, planned *HereForTest) *StepForTest {
 	return &StepForTest{
 		Does:   LocalDeleteForTest,
 		Path:   path,
@@ -47,15 +47,15 @@ func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-unhashed.txt", "content the user extended after the failed hash")
 
-	action := localDeleteAction("exec-unhashed.txt", &HereForTest{
+	step := localDeleteStep("exec-unhashed.txt", &HereForTest{
 		Hash:  "",
 		Size:  4,
 		Mtime: 1,
 	})
 
-	o := e.ExecuteLocalDelete(t.Context(), action.Work())
+	o := e.ExecuteLocalDelete(t.Context(), step.Work())
 
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-unhashed.txt"))
@@ -86,20 +86,20 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			absPath := syncfixture.WriteExecTestFile(t, syncRoot, "unhashed.txt", "same")
-			action := localDeleteAction("unhashed.txt", &HereForTest{
+			step := localDeleteStep("unhashed.txt", &HereForTest{
 				Hash:  tc.hash,
 				Size:  int64(len("same")),
 				Mtime: statMtime(t, absPath),
 			})
 
-			o := NewExecution(cfg).ExecuteLocalDelete(t.Context(), action.Work())
+			o := NewExecution(cfg).ExecuteLocalDelete(t.Context(), step.Work())
 
 			if tc.deleted {
 				require.NoError(t, o.Err)
 				assert.NoFileExists(t, absPath)
 				return
 			}
-			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 			requireExecFileContent(t, syncRoot, "unhashed.txt", "same")
 		})
 	}
@@ -108,7 +108,7 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 // Validates: R-6.2.4
 //
 // With neither a hash nor a recorded size there is no evidence at all, and a
-// destructive action may not proceed on no evidence.
+// destructive step may not proceed on no evidence.
 func TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent(t *testing.T) {
 	t.Parallel()
 
@@ -117,11 +117,11 @@ func TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent(t *testing.
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-no-evidence.txt", "irreplaceable")
 
-	action := localDeleteAction("exec-no-evidence.txt", &HereForTest{})
+	step := localDeleteStep("exec-no-evidence.txt", &HereForTest{})
 
-	o := e.ExecuteLocalDelete(t.Context(), action.Work())
+	o := e.ExecuteLocalDelete(t.Context(), step.Work())
 
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-no-evidence.txt"))
 	require.NoError(t, err)

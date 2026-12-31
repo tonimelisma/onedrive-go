@@ -36,7 +36,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
 	e := syncexec.NewExecution(cfg)
 
-	action := &syncexec.StepForTest{
+	step := &syncexec.StepForTest{
 		Does:    syncexec.DownloadForTest,
 		Path:    "hash-reject.txt",
 		ItemID:  "item1",
@@ -44,7 +44,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 		Remote:  &syncexec.ThereForTest{Hash: "remote-hash", Size: 4096, Mtime: 1},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action.Work())
+	o := e.ExecuteDownload(t.Context(), step.Work())
 
 	// It is not accepted after three attempts and renamed into place with the
 	// local hash recorded as the remote one.

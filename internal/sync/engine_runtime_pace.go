@@ -74,7 +74,7 @@ func (flow *engineFlow) nextDispatchable(outbox []*syncexec.StepWork) int {
 func (flow *engineFlow) markDispatched(outbox []*syncexec.StepWork, i int) []*syncexec.StepWork {
 	work := outbox[i]
 	flow.sched.Running(work)
-	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(work),
+	flow.deps.logger.Debug("step dispatched", append(flow.stepLogFields(work),
 		slog.String("target", work.ThrottleTarget()),
 		slog.Int("running", flow.sched.RunningCount()),
 		slog.Int("queued", len(outbox)-1),
@@ -86,7 +86,7 @@ func (flow *engineFlow) markDispatched(outbox []*syncexec.StepWork, i int) []*sy
 	return outbox[1:]
 }
 
-// takeOutboxBlockedBy splits an outbox into the actions key blocks, which are
+// takeOutboxBlockedBy splits an outbox into the steps key blocks, which are
 // returned, and the rest, which is the new outbox. Order is kept on both
 // sides.
 func takeOutboxBlockedBy(outbox []*syncexec.StepWork, key syncdomain.ScopeKey) (taken, kept []*syncexec.StepWork) {
