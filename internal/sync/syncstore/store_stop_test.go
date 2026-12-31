@@ -63,7 +63,6 @@ func TestSyncStore_AStopWhileManyRowsAreWrittenSaysSo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// The first write also has the store prepare the statements of the steps.
 			store := newTestStore(t)
 			start := time.Now()
 			require.NoError(t, write(t.Context(), store))
@@ -111,20 +110,12 @@ func TestPerfTx_AStopLeavesTheEndOfTheTransactionToItsOwner(t *testing.T) {
 		prepared, err := tx.PrepareContext(ctx, sqlForgetNothing)
 		require.NoError(t, err)
 		defer func() { require.NoError(t, prepared.Close()) }()
-		// The stop comes where a step has its statement and has not run it.
-		steps := &preparedTx{
-			sqlTxRunner: tx,
-			prepared:    map[string]*sql.Stmt{sqlForgetNothing: kept},
-			inTx: func(ctx context.Context, kept *sql.Stmt) *sql.Stmt {
-				inTx := tx.StmtContext(ctx, kept)
-				stop()
-				synctest.Wait()
+		keptInTx := tx.StmtContext(ctx, kept) //nolint:sqlclosecheck // the transaction closes it
+		// The stop comes where a statement is there and has not run.
+		stop()
+		synctest.Wait()
 
-				return inTx
-			},
-		}
-
-		_, err = steps.ExecContext(ctx, sqlForgetNothing)
+		_, err = keptInTx.ExecContext(ctx)
 		require.ErrorIs(t, err, context.Canceled)
 		_, err = prepared.ExecContext(ctx)
 		require.ErrorIs(t, err, context.Canceled)

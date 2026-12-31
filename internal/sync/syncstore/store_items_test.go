@@ -1455,7 +1455,7 @@ func TestStoreItems_AHeldDeleteNamesItsItem(t *testing.T) {
 
 // Validates: R-6.5.1
 //
-// The statements steps use are prepared at their first use. One that fails
+// The statements steps use are kept from their first use. One that fails
 // after that leaves nothing of the step and is no obstacle to the next try.
 func TestStoreItems_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
 	t.Parallel()
@@ -1477,7 +1477,6 @@ func TestStoreItems_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
 		return store.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{}, at))
 	}
 	require.NoError(t, note(1))
-	require.NotEmpty(t, store.stepWrites.prepared)
 	was := d.allItems()
 
 	fault.Arm("UPDATE items", syncfixture.ErrInjectedFault)

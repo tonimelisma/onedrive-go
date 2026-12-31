@@ -17,6 +17,12 @@ type txRollbacker interface {
 	Rollback() error
 }
 
+// txBeginner is what a transaction begins on: the store's database or one connection
+// of it.
+type txBeginner interface {
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
 // sqlTxRunner is what a store query runs on: the store's database or one of
 // its transactions.
 type sqlTxRunner interface {
@@ -46,17 +52,17 @@ type perfTx struct {
 // beginPerfTx begins a transaction that writes. It has the store's write lock from
 // here on (sqliteTxLockParam), after a wait for whoever has it that the end of ctx
 // ends too.
-func beginPerfTx(ctx context.Context, db *sql.DB, logger *slog.Logger) (*perfTx, error) {
+func beginPerfTx(ctx context.Context, db txBeginner, logger *slog.Logger) (*perfTx, error) {
 	return beginPerfTxAs(ctx, db, logger, nil)
 }
 
 // beginPerfReadTx begins a transaction that writes to temporary tables at most. It
 // waits for no writer.
-func beginPerfReadTx(ctx context.Context, db *sql.DB, logger *slog.Logger) (*perfTx, error) {
+func beginPerfReadTx(ctx context.Context, db txBeginner, logger *slog.Logger) (*perfTx, error) {
 	return beginPerfTxAs(ctx, db, logger, &sql.TxOptions{ReadOnly: true})
 }
 
-func beginPerfTxAs(ctx context.Context, db *sql.DB, logger *slog.Logger, opts *sql.TxOptions) (*perfTx, error) {
+func beginPerfTxAs(ctx context.Context, db txBeginner, logger *slog.Logger, opts *sql.TxOptions) (*perfTx, error) {
 	tx, err := beginTx(ctx, db, opts)
 	if err != nil {
 		return nil, err
@@ -81,7 +87,7 @@ func beginPerfTxAs(ctx context.Context, db *sql.DB, logger *slog.Logger, opts *s
 // A stop that comes after the transaction has begun and before begun() still has
 // database/sql roll it back. That is harmless: ctx has ended by then, so each statement
 // and the commit refuse for that, and the rollback finds the transaction done.
-func beginTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions) (*sql.Tx, error) {
+func beginTx(ctx context.Context, db txBeginner, opts *sql.TxOptions) (*sql.Tx, error) {
 	begin, stop := context.WithCancel(context.WithoutCancel(ctx))
 	begun := context.AfterFunc(ctx, func() {
 		defer recoverBeginStop()
