@@ -14,7 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // newPendingCreateTestExecutor returns an executor that uploads through ul, and
@@ -23,8 +23,7 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 	t.Helper()
 
 	syncRoot := t.TempDir()
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 	dl := &syncfixture.ExecutorMockDownloader{}
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items: &syncfixture.ExecutorMockItemClient{}, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree,

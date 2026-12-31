@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -48,11 +50,9 @@ func TestRunOnce_ASharedFolderSyncsUnderTheNameTheDiskHas(t *testing.T) {
 func TestRunOnce_ASharedFolderBesideItsNamesOtherFormLosesNothing(t *testing.T) {
 	for name, names := range map[string][2]string{"decomposed": {decomposedName, composedName}, "composed": {composedName, decomposedName}} {
 		t.Run(name, func(t *testing.T) {
+			synctest.SkipUnlessNamesCoexist(t, names[0], names[1])
 			s := newSyncedSharedFolders(t)
 			s.move("Red", names[0])
-			if _, err := os.Lstat(s.at(names[1])); err == nil {
-				t.Skip("the filesystem folds Unicode forms into one name; the two folders cannot both exist")
-			}
 			s.write(names[1]+"/mine", "own-other")
 			s.syncIgnoring()
 

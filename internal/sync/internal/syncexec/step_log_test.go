@@ -20,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // stepLogClients are Graph fakes that answer every call a step makes.
@@ -57,8 +56,7 @@ func runLoggedStep(
 	capture, logger := synctest.NewLogCapture()
 	items, dl, ul := stepLogClients()
 	root := t.TempDir()
-	tree, err := synctree.Open(root)
-	require.NoError(t, err)
+	tree := synctest.OpenSyncTree(t, root)
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: tree,
 		DriveID: driveid.New(synctest.TestDriveID), Logger: logger,

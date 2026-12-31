@@ -22,7 +22,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 const (
@@ -45,8 +44,7 @@ func newPendingCreateTestExecutorWith(
 	t.Helper()
 
 	syncRoot := t.TempDir()
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 	in := syncexec.ExecutorInputs{
 		Items:     &syncfixture.ExecutorMockItemClient{},
 		Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, ul, nil, logger),
@@ -110,8 +108,7 @@ func newTestExecutorConfigWith(
 	t.Helper()
 
 	syncRoot := t.TempDir()
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 	in := syncexec.ExecutorInputs{
 		Items:     items,
 		Transfers: driveops.NewTransferManager(dl, ul, nil, synctest.TestLogger(t)),
@@ -151,8 +148,7 @@ func newWorkerTestSetupWith(t *testing.T, configure func(*syncexec.ExecutorInput
 	mgr := syncstoretest.NewTestStore(t)
 
 	syncRoot := t.TempDir()
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 
 	in := syncexec.ExecutorInputs{
 		Items: &syncfixture.WorkerMockItemClient{

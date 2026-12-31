@@ -43,7 +43,7 @@ func TestObserveAndCommitRemote_ZeroEvents_NoTokenAdvance(t *testing.T) {
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -91,7 +91,7 @@ func TestObserveAndCommitRemote_WithEvents_SavesThePositionWithThem(t *testing.T
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -197,7 +197,7 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -250,7 +250,7 @@ func TestObserveAndCommitRemoteTruth_RemoteReadDeniedPersistsObservationFindings
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -302,7 +302,7 @@ func TestFullCheck_DispatchesNothingItself(t *testing.T) {
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -426,7 +426,7 @@ func TestFullCheck_AsksForAPlan(t *testing.T) {
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -531,7 +531,7 @@ func TestFullCheck_ShutdownAfterItWasSaved(t *testing.T) {
 	syncDir := t.TempDir()
 	logger := syncfixture.TestLogger(t)
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -597,7 +597,7 @@ func TestFullCheck_LogsItsDuration(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	syncDir := t.TempDir()
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,
@@ -652,7 +652,7 @@ func TestFullCheck_LogsTheDurationOfOneThatReportsNothing(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	syncDir := t.TempDir()
 
-	rawEngine, err := newEngine(t.Context(), &engineInputs{
+	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncDir,
 		DriveID:   driveID,

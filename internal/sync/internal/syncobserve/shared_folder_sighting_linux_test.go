@@ -54,6 +54,7 @@ func TestFullScan_OfTwoNamesAtOnePlaceTheUsersOwnStandsThere(t *testing.T) {
 	t.Parallel()
 
 	for _, own := range []string{"DOCS", "docs"} { // before and after the other
+		synctest.SkipUnlessNamesCoexist(t, "Docs", own)
 		r := newRacedTree(t, "Box/a")
 		for _, folder := range []string{"Docs", "Theirs"} {
 			require.NoError(t, os.Mkdir(filepath.Join(r.root, folder), 0o700))

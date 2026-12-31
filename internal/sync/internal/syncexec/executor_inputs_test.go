@@ -11,15 +11,13 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // completeExecutorInputs is executor inputs with every required field set.
 func completeExecutorInputs(t *testing.T) ExecutorInputs {
 	t.Helper()
 
-	syncTree, err := synctree.Open(t.TempDir())
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, t.TempDir())
 	dl := &syncfixture.ExecutorMockDownloader{}
 	ul := &syncfixture.ExecutorMockUploader{}
 	logger := synctest.TestLogger(t)

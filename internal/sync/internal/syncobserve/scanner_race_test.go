@@ -770,15 +770,13 @@ func TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			synctest.SkipUnlessNamesCoexist(t, composed, decomposed)
 			r := newRacedTree(t, composed, "z/c")
 			at := func(path string) string { return filepath.Join(r.root, path) }
 			require.NoError(t, os.Link(at(composed), at(elsewhere)))
 			if !c.stays {
 				require.NoError(t, os.Remove(at(composed)))
 				syncfixture.WriteTestFile(t, r.root, composed, "another")
-			}
-			if _, err := os.Lstat(at(decomposed)); err == nil {
-				t.Skip("the filesystem takes both forms for one name")
 			}
 			syncfixture.WriteTestFile(t, r.root, decomposed, "")
 			require.NoError(t, os.Truncate(at(decomposed), c.size))

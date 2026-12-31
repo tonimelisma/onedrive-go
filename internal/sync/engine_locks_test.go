@@ -56,7 +56,7 @@ func TestEngine_SecondEngineOnSameRootRefused(t *testing.T) {
 
 	firstInputs := secondEngineInputs(t, syncRoot, syncfixture.TestLogger(t))
 	firstInputs.DataDir = dataDir
-	first, err := newEngine(t.Context(), firstInputs)
+	first, err := openTestEngine(t, t.Context(), firstInputs)
 	require.NoError(t, err)
 
 	// A second configuration sharing the data dir and reaching the same
@@ -65,7 +65,7 @@ func TestEngine_SecondEngineOnSameRootRefused(t *testing.T) {
 	require.NoError(t, os.Symlink(syncRoot, link))
 	secondInputs := secondEngineInputs(t, link, syncfixture.TestLogger(t))
 	secondInputs.DataDir = dataDir
-	_, err = newEngine(t.Context(), secondInputs)
+	_, err = openTestEngine(t, t.Context(), secondInputs)
 	require.ErrorIs(t, err, ErrSyncRootInUse)
 	assert.NoFileExists(t, secondInputs.DBPath, "the refused engine never opened its state store")
 
@@ -73,7 +73,7 @@ func TestEngine_SecondEngineOnSameRootRefused(t *testing.T) {
 
 	thirdInputs := secondEngineInputs(t, syncRoot, syncfixture.TestLogger(t))
 	thirdInputs.DataDir = dataDir
-	third, err := newEngine(t.Context(), thirdInputs)
+	third, err := openTestEngine(t, t.Context(), thirdInputs)
 	require.NoError(t, err, "the folder is free once its engine closes")
 	require.NoError(t, third.Close(t.Context()))
 }
@@ -90,21 +90,21 @@ func TestEngine_SecondEngineOnSameStoreRefused(t *testing.T) {
 	dataDir := t.TempDir()
 	firstInputs := secondEngineInputs(t, t.TempDir(), syncfixture.TestLogger(t))
 	firstInputs.DataDir = dataDir
-	first, err := newEngine(t.Context(), firstInputs)
+	first, err := openTestEngine(t, t.Context(), firstInputs)
 	require.NoError(t, err)
 
 	otherFolder := t.TempDir()
 	secondInputs := secondEngineInputs(t, otherFolder, syncfixture.TestLogger(t))
 	secondInputs.DataDir = dataDir
 	secondInputs.DBPath = firstInputs.DBPath
-	_, err = newEngine(t.Context(), secondInputs)
+	_, err = openTestEngine(t, t.Context(), secondInputs)
 	require.ErrorIs(t, err, ErrSyncStoreInUse)
 	folderLock, err := acquireSyncRootLock(dataDir, otherFolder, syncfixture.TestLogger(t), nil)
 	require.NoError(t, err, "the refused engine let go of its folder")
 	require.NoError(t, folderLock.release())
 
 	require.NoError(t, first.Close(t.Context()))
-	second, err := newEngine(t.Context(), secondInputs)
+	second, err := openTestEngine(t, t.Context(), secondInputs)
 	require.NoError(t, err, "the store is free once its engine closes")
 	require.NoError(t, second.Close(t.Context()))
 }
@@ -149,7 +149,7 @@ func TestLockDriveForOfflineChange_ContendsWithAnEngineWhoseFolderMoved(t *testi
 	syncRoot := filepath.Join(parent, "sync")
 	require.NoError(t, os.Mkdir(syncRoot, 0o750))
 	inputs := secondEngineInputs(t, syncRoot, syncfixture.TestLogger(t))
-	engine, err := newEngine(t.Context(), inputs)
+	engine, err := openTestEngine(t, t.Context(), inputs)
 	require.NoError(t, err)
 	require.NoError(t, os.Rename(syncRoot, filepath.Join(parent, "moved")))
 	require.NoError(t, os.Mkdir(syncRoot, 0o750))
@@ -163,12 +163,12 @@ func TestLockDriveForOfflineChange_ContendsWithAnEngineWhoseFolderMoved(t *testi
 	require.NoError(t, engine.Close(t.Context()))
 	release, err := LockDriveForOfflineChange(t.Context(), inputs.DataDir, syncRoot, inputs.DBPath, syncfixture.TestLogger(t))
 	require.NoError(t, err)
-	_, err = newEngine(t.Context(), inputs)
+	_, err = openTestEngine(t, t.Context(), inputs)
 	require.ErrorIs(t, err, ErrSyncRootInUse, "no engine starts on the folder during the change")
 	elsewhere := secondEngineInputs(t, t.TempDir(), syncfixture.TestLogger(t))
 	elsewhere.DataDir = inputs.DataDir
 	elsewhere.DBPath = inputs.DBPath
-	_, err = newEngine(t.Context(), elsewhere)
+	_, err = openTestEngine(t, t.Context(), elsewhere)
 	require.ErrorIs(t, err, ErrSyncStoreInUse, "nor on the store from another folder")
 	require.NoError(t, release())
 }
@@ -190,7 +190,7 @@ func TestLockDriveForOfflineChange_WithoutAFolderTakesTheStoreLock(t *testing.T)
 
 	_, err = LockDriveForOfflineChange(t.Context(), dataDir, "", inputs.DBPath, syncfixture.TestLogger(t))
 	require.ErrorIs(t, err, ErrSyncStoreInUse)
-	_, err = newEngine(t.Context(), inputs)
+	_, err = openTestEngine(t, t.Context(), inputs)
 	require.ErrorIs(t, err, ErrSyncStoreInUse)
 	assert.NoFileExists(t, inputs.DBPath, "the refused engine never created its state store")
 	require.NoError(t, release())
@@ -263,7 +263,7 @@ func TestEngineLocks_UnsupportedFilesystemWarnsAndContinues(t *testing.T) {
 			inputs := secondEngineInputs(t, t.TempDir(), logger)
 			inputs.hooks.lockFlock = func(int, int) error { return errno }
 
-			engine, err := newEngine(t.Context(), inputs)
+			engine, err := openTestEngine(t, t.Context(), inputs)
 			require.NoError(t, err, "a filesystem that cannot lock must not stop the sync")
 			require.NoError(t, engine.Close(t.Context()))
 			assert.Contains(t, buf.String(), "second sync from using this sync folder")
@@ -318,7 +318,7 @@ func TestEngineLocks_ReleasedInReverseOnlyAfterTheStoreCloses(t *testing.T) {
 		return syscall.Flock(fd, how)
 	}
 
-	engine, err = newEngine(t.Context(), inputs)
+	engine, err = openTestEngine(t, t.Context(), inputs)
 	require.NoError(t, err)
 	require.NoError(t, engine.Close(t.Context()))
 
@@ -336,7 +336,7 @@ func TestEngineLocks_ReleasedWhenStartupFailsAfterTakingThem(t *testing.T) {
 	inputs := secondEngineInputs(t, syncRoot, syncfixture.TestLogger(t))
 	// A directory where the state DB should be: the store cannot open.
 	require.NoError(t, os.MkdirAll(inputs.DBPath, 0o750))
-	_, err := newEngine(t.Context(), inputs)
+	_, err := openTestEngine(t, t.Context(), inputs)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrSyncRootInUse)
 	require.NotErrorIs(t, err, ErrSyncStoreInUse)
@@ -347,7 +347,7 @@ func TestEngineLocks_ReleasedWhenStartupFailsAfterTakingThem(t *testing.T) {
 
 	retry := secondEngineInputs(t, syncRoot, syncfixture.TestLogger(t))
 	retry.DataDir = inputs.DataDir
-	engine, err := newEngine(t.Context(), retry)
+	engine, err := openTestEngine(t, t.Context(), retry)
 	require.NoError(t, err, "the failed start released the folder")
 	require.NoError(t, engine.Close(t.Context()))
 }

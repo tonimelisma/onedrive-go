@@ -123,7 +123,7 @@ func TestNewEngine_ZeroDriveID_ReturnsError(t *testing.T) {
 	mock := &syncfixture.EngineMockClient{}
 	logger := syncfixture.TestLogger(t)
 
-	_, err := newEngine(t.Context(), &engineInputs{
+	_, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  syncRoot,
 		DriveID:   driveid.ID{}, // zero — should be rejected
@@ -611,7 +611,7 @@ func TestRunOnce_MountRootUsesScopedDeltaAndToken(t *testing.T) {
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:                 dbPath,
 		SyncRoot:               syncRoot,
 		DriveID:                driveID,
@@ -674,7 +674,7 @@ func TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken(t *testing.T) {
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:                 dbPath,
 		SyncRoot:               syncRoot,
 		DriveID:                driveID,
@@ -735,7 +735,7 @@ func TestRunOnce_MountRootDeltaIncapableSkipsFolderDelta(t *testing.T) {
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:                 dbPath,
 		SyncRoot:               syncRoot,
 		DriveID:                driveID,
@@ -781,7 +781,7 @@ func TestRunOnce_MountRootEnumerateStillPersistsFullReconcileCadenceWithoutToken
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:           dbPath,
 		SyncRoot:         syncRoot,
 		DriveID:          driveID,
@@ -947,7 +947,7 @@ func TestNewEngine_InvalidDBPath(t *testing.T) {
 	notAFolder := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
 
-	_, err := newEngine(t.Context(), &engineInputs{
+	_, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    filepath.Join(notAFolder, "nested", "test.db"),
 		SyncRoot:  t.TempDir(),
 		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
@@ -1075,7 +1075,7 @@ func createUnsupportedGenerationStateDB(t *testing.T, dbPath, marker string) {
 func requireIncompatibleStoreEngineError(t *testing.T, dbPath string) *syncstore.StateStoreIncompatibleError {
 	t.Helper()
 
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:    dbPath,
 		SyncRoot:  t.TempDir(),
 		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
@@ -1577,7 +1577,7 @@ func TestRunOnce_AMountRootItemNobodyCouldAskAboutIsAskedAboutInTheNextPass(t *t
 	tmpDir := t.TempDir()
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:                 filepath.Join(tmpDir, "test.db"),
 		SyncRoot:               syncRoot,
 		DriveID:                driveID,

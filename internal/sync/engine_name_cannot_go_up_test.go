@@ -22,10 +22,10 @@ import (
 
 // cannotGoUp is a name that a synced file or folder gets here and under which it cannot go up.
 type cannotGoUp struct {
-	to       string
-	issue    syncdomain.IssueType
-	at       string // where the finding is
-	needsTwo bool   // a disk that holds both spellings of a name
+	to    string
+	issue syncdomain.IssueType
+	at    string // where the finding is
+	twin  string // the synced name that only some disks tell from to
 }
 
 // upScene is one item, a file or a folder, that gets such a name.
@@ -83,8 +83,8 @@ func (u *upTree) saveOver(path, in, content string) {
 func (c *upScene) play(t *testing.T) {
 	t.Helper()
 
-	if c.needsTwo {
-		synctest.SkipUnlessNamesCoexist(t, "k", "K")
+	if c.twin != "" {
+		synctest.SkipUnlessNamesCoexist(t, c.twin, c.to)
 	}
 	u := newUpTree(t, map[string]string{"item" + c.in: "synced", "k": "of k", syncfixture.NfcCafe: "of the café"})
 	require.NoError(t, os.MkdirAll(filepath.Dir(u.at(c.to)), 0o700))
@@ -158,9 +158,9 @@ func TestRunOnce_WhatIsSavedUnderANameThatCannotGoUpIsNotDeleted(t *testing.T) {
 		"a dot at the end":                  {to: "x.", at: "x.", issue: invalid},
 		"a path that is too long":           {to: long, at: long, issue: syncdomain.IssuePathTooLong},
 		"an ignored name":                   {to: ".x"},
-		"another's name in another case":    {to: "K", at: "K", issue: collides, needsTwo: true},
-		"another's name in other bytes":     {to: syncfixture.NfdCafe, at: syncfixture.NfcCafe, issue: collides, needsTwo: true},
-		"a folder that cannot go up":        {to: "K/x", at: "K", issue: collides, needsTwo: true},
+		"another's name with an emoji":      {to: "k" + synctest.Emoji, at: "k" + synctest.Emoji, issue: collides},
+		"another's name in other bytes":     {to: syncfixture.NfdCafe, at: syncfixture.NfcCafe, issue: collides, twin: syncfixture.NfcCafe},
+		"a folder that cannot go up":        {to: "k" + synctest.Emoji + "/x", at: "k" + synctest.Emoji, issue: collides},
 	} {
 		for kind, in := range map[string]string{"a file": "", "a folder": "/f"} {
 			for i := range 4 {
@@ -311,12 +311,9 @@ func TestRunOnce_ANameThatCannotGoUpKeepsItsItemMeanwhile(t *testing.T) {
 func TestRunOnce_AnIncompleteFolderBesideWhatCannotGoUpDeletesNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, to := range []string{"CON", ".x", "K"} {
+	for _, to := range []string{"CON", ".x", "k" + synctest.Emoji} {
 		t.Run(to, func(t *testing.T) {
 			t.Parallel()
-			if to == "K" {
-				synctest.SkipUnlessNamesCoexist(t, "k", "K")
-			}
 			u := newUpTree(t, map[string]string{"item/one": "1", "item/two": "2", "k": "of k"})
 			want := u.remote.tree()
 			u.put("item", to)

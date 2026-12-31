@@ -32,7 +32,7 @@ func newFollowSymlinksTestEngine(t *testing.T, mock *syncfixture.EngineMockClien
 	require.NoError(t, os.MkdirAll(dataDir, 0o750))
 
 	accountCID := testEngineAccountCanonicalID()
-	eng, err := newEngine(ctx, &engineInputs{
+	eng, err := openTestEngine(t, ctx, &engineInputs{
 		DBPath:             filepath.Join(tmpDir, "test.db"),
 		SyncRoot:           syncRoot,
 		DataDir:            dataDir,

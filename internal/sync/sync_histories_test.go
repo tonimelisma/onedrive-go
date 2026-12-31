@@ -216,9 +216,6 @@ func (p *historyPlay) play() *historyPlay {
 func newHistoryPlay(t *testing.T, h *syncfixture.SyncHistory, refusal int) *historyPlay {
 	t.Helper()
 
-	if slices.Contains(h.Needs, "tells-case") {
-		synctest.SkipUnlessNamesCoexist(t, "k", "K")
-	}
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	p := &historyPlay{
 		t: t, h: h, refusal: refusal, result: &historyResult{Failures: map[string]string{}},

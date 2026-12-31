@@ -97,27 +97,26 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 
 // Validates: R-2.12.4, R-6.4.8
 //
-// A spelling-only rename onto a new spelling that names another file, on a
-// volume that tells the spellings apart, replaces nothing: the no-replace
+// A spelling-only rename onto a new spelling that names another file, where
+// the volume tells the spellings apart, replaces nothing: the no-replace
 // rename finds the name taken, the two names are found to hold different
 // files, so no plain rename follows, both files keep their content, and the
 // move ends as a destination taken before it, which replans it.
 func TestExecutor_RenameLocal_SpellingRenameOntoAnotherFileKeepsBoth(t *testing.T) {
 	t.Parallel()
-	synctest.SkipUnlessNamesCoexist(t, "Plan.txt", "plan.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Plan.txt", "moving\n")
-	syncfixture.WriteExecTestFile(t, syncRoot, "plan.txt", "another file\n")
+	syncfixture.WriteExecTestFile(t, syncRoot, "Plan.txt"+synctest.Emoji, "another file\n")
 
-	_, err := e.renameLocal(t.Context(), spellingMove("Plan.txt", "plan.txt"), "Plan.txt", "plan.txt", synctree.FileIdentity{})
+	_, err := e.renameLocal(t.Context(), spellingMove("Plan.txt", "Plan.txt"+synctest.Emoji), "Plan.txt", "Plan.txt"+synctest.Emoji, synctree.FileIdentity{})
 
 	require.ErrorIs(t, err, syncdomain.ErrStepPreconditionChanged)
 	require.ErrorIs(t, err, synctree.ErrTargetExists)
 	requireExecFileContent(t, syncRoot, "Plan.txt", "moving\n")
-	requireExecFileContent(t, syncRoot, "plan.txt", "another file\n")
-	assert.ElementsMatch(t, []string{"Plan.txt", "plan.txt"}, syncfixture.LocalNames(t, syncRoot))
+	requireExecFileContent(t, syncRoot, "Plan.txt"+synctest.Emoji, "another file\n")
+	assert.ElementsMatch(t, []string{"Plan.txt", "Plan.txt" + synctest.Emoji}, syncfixture.LocalNames(t, syncRoot))
 }
 
 // Validates: R-2.12.4, R-6.4.8
@@ -162,31 +161,31 @@ func spellingMove(from, to string) *StepWork {
 // so are an error naming the folder, and neither is renamed onto the name.
 func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) {
 	t.Parallel()
-	synctest.SkipUnlessNamesCoexist(t, "Docs.txt", "DOCS.txt")
+	const other, exact = "Docs.txt" + synctest.Emoji, "Docs.txt" + synctest.Emoji + synctest.Emoji
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Docs.txt", "first")
 
-	stored, err := e.storedNameSpelling("docs.txt")
+	stored, err := e.storedNameSpelling(exact)
 	require.NoError(t, err)
 	assert.Equal(t, "Docs.txt", stored, "the one entry of the name")
 
-	syncfixture.WriteExecTestFile(t, syncRoot, "DOCS.txt", "second")
-	_, err = e.storedNameSpelling("docs.txt")
+	syncfixture.WriteExecTestFile(t, syncRoot, other, "second")
+	_, err = e.storedNameSpelling(exact)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "holds more than one entry OneDrive treats as that name")
 	require.NotErrorIs(t, err, syncdomain.ErrStepPreconditionChanged, "a collision the user sees, not a replan")
 
-	require.Error(t, e.respellLocal(t.Context(), spellingMove("Docs.txt", "docs.txt"), "docs.txt"))
+	require.Error(t, e.respellLocal(t.Context(), spellingMove("Docs.txt", exact), exact))
 	requireExecFileContent(t, syncRoot, "Docs.txt", "first")
-	requireExecFileContent(t, syncRoot, "DOCS.txt", "second")
-	assert.ElementsMatch(t, []string{"Docs.txt", "DOCS.txt"}, syncfixture.LocalNames(t, syncRoot))
+	requireExecFileContent(t, syncRoot, other, "second")
+	assert.ElementsMatch(t, []string{"Docs.txt", other}, syncfixture.LocalNames(t, syncRoot))
 
-	syncfixture.WriteExecTestFile(t, syncRoot, "docs.txt", "exact")
-	stored, err = e.storedNameSpelling("docs.txt")
+	syncfixture.WriteExecTestFile(t, syncRoot, exact, "exact")
+	stored, err = e.storedNameSpelling(exact)
 	require.NoError(t, err)
-	assert.Equal(t, "docs.txt", stored, "the entry spelled so wins over the others")
+	assert.Equal(t, exact, stored, "the entry spelled so wins over the others")
 }
 
 // The temporary name is one nothing has, no longer than a name may be, and

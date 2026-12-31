@@ -344,9 +344,11 @@ Fix: the stand-in reads a request's content before it takes its lock
   could not tell, as the test writes past the emulation. In the second,
   `scripts/seed-sweep.sh` printed `wc -l` as it came, and macOS's wc pads it.
 - Fix: a scenario that leaves two names an emulated volume takes for one now
-  fails there (`requireNamesAVolumeCanHold`), and one that needs both is
-  skipped where they cannot be (`skipUnlessNamesCoexist`). The script strips
-  the padding, and its tests run with a wc that pads.
+  fails there (`requireNamesAVolumeCanHold`), and a test whose sync tree lists
+  two such names fails on every volume unless it asked for them
+  (`synctest.FailOnTwins`). The first test's two names differ by an emoji,
+  which OneDrive ignores and every volume tells. The script strips the
+  padding, and its tests run with a wc that pads.
 
 ## LI-20261221-24: A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name
 

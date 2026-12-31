@@ -20,7 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // newScenarioCreateExecutor returns an executor that creates and uploads on
@@ -40,8 +40,7 @@ func newScenarioCreateExecutorOn(
 	t.Helper()
 
 	syncRoot := t.TempDir()
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 	_, logger := syncfixture.NewDebugLogBuffer()
 	if now == nil {
 		now = time.Now
