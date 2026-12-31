@@ -71,6 +71,26 @@ func TestCommitObservationWindow_SaysWhetherAnItemSyncLooksAtChanged(t *testing.
 	}
 }
 
+// Two folders of the tree are in each other, as they can be between two pages of a change
+// list. Where a file in them is is not known, and asking for it ends.
+//
+// Validates: R-2.4.2
+func TestRemotePath_FoldersInEachOtherAreNowhere(t *testing.T) {
+	t.Parallel()
+
+	mgr := newTestStore(t)
+	for id, parent := range map[string]string{"a": "b", "b": "a", "f": "a"} {
+		_, err := mgr.db.ExecContext(t.Context(), `INSERT INTO remote_tree (item_id, parent_id, name, item_type) VALUES (?, ?, ?, 'folder')`,
+			id, parent, id)
+		require.NoError(t, err)
+	}
+
+	path, alone, err := remotePathTx(t.Context(), mgr.db, "f")
+	require.NoError(t, err)
+	assert.Empty(t, path)
+	assert.False(t, alone)
+}
+
 // Validates: R-2.4.16, R-2.4.20
 //
 // What a report leaves out is as an earlier one had it. An item that is new

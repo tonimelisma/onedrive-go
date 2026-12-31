@@ -126,7 +126,7 @@ func (r *reading) hasGone(x *row) bool {
 	if r.unfollowed(x) != nil {
 		return false
 	}
-	for n := 0; x != nil && n < maxFolders; n++ {
+	for n := 0; x != nil && n < MaxFolders; n++ {
 		if r.unsure[x] {
 			return false
 		}
@@ -204,7 +204,7 @@ func (m *folderMatch) matchElsewhere(x *row) {
 // isInOneTried reports whether the item, or a folder it was in, is being given an entry:
 // where it stands is known only after that.
 func (m *folderMatch) isInOneTried(x *row) bool {
-	for n := 0; x != nil && n < maxFolders; n++ {
+	for n := 0; x != nil && n < MaxFolders; n++ {
 		if m.trying[x] {
 			return true
 		}

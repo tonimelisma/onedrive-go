@@ -203,7 +203,7 @@ func gapsOf(
 	for i := range entries {
 		e := &entries[i]
 		path := e.Name
-		for up, n := byRef[e.Parent], 0; up != nil && n < maxPathFolders; up, n = byRef[up.Parent], n+1 {
+		for up, n := byRef[e.Parent], 0; up != nil && n < syncdecide.MaxFolders; up, n = byRef[up.Parent], n+1 {
 			path = slashpath.Join(up.Name, path)
 		}
 		if at := kept[namekey.StoredPath(path)]; at.There && e.Facts.ID != "" {
@@ -479,9 +479,6 @@ func knownItems(known *syncdecide.Known) itemsByKey {
 	return items
 }
 
-// maxPathFolders is deeper than any path either side can hold.
-const maxPathFolders = 4096
-
 // stepWork carries a decision out: it hands its steps to the scheduler and
 // tells the decision how each ended. The run's goroutine owns it; a step that
 // is with a worker is the worker's.
@@ -648,7 +645,7 @@ func newToTree(known *syncdecide.Known, d *syncdecide.Decision) map[syncdecide.K
 			continue
 		}
 		up := items[x.Sides[syncdecide.OneDrive].On().Parent]
-		for n := 0; up != nil && n < maxPathFolders; n++ {
+		for n := 0; up != nil && n < syncdecide.MaxFolders; n++ {
 			delete(fresh, up.Key)
 			up = items[up.Sides[syncdecide.OneDrive].On().Parent]
 		}

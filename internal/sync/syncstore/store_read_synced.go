@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -40,13 +41,14 @@ const (
 		WHERE ` + sqlInFolder + ` AND agreed_name = ?`
 
 	// sqlPathUp is the path of the item s, made from the item up: for a question that the
-	// items answer without a folder. It is NULL in a folder that nothing places.
+	// items answer without a folder. It is NULL in a folder that nothing places. Its one argument is
+	// syncdecide.MaxFolders.
 	sqlPathUp = `(
 			WITH RECURSIVE up(key, path, depth) AS (
 				SELECT s.agreed_parent, s.agreed_name, 0
 				UNION ALL
 				SELECT i.agreed_parent, i.agreed_name || '/' || up.path, up.depth + 1
-				FROM up JOIN items i ON i.key = up.key AND i.agreed = 1 WHERE up.depth < 4096
+				FROM up JOIN items i ON i.key = up.key AND i.agreed = 1 WHERE up.depth < ?
 			)
 			SELECT path FROM up WHERE key = 0
 		) AS path`
@@ -60,7 +62,7 @@ const (
 				SELECT s.l_parent, s.l_name, 0
 				UNION ALL
 				SELECT i.l_parent, i.l_name || '/' || up.path, up.depth + 1
-				FROM up JOIN items i ON i.key = up.key AND i.l_name <> '' WHERE up.depth < 4096
+				FROM up JOIN items i ON i.key = up.key AND i.l_name <> '' WHERE up.depth < ?
 			)
 			SELECT path FROM up WHERE key = 0
 		) AS path, key, '' AS item_id, item_type, NULL, NULL, NULL, NULL,
@@ -140,14 +142,14 @@ func (s *SyncStore) StandsAt(ctx context.Context, path string) (*syncdomain.Sync
 
 // SyncedByID returns the synced item that OneDrive calls itemID, nil when there is none.
 func (s *SyncStore) SyncedByID(ctx context.Context, itemID string) (*syncdomain.SyncedEntry, error) {
-	return firstSynced(s.readSynced(ctx, sqlSyncedByID, itemID))
+	return firstSynced(s.readSynced(ctx, sqlSyncedByID, syncdecide.MaxFolders, itemID))
 }
 
 // SyncedWithInode returns the synced items that had this number here. Whether one of them
 // is the entry that has it now is the caller's to judge: every disk has numbers of its
 // own, and gives that of a deleted entry to a new one.
 func (s *SyncStore) SyncedWithInode(ctx context.Context, inode uint64) ([]syncdomain.SyncedEntry, error) {
-	return s.readSynced(ctx, sqlSyncedWithInode, int64(inode))
+	return s.readSynced(ctx, sqlSyncedWithInode, syncdecide.MaxFolders, int64(inode))
 }
 
 // OnlyHere returns the items that only this side has and that had one of these numbers here, by
@@ -162,14 +164,14 @@ func (s *SyncStore) OnlyHere(ctx context.Context, inodes []uint64) ([]syncdomain
 		return nil, fmt.Errorf("syncstore: encoding the numbers of entries: %w", err)
 	}
 
-	return s.readSynced(ctx, sqlOnlyHere, string(asked))
+	return s.readSynced(ctx, sqlOnlyHere, syncdecide.MaxFolders, string(asked))
 }
 
 // UnsyncedFolders returns the paths of the folders that both sides had and that are not
 // synced any more, as when OneDrive deleted one. What was moved out of it before is synced
 // in it still, and no SyncedIn of the folder above says that there is such a folder.
 func (s *SyncStore) UnsyncedFolders(ctx context.Context) (paths []string, err error) {
-	paths, err = collectRows(ctx, s.db, sqlUnsyncedFolders, nil, func(rows *sql.Rows) (path string, err error) {
+	paths, err = collectRows(ctx, s.db, sqlUnsyncedFolders, []any{syncdecide.MaxFolders}, func(rows *sql.Rows) (path string, err error) {
 		if err = rows.Scan(&path); err != nil {
 			return "", fmt.Errorf("scanning a path: %w", err)
 		}
