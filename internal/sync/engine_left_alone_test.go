@@ -424,3 +424,54 @@ func TestRunOnce_WhatIsPutHereAtTheNameALeftAloneItemHadGoesToOneDrive(t *testin
 		}
 	}
 }
+
+// OneDrive deletes a file or a folder, and has something at its name that sync leaves alone before
+// the next sync. That has another ID, so it is another item: the first is deleted here, as it is
+// when a sync comes between the two, and what the user changed in it stays.
+//
+// Validates: R-2.4.7, R-2.4.16
+func TestRunOnce_WhatIsLeftAloneAtTheNameOfADeletedItemIsAnother(t *testing.T) {
+	t.Parallel()
+
+	for _, place := range leftAlonePlaces {
+		for _, deleted := range []string{"d", "a.txt"} {
+			for name, tc := range map[string]struct{ between, edited bool }{
+				"at once": {}, "after a sync": {between: true}, "edited here": {edited: true},
+			} {
+				t.Run(fmt.Sprintf("%s for %s, %s", place.name, deleted, name), func(t *testing.T) {
+					t.Parallel()
+
+					remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+					remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+					remote.addFolder("item-d", "root", "d")
+					remote.addFile(t, "item-x", "item-d", "x.txt", "x\n")
+					remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+					eng, root := newTestEngine(t, remote.client(t))
+					runScenarioPass(t, eng)
+
+					file := map[string]string{"d": "d/x.txt", "a.txt": "a.txt"}[deleted]
+					want := harnessLocalTree(t, root)
+					if tc.edited {
+						want[file] = "edited\n"
+						syncfixture.WriteTestFile(t, root, file, "edited\n")
+					} else {
+						delete(want, file)
+						delete(want, deleted)
+					}
+					remote.deleteAt(t, deleted)
+					if tc.between {
+						runScenarioPass(t, eng)
+					}
+					remote.addFolder("item-place", "root", deleted)
+					place.make(remote.items["item-place"])
+					there := remote.tree()
+					for range 3 {
+						runScenarioPass(t, eng)
+						assert.Equal(t, there, remote.tree())
+						assert.Equal(t, want, harnessLocalTree(t, root))
+					}
+				})
+			}
+		}
+	}
+}
