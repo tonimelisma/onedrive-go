@@ -196,11 +196,11 @@ func AskTwice[T any](logger *slog.Logger, position string, ask func() (T, error)
 // with its kind when OneDrive cannot go on from it, and any other error when there was
 // no answer. A server error that outlasts the page's retries is an answer: the
 // caller has just listed everything, so it is the position that OneDrive fails
-// on. The first page tells, since it is the one asked for by the position.
+// on. One that names a wait is none: OneDrive says when to ask again. The first page tells, since it is the one asked for by the position.
 // What is on it is not used.
 func (o *RemoteObserver) AskPosition(ctx context.Context, position string) error {
 	_, err := AskTwice(o.logger, position, func() (windowPage, error) { return o.fetchPage(ctx, position, 0) })
-	if errors.Is(err, graph.ErrServerError) {
+	if errors.Is(err, graph.ErrServerError) && waitAskedFor(err) == 0 {
 		return syncdomain.NewCursorUnusableError("OneDrive fails on the saved position", err)
 	}
 
@@ -402,12 +402,12 @@ func classifyItemType(item *graph.Item) syncdomain.ItemType {
 }
 
 // deltaPageRetryAfterLimit bounds the Retry-After a page fetch waits out in
-// place. A longer pause is the caller's: the watch loop backs off its poll,
+// place. A longer pause is the caller's: the watch asks nothing until it is over,
 // a one-shot run ends and reports that OneDrive is limiting requests.
 const deltaPageRetryAfterLimit = 2 * time.Minute
 
 // fetchDeltaPageWithRetry fetches one delta page, retrying a transient server
-// answer (5xx, a 429 with a short Retry-After, a dropped connection) a few
+// answer (a 5xx or a 429 with no long Retry-After, a dropped connection) a few
 // times before the error surfaces. The sync client set dispatches once by
 // design, since the engine owns retries for actions; a page of the change
 // list is observation, not an action, and one 504 on page 2 of 32 must
@@ -437,32 +437,25 @@ func (o *RemoteObserver) fetchDeltaPageWithRetry(ctx context.Context, token stri
 }
 
 // deltaPageRetryDelay says whether a page fetch error is worth another try
-// and how long to wait first: a 429 waits its Retry-After when that is within
-// deltaPageRetryAfterLimit, a 5xx or a transport failure waits the policy's
-// backoff. A 4xx other than 429 and an expired cursor are not retried. A
+// and how long to wait first: the Retry-After of a 429 or a 5xx when that is within
+// deltaPageRetryAfterLimit, and the policy's backoff when there is none or the
+// transport failed. Another 4xx and an expired cursor are not retried. A
 // request that timed out is a transport failure like any other: whether the
 // run is ending is the caller's question (RunEnded), never the error's.
 func deltaPageRetryDelay(err error, policy retry.Policy, attempt int, jitter retry.JitterSource) (time.Duration, bool) {
-	if attempt+1 >= policy.MaxAttempts {
+	asked := waitAskedFor(err)
+	if attempt+1 >= policy.MaxAttempts || asked > deltaPageRetryAfterLimit {
 		return 0, false
+	}
+	if asked > 0 {
+		return asked, true
+	}
+	if errors.Is(err, graph.ErrThrottled) || errors.Is(err, graph.ErrServerError) {
+		return policy.Delay(attempt, jitter), true
 	}
 	var graphErr *graph.GraphError
 	if errors.As(err, &graphErr) {
-		switch {
-		case errors.Is(err, graph.ErrThrottled):
-			if graphErr.RetryAfter > deltaPageRetryAfterLimit {
-				return 0, false
-			}
-			if graphErr.RetryAfter > 0 {
-				return graphErr.RetryAfter, true
-			}
-
-			return policy.Delay(attempt, jitter), true
-		case errors.Is(err, graph.ErrServerError):
-			return policy.Delay(attempt, jitter), true
-		default:
-			return 0, false
-		}
+		return 0, false
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
@@ -470,6 +463,17 @@ func deltaPageRetryDelay(err error, policy retry.Policy, attempt int, jitter ret
 	}
 
 	return 0, false
+}
+
+// waitAskedFor is how long OneDrive asked to be left alone with the answer that err
+// is, zero when it named no time.
+func waitAskedFor(err error) time.Duration {
+	var graphErr *graph.GraphError
+	if !errors.As(err, &graphErr) {
+		return 0
+	}
+
+	return graphErr.RetryAfter
 }
 
 // Graph's inner codes for the two resync flavors of a 410 (R-2.15.3).

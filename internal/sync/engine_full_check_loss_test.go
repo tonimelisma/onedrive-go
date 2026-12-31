@@ -442,6 +442,33 @@ func TestFullCheck_WithoutAnAnswerAboutThePositionNothingIsGone(t *testing.T) {
 	})
 }
 
+// What was deleted on OneDrive does not come back because OneDrive asked for time when it
+// was asked about the position, however long.
+//
+// Validates: R-2.15.6, R-6.8.6
+func TestFullCheck_AWaitOneDriveAsksForBringsBackNoDelete(t *testing.T) {
+	t.Parallel()
+
+	for _, asked := range []time.Duration{10 * time.Second, 10 * time.Minute} {
+		answer := &graph.GraphError{StatusCode: 503, Err: graph.ErrServerError, RetryAfter: asked}
+		inABubble(t, asked.String(), func(t *testing.T, shared bool) {
+			t.Helper()
+			d := newLossyDrive(t, shared, 10)
+			d.vanish(9)
+			d.set(func() { d.noAnswer = answer })
+			require.ErrorIs(t, d.run(true), answer)
+			assert.Equal(t, 10, d.here())
+			assert.Equal(t, 1, d.there(), "nothing is done before OneDrive answers")
+
+			d.set(func() { d.noAnswer = nil })
+			require.NoError(t, d.run(true))
+			require.NoError(t, d.run(false))
+			assert.Equal(t, 1, d.here())
+			assert.Equal(t, 1, d.there())
+		})
+	}
+}
+
 // Validates: R-2.15.6
 func TestFullCheck_AsksAboutThePositionOnce(t *testing.T) {
 	t.Parallel()
