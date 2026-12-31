@@ -319,7 +319,7 @@ func (rt *engineFlow) finishSettledPlan(ctx context.Context) error {
 	if err := rt.sayWhatStillWaits(ctx); err != nil || len(rt.roots.current()) == 0 {
 		return err
 	}
-	_, err := rt.placeSharedFolders(ctx, placementScan{}, true)
+	_, err := rt.placeSharedFolders(ctx, placementScan{planned: true}, true)
 
 	return err
 }

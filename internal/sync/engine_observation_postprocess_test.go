@@ -61,11 +61,11 @@ func TestHandleRemoteObservationBatch_AShortcutIsStoredBeforeItsWorkIsHandedOver
 
 	eng, _ := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
 	// The watch runtime takes the sink when it is built.
-	var stored []syncshortcut.ShortcutChildWorkSnapshot
+	var stored [][]syncshortcut.ShortcutRootRecord
 	eng.shortcutChildWorkSink = func(syncshortcut.ShortcutChildWorkSnapshot) {
-		work, err := eng.shortcutRoots().readChildWork(t.Context())
+		records, err := eng.store.ListShortcutRoots(t.Context())
 		require.NoError(t, err)
-		stored = append(stored, work)
+		stored = append(stored, records)
 	}
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
@@ -80,7 +80,7 @@ func TestHandleRemoteObservationBatch_AShortcutIsStoredBeforeItsWorkIsHandedOver
 	require.NoError(t, rt.applyPoll(t.Context(), &batch))
 
 	require.NotEmpty(t, stored)
-	assert.Len(t, stored[0].RunCommands, 1)
+	assert.Len(t, stored[0], 1)
 }
 
 // What a change list says of shortcuts and cannot be stored is read again: the
