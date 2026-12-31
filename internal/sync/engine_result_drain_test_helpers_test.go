@@ -136,9 +136,9 @@ func mustNoDrainLoopError(err error) {
 	}
 }
 
-// readReadyAction reads one step from the ready channel with a
+// readReadyStep reads one step from the ready channel with a
 // race-detector-friendly timeout.
-func readReadyAction(t *testing.T, ready <-chan *syncexec.StepWork) *syncexec.StepWork {
+func readReadyStep(t *testing.T, ready <-chan *syncexec.StepWork) *syncexec.StepWork {
 	t.Helper()
 
 	select {

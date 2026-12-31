@@ -42,8 +42,8 @@ func excludedPackages() map[string]string {
 // scan, so the list cannot outlive its code.
 func goroutineBoundaryExceptions() map[string]string {
 	return map[string]string{
-		"internal/sync/internal/syncexec.worker": "a worker runs every action through safeExecuteAction, the boundary " +
-			"that makes a panic that action's failure (R-6.3.8); the loop around it only receives from the dispatch channel",
+		"internal/sync/internal/syncexec.worker": "a worker runs every step through safeRunStep, the boundary " +
+			"that makes a panic that step's failure (R-6.3.8); the loop around it only receives from the dispatch channel",
 		"internal/sync/internal/syncexec.closeCompletionsWhenWorkersExit": "it waits for the workers and closes the completions " +
 			"channel through a sync.Once; neither can panic",
 	}

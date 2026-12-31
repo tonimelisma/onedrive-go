@@ -154,7 +154,7 @@ func (c *Client) doPreAuth(
 		if ctx.Err() != nil {
 			// The cause, not ctx.Err(): a transfer the stall watchdog
 			// abandoned is retryable, while context.Canceled reads as a
-			// shutdown and drops the action without retry.
+			// shutdown and drops the step without retry.
 			return nil, fmt.Errorf("graph: %s canceled: %w", desc, context.Cause(ctx))
 		}
 

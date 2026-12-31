@@ -23,8 +23,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// actionLogClients are Graph fakes that answer every call a step makes.
-func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.ExecutorMockDownloader, *syncfixture.ExecutorMockUploader) {
+// stepLogClients are Graph fakes that answer every call a step makes.
+func stepLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.ExecutorMockDownloader, *syncfixture.ExecutorMockUploader) {
 	items := readsWithETag()
 	items.CreateFolderFn = func(_ context.Context, _ driveid.ID, _, name string) (*graph.Item, error) {
 		return &graph.Item{ID: "created-" + name, Name: name, IsFolder: true}, nil
@@ -55,7 +55,7 @@ func runLoggedStep(
 	t.Helper()
 
 	capture, logger := synctest.NewLogCapture()
-	items, dl, ul := actionLogClients()
+	items, dl, ul := stepLogClients()
 	root := t.TempDir()
 	tree, err := synctree.Open(root)
 	require.NoError(t, err)

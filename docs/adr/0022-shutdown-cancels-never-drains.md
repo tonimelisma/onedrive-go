@@ -30,7 +30,7 @@ A user who presses Ctrl-C, or a service manager that sends SIGTERM, expects the 
 
 ## Decision
 
-The first SIGINT/SIGTERM cancels the command context, and in-flight work unwinds through its own cleanup. Only an action's outcome commit and best-effort cleanups outlive the cancel, each on a context detached from it and bounded (`OutcomeCommitTimeout`). A second signal exits at once.
+The first SIGINT/SIGTERM cancels the command context, and in-flight work unwinds through its own cleanup. Only a step's outcome commit and best-effort cleanups outlive the cancel, each on a context detached from it and bounded (`OutcomeCommitTimeout`). A second signal exits at once.
 
 ## Consequences
 

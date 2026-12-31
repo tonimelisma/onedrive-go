@@ -548,7 +548,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		return event.Type == engineDebugEventScopeReleased && event.ScopeKey == testThrottleScope()
 	}, "trial success released blocked scope")
 
-	retried := readReadyAction(t, rt.dispatchCh)
+	retried := readReadyStep(t, rt.dispatchCh)
 	require.Equal(t, blockedPath, retried.Path,
 		"trial success should re-dispatch blocked retry work without external observation")
 	assert.Equal(t, "make here", retried.Step.String())
