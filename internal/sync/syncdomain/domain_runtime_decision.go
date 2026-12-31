@@ -3,7 +3,7 @@ package syncdomain
 import "github.com/tonimelisma/onedrive-go/internal/errclass"
 
 // This file holds the vocabulary the runtime uses to describe what it decided
-// about a finished action. It is domain rather than engine because the store
+// about a finished step. It is domain rather than engine because the store
 // reads these values back off persisted rows: keeping them with the engine made
 // the store appear to depend on runtime orchestration when it depends only on
 // the words that orchestration writes down.

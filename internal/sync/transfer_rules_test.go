@@ -85,7 +85,7 @@ func (r *transferRules) read(record *slog.Record) {
 	var outcome string
 	record.Attrs(func(attr slog.Attr) bool {
 		switch attr.Key {
-		case "action_id":
+		case "step_id":
 			id = attr.Value.Int64()
 		case "outcome":
 			outcome = attr.Value.String()
@@ -96,7 +96,7 @@ func (r *transferRules) read(record *slog.Record) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch record.Message {
-	case "processing watch steady-state replan":
+	case "processing watch replan":
 		r.looking = true
 		r.looks++
 	case "watch replan complete", "the new plan was not made; trying again":
@@ -104,11 +104,11 @@ func (r *transferRules) read(record *slog.Record) {
 	case "ending a transfer that is no longer wanted":
 		r.looking = false
 		r.ended[id] = true
-	case "action started":
+	case "step started":
 		delete(r.ended, id)
-	case "action finished":
+	case "step finished":
 		if outcome == "succeeded" && (r.looking || r.ended[id]) {
-			r.broken = append(r.broken, fmt.Sprintf("action %d succeeded: during a look %t, ended by one %t", id, r.looking, r.ended[id]))
+			r.broken = append(r.broken, fmt.Sprintf("step %d succeeded: during a look %t, ended by one %t", id, r.looking, r.ended[id]))
 		}
 	}
 }
@@ -126,7 +126,7 @@ func (r *transferRules) check(t *testing.T, watched bool) {
 func TestTransferRules_SeeAStepThatALookDoesNotAllow(t *testing.T) {
 	t.Parallel()
 
-	const look, end, ending = "processing watch steady-state replan", "watch replan complete", "ending a transfer that is no longer wanted"
+	const look, end, ending = "processing watch replan", "watch replan complete", "ending a transfer that is no longer wanted"
 	for name, c := range map[string]struct {
 		before  []string
 		outcome string
@@ -137,16 +137,16 @@ func TestTransferRules_SeeAStepThatALookDoesNotAllow(t *testing.T) {
 		"canceled during a look":    {[]string{look}, "superseded", 0},
 		"ended by a look":           {[]string{look, ending}, "succeeded", 1},
 		"ended and superseded":      {[]string{look, ending}, "superseded", 0},
-		"another step has its name": {[]string{look, ending, "action started"}, "succeeded", 0},
+		"another step has its name": {[]string{look, ending, "step started"}, "succeeded", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			rules := newTransferRules()
 			logger := rules.logger(syncfixture.TestLogger(t).Handler()).With("a", "b")
 			for _, message := range c.before {
-				logger.Debug(message, slog.Int64("action_id", 7))
+				logger.Debug(message, slog.Int64("step_id", 7))
 			}
-			logger.Debug("action finished", slog.Int64("action_id", 7), slog.String("outcome", c.outcome))
+			logger.Debug("step finished", slog.Int64("step_id", 7), slog.String("outcome", c.outcome))
 			assert.Len(t, rules.broken, c.broken)
 		})
 	}

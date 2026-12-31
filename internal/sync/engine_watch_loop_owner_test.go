@@ -107,12 +107,12 @@ func TestLoop_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler(t *test
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 
-	action := rt.sched.Track(&syncexec.StepWork{
+	step := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(syncfixture.ItemAt("bootstrap.txt"), "bootstrap-item"),
 		Path:    "bootstrap.txt",
 		DriveID: eng.driveID,
 	})
-	rt.replaceOutbox([]*syncexec.StepWork{action})
+	rt.replaceOutbox([]*syncexec.StepWork{step})
 	setWatchPhase(rt, runPhaseSyncing)
 
 	done, err := rt.runLiveStep(t.Context(), &runPipeline{}, nil)
@@ -256,7 +256,7 @@ func TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch(t *testing.
 		assert.Equal(t, 0, rt.sched.RunningCount())
 		select {
 		case dispatched := <-rt.dispatchCh:
-			require.Failf(t, "old work dispatched after ready replan", "action=%+v", dispatched)
+			require.Failf(t, "old work dispatched after ready replan", "step=%+v", dispatched)
 		default:
 		}
 	}
@@ -354,7 +354,7 @@ func TestLoop_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	assert.True(t, rt.canPrepareNow())
 	assert.Empty(t, rt.currentOutbox())
 	assert.Zero(t, rt.sched.QueuedCountForTest())
-	assert.Equal(t, 1, rt.sched.InFlight(), "retiring the old outbox must not complete its actions as success")
+	assert.Equal(t, 1, rt.sched.InFlight(), "retiring the old outbox must not complete its steps as success")
 	assert.Equal(t, 1, eng.collector().Snapshot().SupersededPendingReplanRetirementCount)
 	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventOldOutboxRetired && event.Count == 1
@@ -381,7 +381,7 @@ func TestLoop_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
+func TestLoop_PendingReplanRetiresWorkThatComesDueAsAStepEnds(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.PerfCollector = perf.NewCollector(nil) })
@@ -418,25 +418,25 @@ func TestLoop_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
 	assert.True(t, rt.canPrepareNow())
 	assert.Empty(t, rt.currentOutbox(), "work of the old plan that is due is not dispatched while a replan is pending")
 	assert.Zero(t, rt.sched.QueuedCountForTest())
-	assert.Equal(t, 1, rt.sched.InFlight(), "the released action stays in flight until the new plan is installed")
+	assert.Equal(t, 1, rt.sched.InFlight(), "the released step stays in flight until the new plan is installed")
 	// Three of the pools' four workers sat idle for the 10ms the old plan
 	// drained.
 	assert.Equal(t, int64(3*10), eng.collector().Snapshot().ReplanIdleWaitingDrainMS)
 	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
-		return event.Type == engineDebugEventWaitingForRunningActions &&
+		return event.Type == engineDebugEventWaitingForRunningSteps &&
 			!event.At.IsZero() &&
 			event.Running == 1 &&
 			event.IdleWorkers == 3
 	}, 1, "pending replan should record that old running work is still draining")
 	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventOldOutboxRetired &&
-			event.Note == "released_ready_frontier" &&
+			event.Note == "released_ready_steps" &&
 			!event.At.IsZero() &&
 			event.Count == 1 &&
 			event.Outbox == 0 &&
 			event.Running == 0 &&
 			event.IdleWorkers == 4
-	}, 1, "the released action is timestamped as retired frontier")
+	}, 1, "the released step is timestamped as retired batch")
 }
 
 // Validates: R-2.8.6
@@ -495,7 +495,7 @@ func TestWatchRuntime_AShortcutFollowsItsFolderRenamedHere(t *testing.T) {
 	handleWatchEvent(t, rt, "Docs", fsnotify.Rename)
 
 	require.True(t, planAskedForTest(rt), "a change of a shared folder's folder asks for a new plan")
-	planned, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+	planned, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	assert.True(t, planned)
 	assert.Equal(t, "binding-1", moved.itemID)
@@ -534,7 +534,7 @@ func TestWatchRuntime_AFolderThatIsBackKeepsItsShortcut(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
 	replan := func() {
-		_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+		_, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 		require.NoError(t, err)
 	}
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Docs"), away))
@@ -575,15 +575,15 @@ func TestWatchRuntime_AShortcutGoesWithItsFolderDeletedHere(t *testing.T) {
 	handleWatchEvent(t, rt, "Docs", fsnotify.Remove)
 
 	require.True(t, planAskedForTest(rt), "the deletion asks for a new plan")
-	_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+	_, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"binding-1"}, removed)
 }
 
 // Validates: R-2.8.3, R-6.8.25
 //
-// Work is queued, the drive's pace lets none of it begin, and no worker has an
-// action whose end would make room. A watch would wait on that until somebody
+// Work is queued, the drive's pace lets none of it begin, and no worker has a
+// step whose end would make room. A watch would wait on that until somebody
 // stopped it; it ends with an error instead.
 func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 	t.Parallel()
@@ -615,7 +615,7 @@ func TestRunLoop_WorkThatNothingCanLetBeginEndsTheRun(t *testing.T) {
 			err := synctest.RunWithin(t, t.Context(), "the run to end", func(ctx context.Context) error {
 				return rt.runLoopSteps(ctx, &runPipeline{}, nil, phase == runPhaseSyncing)
 			})
-			require.ErrorContains(t, err, "dispatch stalled: 1 queued actions")
+			require.ErrorContains(t, err, "dispatch stalled: 1 queued steps")
 			assert.Equal(t, runPhaseStopped, rt.phase(), "the run drained before it ended")
 		})
 	}

@@ -11,27 +11,27 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 )
 
-// frontierRecorder collects what the recordFrontier hook is told, by
+// batchRecorder collects what the recordDispatch hook is told, by
 // path. The hook runs on the engine's goroutine, which in
 // these tests is the test's own.
-type frontierRecorder struct {
+type batchRecorder struct {
 	lines []string
 }
 
-func (r *frontierRecorder) record(action *syncexec.StepWork) {
-	r.lines = append(r.lines, action.Path)
+func (r *batchRecorder) record(step *syncexec.StepWork) {
+	r.lines = append(r.lines, step.Path)
 }
 
 // Validates: R-6.10.31
-func TestRecordFrontier_OneActionPassLeavesItsRecord(t *testing.T) {
+func TestRecordDispatch_OneStepPassLeavesItsRecord(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	rt := testEngineFlow(t, eng)
 	ctx := t.Context()
 	rt.initializeRuntimeState(&runtimePlan{})
-	recorder := &frontierRecorder{}
-	rt.hooks.recordFrontier = recorder.record
+	recorder := &batchRecorder{}
+	rt.hooks.recordDispatch = recorder.record
 
 	only := rt.sched.Track(&syncexec.StepWork{
 		Step:    syncexec.DownloadForTest(0, "only-item"),
@@ -39,15 +39,15 @@ func TestRecordFrontier_OneActionPassLeavesItsRecord(t *testing.T) {
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 	})
 
-	frontier, err := rt.reduceReadyFrontierStage(ctx, []*syncexec.StepWork{only})
+	batch, err := rt.takeUpReadyStage(ctx, []*syncexec.StepWork{only})
 	require.NoError(t, err)
-	require.Len(t, frontier, 1)
+	require.Len(t, batch, 1)
 	assert.Equal(t, []string{"only.txt"}, recorder.lines,
-		"a frontier of one action is recorded, though no dispatch order is asked to sort it")
+		"a batch of one step is recorded, though no dispatch order is asked to sort it")
 }
 
 // Validates: R-6.10.31
-func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
+func TestRecordDispatch_RecordsTheOrderTheBatchLeavesIn(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -55,9 +55,9 @@ func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	rt.initializeRuntimeState(&runtimePlan{})
-	recorder := &frontierRecorder{}
+	recorder := &batchRecorder{}
 	rt.hooks.dispatchOrder = dispatchOrderReverse
-	rt.hooks.recordFrontier = recorder.record
+	rt.hooks.recordDispatch = recorder.record
 
 	var ready []*syncexec.StepWork
 	for _, name := range []string{"a.txt", "b.txt"} {
@@ -69,11 +69,11 @@ func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
 		ready = append(ready, ta)
 	}
 
-	frontier, err := rt.reduceReadyFrontierStage(ctx, ready)
+	batch, err := rt.takeUpReadyStage(ctx, ready)
 	require.NoError(t, err)
-	require.Len(t, frontier, 2)
-	assert.Equal(t, "b.txt", frontier[0].Path)
-	assert.Equal(t, "a.txt", frontier[1].Path)
+	require.Len(t, batch, 2)
+	assert.Equal(t, "b.txt", batch[0].Path)
+	assert.Equal(t, "a.txt", batch[1].Path)
 	assert.Equal(t, []string{"b.txt", "a.txt"}, recorder.lines,
-		"the record is the order the frontier leaves in, after the dispatch order")
+		"the record is the order the batch leaves in, after the dispatch order")
 }

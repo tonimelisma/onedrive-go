@@ -234,7 +234,7 @@ func TestLoop_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 		assert.False(t, queued)
 	}
 	assert.Equal(t, 3, blockedRetryRowsForTest(t, eng, key), "the retired work is persisted blocked under the scope")
-	assert.Equal(t, 3, rt.sched.InFlight(), "retiring must not complete the actions")
+	assert.Equal(t, 3, rt.sched.InFlight(), "retiring must not complete the steps")
 	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventAdmittedWorkRetired && event.ScopeKey == key && event.Count == 2
 	}, 1, "the retirement is instrumented once with its count")
@@ -407,7 +407,7 @@ func TestEngineFlow_AMemberFromBeforeTheScopeClosedAgainMovesNoDeadline(t *testi
 	for _, completion := range []*syncexec.Completion{
 		throttledForTest(batch[0], time.Hour),
 		throttledForTest(batch[1], time.Second),
-		syncexec.CompletionForTest(&syncexec.Completion{StepWork: batch[2], Err: syncdomain.ErrActionPreconditionChanged}),
+		syncexec.CompletionForTest(&syncexec.Completion{StepWork: batch[2], Err: syncdomain.ErrStepPreconditionChanged}),
 	} {
 		ready, err := rt.applyRuntimeCompletionStage(t.Context(), completion)
 		require.NoError(t, err)

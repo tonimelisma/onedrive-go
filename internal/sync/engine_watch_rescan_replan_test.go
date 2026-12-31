@@ -21,9 +21,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// Live incident, 2026-11-01: a run whose steady-state replan took
-// ten minutes had its 166-action plan retired by the first safety scan after
-// it was installed, replanned for another ten minutes, had the 466-action
+// Live incident, 2026-11-01: a run whose watch replan took
+// ten minutes had its 166-step plan retired by the first safety scan after
+// it was installed, replanned for another ten minutes, had the 466-step
 // plan retired by the next safety scan, and so on: nothing was ever
 // dispatched while `status` said "Up to date". The safety scan had changed no
 // local_state row; its snapshot batch carried `dirty` because the scan's
@@ -72,7 +72,7 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	noteChangesForTest(rt)
 	pipe := &runPipeline{mode: syncdomain.SyncBidirectional}
 
-	applied, err := rt.runSteadyStateReplan(ctx, pipe)
+	applied, err := rt.runWatchReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
 	require.Len(t, rt.currentOutbox(), 1, "the edit is planned as one upload")
@@ -407,7 +407,7 @@ func TestLoop_APlanForASyncFolderThatIsGoneEndsTheRun(t *testing.T) {
 				require.NoError(t, os.Mkdir(syncRoot, 0o700))
 			}
 
-			_, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+			_, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 			require.ErrorIs(t, err, syncdomain.ErrSyncRootGone)
 		})
 	}

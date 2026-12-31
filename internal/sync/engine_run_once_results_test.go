@@ -34,8 +34,8 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 
 	for range 3 {
 		runner.sched.Running(runner.sched.Track(&syncexec.StepWork{
-			Step: syncexec.UploadForTest(syncfixture.ItemAt("action.txt")),
-			Path: "action.txt",
+			Step: syncexec.UploadForTest(syncfixture.ItemAt("step.txt")),
+			Path: "step.txt",
 		}))
 	}
 
@@ -263,7 +263,7 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoFailure(t *testin
 		t.Context(),
 		syncexec.CompletionForTest(&syncexec.Completion{
 			StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.UploadForTest(syncfixture.ItemAt("root.txt")), Path: "root.txt"},
-			Err:      syncdomain.ErrActionPreconditionChanged,
+			Err:      syncdomain.ErrStepPreconditionChanged,
 			ErrMsg:   "source changed",
 		}),
 	)
@@ -377,11 +377,11 @@ func TestRunUntilSettled_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
 	runner := newEngineFlow(eng.flowInputs())
 	runner.dispatchCh = make(chan *syncexec.StepWork, 1)
 
-	action := runner.sched.Track(&syncexec.StepWork{
+	step := runner.sched.Track(&syncexec.StepWork{
 		Step: syncexec.UploadForTest(syncfixture.ItemAt("retry.txt")),
 		Path: "retry.txt",
 	})
-	runner.sched.Hold(action, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
+	runner.sched.Hold(step, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
 	ctx, cancel := context.WithCancel(t.Context())
 	results := make(chan syncexec.Completion, 1)

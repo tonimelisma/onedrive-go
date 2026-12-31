@@ -40,13 +40,13 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 		{
 			name:    "held for a retry",
 			run:     func(s *Scheduler) { s.Hold(upload(3, "a.txt"), HeldRetry, syncdomain.ScopeKey{}, now) },
-			message: "holding action",
-			attrs:   map[string]string{"action_id": "3", "step": "make on OneDrive", "path": "a.txt", "reason": "retry", "next_retry": now.String()},
+			message: "holding step",
+			attrs:   map[string]string{"step_id": "3", "step": "make on OneDrive", "path": "a.txt", "reason": "retry", "next_retry": now.String()},
 		},
 		{
 			name:    "held under a scope",
 			run:     func(s *Scheduler) { s.Hold(upload(3, "a.txt"), HeldScope, service, time.Time{}) },
-			message: "holding action",
+			message: "holding step",
 			attrs:   map[string]string{"path": "a.txt", "reason": "scope", "scope_key": service.String()},
 		},
 		{
@@ -56,7 +56,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 				s.Hold(ta, HeldScope, service, time.Time{})
 				s.Release(ta.Step.Task())
 			},
-			message: "released held action",
+			message: "released held step",
 			attrs:   map[string]string{"path": "a.txt", "scope_key": service.String()},
 		},
 		{
@@ -108,7 +108,7 @@ func TestSchedulerLogsHoldsAndScopes(t *testing.T) {
 }
 
 // A success with no failure streak behind it, and the end of a scope that was
-// not active, say nothing: both happen for every finished action.
+// not active, say nothing: both happen for every finished step.
 //
 // Validates: R-6.6.42
 func TestSchedulerLogsNothingWhenNothingChanged(t *testing.T) {

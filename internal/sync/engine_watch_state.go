@@ -179,7 +179,7 @@ func (rt *engineFlow) queuePendingReplan() {
 		rt.loop.pendingReplanAt = rt.deps.now()
 		rt.startPendingReplanDrainIdleTracking(rt.loop.pendingReplanAt)
 		rt.emitRuntimeDebugEvent(engineDebugEventPendingReplanSet, "", 0, time.Time{})
-		rt.deps.logger.Debug("a new plan is made once no action changes a side",
+		rt.deps.logger.Debug("a new plan is made once no step changes a side",
 			slog.String("run_id", rt.runID),
 			slog.Int("running", rt.sched.RunningCount()),
 			slog.Int("queued", len(rt.currentOutbox())),
@@ -218,7 +218,7 @@ func (rt *engineFlow) retireOutboxForPendingReplan() {
 	outbox := rt.currentOutbox()
 	if len(outbox) == 0 {
 		if rt.sched.RunningCount() > 0 {
-			rt.emitRuntimeDebugEvent(engineDebugEventWaitingForRunningActions, "", 0, rt.pendingReplanStartedAt())
+			rt.emitRuntimeDebugEvent(engineDebugEventWaitingForRunningSteps, "", 0, rt.pendingReplanStartedAt())
 		}
 		return
 	}
@@ -233,11 +233,11 @@ func (rt *engineFlow) retireOutboxForPendingReplan() {
 	rt.deps.perf.RecordSuperseded(perf.SupersededSourcePendingReplanRetirement, len(outbox))
 	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "", len(outbox), rt.pendingReplanStartedAt())
 	if rt.sched.RunningCount() > 0 {
-		rt.emitRuntimeDebugEvent(engineDebugEventWaitingForRunningActions, "", 0, rt.pendingReplanStartedAt())
+		rt.emitRuntimeDebugEvent(engineDebugEventWaitingForRunningSteps, "", 0, rt.pendingReplanStartedAt())
 	}
 }
 
-func (rt *engineFlow) retireReadyFrontierForPendingReplan(ready []*syncexec.StepWork) {
+func (rt *engineFlow) retireReadyForPendingReplan(ready []*syncexec.StepWork) {
 	if len(ready) == 0 {
 		return
 	}
@@ -246,12 +246,12 @@ func (rt *engineFlow) retireReadyFrontierForPendingReplan(ready []*syncexec.Step
 	}
 	rt.logRetiredForReplan(ready)
 	rt.deps.perf.RecordSuperseded(perf.SupersededSourcePendingReplanRetirement, len(ready))
-	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "released_ready_frontier", len(ready), rt.pendingReplanStartedAt())
+	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "released_ready_steps", len(ready), rt.pendingReplanStartedAt())
 }
 
-func (rt *engineFlow) logRetiredForReplan(actions []*syncexec.StepWork) {
-	for _, work := range actions {
-		rt.deps.logger.Debug("action not run: a new plan replaces the one it is from", rt.actionLogFields(work)...)
+func (rt *engineFlow) logRetiredForReplan(steps []*syncexec.StepWork) {
+	for _, work := range steps {
+		rt.deps.logger.Debug("step not run: a new plan replaces the one it is from", rt.stepLogFields(work)...)
 	}
 }
 

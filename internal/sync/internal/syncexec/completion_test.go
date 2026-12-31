@@ -33,17 +33,17 @@ func TestNewCompletion_RecordsTheServerAnswer(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		outcome    *Outcome
-		actionErr  error
+		stepErr    error
 		want       syncdomain.ServerAnswer
 		wantStatus int
 		wantRetry  time.Duration
 	}{
-		"success":            {outcome: &Outcome{}, want: syncdomain.ServerAnswerNone},
-		"outcome throttled":  {outcome: &Outcome{Err: fmt.Errorf("upload: %w", throttled)}, want: syncdomain.ServerAnswerThrottled, wantStatus: 429, wantRetry: 30 * time.Second},
-		"action error quota": {actionErr: quota, want: syncdomain.ServerAnswerQuota, wantStatus: 403},
-		"local failure":      {actionErr: errors.New("disk on fire"), want: syncdomain.ServerAnswerNone},
+		"success":           {outcome: &Outcome{}, want: syncdomain.ServerAnswerNone},
+		"outcome throttled": {outcome: &Outcome{Err: fmt.Errorf("upload: %w", throttled)}, want: syncdomain.ServerAnswerThrottled, wantStatus: 429, wantRetry: 30 * time.Second},
+		"step error quota":  {stepErr: quota, want: syncdomain.ServerAnswerQuota, wantStatus: 403},
+		"local failure":     {stepErr: errors.New("disk on fire"), want: syncdomain.ServerAnswerNone},
 	} {
-		r := NewCompletion(ta, tc.outcome, tc.actionErr)
+		r := NewCompletion(ta, tc.outcome, tc.stepErr)
 		assert.Equal(t, tc.want, r.ServerAnswer, name)
 		assert.Equal(t, tc.wantStatus, r.HTTPStatus, name)
 		assert.Equal(t, tc.wantRetry, r.RetryAfter, name)

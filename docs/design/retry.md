@@ -13,7 +13,7 @@ Implements: R-6.8.1, R-6.8.2, R-6.8.6, R-6.8.7, R-6.8.8, R-6.8.19, R-6.8.10, R-6
 backoff policies, the optional HTTP retry transport used by CLI-style callers,
 and the narrow shared throttle-gate primitive that lets callers coordinate
 `Retry-After` deadlines across multiple retry transports. Sync itself does not
-rely on transport-level retry loops for action execution.
+rely on transport-level retry loops for step execution.
 
 ## Ownership Contract
 
@@ -167,7 +167,7 @@ Features:
   `TestRetryTransport_AWaitPastTheDeadlineIsNotAnnounced`,
   `TestRetryTransport_NoDeadlineWaitsAsBefore`)
 
-Sync action execution does not use `RetryTransport`. Workers issue one request,
+Sync step execution does not use `RetryTransport`. Workers issue one request,
 return the result immediately, and let the engine classify it.
 
 ### Reading `Retry-After` (`retry_after.go`)
@@ -245,10 +245,10 @@ Sync has exactly two durable retry mechanisms:
 
 1. per-item delayed work through `retry_work`, its last try and the wait after it
 2. shared-scope recovery through persisted `block_scopes` plus real trial
-   actions
+   steps
 
 The decision's order of steps is not a retry system. Workers never sleep for durable
-backoff. Failed actions are recorded durably and reintroduced later by the
+backoff. Failed steps are recorded durably and reintroduced later by the
 engine.
 
 ### Per-item transient retry
@@ -262,31 +262,31 @@ engine.
   each plan loads them), so the work waits its usual wait and not until that date
   (`TestRunOnce_AFailureWhileTheClockWasAheadWaitsNoLonger`)
 - current-plan preparation prunes stale retry rows against the latest
-  plan's actions and loads the surviving rows into runtime state
-- when an exact action becomes dependency-ready, admission consults its
+  plan's steps and loads the surviving rows into runtime state
+- when an exact step becomes dependency-ready, admission consults its
   persisted retry row and either dispatches it now or holds it in runtime
   until its wait is over
 - the engine-owned held retry release releases only those already-held exact
-  actions whose retry time is now due; it does not refresh truth, rebuild
+  steps whose retry time is now due; it does not refresh truth, rebuild
   plans, or reconstruct dependencies
 - durable current-truth/content problems belong in `observation_issues`, not in
   retry scheduling
 
-### Scope retry via trial actions
+### Scope retry via trial steps
 
 When the engine activates a block scope, the work it
 blocks is held, and saved as `waiting_work`. It did not fail, so it has no
-attempt and no retry time for it. Recovery happens through trial actions:
+attempt and no retry time for it. Recovery happens through trial steps:
 
-- only dependency-ready exact actions enter held blocked runtime state, so a
-  due trial always chooses from actions that are runnable if the scope is
+- only dependency-ready exact steps enter held blocked runtime state, so a
+  due trial always chooses from steps that are runnable if the scope is
   released
 - the engine-owned held trial release picks one held blocked candidate for each
   due scope and dispatches it as a trial without rebuilding plan structure: the
   one tried the longest ago, one never tried first, in held order among equal ones
   (`Scheduler.DueTrials`). It does not ask how a try went: `Scheduler.Running`,
   where every step goes to a worker, records the time, and `last_try_at` of
-  `waiting_work` or of `retry_work` keeps it for the next run. So an action whose
+  `waiting_work` or of `retry_work` keeps it for the next run. So a step whose
   tries say nothing about the scope, since it is refused itself or closes another
   scope each time, is not its trial again before the others. The time only orders:
   it is no wait (`TestScheduler_TheTrialIsTheStepTriedTheLongestAgo`,
@@ -294,7 +294,7 @@ attempt and no retry time for it. Recovery happens through trial actions:
   `TestRunOnce_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain`,
   `TestRunWatch_ATrialThatClosesItsOwnScopeIsNotTheNextOneAgain`)
 - while a scope's trial is queued or running, its next one is due an interval
-  after that one started (`Scheduler.TrialDueAt`): one action asks whether the
+  after that one started (`Scheduler.TrialDueAt`): one step asks whether the
   target is back, and a trial that takes longer does not hold the scope up
   (`TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval`)
 - success opens the scope: its held work goes out at the pace of its drive, not
@@ -347,7 +347,7 @@ Startup normalization applies persisted-scope policy before admission begins:
 Timer release never revalidates current truth. Once startup preparation has
 loaded surviving `retry_work`, `block_scopes` and `waiting_work`, held exact work is released
 only from runtime-owned held state. Released exact work re-enters the engine's
-ready frontier reduction before any worker dispatch; timer callbacks do not own
+batch of ready steps before any worker dispatch; timer callbacks do not own
 or append directly to a worker queue. In code, the shared current-truth
 observe/load/build/reconcile pipeline lives in `engine_current_plan.go`,
 startup normalization lives in `engine_startup.go`, runtime admission lives

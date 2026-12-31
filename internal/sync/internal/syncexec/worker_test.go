@@ -58,41 +58,41 @@ func newWorkerTestSetup(t *testing.T) (*ExecutorConfig, string) {
 	return cfg, syncRoot
 }
 
-// testActions hands actions to a pool as the engine does: it knows which are
+// testSteps hands steps to a pool as the engine does: it knows which are
 // not finished, and hands out more when one is.
-type testActions struct {
+type testSteps struct {
 	open       map[int64]bool
-	then       []*StepWork // handed out when the first action ends
+	then       []*StepWork // handed out when the first step ends
 	dispatchCh chan *StepWork
 	settledCh  chan struct{}
 }
 
-func newTestActions() *testActions {
-	return &testActions{
+func newTestSteps() *testSteps {
+	return &testSteps{
 		open: map[int64]bool{}, dispatchCh: make(chan *StepWork, 64), settledCh: make(chan struct{}),
 	}
 }
 
-func workWithID(action *StepForTest, id int64) *StepWork {
-	work := action.Work()
+func workWithID(step *StepForTest, id int64) *StepWork {
+	work := step.Work()
 	work.ID = id
 
 	return work
 }
 
-// Add hands an action out.
-func (a *testActions) Add(action *StepForTest, id int64) {
+// Add hands a step out.
+func (a *testSteps) Add(step *StepForTest, id int64) {
 	a.open[id] = true
-	a.dispatchCh <- workWithID(action, id)
+	a.dispatchCh <- workWithID(step, id)
 }
 
-// Then hands an action out when the first one ends.
-func (a *testActions) Then(action *StepForTest, id int64) {
+// Then hands a step out when the first one ends.
+func (a *testSteps) Then(step *StepForTest, id int64) {
 	a.open[id] = true
-	a.then = append(a.then, workWithID(action, id))
+	a.then = append(a.then, workWithID(step, id))
 }
 
-func (a *testActions) complete(id int64) {
+func (a *testSteps) complete(id int64) {
 	delete(a.open, id)
 	for _, ta := range a.then {
 		a.dispatchCh <- ta
@@ -103,8 +103,8 @@ func (a *testActions) complete(id int64) {
 	}
 }
 
-// drain completes each action the pool reports until the pool is stopped.
-func (a *testActions) drain(completions <-chan Completion) []Completion {
+// drain completes each step the pool reports until the pool is stopped.
+func (a *testSteps) drain(completions <-chan Completion) []Completion {
 	var collected []Completion
 	for r := range completions {
 		collected = append(collected, r)
@@ -115,9 +115,9 @@ func (a *testActions) drain(completions <-chan Completion) []Completion {
 }
 
 // runPoolWithDrain starts the pool, drains completions in a goroutine (calling
-// Complete on each), waits for all actions to finish, then stops the pool
+// Complete on each), waits for all steps to finish, then stops the pool
 // and returns the collected completions.
-func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, acts *testActions) []Completion {
+func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, acts *testSteps) []Completion {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -132,7 +132,7 @@ func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, acts 
 		close(done)
 	}()
 
-	synctest.ReceiveWithin(t, acts.settledCh, "every action to complete")
+	synctest.ReceiveWithin(t, acts.settledCh, "every step to complete")
 	cancel()
 	pool.Stop()
 	synctest.ReceiveWithin(t, done, "the completions drain to finish")
@@ -312,7 +312,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 	cfg, _ := newWorkerTestSetup(t)
 	ctx := t.Context()
 
-	actions := []StepForTest{
+	steps := []StepForTest{
 		{
 			Does:    DownloadForTest,
 			Path:    "slow.txt",
@@ -325,8 +325,8 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 		},
 	}
 
-	acts := newTestActions()
-	acts.Add(&actions[0], 0)
+	acts := newTestSteps()
+	acts.Add(&steps[0], 0)
 
 	started := make(chan struct{})
 	dl := &syncfixture.WorkerMockDownloader{
@@ -367,7 +367,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 }
 
 // Validates: R-6.8.9
-// TestWorkerPool_FailedOutcome verifies that when an action execution fails,
+// TestWorkerPool_FailedOutcome verifies that when a step execution fails,
 // the worker reports the failure via the result channel.
 //
 //stress:repeat
@@ -385,7 +385,7 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	actions := []StepForTest{
+	steps := []StepForTest{
 		{
 			Does:    DownloadForTest,
 			Path:    "fail-me.txt",
@@ -399,8 +399,8 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 		},
 	}
 
-	acts := newTestActions()
-	acts.Add(&actions[0], 0)
+	acts := newTestSteps()
+	acts.Add(&steps[0], 0)
 
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Records: anyRecords()})
 	results := runPoolWithDrain(t, ctx, pool, acts)
@@ -421,7 +421,7 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 	assert.True(t, foundFailure, "expected failure result for fail-me.txt")
 }
 
-// TestWorkerPool_PanicRecovery verifies that a panic in action execution
+// TestWorkerPool_PanicRecovery verifies that a panic in step execution
 // doesn't crash the process — the worker recovers and reports a failure
 // result. The pool completes normally.
 //
@@ -442,7 +442,7 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	actions := []StepForTest{
+	steps := []StepForTest{
 		{
 			Does:    DownloadForTest,
 			Path:    "panic-me.txt",
@@ -455,8 +455,8 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 		},
 	}
 
-	acts := newTestActions()
-	acts.Add(&actions[0], 0)
+	acts := newTestSteps()
+	acts.Add(&steps[0], 0)
 
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Records: anyRecords()})
 	results := runPoolWithDrain(t, ctx, pool, acts)
@@ -465,7 +465,7 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 	_, failed := countResults(results)
 	assert.GreaterOrEqual(t, failed, 1, "panic should be recorded as failure")
 
-	// The failure names the action and the panic value.
+	// The failure names the step and the panic value.
 	var foundPanicResult bool
 	for _, r := range results {
 		if !r.Success && r.Path == "panic-me.txt" {
@@ -488,17 +488,17 @@ func TestCompletion_CarriesItsStep(t *testing.T) {
 	cfg, _ := newWorkerTestSetup(t)
 	ctx := t.Context()
 
-	actions := []StepForTest{
+	steps := []StepForTest{
 		{
 			Does:    LocalDeleteForTest,
-			Path:    "shared-action.txt",
+			Path:    "shared-step.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "del-id",
 		},
 	}
 
-	acts := newTestActions()
-	acts.Add(&actions[0], 77)
+	acts := newTestSteps()
+	acts.Add(&steps[0], 77)
 
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Records: anyRecords()})
 	pool.Start(ctx, 4)
@@ -508,10 +508,10 @@ func TestCompletion_CarriesItsStep(t *testing.T) {
 	case r := <-pool.Completions():
 		result = r
 	case <-time.After(synctest.EventWait):
-		require.Fail(t, "timeout waiting for action completion")
+		require.Fail(t, "timeout waiting for step completion")
 	}
 
-	assert.Equal(t, "shared-action.txt", result.Path)
+	assert.Equal(t, "shared-step.txt", result.Path)
 	assert.Equal(t, driveid.New("0000000000000001"), result.DriveID)
 	assert.True(t, result.Trial.IsZero(), "no trial")
 	assert.Equal(t, int64(77), result.ID, "the step that ended")
@@ -540,7 +540,7 @@ func TestCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	actions := []StepForTest{
+	steps := []StepForTest{
 		{
 			Does:    DownloadForTest,
 			Path:    "throttled.txt",
@@ -553,8 +553,8 @@ func TestCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 		},
 	}
 
-	acts := newTestActions()
-	acts.Add(&actions[0], 0)
+	acts := newTestSteps()
+	acts.Add(&steps[0], 0)
 
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Records: anyRecords()})
 	pool.Start(ctx, 4)
@@ -564,7 +564,7 @@ func TestCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 	case r := <-pool.Completions():
 		result = r
 	case <-time.After(synctest.EventWait):
-		require.Fail(t, "timeout waiting for action completion")
+		require.Fail(t, "timeout waiting for step completion")
 	}
 
 	assert.False(t, result.Success)
@@ -635,7 +635,7 @@ func TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor(t *testing.T
 }
 
 // A completion a stopped pool has no room for is dropped, and the drop is
-// said at Debug with the action it belonged to, so a result the next sync
+// said at Debug with the step it belonged to, so a result the next sync
 // redoes is not lost without a trace.
 //
 // Validates: R-2.8.3
@@ -687,13 +687,13 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 	absPath := filepath.Join(syncRoot, "slow.bin")
 	require.NoError(t, os.WriteFile(absPath, []byte("upload content"), 0o600))
 
-	actions := []StepForTest{{
+	steps := []StepForTest{{
 		Does:    UploadForTest,
 		Path:    "slow.bin",
 		DriveID: driveid.New("0000000000000001"),
 	}}
-	acts := newTestActions()
-	acts.Add(&actions[0], 0)
+	acts := newTestSteps()
+	acts.Add(&steps[0], 0)
 
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Records: anyRecords()})
 	pool.Start(t.Context(), 1)

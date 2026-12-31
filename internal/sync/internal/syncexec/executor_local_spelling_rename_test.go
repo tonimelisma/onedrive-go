@@ -89,7 +89,7 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
-	require.NotErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.NotErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	require.ErrorContains(t, o.Err, "renaming Notes.txt -> notes.txt")
 	requireExecFileContent(t, syncRoot, "Notes.txt", "content")
 	assert.ElementsMatch(t, []string{"Notes.txt", "notes.txt"}, syncfixture.LocalNames(t, syncRoot), "the entry is back under its old spelling")
@@ -113,7 +113,7 @@ func TestExecutor_RenameLocal_SpellingRenameOntoAnotherFileKeepsBoth(t *testing.
 
 	_, err := e.renameLocal(t.Context(), spellingMove("Plan.txt", "plan.txt"), "Plan.txt", "plan.txt", synctree.FileIdentity{})
 
-	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, err, syncdomain.ErrStepPreconditionChanged)
 	require.ErrorIs(t, err, synctree.ErrTargetExists)
 	requireExecFileContent(t, syncRoot, "Plan.txt", "moving\n")
 	requireExecFileContent(t, syncRoot, "plan.txt", "another file\n")
@@ -176,7 +176,7 @@ func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) 
 	_, err = e.storedNameSpelling("docs.txt")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "holds more than one entry OneDrive treats as that name")
-	require.NotErrorIs(t, err, syncdomain.ErrActionPreconditionChanged, "a collision the user sees, not a replan")
+	require.NotErrorIs(t, err, syncdomain.ErrStepPreconditionChanged, "a collision the user sees, not a replan")
 
 	require.Error(t, e.respellLocal(t.Context(), spellingMove("Docs.txt", "docs.txt"), "docs.txt"))
 	requireExecFileContent(t, syncRoot, "Docs.txt", "first")

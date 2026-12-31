@@ -16,7 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// durableRecheckDelay is the first wait before an action refused by a
+// durableRecheckDelay is the first wait before a step refused by a
 // condition that does not clear by itself is tried again
 // (retryDelayForCondition); durableRecheckMaxDelay is the longest.
 const (
@@ -108,7 +108,7 @@ func (flow *engineFlow) recordStaleTry(ctx context.Context, r *syncexec.Completi
 	if r.Err != nil {
 		reason = r.Err.Error()
 	}
-	flow.deps.logger.Debug("action superseded; replanning",
+	flow.deps.logger.Debug("step superseded; replanning",
 		slog.String("run_id", flow.runID),
 		slog.String("step", r.Step.String()),
 		slog.String("path", r.Path),

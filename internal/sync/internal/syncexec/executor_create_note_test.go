@@ -38,19 +38,19 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 // Validates: R-5.6.15
 //
 // The item exists on OneDrive from the moment the create answers, whatever
-// happens to the action after. A shutdown landing between the answer and the
+// happens to the step after. A shutdown landing between the answer and the
 // record (live, 2026-11-10, e2e TestE2E_SyncWatch_PauseResume) failed the
-// write on the canceled action context, so only the intent was left.
+// write on the canceled step context, so only the intent was left.
 //
 //stress:repeat
-func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T) {
+func TestUploadNewFile_CreatedItemIsRecordedWhenTheStepIsCanceled(t *testing.T) {
 	t.Parallel()
 
-	actionCtx, cancelAction := context.WithCancel(t.Context())
-	defer cancelAction()
+	stepCtx, cancelStep := context.WithCancel(t.Context())
+	defer cancelStep()
 	created := &graph.Item{ID: "new-item", ETag: `"c,1"`}
 	ul := &syncfixture.CreatingTestUploader{Create: func(uploadCtx context.Context, onCreated graph.CreatedFunc) (*graph.Item, error) {
-		cancelAction() // the shutdown, right after the create answered
+		cancelStep() // the shutdown, right after the create answered
 		if hookErr := onCreated(created); hookErr != nil {
 			return nil, &graph.CreatedItemError{Item: created, Err: hookErr}
 		}
@@ -61,7 +61,7 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
-	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
+	_, uploadErr := e.UploadNewFileForTest(stepCtx, work,
 		driveid.New(syncfixture.TestDriveID), "folder", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 
@@ -84,10 +84,10 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 	t.Parallel()
 
-	actionCtx, cancelAction := context.WithCancel(t.Context())
-	defer cancelAction()
+	stepCtx, cancelStep := context.WithCancel(t.Context())
+	defer cancelStep()
 	ul := &syncfixture.CreatingTestUploader{Create: func(uploadCtx context.Context, _ graph.CreatedFunc) (*graph.Item, error) {
-		cancelAction() // the shutdown, while the create is in flight
+		cancelStep() // the shutdown, while the create is in flight
 		return nil, fmt.Errorf("graph: creating file: %w", uploadCtx.Err())
 	}}
 	logs, logger := syncfixture.NewDebugLogBuffer()
@@ -95,7 +95,7 @@ func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(time.Now())}).Work()
-	_, uploadErr := e.UploadNewFileForTest(actionCtx, work,
+	_, uploadErr := e.UploadNewFileForTest(stepCtx, work,
 		driveid.New(syncfixture.TestDriveID), GraphRootID, local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 	assert.NotContains(t, logs.String(), "level=WARN", "a clean shutdown warns about nothing")

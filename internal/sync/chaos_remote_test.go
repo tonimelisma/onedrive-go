@@ -96,7 +96,7 @@ import (
 // None of these is a random draw: every jitter of the run comes from a
 // seeded source (the model clock, retry.JitterSource), and a one-shot run
 // waits in virtual time, and the model's dispatch shuffle permutes a
-// canonical order of each frontier. What stays outside the seed is the real
+// canonical order of each batch. What stays outside the seed is the real
 // filesystem: the kernel reuses a deleted file's inode for a new file, which
 // the decision then reads as carrying the deleted file's content (an ordering
 // edge that comes and goes), and the scan reads the kernel's timestamps. So
@@ -755,8 +755,8 @@ func (c *chaosGraph) nextPage(token string) (*graph.DeltaPage, error) {
 }
 
 // concurrentRemoteWrite is another client overwriting a file on OneDrive
-// while the engine is mid-pass: between the observation that planned an
-// action and the call that carries it out. The call draws one value from a
+// while the engine is mid-pass: between the observation that planned a
+// step and the call that carries it out. The call draws one value from a
 // fixed range (chaosConcurrentWriteChoices) before it reads the tree, so
 // whether it draws and what it draws do not follow the fake; only the file
 // the value picks among the files the tree holds at that moment does, and on

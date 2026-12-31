@@ -41,12 +41,12 @@ type Activity struct {
 	// does not need to act on them yet.
 	WillRetry bool
 	// ConditionStarts is set with ConditionKey when the condition starts with
-	// this failure: the action's retry work did not hold that condition yet.
+	// this failure: the step's retry work did not hold that condition yet.
 	// A retry the same condition refuses again leaves it unset, and so does
 	// every activity that names no condition.
 	ConditionStarts bool
 	// ConditionKey and ConditionType name the condition only the user can
-	// clear that refused the action, as `status` lists it
+	// clear that refused the step, as `status` lists it
 	// (StoredConditionGroup): the family whose words status uses, and the
 	// issue type `status --json` prints. They are set only for a failure
 	// recorded with that condition (failureAwaitsUser), which the run counts
@@ -123,8 +123,8 @@ func (e *Engine) emitActivity(r *syncexec.Completion, decision *syncdomain.Resul
 
 // failureAwaitsUser reports whether a failure is a condition only the user can
 // clear, recorded with its retry row under the condition the decision names,
-// which `status` lists under that condition (recordRetryWork, R-2.10.71): an
-// action refused per item for a named condition. A failure the permission
+// which `status` lists under that condition (recordRetryWork, R-2.10.71): a
+// step refused per item for a named condition. A failure the permission
 // probes own is not, because the condition and scope they record are known
 // only after the probe ran and can differ from the decision's. Nor is one
 // nothing the user does can clear (ConditionUserCannotClear). The activity feed's
@@ -148,7 +148,7 @@ func (e *Engine) activitySaysConditionStarts(
 }
 
 // conditionStartsWith reports whether the condition decision names starts
-// with the failure r: the action's retry work does not hold that condition
+// with the failure r: the step's retry work does not hold that condition
 // yet. A path whose retry work the plan dropped, with no activity of the path
 // in between, starts it again. Read before the failure is recorded, the
 // activity feed and the log line of the failure read one answer.

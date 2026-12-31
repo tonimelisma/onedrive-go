@@ -891,7 +891,7 @@ Observation-owned local read findings use these rules:
 
 No path is observed on its own for a retry or a trial: the
 runtime replans from committed observation in the store and matches
-`retry_work` rows against the resulting action set, while staleness is caught
+`retry_work` rows against the resulting step set, while staleness is caught
 at the side-effect boundary by executor live preconditions.
 
 `Scanner.FullScan()` also returns direct `LocalStateRow` values for every

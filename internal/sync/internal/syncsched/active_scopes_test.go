@@ -140,10 +140,10 @@ func TestFindBlockingScope_MoveSourceInsideBlockedSubtreeBlocksMove(t *testing.T
 	t.Parallel()
 
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Blocked")
-	action := stepAt(syncexec.RemoteMoveForTest, "Shared/Allowed/destination.txt")
-	action.OldPath = "Shared/Blocked/source.txt"
+	step := stepAt(syncexec.RemoteMoveForTest, "Shared/Allowed/destination.txt")
+	step.OldPath = "Shared/Blocked/source.txt"
 
-	got := findBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, action, time.Time{})
+	got := findBlockingScope([]syncdomain.ActiveScope{{Key: scopeKey}}, step, time.Time{})
 	assert.Equal(t, scopeKey, got)
 }
 

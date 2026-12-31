@@ -185,7 +185,7 @@ func TestUploadTransferError_InvalidatedSessionIsAStalePlan(t *testing.T) {
 
 	// Another writer changed the item mid-upload: re-observe and replan,
 	// never upload over the change.
-	require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, err, syncdomain.ErrStepPreconditionChanged)
 	assert.Equal(t, resultSuperseded, classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: err})).Class)
 }
 

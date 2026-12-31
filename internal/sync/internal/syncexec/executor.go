@@ -22,7 +22,7 @@ import (
 const GraphRootID = "root"
 
 // ItemClient is the Graph item calls the executor makes: the reads that
-// resolve a parent's child and the conditional writes an action performs.
+// resolve a parent's child and the conditional writes a step performs.
 type ItemClient interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
 	graph.ChildLookup
@@ -33,7 +33,7 @@ type ItemClient interface {
 	DeleteItemIfMatch(ctx context.Context, driveID driveid.ID, itemID, ifMatch string) error
 }
 
-// ExecutorConfig holds the configuration every per-action executor shares.
+// ExecutorConfig holds the configuration every per-step executor shares.
 // NewExecutorConfig builds it whole and no run changes it.
 type ExecutorConfig struct {
 	items           ItemClient
@@ -242,7 +242,7 @@ func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 	folder, err := e.syncTree.MkdirExact(folder)
 	if errors.Is(err, synctree.ErrTargetExists) {
 		return e.failed(work, fmt.Errorf("%w: local folder %s is held by an entry the plan did not see: %w",
-			syncdomain.ErrActionPreconditionChanged, work.Path, err), syncdomain.PermissionCapabilityLocalWrite)
+			syncdomain.ErrStepPreconditionChanged, work.Path, err), syncdomain.PermissionCapabilityLocalWrite)
 	}
 	if err != nil {
 		return e.failed(

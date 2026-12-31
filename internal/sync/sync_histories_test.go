@@ -483,7 +483,7 @@ func (p *historyPlay) crashNow() {
 	p.sync = recovered
 }
 
-// syncOnce runs one sync, with every failed action due again, and reports
+// syncOnce runs one sync, with every failed step due again, and reports
 // whether it had nothing to do.
 func (p *historyPlay) syncOnce() bool {
 	p.t.Helper()

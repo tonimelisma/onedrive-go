@@ -59,7 +59,7 @@ func (flow *engineFlow) assertCurrentInvariants(ctx context.Context) error {
 	}
 
 	// A canceled run, and a stopping run's completion (syncexec.RunHasEnded), which
-	// collapses its frontier as shutdown instead of admitting it, are not
+	// collapses its batch as shutdown instead of admitting it, are not
 	// checked against persisted truth.
 	select {
 	case <-ctx.Done():
@@ -101,7 +101,7 @@ func (flow *engineFlow) assertDispatchAdmissionSealed(
 		return nil
 	}
 
-	return fmt.Errorf("draining runtime must not attempt to admit %d queued actions", len(outbox))
+	return fmt.Errorf("draining runtime must not attempt to admit %d queued steps", len(outbox))
 }
 
 func (flow *engineFlow) assertHeldReleaseAllowed(release string) error {

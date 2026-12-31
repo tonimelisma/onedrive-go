@@ -23,7 +23,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// actionLogClients are Graph fakes that answer every call an action makes.
+// actionLogClients are Graph fakes that answer every call a step makes.
 func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.ExecutorMockDownloader, *syncfixture.ExecutorMockUploader) {
 	items := readsWithETag()
 	items.CreateFolderFn = func(_ context.Context, _ driveid.ID, _, name string) (*graph.Item, error) {
@@ -48,9 +48,9 @@ func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.Execu
 	return items, dl, ul
 }
 
-// runLoggedAction runs action as a worker does and returns what it logged.
-func runLoggedAction(
-	t *testing.T, ctx context.Context, records *stepLog, action *StepForTest, prepare func(root string),
+// runLoggedStep runs step as a worker does and returns what it logged.
+func runLoggedStep(
+	t *testing.T, ctx context.Context, records *stepLog, step *StepForTest, prepare func(root string),
 ) *synctest.LogCapture {
 	t.Helper()
 
@@ -67,7 +67,7 @@ func runLoggedAction(
 		prepare(root)
 	}
 	records.recorded = map[string]*syncdecide.Result{}
-	work := action.Work()
+	work := step.Work()
 	work.ID = 7
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Logger: logger, CompletionBuffer: 1, Records: records})
 	pool.ExecuteStepForTest(ctx, work)
@@ -86,14 +86,14 @@ func requireOneRecord(t *testing.T, capture *synctest.LogCapture, message string
 	return found[0]
 }
 
-// loggedAction is an action that succeeds, and what its records say.
-type loggedAction struct {
+// loggedStep is a step that succeeds, and what its records say.
+type loggedStep struct {
 	name    string
-	action  StepForTest
+	step    StepForTest
 	prepare func(string)
 	started map[string]string
 	ended   map[string]string
-	// did is the record that names what the action changed.
+	// did is the record that names what the step changed.
 	did string
 }
 
@@ -105,7 +105,7 @@ func localFile(t *testing.T, content string) func(string) {
 	}
 }
 
-func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
+func loggedTransfersAndDeletes(t *testing.T) []loggedStep {
 	t.Helper()
 
 	driveID := driveid.New(synctest.TestDriveID)
@@ -118,10 +118,10 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 		return hash
 	}
 
-	return []loggedAction{
+	return []loggedStep{
 		{
 			name: "download",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    DownloadForTest,
 				Path:    "a.txt",
 				ItemID:  "item1",
@@ -136,7 +136,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 		},
 		{
 			name: "upload",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    UploadForTest,
 				Path:    "a.txt",
 				DriveID: driveID,
@@ -148,7 +148,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 		},
 		{
 			name: "local delete",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    LocalDeleteForTest,
 				Path:    "a.txt",
 				ItemID:  "item1",
@@ -162,7 +162,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 		},
 		{
 			name: "remote delete",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    RemoteDeleteForTest,
 				Path:    "a.txt",
 				ItemID:  "item1",
@@ -175,15 +175,15 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 	}
 }
 
-func loggedMovesAndCreates(t *testing.T) []loggedAction {
+func loggedMovesAndCreates(t *testing.T) []loggedStep {
 	t.Helper()
 
 	driveID := driveid.New(synctest.TestDriveID)
 
-	return []loggedAction{
+	return []loggedStep{
 		{
 			name: "local move",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    LocalMoveForTest,
 				Path:    "b.txt",
 				OldPath: "a.txt",
@@ -197,7 +197,7 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 		},
 		{
 			name: "remote move",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    RemoteMoveForTest,
 				Path:    "b.txt",
 				OldPath: "a.txt",
@@ -210,7 +210,7 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 		},
 		{
 			name: "local folder create",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    LocalFolderForTest,
 				Path:    "dir",
 				ItemID:  "item1",
@@ -222,7 +222,7 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 		},
 		{
 			name: "remote folder create",
-			action: StepForTest{
+			step: StepForTest{
 				Does:    RemoteFolderForTest,
 				Path:    "dir",
 				DriveID: driveID,
@@ -242,15 +242,15 @@ func TestWorkerLogsStartAndOutcomeOfEveryKindOfStep(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			capture := runLoggedAction(t, t.Context(), &stepLog{}, &tt.action, tt.prepare)
+			capture := runLoggedStep(t, t.Context(), &stepLog{}, &tt.step, tt.prepare)
 
-			started := requireOneRecord(t, capture, "action started")
-			ended := requireOneRecord(t, capture, "action finished")
+			started := requireOneRecord(t, capture, "step started")
+			ended := requireOneRecord(t, capture, "step finished")
 			for _, record := range []synctest.CapturedRecord{started, ended} {
 				assert.Equal(t, slog.LevelDebug, record.Level)
-				assert.Equal(t, "7", record.Attrs["action_id"])
-				assert.Equal(t, tt.action.Path, record.Attrs["path"])
-				assert.Equal(t, tt.started["action"], record.Attrs["action"])
+				assert.Equal(t, "7", record.Attrs["step_id"])
+				assert.Equal(t, tt.step.Path, record.Attrs["path"])
+				assert.Equal(t, tt.started["step"], record.Attrs["step"])
 			}
 			for key, want := range tt.started {
 				assert.Equal(t, want, started.Attrs[key], key)
@@ -267,7 +267,7 @@ func TestWorkerLogsStartAndOutcomeOfEveryKindOfStep(t *testing.T) {
 }
 
 // Validates: R-6.6.42
-func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
+func TestWorkerLogsHowAnUnfinishedStepEnded(t *testing.T) {
 	t.Parallel()
 
 	errStore := errors.New("store is closed")
@@ -281,22 +281,22 @@ func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
 		name    string
 		stopped bool
 		store   *stepLog
-		action  StepForTest
+		step    StepForTest
 		outcome string
 		stage   string
 		err     string
 	}{
 		{
-			name: "step not written down", store: &stepLog{noteErr: errStore}, action: folder,
+			name: "step not written down", store: &stepLog{noteErr: errStore}, step: folder,
 			outcome: "failed", stage: "write the step down", err: errStore.Error(),
 		},
 		{
-			name: "outcome not recorded", store: &stepLog{recordErr: errStore}, action: folder,
+			name: "outcome not recorded", store: &stepLog{recordErr: errStore}, step: folder,
 			outcome: "failed", stage: "record the finished step", err: errStore.Error(),
 		},
-		{name: "superseded by the executor", store: &stepLog{}, action: gone, outcome: "superseded"},
+		{name: "superseded by the executor", store: &stepLog{}, step: gone, outcome: "superseded"},
 		{
-			name: "run ended", stopped: true, store: &stepLog{}, action: folder,
+			name: "run ended", stopped: true, store: &stepLog{}, step: folder,
 			outcome: "canceled", stage: "write the step down", err: "context canceled",
 		},
 	}
@@ -309,16 +309,16 @@ func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
 			if tt.stopped {
 				cancel()
 			}
-			capture := runLoggedAction(t, ctx, tt.store, &tt.action, nil)
+			capture := runLoggedStep(t, ctx, tt.store, &tt.step, nil)
 
-			ended := requireOneRecord(t, capture, "action finished")
+			ended := requireOneRecord(t, capture, "step finished")
 			assert.Equal(t, tt.outcome, ended.Attrs["outcome"])
 			assert.Equal(t, tt.stage, ended.Attrs["stage"])
 			assert.Contains(t, ended.Attrs["error"], tt.err)
 			if tt.stage == "" {
 				// The executor's own record carries the error, once.
 				assert.NotContains(t, ended.Attrs, "error")
-				assert.Contains(t, requireOneRecord(t, capture, "action failed").Attrs, "error")
+				assert.Contains(t, requireOneRecord(t, capture, "step failed").Attrs, "error")
 			}
 		})
 	}

@@ -59,10 +59,10 @@ type Snapshot struct {
 	ObservedPathCount     int   `json:"observed_path_count,omitempty"`
 	ObserveTimeMS         int64 `json:"observe_time_ms,omitempty"`
 	PlanRunCount          int   `json:"plan_run_count,omitempty"`
-	ActionableActionCount int   `json:"actionable_action_count,omitempty"`
+	PlanStepCount         int   `json:"plan_step_count,omitempty"`
 	PlanTimeMS            int64 `json:"plan_time_ms,omitempty"`
 	ExecuteRunCount       int   `json:"execute_run_count,omitempty"`
-	ExecuteActionCount    int   `json:"execute_action_count,omitempty"`
+	ExecuteStepCount      int   `json:"execute_step_count,omitempty"`
 	ExecuteSucceededCount int   `json:"execute_succeeded_count,omitempty"`
 	ExecuteFailedCount    int   `json:"execute_failed_count,omitempty"`
 	ExecuteTimeMS         int64 `json:"execute_time_ms,omitempty"`
@@ -201,18 +201,18 @@ func (c *Collector) RecordObserve(paths int, duration time.Duration) {
 	})
 }
 
-func (c *Collector) RecordPlan(actions int, duration time.Duration) {
+func (c *Collector) RecordPlan(steps int, duration time.Duration) {
 	c.apply(func(snapshot *Snapshot) {
 		snapshot.PlanRunCount++
-		snapshot.ActionableActionCount += actions
+		snapshot.PlanStepCount += steps
 		snapshot.PlanTimeMS += durationMS(duration)
 	})
 }
 
-func (c *Collector) RecordExecute(actions, succeeded, failed int, duration time.Duration) {
+func (c *Collector) RecordExecute(steps, succeeded, failed int, duration time.Duration) {
 	c.apply(func(snapshot *Snapshot) {
 		snapshot.ExecuteRunCount++
-		snapshot.ExecuteActionCount += actions
+		snapshot.ExecuteStepCount += steps
 		snapshot.ExecuteSucceededCount += succeeded
 		snapshot.ExecuteFailedCount += failed
 		snapshot.ExecuteTimeMS += durationMS(duration)

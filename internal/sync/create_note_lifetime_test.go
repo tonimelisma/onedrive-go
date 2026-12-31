@@ -45,9 +45,9 @@ func zeroByteCreatedItem() *graph.Item {
 	return &graph.Item{ID: "empty-item", ETag: `"e,1"`, Size: 0, QuickXorHash: syncfixture.EmptyQuickXor}
 }
 
-// newFileUploadAction is the planned upload of a new file at path in the
+// newFileUploadStep is the planned upload of a new file at path in the
 // drive's root.
-func newFileUploadAction(path string) *syncexec.StepForTest {
+func newFileUploadStep(path string) *syncexec.StepForTest {
 	return &syncexec.StepForTest{Does: syncexec.UploadForTest, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID)}
 }
 
@@ -78,15 +78,15 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			actionCtx, cancelAction := context.WithCancel(t.Context())
-			defer cancelAction()
+			stepCtx, cancelStep := context.WithCancel(t.Context())
+			defer cancelStep()
 			var store *syncstore.SyncStore
 			ul := &syncfixture.CreatingTestUploader{Create: func(ctx context.Context, _ graph.CreatedFunc) (*graph.Item, error) {
 				if _, _, noted, err := store.CreateNotedForTest(ctx, "empty.txt"); err != nil || !noted {
 					return nil, fmt.Errorf("the create is not noted before it is asked for: %w", err)
 				}
 				if tc.canceled {
-					cancelAction()
+					cancelStep()
 				}
 				return zeroByteCreatedItem(), nil
 			}}
@@ -98,12 +98,12 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 			here := &item.Sides[syncdecide.Here]
 			here.Presence, here.Place, here.Version = syncdecide.Has, syncdecide.Place{Parent: syncdecide.Root, Name: "empty.txt"}, 1
 			require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
-			work := newFileUploadAction("empty.txt").Work()
+			work := newFileUploadStep("empty.txt").Work()
 			work.Step.Item, work.Step.To, work.DriveID = item.Key, here.Place, driveid.New(syncfixture.EngineTestDriveID)
 			records := &stepRecords{SyncStore: store}
 			pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: records})
 
-			pool.ExecuteStepForTest(actionCtx, work)
+			pool.ExecuteStepForTest(stepCtx, work)
 
 			require.NotNil(t, work.Result, "the step ended")
 			_, _, noted, err := store.CreateNotedForTest(t.Context(), "empty.txt")
@@ -237,7 +237,7 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 			},
 		},
 		{
-			name: "graph removed it and the action was canceled", canceled: true,
+			name: "graph removed it and the step was canceled", canceled: true,
 			answer: func(ctx context.Context, onCreated graph.CreatedFunc) (*graph.Item, error) {
 				item := created()
 				if err := onCreated(item); err != nil {
@@ -276,12 +276,12 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			actionCtx, cancelAction := context.WithCancel(t.Context())
-			defer cancelAction()
+			stepCtx, cancelStep := context.WithCancel(t.Context())
+			defer cancelStep()
 			ul := &syncfixture.CreatingTestUploader{
 				Create: func(ctx context.Context, onCreated graph.CreatedFunc) (*graph.Item, error) {
 					if tc.canceled {
-						cancelAction()
+						cancelStep()
 					}
 					return tc.answer(ctx, onCreated)
 				},
@@ -293,15 +293,15 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 			_, logger := syncfixture.NewDebugLogBuffer()
 			e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-			action := newFileUploadAction("doc.txt")
-			action.Begun = syncexec.NotedCreateForTest(time.Now())
+			step := newFileUploadStep("doc.txt")
+			step.Begun = syncexec.NotedCreateForTest(time.Now())
 
-			_, uploadErr := tryNewFile(actionCtx, e, action, driveid.New(syncfixture.TestDriveID), local)
+			_, uploadErr := tryNewFile(stepCtx, e, step, driveid.New(syncfixture.TestDriveID), local)
 			require.Error(t, uploadErr)
 
-			require.Equal(t, tc.wantKept, action.Begun != nil)
+			require.Equal(t, tc.wantKept, step.Begun != nil)
 			if tc.wantKept {
-				assert.Equal(t, "new-item", action.Begun.Facts.ID)
+				assert.Equal(t, "new-item", step.Begun.Facts.ID)
 			}
 		})
 	}
@@ -333,7 +333,7 @@ func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 	e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	work := newFileUploadAction("doc.txt").Work()
+	work := newFileUploadStep("doc.txt").Work()
 	outcome := e.ExecuteUpload(t.Context(), work)
 
 	require.Error(t, outcome.Err)
@@ -543,20 +543,20 @@ func dispatchTestCreate(t *testing.T, rt *engineFlow) *syncexec.StepWork {
 	t.Helper()
 
 	const path = "doc.txt"
-	return dispatchTestAction(t, rt, &syncexec.StepWork{
+	return dispatchTestStep(t, rt, &syncexec.StepWork{
 		Step:    syncexec.UploadForTest(syncfixture.ItemAt(path)),
 		Path:    path,
 		DriveID: rt.cfg.driveID,
 	})
 }
 
-// dispatchTestAction queues action and lets rt's loop dispatch
+// dispatchTestStep queues step and lets rt's loop dispatch
 // it to a worker, which leaves it running.
-func dispatchTestAction(t *testing.T, rt *engineFlow, action *syncexec.StepWork) *syncexec.StepWork {
+func dispatchTestStep(t *testing.T, rt *engineFlow, step *syncexec.StepWork) *syncexec.StepWork {
 	t.Helper()
 
 	rt.steps = nil // the step is of no decision
-	queued := rt.sched.Track(action)
+	queued := rt.sched.Track(step)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncexec.StepWork{queued})
 	_, err := rt.runLiveStep(t.Context(), &runPipeline{}, nil)

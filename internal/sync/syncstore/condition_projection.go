@@ -112,7 +112,7 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 // file unsynced: an issue counts when status lists it (storedConditionListed,
 // the filter ProjectStoredConditionGroups applies) and its type leaves a file
 // unsynced (IssueTypeLeavesFileUnsynced). Retry work is not read: every
-// retry row a live pass leaves belongs to an action of that pass's plan, so
+// retry row a live pass leaves belongs to a step of that pass's plan, so
 // the run's own failed and left-for-next-sync counts already hold it. Held
 // deletes are a deliberate hold and are not read either.
 func (c *DriveConditions) UnsyncedIssueCount() int {

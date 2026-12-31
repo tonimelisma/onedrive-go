@@ -613,7 +613,7 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.SyncedEntry) 
 		if err := ctx.Err(); err != nil {
 			return r.restoreForgottenRows(ctx, forgotten[i:], fmt.Errorf("sync: releasing the local tree: %w", err))
 		}
-		work := releaseAction(row, r.localByPath[row.Path])
+		work := releaseStep(row, r.localByPath[row.Path])
 		outcome := r.exec.ExecuteLocalDelete(ctx, work)
 		if outcome.Err == nil && !work.Kept {
 			r.released++
@@ -720,10 +720,10 @@ func releaseRowCrossesSymlink(exec *syncexec.Executor, row *syncdomain.SyncedEnt
 	return crosses || err != nil
 }
 
-// releaseAction is the local delete of one synced entry: a file must still
+// releaseStep is the local delete of one synced entry: a file must still
 // hold the content its row records, a folder be the one the drain's last scan
 // saw, or the row's when that scan has none.
-func releaseAction(row *syncdomain.SyncedEntry, scanned *syncdecide.Facts) *syncexec.StepWork {
+func releaseStep(row *syncdomain.SyncedEntry, scanned *syncdecide.Facts) *syncexec.StepWork {
 	facts := scanned
 	if facts == nil || row.ItemType != syncdomain.ItemTypeFolder {
 		facts = &syncdecide.Facts{

@@ -70,7 +70,7 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 	}
 
 	fault.ArmAfter(`DELETE FROM retry_work`+sqlWhereRetryWork, 1, syncfixture.ErrInjectedFault)
-	_, err := store.PruneRetryWorkToCurrentActions(ctx, nil)
+	_, err := store.PruneRetryWorkToPlan(ctx, nil)
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
 	require.Equal(t, 1, fault.Fired(), "the second delete failed")
 
@@ -78,7 +78,7 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, rows, 3, "no row is gone")
 
-	_, err = store.PruneRetryWorkToCurrentActions(ctx, nil)
+	_, err = store.PruneRetryWorkToPlan(ctx, nil)
 	require.NoError(t, err)
 	rows, err = store.ListRetryWork(ctx)
 	require.NoError(t, err)

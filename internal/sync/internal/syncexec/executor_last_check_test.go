@@ -38,14 +38,14 @@ func TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept(t *testing.T) {
 				},
 			}, &syncfixture.ExecutorMockUploader{})
 			path := filepath.Join(root, "a.txt")
-			action := &StepForTest{
+			step := &StepForTest{
 				Does: DownloadForTest, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID), ItemID: "item-a",
 			}
 			if synced != "" {
 				syncfixture.WriteExecTestFile(t, root, "a.txt", synced)
 				info, err := os.Stat(path)
 				require.NoError(t, err)
-				action.Local = &HereForTest{
+				step.Local = &HereForTest{
 					ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, synced),
 					Size: info.Size(), Mtime: info.ModTime().UnixNano(), LocalCtime: syncdomain.FileChangeTime(info),
 				}
@@ -55,9 +55,9 @@ func TestExecuteDownload_ASaveWhileTheStepIsWrittenDownIsKept(t *testing.T) {
 			}}
 			cfg.KeepRecordsForTest(records)
 
-			outcome := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
+			outcome := NewExecution(cfg).ExecuteDownload(t.Context(), step.Work())
 
-			require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 			require.Equal(t, []string{"a.txt"}, records.noted)
 			got, err := localpath.ReadFile(path)
 			require.NoError(t, err)
@@ -87,13 +87,13 @@ func TestExecuteRemoteDelete_AnEntryBackWhileOneDriveIsAskedIsSuperseded(t *test
 			return nil
 		},
 	}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	action := &StepForTest{
+	step := &StepForTest{
 		Does: RemoteDeleteForTest, Path: "d", DriveID: driveID, ItemID: "item-d",
 		Remote: &ThereForTest{ItemID: "item-d", ItemType: syncdomain.ItemTypeFolder, ETag: "e1"},
 	}
 
-	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.False(t, deleted)
 }

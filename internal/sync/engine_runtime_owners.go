@@ -1,6 +1,6 @@
 package sync
 
-// The run's scheduling state (the actions taken up, the queued and running
+// The run's scheduling state (the steps taken up, the queued and running
 // sets, the paces, the held work and the active block scopes) is one
 // syncsched.Scheduler, which the single runtime goroutine that owns the run
 // writes and reads. What the run will report is runResults.
@@ -9,9 +9,9 @@ package sync
 type runResults struct {
 	succeeded int
 	failed    int
-	// open are the actions of the current plan whose last try failed.
+	// open are the steps of the current plan whose last try failed.
 	open map[int64]openFailure
-	// superseded counts the actions the run gave up on because the truth
+	// superseded counts the steps the run gave up on because the truth
 	// they were planned against changed; the next pass replans them.
 	superseded int
 	errors     []error

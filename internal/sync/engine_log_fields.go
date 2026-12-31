@@ -18,7 +18,7 @@ func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *
 
 	fields := []any{
 		slog.String("run_id", flow.runID),
-		slog.Int64("action_id", r.ID),
+		slog.Int64("step_id", r.ID),
 		slog.String("condition_key", string(decision.ConditionKey)),
 		slog.String("failure_class", decision.Class.String()),
 		slog.String("log_owner", "sync"),
@@ -40,15 +40,15 @@ func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *
 	return fields
 }
 
-// actionLogFields are the attributes that name a planned action in every
+// stepLogFields are the attributes that name a planned step in every
 // record of its life: planned, admitted or held, dispatched, dropped. The
-// records of its result carry the same run_id and action_id
+// records of its result carry the same run_id and step_id
 // (resultLogFields).
-func (flow *engineFlow) actionLogFields(work *syncexec.StepWork) []any {
+func (flow *engineFlow) stepLogFields(work *syncexec.StepWork) []any {
 	fields := append([]any{
 		slog.String("run_id", flow.runID),
-		slog.Int64("action_id", work.ID),
-	}, plannedActionLogFields(work)...)
+		slog.Int64("step_id", work.ID),
+	}, plannedStepLogFields(work)...)
 	if !work.Trial.IsZero() {
 		fields = append(fields, slog.String("trial_scope_key", work.Trial.String()))
 	}
@@ -56,8 +56,8 @@ func (flow *engineFlow) actionLogFields(work *syncexec.StepWork) []any {
 	return fields
 }
 
-// plannedActionLogFields are the attributes that name an action's work.
-func plannedActionLogFields(work *syncexec.StepWork) []any {
+// plannedStepLogFields are the attributes that name a step's work.
+func plannedStepLogFields(work *syncexec.StepWork) []any {
 	fields := []any{
 		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
@@ -69,9 +69,9 @@ func plannedActionLogFields(work *syncexec.StepWork) []any {
 	return fields
 }
 
-// plannedActionReasonFields are the facts a step was decided from: what the
+// stepReasonFields are the facts a step was decided from: what the
 // item is on OneDrive and here. A side that is left out does not hold the item.
-func plannedActionReasonFields(work *syncexec.StepWork) []any {
+func stepReasonFields(work *syncexec.StepWork) []any {
 	fields := []any{slog.String("item_id", work.ItemID())}
 	step := &work.Step
 	here, there := &step.Before, &step.Source

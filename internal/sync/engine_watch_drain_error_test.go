@@ -15,7 +15,7 @@ import (
 // Validates: R-2.11, R-6.10.10
 //
 // Whatever a step fails with, the loop leaves through the drain, which stops
-// the timers and records what the running actions came to. A cancel that lands
+// the timers and records what the running steps came to. A cancel that lands
 // inside a step comes back as the step's error, and that is no failure of the
 // run (LI-20260830-01); any other is what the run returns, a stop under way
 // or not.
@@ -79,6 +79,6 @@ func TestRunLoopSteps_ReturnsTheFailureThatEndedTheRun(t *testing.T) {
 
 	err := rt.runLoopSteps(t.Context(), &runPipeline{completions: completions}, nil, false)
 
-	require.ErrorContains(t, err, "action completions channel closed unexpectedly")
+	require.ErrorContains(t, err, "step completions channel closed unexpectedly")
 	assert.Equal(t, runPhaseStopped, rt.phase())
 }

@@ -145,7 +145,7 @@ func readReadyAction(t *testing.T, ready <-chan *syncexec.StepWork) *syncexec.St
 	case ta := <-ready:
 		return ta
 	case <-time.After(synctest.EventWait):
-		require.Fail(t, "timed out waiting for action on ready channel")
+		require.Fail(t, "timed out waiting for step on ready channel")
 	}
 
 	return nil

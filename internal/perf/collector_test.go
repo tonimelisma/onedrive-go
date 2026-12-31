@@ -36,7 +36,7 @@ func TestCollector_RollsUpChildMetricsIntoParent(t *testing.T) {
 	assert.Equal(t, 1, childSnapshot.HTTPRequestCount)
 	assert.Equal(t, 1, parentSnapshot.HTTPRequestCount)
 	assert.Equal(t, int64(128), parentSnapshot.DownloadBytes)
-	assert.Equal(t, 4, parentSnapshot.ExecuteActionCount)
+	assert.Equal(t, 4, parentSnapshot.ExecuteStepCount)
 	assert.Equal(t, 6, parentSnapshot.WatchPathCount)
 	assert.Equal(t, 5, parentSnapshot.SupersededLiveLocalPreconditionCount)
 	assert.Equal(t, 6, parentSnapshot.SupersededLiveRemotePreconditionCount)
@@ -63,7 +63,7 @@ func TestWithCollector_RoundTripRecordsRequestMetrics(t *testing.T) {
 }
 
 // Validates: R-6.6.14
-func TestCollector_RecordPlanUsesActionableActionCount(t *testing.T) {
+func TestCollector_RecordPlanUsesPlanStepCount(t *testing.T) {
 	t.Parallel()
 
 	collector := NewCollector(nil)
@@ -73,7 +73,7 @@ func TestCollector_RecordPlanUsesActionableActionCount(t *testing.T) {
 	snapshot := collector.Snapshot()
 	assert.Equal(t, int64(256), snapshot.CommandBytes)
 	assert.Equal(t, 1, snapshot.PlanRunCount)
-	assert.Equal(t, 3, snapshot.ActionableActionCount)
+	assert.Equal(t, 3, snapshot.PlanStepCount)
 	assert.Equal(t, int64(20), snapshot.PlanTimeMS)
 }
 

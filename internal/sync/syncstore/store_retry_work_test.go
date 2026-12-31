@@ -13,7 +13,7 @@ import (
 )
 
 // Validates: R-2.1.3
-func TestUpsertRetryWorkAndPruneToCurrentActions(t *testing.T) {
+func TestUpsertRetryWorkAndPruneToPlan(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -27,7 +27,7 @@ func TestUpsertRetryWorkAndPruneToCurrentActions(t *testing.T) {
 	}
 
 	renamed := RetryWorkForTest(syncfixture.ItemAt("old name.txt"), "make on OneDrive", "new name.txt", "")
-	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, []RetryWork{
+	pruned, err := store.PruneRetryWorkToPlan(ctx, []RetryWork{
 		RetryWorkForTest(syncfixture.ItemAt("keep.txt"), "make on OneDrive", "keep.txt", ""),
 		RetryWorkForTest(syncfixture.ItemAt("waits.txt"), "make on OneDrive", "waits.txt", ""),
 		renamed,
@@ -73,7 +73,7 @@ func TestRetryWorkPrune_KeepsTheItemTheOtherOneSharesItsNameWith(t *testing.T) {
 	kept := move(2, "src-b.txt")
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, kept))
 
-	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, []RetryWork{kept.RetryWork})
+	pruned, err := store.PruneRetryWorkToPlan(ctx, []RetryWork{kept.RetryWork})
 	require.NoError(t, err)
 	assert.Equal(t, []RetryWork{move(1, "src-a.txt").RetryWork}, pruned)
 

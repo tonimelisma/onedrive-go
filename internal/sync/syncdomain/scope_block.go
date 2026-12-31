@@ -8,7 +8,7 @@ import (
 // block_scopes for restart, admission, and read-side projections.
 type BlockScope struct {
 	Key           ScopeKey
-	TrialInterval time.Duration // current interval between trial actions
+	TrialInterval time.Duration // current interval between trial steps
 	NextTrialAt   time.Time     // when to dispatch the next trial
 	// SlowStartThreshold is what the scheduler's pace of the drive keeps of the
 	// last 429 (ActiveScope.SlowStartThreshold), persisted because one-shot

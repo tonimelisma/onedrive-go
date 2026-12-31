@@ -22,17 +22,17 @@ const (
 	watchObservationBuf = 256
 
 	// maintenanceInterval is how often the watch loop runs summary logging and
-	// maintenance bookkeeping that is independent of action dispatch.
+	// maintenance bookkeeping that is independent of step dispatch.
 	maintenanceInterval = 10 * time.Second
 )
 
 // quiescenceLogInterval is how often a pass logs that it waits for its last
-// actions.
+// steps.
 const quiescenceLogInterval = 30 * time.Second
 
 // RunWatch runs a continuous sync loop: bootstrap sync through the watch
 // pipeline, then watches for remote and local changes that feed the shared
-// steady-state replan path.
+// watch replan path.
 // Blocks until the context is canceled, returning nil on clean shutdown.
 //
 // Flow: runStartup → startWorkers → bootstrapSync → startReplans →

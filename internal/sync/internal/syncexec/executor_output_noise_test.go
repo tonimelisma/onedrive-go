@@ -10,7 +10,7 @@ import (
 // of the files in the way and what to do, not the whole list of them.
 //
 // Validates: R-6.6.11
-func TestFolderNotEmptyError_NamesAFewBlockersAndTheAction(t *testing.T) {
+func TestFolderNotEmptyError_NamesAFewBlockersAndTheStep(t *testing.T) {
 	t.Parallel()
 
 	err := folderNotEmptyError([]string{"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"})
