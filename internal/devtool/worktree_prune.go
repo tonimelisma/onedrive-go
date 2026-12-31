@@ -70,7 +70,7 @@ type WorktreePruneOptions struct {
 type worktreePruneDecision struct {
 	path   string
 	branch string
-	remove bool
+	class  cleanupClassification
 	// unlock is set when the worktree carries the lock of an agent that no
 	// longer runs, which has to go before git removes the worktree.
 	unlock bool
@@ -101,7 +101,7 @@ func PruneMergedWorktrees(ctx context.Context, runner commandRunner, opts Worktr
 	}
 
 	if err := runner.Run(ctx, opts.RepoRoot, os.Environ(), io.Discard, os.Stderr,
-		"git", "fetch", "origin", mainBranchName); err != nil {
+		"git", "fetch", "origin", localBranchRefs+mainBranchName); err != nil {
 		return fmt.Errorf("worktree prune-merged: fetch origin %s: %w", mainBranchName, err)
 	}
 
@@ -175,7 +175,7 @@ func applyWorktreePrune(
 	}
 
 	for _, decision := range decisions {
-		if !decision.remove {
+		if decision.class != cleanupSafeRemove {
 			kept++
 			printf("kept %s (branch %s): %s\n", decision.path, decision.branch, decision.reason)
 			continue
@@ -235,7 +235,7 @@ type worktreeJudge struct {
 }
 
 func newWorktreeJudge(ctx context.Context, runner commandRunner, mainRoot string) (worktreeJudge, error) {
-	mainTree, err := runner.Output(ctx, mainRoot, os.Environ(), "git", "rev-parse", originMainRef+"^{tree}")
+	mainTree, err := runner.Output(ctx, mainRoot, os.Environ(), "git", "rev-parse", originMainFull+"^{tree}")
 	if err != nil {
 		return worktreeJudge{}, fmt.Errorf("read %s tree: %w", originMainRef, err)
 	}
@@ -257,22 +257,22 @@ func (j worktreeJudge) decide(ctx context.Context, worktree gitWorktreeState) (w
 		decision.branch = "(detached)"
 	}
 
-	keep := func(reason string) (worktreePruneDecision, error) {
-		decision.reason = reason
+	keep := func(class cleanupClassification, reason string) (worktreePruneDecision, error) {
+		decision.class, decision.reason = class, reason
 		return decision, nil
 	}
 
 	switch {
 	case canonicalCleanupPath(worktree.Path) == j.here:
-		return keep("this command runs in it")
+		return keep(cleanupKeepAttached, "this command runs in it")
 	case worktree.Prunable:
-		return keep(worktreeGoneReason)
+		return keep(cleanupGone, worktreeGoneReason)
 	case worktree.Branch == "":
-		return keep("detached HEAD: no branch to judge")
+		return keep(cleanupKeepAttached, "detached HEAD: no branch to judge")
 	case worktree.Locked:
 		running, reason := j.lockHeld(worktree.LockReason)
 		if running {
-			return keep(reason)
+			return keep(cleanupKeepLocked, reason)
 		}
 		decision.unlock = true
 	}
@@ -282,17 +282,12 @@ func (j worktreeJudge) decide(ctx context.Context, worktree gitWorktreeState) (w
 		return decision, fmt.Errorf("read status: %w", err)
 	}
 	if strings.TrimSpace(string(status)) != "" {
-		return keep("has uncommitted or untracked changes")
+		return keep(cleanupKeepDirty, "has uncommitted or untracked changes")
 	}
 
-	merged, reason, err := j.workInOriginMain(ctx, worktree.Branch)
-	if err != nil {
-		return decision, err
-	}
-	decision.reason = reason
-	decision.remove = merged
+	decision.class, decision.reason, err = j.auditMerged(ctx, localBranchRefs+worktree.Branch)
 
-	return decision, nil
+	return decision, err
 }
 
 // lockHeld reports whether a lock still stands, with the reason to give for
@@ -364,8 +359,8 @@ func procStatStartTicks(stat string) string {
 	return fields[index]
 }
 
-// workInOriginMain reports whether branch's work is already in origin/main,
-// with the reason for the verdict.
+// workInOriginMain reports whether the work of branch, a full ref, is already
+// in origin/main, with the reason for the verdict.
 //
 // A squash merge lands the branch's changes as one new commit, and main may
 // change the same lines afterwards, so the branch's work counts as in
@@ -377,7 +372,7 @@ func (j worktreeJudge) workInOriginMain(ctx context.Context, branch string) (boo
 	// Every check below compares from the merge base. Without one, which is
 	// what a shallow clone shows for a branch cut before its oldest fetched
 	// commit, no answer means anything.
-	base, err := j.runner.Output(ctx, j.mainRoot, os.Environ(), "git", "merge-base", originMainRef, branch)
+	base, err := j.runner.Output(ctx, j.mainRoot, os.Environ(), "git", "merge-base", originMainFull, branch)
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == mergeBaseNoneExit {
 		return false, "shares no history with " + originMainRef + " here; in a shallow clone, " +
@@ -387,7 +382,7 @@ func (j worktreeJudge) workInOriginMain(ctx context.Context, branch string) (boo
 		return false, "", fmt.Errorf("find merge base of %s and %s: %w", branch, originMainRef, err)
 	}
 
-	cherry, err := j.runner.Output(ctx, j.mainRoot, os.Environ(), "git", "cherry", originMainRef, branch)
+	cherry, err := j.runner.Output(ctx, j.mainRoot, os.Environ(), "git", "cherry", originMainFull, branch)
 	if err != nil {
 		return false, "", fmt.Errorf("compare %s with %s: %w", branch, originMainRef, err)
 	}
@@ -450,7 +445,7 @@ type squashCandidate struct {
 func (j worktreeJudge) squashCandidates(
 	ctx context.Context, base, branch string, paths []string,
 ) ([]squashCandidate, error) {
-	tip, err := j.runner.Output(ctx, j.mainRoot, os.Environ(), "git", "rev-parse", originMainRef)
+	tip, err := j.runner.Output(ctx, j.mainRoot, os.Environ(), "git", "rev-parse", originMainFull)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", originMainRef, err)
 	}
@@ -462,7 +457,7 @@ func (j worktreeJudge) squashCandidates(
 
 	args := []string{
 		"log", "--first-parent", "--format=%H %T", "--max-count=" + strconv.Itoa(squashSearchDepth),
-		base + ".." + originMainRef,
+		base + ".." + originMainFull,
 	}
 	if len(paths) <= squashPathspecLimit {
 		args = append(args, "--")

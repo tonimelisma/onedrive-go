@@ -484,7 +484,7 @@ func TestDODPostMergeRefusesACheckoutWithChanges(t *testing.T) {
 	t.Parallel()
 
 	runner := &fakeRunner{outputs: map[string][]byte{
-		"git rev-parse --abbrev-ref HEAD":              []byte("fix/the-head\n"),
+		"git branch --show-current":                    []byte("fix/the-head\n"),
 		"gh api " + githubRepoPath + "/pulls/7":        []byte(`{"state":"open","head":{"ref":"fix/the-head","sha":"head-sha"}}`),
 		"git status --porcelain --untracked-files=all": []byte("?? notes.txt\n"),
 	}}
@@ -520,7 +520,7 @@ func TestReturnToMainChecksOutMainAndDeletesTheMergedBranch(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"git fetch --prune origin",
-		"git checkout -B main origin/main",
+		"git checkout -B main refs/remotes/origin/main",
 		"git branch -D fix/the-head",
 	}, got)
 }
@@ -544,7 +544,7 @@ func TestReturnToMainDetachesWhereAnotherWorktreeHoldsMain(t *testing.T) {
 	assert.False(t, repo.branchExists("worktree-increment"))
 	worktrees, err := ExecRunner{}.Output(t.Context(), linked, os.Environ(), "git", "worktree", "list", "--porcelain")
 	require.NoError(t, err)
-	states := parseGitWorktreePorcelain(string(worktrees), repo.mainRoot)
+	states := parseGitWorktreePorcelain(string(worktrees))
 	require.Len(t, states, 2)
 	assert.Equal(t, "main", states[0].Branch, "the other worktree keeps main")
 	assert.Empty(t, states[1].Branch, "the linked worktree is detached")
@@ -558,7 +558,7 @@ func TestDODPostMergeRefusesABranchAheadOfThePRsHead(t *testing.T) {
 	t.Parallel()
 
 	runner := &fakeRunner{outputs: map[string][]byte{
-		"git rev-parse --abbrev-ref HEAD":              []byte("fix/the-head\n"),
+		"git branch --show-current":                    []byte("fix/the-head\n"),
 		"gh api " + githubRepoPath + "/pulls/7":        []byte(`{"state":"open","head":{"ref":"fix/the-head","sha":"head-sha"}}`),
 		"git status --porcelain --untracked-files=all": []byte(""),
 		"git rev-parse refs/heads/fix/the-head":        []byte("local-sha\n"),
@@ -593,7 +593,7 @@ func TestDODPostMergeRunAgainGoesOnWithTheWaitForMainsCI(t *testing.T) {
 			case key == "gh api "+githubRepoPath+"/pulls/7":
 				return []byte(`{"state":"closed","merged":true,"merged_at":"2026-04-30T04:15:18Z","merge_commit_sha":"merge-sha",` +
 					`"head":{"ref":"fix/the-head","sha":"head-sha"}}`), nil
-			case key == "git rev-parse --abbrev-ref HEAD":
+			case key == "git branch --show-current":
 				return []byte("main\n"), nil
 			case key == "git branch --list fix/the-head":
 				return nil, nil

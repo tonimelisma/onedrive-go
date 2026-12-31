@@ -100,7 +100,7 @@ func changedGoDirs(ctx context.Context, runner commandRunner, repoRoot string, e
 // repository, changed against the merge base with origin/main: committed,
 // staged, unstaged, untracked or deleted.
 func changedFiles(ctx context.Context, runner commandRunner, repoRoot string, env []string) ([]string, error) {
-	base, err := runner.Output(ctx, repoRoot, env, "git", "merge-base", originMainRef, "HEAD")
+	base, err := runner.Output(ctx, repoRoot, env, "git", "merge-base", originMainFull, "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("merge base: %w", err)
 	}

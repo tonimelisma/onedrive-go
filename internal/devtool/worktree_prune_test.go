@@ -380,7 +380,7 @@ func TestPruneMergedWorktrees_KeepsAWorktreeItCannotJudgeAndGoesOn(t *testing.T)
 	other := repo.addBuilder("agent-b-other")
 
 	var stdout bytes.Buffer
-	err := PruneMergedWorktrees(t.Context(), failingMergeBaseRunner{failBranch: "worktree-agent-a-broken"}, WorktreePruneOptions{
+	err := PruneMergedWorktrees(t.Context(), failingMergeBaseRunner{failBranch: "refs/heads/worktree-agent-a-broken"}, WorktreePruneOptions{
 		RepoRoot:       repo.mainRoot,
 		Stdout:         &stdout,
 		ProcessRunning: neverRunning,
@@ -391,6 +391,46 @@ func TestPruneMergedWorktrees_KeepsAWorktreeItCannotJudgeAndGoesOn(t *testing.T)
 	assert.NoDirExists(t, other)
 	assert.Contains(t, stdout.String(), "kept "+broken+" (branch worktree-agent-a-broken): judge "+broken)
 	assert.Contains(t, stdout.String(), "1 removed, 1 kept")
+}
+
+// git reads a bare name as a tag before it reads it as a branch. Work that is
+// only on a branch stays, whatever tags are named like it, like main or like
+// origin/main, and the cleanup audit says the same of it.
+//
+// Validates: R-6.10.37
+func TestPruneMergedWorktrees_ATagNamedLikeABranchIsNotTheBranch(t *testing.T) {
+	t.Parallel()
+
+	repo := newPruneTestRepo(t)
+	topic := repo.addBuilder("topic")
+	repo.commitFile(topic, "work.txt", "only here\n", "work")
+	merged := repo.addBuilder("merged")
+	pruneGit(t, repo.mainRoot, "tag", "worktree-topic", "refs/heads/main")
+	pruneGit(t, repo.mainRoot, "tag", "origin/main", "refs/heads/worktree-topic")
+	pruneGit(t, repo.mainRoot, "tag", "main", "refs/heads/worktree-topic")
+	pruneGit(t, repo.mainRoot, "push", "origin", "refs/tags/main")
+
+	var audit bytes.Buffer
+	require.NoError(t, runCleanupAudit(t.Context(), ExecRunner{}, cleanupAuditOptions{
+		RepoRoot: repo.mainRoot, Stdout: &audit, Stderr: io.Discard,
+	}))
+	assert.Contains(t, audit.String(), "keep_unmerged: "+topic+" (branch: worktree-topic; ")
+	assert.Contains(t, audit.String(), "keep_attached: worktree-topic (")
+	assert.Contains(t, audit.String(), "keep_main: main (")
+	assert.Contains(t, audit.String(), "keep_main: origin/main (")
+
+	var pruned bytes.Buffer
+	require.NoError(t, PruneMergedWorktrees(t.Context(), ExecRunner{}, WorktreePruneOptions{
+		RepoRoot: repo.mainRoot, Stdout: &pruned, ProcessRunning: neverRunning,
+	}))
+	assert.DirExists(t, topic, pruned.String())
+	assert.True(t, repo.branchExists("worktree-topic"))
+	assert.NoDirExists(t, merged, pruned.String())
+	assert.False(t, repo.branchExists("worktree-merged"))
+
+	branch, err := currentIncrementBranch(t.Context(), ExecRunner{}, topic)
+	require.NoError(t, err)
+	assert.Equal(t, "worktree-topic", branch)
 }
 
 // Validates: R-6.10.37

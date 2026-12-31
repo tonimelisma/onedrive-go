@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -29,7 +30,6 @@ const (
 )
 
 const (
-	cleanupDirtyWorktreeDetail    = "attached worktree has local modifications"
 	cleanupRootMainWorktreeDetail = "root main worktree"
 	cleanupMainBranchDetail       = "main branch"
 	cleanupOriginMainBranchDetail = "origin main branch"
@@ -50,11 +50,8 @@ type cleanupAuditReport struct {
 }
 
 type gitWorktreeState struct {
-	Path    string
-	Head    string
-	Branch  string
-	Dirty   bool
-	MainRef bool
+	Path   string
+	Branch string
 	// Locked is set by a `locked` line, whose text, if any, is LockReason.
 	Locked     bool
 	LockReason string
@@ -66,7 +63,6 @@ type gitBranchState struct {
 	Name     string
 	Ref      string
 	Attached bool
-	Dirty    bool
 }
 
 func runCleanupAudit(ctx context.Context, runner commandRunner, opts cleanupAuditOptions) error {
@@ -88,7 +84,7 @@ func runCleanupAudit(ctx context.Context, runner commandRunner, opts cleanupAudi
 		return fmt.Errorf("cleanup audit: fetch --prune origin: %w", err)
 	}
 
-	worktrees, err := loadWorktreeStates(ctx, runner, opts.RepoRoot)
+	worktrees, err := listGitWorktrees(ctx, runner, opts.RepoRoot)
 	if err != nil {
 		return fmt.Errorf("cleanup audit: load worktrees: %w", err)
 	}
@@ -109,26 +105,6 @@ func runCleanupAudit(ctx context.Context, runner commandRunner, opts cleanupAudi
 	return writeCleanupAuditText(stdout, report)
 }
 
-func loadWorktreeStates(ctx context.Context, runner commandRunner, repoRoot string) ([]gitWorktreeState, error) {
-	states, err := listGitWorktrees(ctx, runner, repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	for i := range states {
-		if states[i].Prunable {
-			// There is no folder left to ask.
-			continue
-		}
-		dirty, dirtyErr := worktreeDirty(ctx, runner, states[i].Path)
-		if dirtyErr != nil {
-			return nil, fmt.Errorf("git status --porcelain %s: %w", states[i].Path, dirtyErr)
-		}
-		states[i].Dirty = dirty
-	}
-
-	return states, nil
-}
-
 // listGitWorktrees is every worktree of the repository, the main one first.
 func listGitWorktrees(ctx context.Context, runner commandRunner, repoRoot string) ([]gitWorktreeState, error) {
 	output, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "worktree", "list", "--porcelain")
@@ -136,13 +112,12 @@ func listGitWorktrees(ctx context.Context, runner commandRunner, repoRoot string
 		return nil, fmt.Errorf("list worktrees: %w", err)
 	}
 
-	return parseGitWorktreePorcelain(string(output), repoRoot), nil
+	return parseGitWorktreePorcelain(string(output)), nil
 }
 
-func parseGitWorktreePorcelain(output string, repoRoot string) []gitWorktreeState {
+func parseGitWorktreePorcelain(output string) []gitWorktreeState {
 	blocks := strings.Split(strings.TrimSpace(output), "\n\n")
 	states := make([]gitWorktreeState, 0, len(blocks))
-	canonicalRepoRoot := canonicalCleanupPath(repoRoot)
 
 	for _, block := range blocks {
 		if strings.TrimSpace(block) == "" {
@@ -154,10 +129,8 @@ func parseGitWorktreePorcelain(output string, repoRoot string) []gitWorktreeStat
 			switch {
 			case strings.HasPrefix(line, "worktree "):
 				state.Path = strings.TrimSpace(strings.TrimPrefix(line, "worktree "))
-			case strings.HasPrefix(line, "HEAD "):
-				state.Head = strings.TrimSpace(strings.TrimPrefix(line, "HEAD "))
 			case strings.HasPrefix(line, "branch "):
-				state.Branch = strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(line, "branch ")), "refs/heads/")
+				state.Branch = strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(line, "branch ")), localBranchRefs)
 			case line == "locked" || strings.HasPrefix(line, "locked "):
 				state.Locked = true
 				state.LockReason = strings.TrimSpace(strings.TrimPrefix(line, "locked"))
@@ -166,20 +139,10 @@ func parseGitWorktreePorcelain(output string, repoRoot string) []gitWorktreeStat
 			}
 		}
 
-		state.MainRef = canonicalCleanupPath(state.Path) == canonicalRepoRoot && state.Branch == mainBranchName
 		states = append(states, state)
 	}
 
 	return states
-}
-
-func worktreeDirty(ctx context.Context, runner commandRunner, worktreePath string) (bool, error) {
-	output, err := runner.Output(ctx, worktreePath, os.Environ(), "git", "status", "--porcelain")
-	if err != nil {
-		return false, fmt.Errorf("git status --porcelain: %w", err)
-	}
-
-	return strings.TrimSpace(string(output)) != "", nil
 }
 
 func loadBranchStates(
@@ -195,18 +158,11 @@ func loadBranchStates(
 		os.Environ(),
 		"git",
 		"for-each-ref",
-		"--format=%(refname:short)|%(refname)",
+		"--format=%(refname)",
 		refRoot,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("git for-each-ref %s: %w", refRoot, err)
-	}
-
-	attachedBranches := make(map[string]gitWorktreeState, len(worktrees))
-	for _, worktree := range worktrees {
-		if worktree.Branch != "" {
-			attachedBranches[worktree.Branch] = worktree
-		}
 	}
 
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
@@ -216,28 +172,19 @@ func loadBranchStates(
 			continue
 		}
 
-		parts := strings.SplitN(line, "|", 2)
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("parse branch listing %q", line)
-		}
-
-		shortName := strings.TrimSpace(parts[0])
-		fullRef := strings.TrimSpace(parts[1])
-		if shortName == "origin/HEAD" || shortName == "origin" {
+		// The name is the ref's own rest: git's short form of it is another
+		// one ("heads/main") where a tag has the same name.
+		fullRef := strings.TrimSpace(line)
+		name := strings.TrimPrefix(strings.TrimPrefix(fullRef, localBranchRefs), remoteBranchRefs)
+		if name == "origin/HEAD" {
 			continue
 		}
 
 		branch := gitBranchState{
-			Name: shortName,
-			Ref:  fullRef,
+			Name:     name,
+			Ref:      fullRef,
+			Attached: slices.ContainsFunc(worktrees, func(w gitWorktreeState) bool { return w.Branch == name }),
 		}
-		if refRoot == "refs/heads" {
-			if attached, ok := attachedBranches[shortName]; ok {
-				branch.Attached = true
-				branch.Dirty = attached.Dirty
-			}
-		}
-
 		branches = append(branches, branch)
 	}
 
@@ -276,10 +223,18 @@ func classifyCleanupAudit(
 		return cleanupAuditReport{}, err
 	}
 
-	for _, worktree := range worktrees {
-		entry, auditErr := judge.auditWorktree(ctx, worktree)
-		if auditErr != nil {
-			return cleanupAuditReport{}, auditErr
+	judge.here = canonicalCleanupPath(repoRoot)
+	for i, worktree := range worktrees {
+		// git lists the main worktree first.
+		entry := cleanupAuditEntry{
+			Path: worktree.Path, Branch: worktree.Branch, Classification: cleanupKeepMain, Detail: cleanupRootMainWorktreeDetail,
+		}
+		if i > 0 {
+			decision, auditErr := judge.decide(ctx, worktree)
+			if auditErr != nil {
+				return cleanupAuditReport{}, auditErr
+			}
+			entry.Classification, entry.Detail = decision.class, decision.reason
 		}
 		report.Worktrees = append(report.Worktrees, entry)
 	}
@@ -307,45 +262,12 @@ func classifyCleanupAudit(
 	return report, nil
 }
 
-func (j worktreeJudge) auditWorktree(ctx context.Context, worktree gitWorktreeState) (cleanupAuditEntry, error) {
-	entry := cleanupAuditEntry{Path: worktree.Path, Branch: worktree.Branch}
-
-	switch {
-	case worktree.MainRef:
-		entry.Classification, entry.Detail = cleanupKeepMain, cleanupRootMainWorktreeDetail
-		return entry, nil
-	case worktree.Prunable:
-		entry.Classification, entry.Detail = cleanupGone, worktreeGoneReason
-		return entry, nil
-	case worktree.Dirty:
-		entry.Classification, entry.Detail = cleanupKeepDirty, cleanupDirtyWorktreeDetail
-		return entry, nil
-	case worktree.Locked:
-		if held, reason := j.lockHeld(worktree.LockReason); held {
-			entry.Classification, entry.Detail = cleanupKeepLocked, reason
-			return entry, nil
-		}
-	}
-
-	ref := worktree.Head
-	if worktree.Branch != "" {
-		ref = "refs/heads/" + worktree.Branch
-	}
-	var err error
-	entry.Classification, entry.Detail, err = j.auditMerged(ctx, ref)
-
-	return entry, err
-}
-
 func (j worktreeJudge) auditLocalBranch(ctx context.Context, branch gitBranchState) (cleanupAuditEntry, error) {
 	entry := cleanupAuditEntry{Name: branch.Name}
 
 	switch {
 	case branch.Name == mainBranchName:
 		entry.Classification, entry.Detail = cleanupKeepMain, cleanupMainBranchDetail
-		return entry, nil
-	case branch.Dirty:
-		entry.Classification, entry.Detail = cleanupKeepDirty, cleanupDirtyWorktreeDetail
 		return entry, nil
 	case branch.Attached:
 		entry.Classification, entry.Detail = cleanupKeepAttached, "branch is attached to a worktree"
