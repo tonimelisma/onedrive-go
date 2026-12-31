@@ -67,9 +67,6 @@ func (c *parentChildWorkSnapshots) forget(parentID mountID) {
 func (c *parentChildWorkSnapshots) forParents(parents []*mountSpec) map[mountID]syncshortcut.ShortcutChildWorkSnapshot {
 	snapshots := make(map[mountID]syncshortcut.ShortcutChildWorkSnapshot)
 	for _, parent := range parents {
-		if parent.kind() != MountKindStandalone {
-			continue
-		}
 		snapshots[parent.id] = c.latestFor(parent.id)
 	}
 	return snapshots

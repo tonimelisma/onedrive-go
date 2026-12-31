@@ -123,6 +123,9 @@ are; every other drive is reconciled
 (`TestReconcileWatchRunners_ADriveWithABrokenSnapshotHoldsUpNoOther`). A shared
 folder whose drive has no runner, or is about to stop, stops with it
 (`TestHandleWatchRunnerEvent_ADriveThatExitsStopsItsSharedFoldersAndSaysWhy`).
+A paused drive is in the work set without its shared folders, so only the drive
+is said to be paused
+(`TestReconcileWatchRunners_APausedDriveIsTheOnlyOneSaidToBePaused`).
 
 There is no separate shortcut-only startup path and no control-plane startup
 publisher. The parent engine derives local protection and child publications
@@ -204,7 +207,7 @@ Shortcut lifecycle state is producer-owned:
 | Situation | Durable state | Runner behavior | Parent protection |
 | --- | --- | --- | --- |
 | Shortcut binding is healthy | `active` | child runner may start unless parent is paused | its folder and the shortcut's place |
-| Parent drive is paused | `active` | child runner is paused with the parent | the same |
+| Parent drive is paused | `active` | child runner stops with the parent | the same |
 | The shared folder cannot be at its place yet: another file or folder is there, a folder above is a link, OneDrive or the disk refused a move | `waiting`, with the reason | no child work command; tried again on every pass | the same |
 | Binding target cannot be refreshed | `target_unavailable` | no child work command; retry on parent refresh | the same |
 | Another shortcut of the parent already syncs the same shared folder | `waiting`, with the reason | no child work command | the shortcut's place |
@@ -279,6 +282,12 @@ Runtime mount-set construction neither reads nor changes shared folders' folders
 Only the parent engine makes, moves or releases them. Child engine construction
 may still fail with `ErrMountRootUnavailable` when the folder is not there; that
 is reported as mount startup state.
+
+A final drain that ends in the watch is acknowledged only while the drive's
+latest snapshot still asks for that folder's removal. A shortcut that came back
+while the drain ran has nothing to finish: the drive is told nothing, and the
+folder is synced again in the same pass, without a failure's wait
+(`TestHandleWatchRunnerEvent_AShortcutThatCameBackDuringItsLastSyncIsSyncedAtOnce`).
 
 Authoritative removal is a two-owner lifecycle transition. The parent marks the
 shortcut root `removed_final_drain` and keeps its protected path active. The
