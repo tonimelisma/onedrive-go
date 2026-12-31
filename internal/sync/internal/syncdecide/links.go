@@ -63,7 +63,7 @@ func (r *reading) unfollowed(x *row) *row {
 // isReplaced reports whether the user put something else in the place of a link that is
 // not followed any more: it never had what was behind the link.
 func (r *reading) isReplaced(link *row) bool {
-	return link != nil && r.of[link.Key] != nil && !link.leftAlone[Here]
+	return link != nil && r.of[link.Key] != nil && !link.leftAlone(Here)
 }
 
 // linkAbove is the lowest link here that the folder is or is in, nil when none is.

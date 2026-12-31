@@ -32,6 +32,8 @@ type userWait struct {
 	answers bool // OneDrive does the deletes
 	mode    syncdomain.SyncMode
 	opts    RunOptions
+	// notebookInLink is where OneDrive has a notebook in the link of linkLeadsBack, if it has one.
+	notebookInLink string
 }
 
 func newUserWait(t *testing.T) *userWait {
@@ -113,6 +115,10 @@ func (w *userWait) linkLeadsBack(t *testing.T) {
 	away := filepath.Join(t.TempDir(), "l")
 	require.NoError(t, os.Symlink(w.here("x"), w.here("l")))
 	w.sync(t)
+	if w.notebookInLink != "" {
+		w.notebook(t, w.notebookInLink)
+		w.sync(t)
+	}
 	require.NoError(t, os.Rename(w.here("l"), away))
 	w.answers = false
 	w.sync(t)
@@ -168,6 +174,22 @@ func TestRunOnce_WhatWaitsIsSaid(t *testing.T) {
 			does:  func(t *testing.T, w *userWait) { t.Helper(); w.linkLeadsBack(t) },
 			waits: map[string]string{"x/l/g": "deleting it on OneDrive waits: x/l/g" + alone},
 			ends:  func(t *testing.T, w *userWait) { t.Helper(); require.NoError(t, os.Remove(w.here("x/l"))) },
+		},
+		"a folder deleted here was in a link that leads back now, with a notebook in it on OneDrive": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.Mkdir(w.here("x/s"), 0o700))
+				w.notebookInLink = "l/s/n"
+				w.linkLeadsBack(t)
+			},
+			waits: map[string]string{
+				"x/l/g": "deleting it on OneDrive waits: x/l/g" + alone, "x/l/s": "deleting it on OneDrive waits: x/l/s" + alone,
+			},
+			ends: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.Remove(w.here("x/l")))
+				w.remote.deleteAt(t, "x/l/s/n")
+			},
 		},
 		"a folder that OneDrive moved into a link that leads back is deleted here": {
 			does: func(t *testing.T, w *userWait) {

@@ -128,11 +128,11 @@ func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 
 			continue
 		}
-		if on == Here && x.Sides[OneDrive].Facts.ID == "" || on == OneDrive && x.leftAlone[OneDrive] {
+		if on == Here && x.Sides[OneDrive].Facts.ID == "" || on == OneDrive && x.leftAlone(OneDrive) {
 			continue
 		}
 		gone = append(gone, x)
-		if !x.frozen && !kept[x.Key] && !x.keptOverDelete(on) {
+		if !x.frozen() && !kept[x.Key] && !x.keptOverDelete(on) {
 			deletes++
 		}
 	}

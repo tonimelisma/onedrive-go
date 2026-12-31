@@ -275,7 +275,7 @@ func TestRecognize_AnEntryCaughtInAChangeIsNotGone(t *testing.T) {
 	look[OneDrive].Answers = map[Read]*Entry{{Ref: e.Ref}: &inside, {Ref: inside.Parent}: nil}
 	_, is := recognized(t, known, look, x)
 	require.Equal(t, x.Sides[OneDrive], is.Sides[OneDrive])
-	require.True(t, is.frozen)
+	require.True(t, is.frozen())
 
 	look[Here].Entries[benchFile].LeftAlone = true
 	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
@@ -379,7 +379,7 @@ func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing
 			seen, is := recognized(t, known, look, x)
 			require.Equal(t, Has, is.Sides[Here].Presence)
 			require.Equal(t, version, is.Sides[Here].Version)
-			require.True(t, is.frozen)
+			require.True(t, is.frozen())
 			fresh := 0
 			for _, r := range seen.rows {
 				if r.was == nil {
@@ -405,7 +405,7 @@ func TestRecognize_ALookThatLacksATemporaryNameDoesNotForgetWhoseItIs(t *testing
 			after, next := again()
 			seen2, is2 := recognized(t, after, next, x)
 			require.Equal(t, c.saved, is2.Sides[Here].Presence == Has, "the next look lacks it too")
-			require.False(t, is2.frozen)
+			require.False(t, is2.frozen())
 			require.Empty(t, seen2.Lacks())
 			if c.saved {
 				require.GreaterOrEqual(t, is2.Sides[Here].Version, version)
@@ -437,7 +437,7 @@ func TestRecognize_WhatIsNotAwaitedUnderATemporaryName(t *testing.T) {
 		look[side].drop(e.Ref)
 		seen, is := recognized(t, known, look, x)
 		require.Equal(t, Gone, is.Sides[side].Presence)
-		require.False(t, is.frozen)
+		require.False(t, is.frozen())
 		require.Empty(t, seen.Lacks())
 	}
 }
@@ -460,7 +460,7 @@ func TestRecognize_WhatIsInAFolderThatIsLeftAloneStaysAsItWas(t *testing.T) {
 	look[Here].IsUnsettled = true
 	was := x.Sides[Here]
 	_, is := recognized(t, known, look, x)
-	require.True(t, is.frozen)
+	require.True(t, is.frozen())
 	require.Equal(t, was, is.Sides[Here])
 }
 
@@ -660,14 +660,14 @@ func TestRecognize_WhatIsGoneStaysGone(t *testing.T) {
 	look[Here].Unread = look[Here].Began
 	_, is := recognized(t, known, look, x)
 	require.Equal(t, x.Sides[Here], is.Sides[Here])
-	require.False(t, is.frozen, "the delete goes on")
+	require.False(t, is.frozen(), "the delete goes on")
 
 	known, look, x, _ = oneFile(OneDrive)
 	x.Sides[OneDrive].Presence, x.Sides[OneDrive].Wrote = Gone, look[OneDrive].Began
 	look[OneDrive].drop(e.Ref)
 	seen, is := recognized(t, known, look, x)
 	require.Equal(t, x.Sides[OneDrive], is.Sides[OneDrive])
-	require.False(t, is.frozen)
+	require.False(t, is.frozen())
 	require.Empty(t, seen.Lacks())
 }
 
@@ -775,7 +775,7 @@ func TestRecognize_AMadeFileThatCannotBeRead(t *testing.T) {
 	e.LeftAlone, e.Facts = true, Facts{}
 	_, is := recognized(t, known, look, x)
 	require.Equal(t, begun, is.Sides[Here].Begun)
-	require.True(t, is.frozen)
+	require.True(t, is.frozen())
 }
 
 // Validates: R-6.2.5
@@ -937,8 +937,8 @@ func TestRecognize_AnUnsettledLookLacksOnlyWhatWasThere(t *testing.T) {
 		look[Here].drop(e.Ref)
 		look[Here].IsUnsettled = true
 		_, is := recognized(t, known, look, x)
-		require.Equal(t, waits, is.later, "presence %d", presence)
-		require.Equal(t, waits, is.frozen, "presence %d", presence)
+		require.Equal(t, waits, is.later(), "presence %d", presence)
+		require.Equal(t, waits, is.frozen(), "presence %d", presence)
 	}
 }
 
@@ -958,7 +958,7 @@ func TestRecognize_WhatNoSideHasBehindALinkIsForgotten(t *testing.T) {
 		look[Here].Entries[i].LeadsBack = look[Here].Entries[i].Ref == link
 	}
 	_, is := recognized(t, known, look, x)
-	require.False(t, is.frozen)
+	require.False(t, is.frozen())
 	require.Equal(t, Held{}, is.Sides[Here])
 }
 
@@ -980,7 +980,7 @@ func TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet(t *testing.T) {
 		moved := &look[OneDrive].Entries[benchFile]
 		moved.Parent, moved.Name = "", "out"
 		_, is := recognized(t, known, look, x)
-		require.Equal(t, isUnsettled, is.frozen)
+		require.Equal(t, isUnsettled, is.frozen())
 		if isUnsettled {
 			require.Equal(t, x.Sides[Here], is.Sides[Here])
 		} else {

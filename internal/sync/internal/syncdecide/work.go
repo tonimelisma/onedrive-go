@@ -203,7 +203,7 @@ func (w *Work) index() {
 		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]Key, len(w.rows)), map[Key]map[Key]bool{}, map[string][]Key{}
 		for _, x := range w.rows {
 			w.stand(x, side)
-			waits := w.deletes && x.lives && !x.elsewhere[Here] && x.isFile() && !x.isDone(side) && !x.isWritten(side)
+			waits := w.deletes && x.lives && !x.elsewhere(Here) && x.isFile() && !x.isDone(side) && !x.isWritten(side)
 			if source := &x.Sides[side.Other()].Facts; waits && source.Hash != "" {
 				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x.Key)
 			}
@@ -216,7 +216,7 @@ func (x *row) isWritten(side Side) bool {
 }
 
 func (w *Work) stand(x *row, side Side) {
-	if x.Sides[side].Presence != Has || x.elsewhere[side] { // which has no name there now
+	if x.Sides[side].Presence != Has || x.elsewhere(side) { // which has no name there now
 		return
 	}
 	for _, place := range x.standsAt(side) {
@@ -363,7 +363,7 @@ func (w *Work) left(at ItemSide) Left {
 	switch x := w.by[at.Item]; { // something waits for its name, and nothing is to be done with it
 	case x != nil && x.held: // it is gone there, and comes back only if the user wants that
 		return Left{ItemSide: at, Reason: HeldBack}
-	case x != nil && x.unmet:
+	case x != nil && x.sight[Here] != 0:
 		return Left{ItemSide: at, Reason: x.whyUnseen()}
 	}
 
@@ -481,7 +481,7 @@ func (w *Work) weigh(at ItemSide) {
 
 		return
 	}
-	if at.Side == Here && x.leftAlone[OneDrive] {
+	if at.Side == Here && x.leftAlone(OneDrive) {
 		return // it stays here as it is, since nothing comes here from where OneDrive has it
 	}
 	s := w.next(x, at.Side)
@@ -518,8 +518,8 @@ func (w *Work) next(x *row, side Side) state {
 	switch {
 	case x.held:
 		return state{reason: HeldBack}
-	case x.leftAlone[OneDrive]: // nothing is done with it, whatever else is in its way
-		return state{reason: NotSeen, on: ItemSide{Item: x.Key, Side: side}}
+	case x.frozen(): // nothing is done with it, whatever else is in its way
+		return state{reason: x.whyUnseen(), on: ItemSide{Item: x.Key, Side: side}}
 	case !x.lives:
 		s = w.nextDelete(x, side)
 	case x.isPlaced(side):
@@ -534,7 +534,7 @@ func (w *Work) next(x *row, side Side) state {
 	switch {
 	case w.vanished[side]:
 		return state{reason: Vanished}
-	case link != nil && !x.frozen:
+	case link != nil:
 		return state{kind: s.kind, reason: BehindLink, on: ItemSide{Item: link.Key, Side: Here}}
 	case unseen != nil:
 		return state{reason: unseen.whyUnseen(), on: ItemSide{Item: unseen.Key, Side: side}}
@@ -567,7 +567,7 @@ func (w *Work) leftByMode(x *row, side Side, kind StepKind) state {
 // whyUnseen is why nothing is done with an item that is frozen.
 func (x *row) whyUnseen() Reason {
 	switch {
-	case x.later:
+	case x.later():
 		return Unplaced
 	case x.Sides[Here].Missed != 0:
 		return Missing
@@ -635,7 +635,7 @@ func (w *Work) nextPlace(x *row, side Side) state {
 // Were the folder made anew before, the next look would miss in it what was never there.
 func (w *Work) unplacedIn(folder *row, side Side) *row {
 	for _, key := range slices.Sorted(maps.Keys(w.in[side][folder.Key])) {
-		if x := w.by[key]; side == Here && x.later {
+		if x := w.by[key]; side == Here && x.later() {
 			return x
 		}
 	}
@@ -725,10 +725,10 @@ func (w *Work) forbids(side Side) bool {
 // A folder that is known not to be at its place here (row.elsewhere) says nothing against a step
 // on OneDrive for what is here now, whether that is in it there or leaves it.
 func (w *Work) frozenOn(x *row, side Side, kind StepKind) *row {
-	stops := func(up *row) bool { return up.frozen && (up == x || side == Here || !up.elsewhere[Here]) }
-	if stops(x) {
+	if x.frozen() {
 		return x
 	}
+	stops := func(up *row) bool { return up.frozen() && (side == Here || !up.elsewhere(Here)) }
 	into := x.want.Place.Parent
 	if kind == Write { // which goes where x is, also when a link keeps that from where it belongs
 		into = x.Sides[side].Place.Parent

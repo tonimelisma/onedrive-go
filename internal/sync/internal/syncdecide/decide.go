@@ -174,7 +174,7 @@ func (d *decider) mergeContent(x *row) {
 		here.Version = there.Version
 	case there.Version == NoContent || there.Version == agreed:
 		x.want.Version = here.Version
-	case here.Version == agreed, x.frozen:
+	case here.Version == agreed, x.frozen():
 	default:
 		copied := d.add(&Item{Type: x.Type, Sides: [sides]Held{Here: *here}})
 		copied.want, copied.lives = Agreement{Place: here.Place, Version: here.Version}, true
@@ -207,7 +207,7 @@ func (d *decider) keepOverDeletes() {
 			}
 			whole[x.Key] = false
 			lost, kept := &x.Sides[side], &x.Sides[side.Other()]
-			if lost.Presence != Gone || kept.Presence != Has || x.frozen || x.held ||
+			if lost.Presence != Gone || kept.Presence != Has || x.frozen() || x.held ||
 				x.isFile() && kept.Version == NoContent { // which sync made for the file that is gone
 				return
 			}
@@ -245,7 +245,7 @@ func (d *decider) keep(x *row, place Place, rule string) {
 // happens to it. The folders of what is held wait with it, neither deleted nor made again.
 func (d *decider) keepFolders() {
 	for _, x := range d.rows {
-		if x.lives && !x.held && !x.later {
+		if x.lives && !x.held && !x.later() {
 			d.keepFrom(x.want.Place.Parent, "kept: a folder of something that lives")
 		}
 	}
@@ -335,7 +335,7 @@ func (d *decider) prune() {
 		}
 	}
 	for _, x := range d.rows {
-		isHere := x.Sides[Here].Presence == Has && !x.elsewhere[Here]
+		isHere := x.Sides[Here].Presence == Has && !x.elsewhere(Here)
 		if !x.hidden() && (isHere || x.Sides[OneDrive].Presence == Has || x.lives || d.isOpen(x)) {
 			stay(x)
 		}
@@ -447,7 +447,7 @@ func (d *decider) givePlaces() {
 	for _, x := range d.rows {
 		held := &x.Sides[Here]
 		was, onOneDrive := slotOf(held.On()), x.Sides[OneDrive].Presence != None
-		isGiven := stands[was] && (onOneDrive || x.elsewhere[Here]) || x.elsewhere[Here] && belongs[was]
+		isGiven := stands[was] && (onOneDrive || x.elsewhere(Here)) || x.elsewhere(Here) && belongs[was]
 		if !x.isUnmet() || !isGiven || x.lives && slotOf(x.want.Place) == was {
 			continue
 		}
