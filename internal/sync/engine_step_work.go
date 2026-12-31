@@ -547,9 +547,7 @@ func (s *stepWork) waits() map[string]string {
 	causes := s.Causes()
 	for _, left := range s.Left() {
 		end := causes[left.ItemSide]
-		here := &s.Item(left.Item).Sides[syncdecide.Here]
-		isSaid := here.AwayAt != "" && !here.Unseen // by the look, at the path where it was synced last
-		if left.Fate(&end) == syncdecide.Blocked && !isSaid {
+		if left.Fate(&end) == syncdecide.Blocked && !s.isSaidByTheLook(left.Item) {
 			why := waitWords[end.Reason]
 			if left.ForName {
 				why = "the name belongs to " + s.pathOn(left.On) + "; " + why
@@ -561,6 +559,27 @@ func (s *stepWork) waits() map[string]string {
 	}
 
 	return waits
+}
+
+// isSaidByTheLook reports whether the look says of the item that it is here where it can't go up
+// from, at the path where it was synced last. One that OneDrive has none of is said with the folder
+// it is in.
+func (s *stepWork) isSaidByTheLook(key syncdecide.Key) bool {
+	x := s.Item(key)
+	isOnlyHere := x.Sides[syncdecide.OneDrive].Presence == syncdecide.None
+	for range syncdecide.MaxFolders {
+		here := &x.Sides[syncdecide.Here]
+		if here.AwayAt != "" {
+			return !here.Unseen
+		}
+		up := s.Item(here.On().Parent)
+		if up == nil || !isOnlyHere {
+			return false
+		}
+		x = up
+	}
+
+	return false
 }
 
 // itself is what a row of status calls the item that it is of.

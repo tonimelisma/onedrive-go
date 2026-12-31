@@ -638,9 +638,7 @@ func (r *reading) takeInAbsences() {
 
 // takeOut has every item that is not at its place here (row.elsewhere) count as one that this
 // side never had, when OneDrive has none of it or has it where this side would show it. The
-// first is forgotten, so nothing waits for it, and the other comes here. One that both sides had
-// and that the scan found (isAway) stays known: it is the user's own (SyncStore.HasOwnFolder),
-// also once it is back at a name that a shared folder is to get.
+// first is forgotten (isForgotten), so nothing waits for it, and the other comes here.
 // What is remembered in such a folder goes with it (isInNoFolder). So does one that is gone and was
 // unproven: sync made it when all else was gone, maybe on the bare folder below a disk that was
 // away, and back on the disk it is missing though nobody deleted it.
@@ -648,10 +646,9 @@ func (r *reading) takeOut() {
 	for _, isOut := range []func(*row) bool{
 		func(x *row) bool {
 			held := &x.Sides[Here]
-			isForgotten := x.Sides[OneDrive].Presence == None && (x.Agreed == nil || !r.isAway(x))
 
 			return held.Presence == Gone && held.Unproven ||
-				x.elsewhere(Here) && !x.later() && (isForgotten || r.isTakenOut(x))
+				x.elsewhere(Here) && !x.later() && (r.isForgotten(x) || r.isTakenOut(x))
 		},
 		r.isInNoFolder,
 	} {
@@ -662,6 +659,18 @@ func (r *reading) takeOut() {
 			}
 		}
 	}
+}
+
+// isForgotten reports whether OneDrive has none of an item that is not at its place here. One that
+// both sides had and that is away, itself or with the folder it is in, stays known: it is the user's
+// own (SyncStore.HasOwnFolder), also once it is back at a name that a shared folder is to get.
+func (r *reading) isForgotten(x *row) bool {
+	if x.Sides[OneDrive].Presence != None {
+		return false
+	}
+	_, in := r.hides(&x.Sides[Here])
+
+	return x.Agreed == nil || !r.isAway(x) && !r.isAway(in)
 }
 
 // isInNoFolder reports whether an item that the look here did not show was here at the last one,
