@@ -1063,7 +1063,8 @@ judged wrong. In `TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsIn` O
 things too: it moves some out of links that lead back, and they have to be here in the end, or
 `status` says that a link is why not. Until one came here, a delete of it on OneDrive is judged
 wrong, since nobody here can have deleted it. A file is saved anew or deleted there just while a scan hashes
-it. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
+it. In `TestFollowSymlinks_RandomHistoriesThatOneDriveMovesThingsInto` it also moves what is synced
+into such links. `ONEDRIVE_GO_LINK_SEED` plays one seed, `ONEDRIVE_GO_LINK_SEEDS` and
 `ONEDRIVE_GO_LINK_SEED_START` a run of them.
 
 This policy is redundant with `synctree`, which already fails such calls closed

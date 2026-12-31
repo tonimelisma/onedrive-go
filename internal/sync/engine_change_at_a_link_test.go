@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -1002,6 +1003,125 @@ func TestRunOnce_ADeleteWaitsForNoUploadInALinkThatLeadsBack(t *testing.T) {
 	assert.Equal(t, "of f", d.remote.tree()["x/l/f"])
 }
 
+// Validates: R-2.4.6
+//
+// OneDrive moves a file, or makes one, in what it has under a link that leads back. Whether that is
+// in the link or in a folder in it, the file can't come there, and the sync says so. One that is
+// here stays where it is and syncs as before, both ways. Deleted here, it is
+// still what OneDrive moved, which this side has not had there: it is kept, and said too.
+func TestRunOnce_WhatOneDrivePutsIntoALinkThatLeadsBackIsStillSynced(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{"x/l", "x/l/sub"} {
+		for _, isDeletedBefore := range []bool{false, true} {
+			t.Run(fmt.Sprintf("into %s, deleted here before %v", in, isDeletedBefore), func(t *testing.T) {
+				t.Parallel()
+
+				d := newTakenOutDrive(t)
+				syncfixture.WriteTestFile(t, d.root, "keep", "kept")
+				d.sync(t)
+				if isDeletedBefore { // and OneDrive has not heard of it
+					require.NoError(t, os.RemoveAll(d.at("x/sub")))
+				}
+				require.NoError(t, os.Rename(d.at("l"), d.at("x/l")))
+				d.remote.moveAt(t, "l", "x/l")
+				d.remote.moveAt(t, "keep", in+"/keep")
+				d.remote.putFileAt(t, in+"/new", "new")
+				d.look(t, in+"/new")
+				assert.Equal(t, "kept", harnessLocalTree(t, d.root)["keep"])
+
+				syncfixture.WriteTestFile(t, d.root, "keep", "the last edit")
+				d.look(t, in+"/new")
+				d.look(t, in+"/new")
+				assert.Equal(t, "the last edit", d.remote.tree()[in+"/keep"])
+
+				d.remote.putFileAt(t, in+"/keep", "edited there")
+				d.look(t, in+"/new")
+				d.look(t, in+"/new")
+				assert.Equal(t, "edited there", harnessLocalTree(t, d.root)["keep"])
+
+				require.NoError(t, os.Remove(d.at("keep")))
+				d.look(t, in+"/new", in+"/keep")
+				d.look(t, in+"/new", in+"/keep")
+				assert.Equal(t, "edited there", d.remote.tree()[in+"/keep"])
+			})
+		}
+	}
+}
+
+// Validates: R-2.4.6, R-2.3.1
+//
+// A file that OneDrive moved into a link that leads back is edited on both sides before the next
+// sync. Both versions are kept: OneDrive's is the file, which can't come here, and the one here is
+// a new file, which goes up where it is.
+func TestRunOnce_WhatIsEditedOnBothSidesOfALinkThatLeadsBackIsKeptTwice(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{"x/l", "x/l/sub"} {
+		t.Run("into "+in, func(t *testing.T) {
+			t.Parallel()
+
+			d := newTakenOutDrive(t)
+			syncfixture.WriteTestFile(t, d.root, "keep", "kept")
+			d.sync(t)
+			d.leadsBack(t)
+			d.remote.moveAt(t, "keep", in+"/keep")
+			d.look(t, in+"/keep")
+
+			syncfixture.WriteTestFile(t, d.root, "keep", "edited here")
+			d.remote.putFileAt(t, in+"/keep", "edited there")
+			for range 3 {
+				d.look(t, in+"/keep")
+			}
+
+			assert.Equal(t, "edited here", readTreeContents(t, d.root, true)["keep"])
+			there := d.remote.tree()
+			assert.Equal(t, "edited there", there[in+"/keep"])
+			assert.Equal(t, "edited here", there["keep"])
+		})
+	}
+}
+
+// Validates: R-2.4.6
+//
+// OneDrive moves a folder into what it has under a link that leads back, into the link or into a
+// folder in it. The folder stays where it is here, and what is in it syncs as before, both ways.
+func TestRunOnce_WhatIsInAFolderThatOneDrivePutsIntoALinkIsStillSynced(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{"x/l", "x/l/sub"} {
+		t.Run("into "+in, func(t *testing.T) {
+			t.Parallel()
+
+			d := newTakenOutDrive(t)
+			for _, name := range []string{"both", "gone", "mine", "renamed", "theirs"} {
+				syncfixture.WriteTestFile(t, d.root, "d/"+name, "of "+name)
+			}
+			d.sync(t)
+			d.leadsBack(t)
+			d.remote.moveAt(t, "d", in+"/d")
+			d.look(t, in+"/d")
+
+			d.remote.putFileAt(t, in+"/d/theirs", "edited there")
+			d.remote.putFileAt(t, in+"/d/new", "new there")
+			d.remote.deleteAt(t, in+"/d/gone")
+			d.remote.moveAt(t, in+"/d/renamed", in+"/d/renamed2")
+			d.remote.putFileAt(t, in+"/d/both", "both there")
+			syncfixture.WriteTestFile(t, d.root, "d/both", "both here")
+			syncfixture.WriteTestFile(t, d.root, "d/mine", "edited here")
+			for range 3 {
+				d.look(t, in+"/d")
+			}
+
+			here, there := treeBelow(readTreeContents(t, d.root, true), "d"), treeBelow(d.remote.tree(), in+"/d")
+			assert.Equal(t, there, here)
+			contents := slices.Sorted(maps.Values(here))
+			assert.Equal(t, []string{"both here", "both there", "edited here", "edited there", "new there", "of renamed"}, contents)
+			assert.Equal(t, "of renamed", here["renamed2"])
+		})
+	}
+}
+
 // takenOutDrive has x with f and sub/g, and l, a followed link to x, all synced.
 type takenOutDrive struct {
 	eng       *testEngine
@@ -1028,6 +1148,24 @@ func newTakenOutDrive(t *testing.T) *takenOutDrive {
 	d.sync(t)
 
 	return d
+}
+
+// look syncs once, which has to say that a link is why what OneDrive has at the paths is not here.
+func (d *takenOutDrive) look(t *testing.T, paths ...string) {
+	t.Helper()
+
+	d.clock.Advance(time.Hour)
+	_, err := d.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	rows, err := d.eng.store.ListRetryWork(t.Context())
+	require.NoError(t, err)
+	waits := map[string]syncdomain.IssueType{}
+	for i := range rows {
+		waits[rows[i].Path] = rows[i].ConditionType
+	}
+	for _, path := range paths {
+		assert.Equal(t, syncdomain.IssueLocalBehindLink, waits[path], "%s of %v", path, waits)
+	}
 }
 
 func (d *takenOutDrive) at(name string) string {
