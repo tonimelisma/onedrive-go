@@ -21,6 +21,8 @@ const (
 	WaitsForDeletes        = "Its folder here was deleted; the next sync removes the shortcut on OneDrive."
 	WaitsForConfirmation   = "Its folder here was deleted along with much else, so its shortcut on OneDrive stays " +
 		"until you run 'onedrive-go sync --confirm-deletes'."
+	WaitsForSyncFolder = "The sync folder is empty, so nothing is made in it until what was in it is back " +
+		"or you run 'onedrive-go sync --confirm-deletes'."
 	WaitsForRemoveFolder = "Its folder here could not be removed; move or delete what is in the way."
 	WaitsForUploads      = "Its folder here was deleted, and a download-only sync removes no shortcut on OneDrive."
 	WaitsForDownloads    = "It has no folder here yet, and an upload-only sync makes none."

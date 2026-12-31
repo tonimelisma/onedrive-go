@@ -37,7 +37,7 @@ type placement struct {
 	// pass, by index.
 	tried []bool
 	// own is what decided found, nil before it was asked.
-	own   *syncdecide.Foresight
+	own   *ownDecision
 	moved bool
 	placed
 }
@@ -61,10 +61,22 @@ type placementScan struct {
 	deletes map[string]bool
 	// decide decides about the drive's own items (placement.decided), nil when no
 	// scan was just made.
-	decide func(ctx context.Context) (*syncdecide.Foresight, error)
+	decide func(ctx context.Context) (*ownDecision, error)
+	// planned is whether the placement follows a plan, so what that holds is what the
+	// store has.
+	planned bool
 	// transfers is whether transfers of the drive's own run: one can need a name at
 	// which nothing stands yet.
 	transfers bool
+}
+
+// ownDecision is the decision about the drive's own items, to be asked and not carried
+// out.
+type ownDecision struct {
+	*syncdecide.Foresight
+
+	// vanishedHere is whether nothing is here and the deletes on OneDrive wait for that.
+	vanishedHere bool
 }
 
 // place runs one placement and reports what it came to. Every step is
@@ -557,6 +569,11 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 	if held || err != nil {
 		return err
 	}
+	if why == "" {
+		if why, err = p.waitsForSyncFolder(ctx); err != nil {
+			return err
+		}
+	}
 	if why != "" {
 		return p.become(ctx, i, p.records[i].Waiting(why))
 	}
@@ -576,6 +593,34 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 	}
 
 	return p.become(ctx, i, p.records[i].Placed(target, identity, place))
+}
+
+// waitsForSyncFolder is what a folder waits for that is to be made in the sync folder,
+// empty when nothing. Nothing is made in one that shows nothing while its deletes wait
+// for the user, by this client's own sync neither (syncdecide.Vanished): with something in
+// it, the next look would take it for one that is there, and the deletes would go.
+func (p *placement) waitsForSyncFolder(ctx context.Context) (why string, err error) {
+	var vanished bool
+	if p.scan.planned {
+		held, err := p.store.ListHeldDeletes(ctx)
+		if err != nil {
+			return "", fmt.Errorf("sync: read the held deletes before a shared folder's folder is made: %w", err)
+		}
+		vanished = slices.ContainsFunc(held, func(d syncdomain.HeldDelete) bool {
+			return d.Side == syncdomain.DeleteSafetySideRemote && d.Reason == syncdomain.DeleteSafetyReasonSideVanished
+		})
+	} else {
+		own, err := p.decided(ctx)
+		if err != nil {
+			return "", err
+		}
+		vanished = own.vanishedHere
+	}
+	if !vanished {
+		return "", nil
+	}
+
+	return syncshortcut.WaitsForSyncFolder, nil
 }
 
 // inTheWay says what keeps the i-th shared folder's folder from the path target,
@@ -635,7 +680,7 @@ var errNotDecided = errors.New("sync: nothing is decided about what is at a shar
 // decided is the decision about the drive's own items, as the store and the scan have
 // them, to be asked and not carried out: the plan is made once the shared folders are
 // placed. It alone says whether an own item gives up its name.
-func (p *placement) decided(ctx context.Context) (*syncdecide.Foresight, error) {
+func (p *placement) decided(ctx context.Context) (*ownDecision, error) {
 	if p.own != nil {
 		return p.own, nil
 	}

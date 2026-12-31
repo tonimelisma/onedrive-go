@@ -142,14 +142,14 @@ func TestRunOnce_ASharedFoldersWorkThatWasNotHandedOverIsHandedOverByTheNextRun(
 }
 
 // takeShortcutTopology is what a sync does with the shortcuts of one change
-// list: it records them, puts the shared folders where they belong and hands
-// their work over.
+// list: it records them and, after a plan, puts the shared folders where they belong
+// and hands their work over.
 func takeShortcutTopology(t *testing.T, eng *testEngine, topology *syncshortcut.ShortcutTopologyBatch) {
 	t.Helper()
 
 	flow := testEngineFlow(t, eng)
 	changed, err := flow.recordShortcutTopology(t.Context(), &syncobserve.RemoteObservationBatch{ShortcutTopology: *topology})
 	require.NoError(t, err)
-	_, err = flow.placeSharedFolders(t.Context(), placementScan{}, changed)
+	_, err = flow.placeSharedFolders(t.Context(), placementScan{planned: true}, changed)
 	require.NoError(t, err)
 }

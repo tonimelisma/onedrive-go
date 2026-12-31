@@ -154,7 +154,7 @@ is always known.
 Whether an item of the drive's own leaves is the decision's to say
 ([sync-decision.md](sync-decision.md), Whether a name becomes free). The placement
 comes before the plan, so it has the decision made ahead of it
-(`decideAsLookedAt`), only when such an item is in the way, and once for all shared
+(`decideAsLookedAt`), only when such an item is in the way or a folder is to be made, and once for all shared
 folders. That one is asked and not carried out. It is made from the same look as the
 plan, an item of the drive's own at a name kept for a shared folder included (What the
 parent drive's sync leaves alone), so the two cannot disagree
@@ -174,6 +174,13 @@ decides, which a listing or a watch's scan then asks for. One after which nothin
 changed and nothing is undecided asks for none
 (`TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan`,
 `TestLoop_AListingWithAShortcutAsItWasAsksForNoPlan`).
+
+The decision is asked as well before a folder is made for a shared folder: none is made
+in a sync folder that shows nothing while the deletes on OneDrive wait for the user
+(R-6.2.5; [sync-decision.md](sync-decision.md), Deletes That Wait for the User). A
+placement that follows a plan reads what that plan held from the store; one after a
+listing, or a watch's own scan, leaves the folder to the next plan
+(`TestLoop_NoSharedFolderGetsAFolderInASyncFolderThatShowsNothing`).
 
 The decision says too which folder on OneDrive a containing folder here is
 (`syncedFolderAt`), when it is not where the store has it (`StandsAt`;
