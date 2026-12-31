@@ -92,7 +92,7 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 		return fmt.Errorf("sync: mark shortcut child final drain release pending: %w", err)
 	}
 	s.logger.Debug("a removed shared folder finished its final sync", slog.Bool("release_pending", marked))
-	if _, err = s.place(ctx, placementScan{}); err != nil {
+	if _, err = s.place(ctx, placementScan{planned: true}); err != nil {
 		return fmt.Errorf("sync: place shared folders after child final drain: %w", err)
 	}
 	records, err := s.store.ListShortcutRoots(ctx)

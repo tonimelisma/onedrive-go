@@ -103,7 +103,7 @@ func TestEngine_TheLastPublishedChildWorkIsTheStoredOne(t *testing.T) {
 		if !raced {
 			raced = true
 			require.NoError(t, commitNewShortcutForTest(t.Context(), eng, "new", "New"))
-			_, err := eng.shortcutRoots().place(t.Context(), placementScan{})
+			_, err := eng.shortcutRoots().place(t.Context(), placementScan{planned: true})
 			require.NoError(t, err)
 			_, err = eng.shortcutRoots().publishChildWork(t.Context())
 			require.NoError(t, err)

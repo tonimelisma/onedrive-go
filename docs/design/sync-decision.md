@@ -672,7 +672,10 @@ restored without its contents, a wrong but complete answer of OneDrive
   nor does what is in it, nor what stands under a temporary name of sync's, nor
   what sync leaves alone on OneDrive, such as the vault, but for a shared folder's
   shortcut. OneDrive empty of files that were all changed here has nothing to
-  delete, so nothing waits.
+  delete, so nothing waits. Nothing is made on a side that shows nothing while they wait, a
+  shared folder's folder neither (`waitsForSyncFolder`): with one thing there it would not
+  show nothing any more, and the deletes would go
+  (`TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes`).
   The side may only be away, so what is known of an item gone from it stays
   known until something is there again, also of an item no other side has
   (`isAway`, `TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown`).

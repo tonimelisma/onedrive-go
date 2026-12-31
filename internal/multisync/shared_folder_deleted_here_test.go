@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
@@ -100,6 +102,61 @@ func TestRunOnce_ASharedFolderDeletedHereAndChangedOnOneDrive(t *testing.T) {
 			assert.Equal(t, tc.wantHere, s.here(), "this computer")
 			assert.Equal(t, friends, s.cloud.tree("red"), "the friend loses nothing")
 			assert.Equal(t, "blue.txt=of-blue", s.cloud.tree("blue"))
+		})
+	}
+}
+
+// Everything in the sync folder is gone, as when its disk is away, and a shared folder is
+// to get a folder here in the same sync. Sync makes none in an empty sync folder whose
+// deletes wait for the user: with it there, the next look, or this one, would take the
+// sync folder for one that is there, and delete the rest on OneDrive.
+//
+// Validates: R-6.2.5, R-2.4.8
+func TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		online          func(c *friendsCloud)
+		held            int
+		stays, here     string
+		confirmedOnline string
+	}{
+		"a new shortcut": {
+			online: func(c *friendsCloud) {
+				c.put(&friendsItem{id: "green", drive: redDrive, parent: friendsRoot(redDrive), name: "green", folder: true})
+				c.put(&friendsItem{drive: redDrive, parent: "green", name: "green.txt", content: "of-green"})
+				c.put(&friendsItem{id: "link-green", drive: ownDrive, parent: ownRoot, name: "Green", target: "green"})
+			},
+			held: 4, stays: "Blue-> Green-> Red-> docs/ docs/a.txt=own",
+			confirmedOnline: "Green->", here: "Green/ Green/green.txt=of-green",
+		},
+		"a renamed one": {
+			online: func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") },
+			held:   3, stays: "Blue-> Team-> docs/ docs/a.txt=own",
+			confirmedOnline: "Team->", here: "Team/ Team/red.txt=of-red",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSyncedSharedFolders(t)
+			for _, folder := range []string{"Red", "Blue", "docs"} {
+				require.NoError(t, os.RemoveAll(s.at(folder)))
+			}
+			s.cloud.edit(func() { tc.online(s.cloud) })
+			sync := func(opts syncengine.RunOptions) *syncengine.Report {
+				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, opts)
+				require.NotEmpty(t, result.Reports)
+				require.NoError(t, result.Reports[0].Err)
+
+				return result.Reports[0].Report
+			}
+			for range 2 {
+				assert.Equal(t, tc.held, sync(syncengine.RunOptions{}).HeldRemoteDeletes)
+				assert.Equal(t, tc.stays, s.cloud.tree(ownRoot), "nothing goes on OneDrive")
+				assert.Empty(t, s.here())
+			}
+
+			sync(syncengine.RunOptions{ConfirmDeletes: true})
+			s.sync()
+			assert.Equal(t, tc.confirmedOnline, s.cloud.tree(ownRoot), "once the user confirmed them")
+			assert.Equal(t, tc.here, s.here())
 		})
 	}
 }
