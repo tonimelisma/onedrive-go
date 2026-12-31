@@ -134,7 +134,7 @@ func TestReadDriveStatusSnapshot_NamesAStoreAnotherVersionWrote(t *testing.T) {
 	}
 }
 
-// The current store reads as before.
+// A store of the current generation is read.
 //
 // Validates: R-2.5.5
 func TestReadDriveStatusSnapshot_CurrentGenerationReads(t *testing.T) {

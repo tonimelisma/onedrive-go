@@ -43,7 +43,7 @@ rely on transport-level retry loops for step execution.
 | Shared `Retry-After` coordination stays optional and caller-injected. | `internal/retry/transport_test.go` (`TestRetryTransport_ThrottleCoordination`, `TestRetryTransport_SharedThrottleGateAcrossTransports`, `TestRetryTransport_429SetsThrottleDeadline`) |
 | An outage is announced once per process across concurrent requests and transports, and re-arms after OneDrive answers. | `TestRetryTransport_OutageIsAnnouncedOncePerProcessAcrossConcurrentRequests`, `TestRetryTransport_OutageNoticeRearmsAfterAResponse`, `TestSessionRuntime_RetryingClientsShareOneRetryNotices` |
 | Long rate-limit waits are announced once; short ones stay quiet; exhaustion is not logged above Debug. | `TestRetryTransport_LongRateLimitWaitIsAnnouncedOnce`, `TestRetryTransport_NetworkError_ExhaustionAnnouncesOnceAndDoesNotRepeatTheError`, `TestRetryTransport_HTTPError_ExhaustionDoesNotWarn` |
-| No wait starts that would end after the request's deadline: the transport returns the answer it has at once and announces nothing, a throttle wait answers unsent as `*ThrottledError`, and a context without a deadline waits as before. | `TestRetryTransport_AWaitPastTheDeadlineReturnsTheAnswerAtOnce`, `TestRetryTransport_AWaitPastTheDeadlineIsNotAnnounced`, `TestRetryTransport_NoDeadlineWaitsAsBefore`, `TestDo_AThrottleWaitPastTheDeadlineIsNotSent` |
+| No wait starts that would end after the request's deadline: the transport returns the answer it has at once and announces nothing, a throttle wait answers unsent as `*ThrottledError`, and a context without a deadline waits the whole time. | `TestRetryTransport_AWaitPastTheDeadlineReturnsTheAnswerAtOnce`, `TestRetryTransport_AWaitPastTheDeadlineIsNotAnnounced`, `TestRetryTransport_NoDeadlineWaitsAsBefore`, `TestDo_AThrottleWaitPastTheDeadlineIsNotSent` |
 | `IsUnreached` names a request that did not reach the service or got no answer (a name not found, a connection refused, unroutable or reset, a network timeout), read off net/http's own types and never off a chain that holds a local file error; the sync classifier reads it as the service's silence. | `TestIsUnreached_Table` |
 | CLI/control-plane callers use retry without reinterpreting retryable versus fatal conditions themselves. | `internal/cli/control_client_additional_test.go`, `internal/multisync/orchestrator_test.go`, `internal/graph/client_test.go` |
 
@@ -160,9 +160,9 @@ Features:
   `*ThrottledError` carrying the throttle deadline; the graph client marks it
   `ErrThrottled`, and not sent unless an earlier attempt of it did leave
   (`SentBefore`): that one may have done its work
-  (`TestDo_AThrottledRetryOfASentRequestWasSent`). Waiting would only have turned each of these
-  into the deadline's error, later; callers now classify the real answer. A
-  context without a deadline waits as before
+  (`TestDo_AThrottledRetryOfASentRequestWasSent`). Waiting would only turn each of these
+  into the deadline's error, later; this way callers classify the real answer. A
+  context without a deadline waits the whole time
   (`TestRetryTransport_AWaitPastTheDeadlineReturnsTheAnswerAtOnce`,
   `TestRetryTransport_AWaitPastTheDeadlineIsNotAnnounced`,
   `TestRetryTransport_NoDeadlineWaitsAsBefore`)

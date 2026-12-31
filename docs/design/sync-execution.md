@@ -747,8 +747,9 @@ policy flag.
 Every stored path is NFC (R-2.13.1). On macOS the filesystem finds an entry
 by either Unicode spelling, but a byte-exact filesystem (Linux ext4, the CI
 runners) answers ENOENT for the NFC spelling of an entry whose name on disk
-is NFD. Before R-2.13.2 an NFD-named local file was never uploaded: each pass
-superseded the upload as "upload source ... is missing" and reported success.
+is NFD. By its stored path an NFD-named local file would never be uploaded: each pass
+would supersede the upload as "upload source ... is missing" and report success
+(R-2.13.2).
 
 The executor therefore turns the step's stored path into a rooted path
 spelled as on disk once, at the start of each local operation, and uses that

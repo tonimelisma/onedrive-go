@@ -266,12 +266,10 @@ func (run *throttledPassRun) requireSilentBeforeDeadline(t *testing.T, deadline 
 
 // Validates: R-6.8.1, R-6.8.4, R-6.8.24, R-6.6.30
 //
-// Measured on a live account on 2026-11-01: with 10,000 small uploads planned
-// against a rate-limited drive, every successful trial released the whole
-// backlog at once, the workers drained it through 429 after 429, and the
-// next trial repeated the flood: 22-28 requests a second, of which thousands
-// per five minutes were 429s, while about ten files were uploaded and the
-// scope was "released" 191 times in 15 minutes. Re-admission must begin with
+// If a successful trial released the whole backlog at once, the workers would
+// drain it through 429 after 429 and the next trial would repeat the flood:
+// thousands of 429s in five minutes for about ten files uploaded, on a live
+// drive with 10,000 small uploads planned. Re-admission must begin with
 // one step at a time, doubling only up to half the pace that last drew a 429
 // and slowly from there, a 429 on the way must re-block, nothing may be
 // sent to the drive before the Retry-After deadline (a run started before it

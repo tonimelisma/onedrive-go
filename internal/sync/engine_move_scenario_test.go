@@ -907,8 +907,8 @@ func TestRunOnce_LocalDeleteInsideFolderRenamedOnlineIsNotUndone(t *testing.T) {
 // A file deleted on one side whose folder the two sides then moved
 // differently: its folder is found here by filesystem identity, not at its
 // synced path, so the delete waits for the folder and is not undone. Judged by
-// the synced path alone, the folder looked gone, and the file was read as a new
-// one at the path the other side's move gave it.
+// the synced path alone, the folder would look gone, and the file would be read as
+// a new one at the path the other side's move gave it.
 func TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone(t *testing.T) {
 	t.Parallel()
 

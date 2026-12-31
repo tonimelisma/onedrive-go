@@ -2136,8 +2136,8 @@ func TestMutationResponsesWithoutItem(t *testing.T) {
 //
 // A resume reads the session's next offset as a 416 recovery does: the byte
 // after the last one means everything is there, and one further on is no
-// offset of this file. Both had ended in "received no final item", which the
-// caller retries with the same session for ever.
+// offset of this file. Neither ends in "received no final item", which the
+// caller would retry with the same session for ever.
 func TestResumeUpload_AnOffsetWithNothingLeftToSendIsDecided(t *testing.T) {
 	content := bytes.Repeat([]byte("C"), 1024)
 	for offset, want := range map[string]error{

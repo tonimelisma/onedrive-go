@@ -28,7 +28,7 @@ session is the maintainer's one-time live-test credential bootstrap
 | Practice | Why |
 | --- | --- |
 | one branch per increment, squash-merged, never reused | the squash commit is not a descendant of the branch, so a reused branch would carry the merged commits into the next increment; `verify --dod --stage post-merge` checks out a fresh `main` and deletes the merged branch locally, and GitHub deletes the remote one on merge |
-| builders in harness-made worktrees, removed by `go run ./cmd/devtool worktree prune-merged` | builder branches are squash-merged too, so no ancestry check ever sees them merged; twenty-five builder worktrees were once left behind. Integrate a builder's commits as they are (cherry-pick), so the command can prove them merged |
+| builders in harness-made worktrees, removed by `go run ./cmd/devtool worktree prune-merged` | builder branches are squash-merged too, so no ancestry check ever sees them merged, and without the command they stay behind. Integrate a builder's commits as they are (cherry-pick), so the command can prove them merged |
 | go tests as the non-root `dev` user (verify's default as root when `dev` exists, or `verify --as-user`) | as root, permission tests do not bite and the sync tests that refuse root fail |
 | every DoD stage run in the session | the stages read GitHub over REST, which the proxy serves, review threads over its REST thread routes, and the merge is a REST call too; the nightly claims are comments of an issue |
 | no `.env`, no `.testdata` | live tests run only in CI, from the Key Vault secrets; nothing credential-bearing is copied into a container. The live benchmark is the same: a session dispatches `.github/workflows/bench.yml` over REST (`POST repos/{owner}/{repo}/actions/workflows/bench.yml/dispatches`, `ref=main`) and reads its `bench-result` artifact |
@@ -133,11 +133,9 @@ command.
 
 None are needed. `go run ./cmd/devtool` runs without a prompt, and every
 cleanup a session does goes through it: `prune-merged` removes builder
-worktrees, and `post-merge` deletes the merged branch. Removing a worktree by hand
-was only ever needed for the local-style worktrees an increment made before
-development moved to cloud sessions; with those gone, an allow rule for
-`git worktree remove` would widen what a session may delete for no task that
-still exists.
+worktrees, and `post-merge` deletes the merged branch. No task needs a worktree
+removed by hand, so an allow rule for `git worktree remove` would only widen what
+a session may delete.
 
 ## Open items
 

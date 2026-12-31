@@ -570,7 +570,7 @@ var errBodyNotReplayable = errors.New("retry: request body cannot be replayed")
 // requestBodyReplayable reports whether a retry can resend the request's full
 // body. A body without GetBody that is not seekable was consumed by the first
 // attempt: resending it sends zero bytes, and a PUT of zero bytes to
-// /content replaced the user's file online with an empty one and reported
+// /content replaces the user's file online with an empty one and reports
 // success. Such requests are returned to the caller after one
 // attempt instead of being retried.
 func requestBodyReplayable(req *http.Request) bool {

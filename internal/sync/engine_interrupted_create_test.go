@@ -215,8 +215,8 @@ const scenarioPathLimitRefusal = "The specified file or folder name is too long.
 
 // Validates: R-2.10.71, R-2.11.7, R-5.6.15
 //
-// OneDrive can refuse a create with 400 invalidRequest, which live was
-// retried for hours (2026-11-02). Refused through the scenario fake, with or
+// OneDrive can refuse a create with 400 invalidRequest, and goes on doing so
+// however often it is tried again. Refused through the scenario fake, with or
 // without the path-limit message, the create made nothing: its intent is
 // cleared, since a definite refusal says nothing was created; the work waits
 // on the durable curve; and only the path-limit message names a condition.
@@ -317,8 +317,8 @@ const scenarioLargeFileSize = 4<<20 + 1
 //
 // The large-file route, through the scenario fake's sessions: the session
 // request of a new file above 4 MiB fails after its create, and the empty
-// item stays on OneDrive with its eTag moved (the cleanup of 2026-11-10 was
-// refused, LI-20261110-01). The item the failure names is recorded, so the
+// item stays on OneDrive with its eTag moved, the cleanup refused
+// (LI-20261110-01). The item the failure names is recorded, so the
 // next pass adopts it as this client's placeholder and sends the content into
 // it by ID through a session on that item: no conflict copy, no download of
 // the empty file.

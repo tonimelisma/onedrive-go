@@ -10,9 +10,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Live incident, 2026-11-01: 300 local edits sat committed in local_state for
-// an hour with their uploads never dispatched, and `status` said "Up to date"
-// because it counted only remote drift.
+// Local edits committed in local_state whose uploads are not dispatched yet are
+// drift too: counting remote drift alone, `status` would say "Up to date".
 //
 // Validates: R-2.10.50
 func TestReadDriveStatusSnapshot_LocalDriftUsesTheDecisionsContentTest(t *testing.T) {

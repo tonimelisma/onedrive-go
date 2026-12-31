@@ -171,8 +171,8 @@ func TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval(t *testing.T) {
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackStarted
 	}, "fallback started")
-	// Before the fix the first fallback scan came an hour later, and the
-	// hashes and recovery scan the stopped watcher had pending were lost.
+	// The first fallback scan stands in for the recovery scan and the hashes the
+	// stopped watcher had pending, so it waits for no interval.
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackScanned
 	}, "immediate fallback scan")
@@ -210,7 +210,7 @@ func TestRunWatch_WatchFallbackRetriesTheWatcher(t *testing.T) {
 	}, "fallback started")
 	synctest.ReceiveWithin(t, retryArmed, "a watcher retry to be scheduled")
 
-	// The limit was transient. Before the fix the session stayed degraded.
+	// The limit was transient, so the session does not stay degraded.
 	clock.Advance(syncobserve.LocalWatchRetryInitialDelay)
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackStopped

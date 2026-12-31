@@ -536,7 +536,7 @@ func TestDetectCaseCollisions_SyncedInSubdir(t *testing.T) {
 func TestDetectCaseCollisions_NilSyncedState_NoChange(t *testing.T) {
 	t.Parallel()
 
-	// nil synced state (backwards compat) — should behave exactly like before.
+	// With nothing synced, a name alone in the scan has no rival.
 	events := []syncdomain.LocalStateRow{
 		{Path: "unique.txt"},
 	}
