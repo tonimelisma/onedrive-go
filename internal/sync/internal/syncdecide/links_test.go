@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -108,4 +109,33 @@ func TestDecide_ALinkThatIsGoneGivesItsPlaceAway(t *testing.T) {
 		require.Len(t, d.Held, 2)
 		require.Empty(t, OpenWork(d, syncdomain.SyncBidirectional).Ready())
 	})
+}
+
+// Validates: R-2.4.6
+//
+// OneDrive moved a file that is here into a link that sync writes nothing through, and changed it.
+// The file gets its content where it stands, and that is the place the step names, by which its
+// temporary file and what must not run beside it are found.
+func TestWork_AFileThatALinkKeepsFromItsPlaceIsWrittenWhereItStands(t *testing.T) {
+	t.Parallel()
+
+	link := syncedItem(2, "link", syncdomain.ItemTypeFolder, Root, 2)
+	link.Sides[Here].Facts.Identity.Link = "/somewhere"
+	file := syncedItem(3, "file", syncdomain.ItemTypeFile, Root, 3)
+	changed := asSynced(&file, OneDrive, "link")
+	changed.Facts.Hash, changed.Facts.Size = "changed", 2
+	seen, reads, err := Recognize(Known{NextKey: 4, Items: []Item{link, file}}, &Look{
+		Here:     {Began: 2, Entries: []Entry{asSynced(&link, Here, ""), asSynced(&file, Here, "")}},
+		OneDrive: {Began: 2, Entries: []Entry{asSynced(&link, OneDrive, ""), changed}},
+	})
+	require.NoError(t, err)
+	require.Empty(t, reads)
+	decision, err := Decide(seen, &Policy{})
+	require.NoError(t, err)
+
+	steps := OpenWork(decision, syncdomain.SyncBidirectional).Ready()
+
+	require.Len(t, steps, 1)
+	assert.Equal(t, Write, steps[0].Kind)
+	assert.Equal(t, Place{Parent: Root, Name: "file"}, steps[0].To)
 }

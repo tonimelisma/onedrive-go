@@ -465,7 +465,7 @@ func (d *decider) givePlaces() {
 func (d *decider) standing() map[slot]bool {
 	stands := maps.Clone(d.foreign)
 	for _, y := range d.rows {
-		if held := &y.Sides[Here]; held.Presence == Has && !y.unmet && !y.leftAlone[Here] {
+		if held := &y.Sides[Here]; held.Presence == Has && !y.unmet {
 			stands[slotOf(held.On())] = true
 		}
 	}

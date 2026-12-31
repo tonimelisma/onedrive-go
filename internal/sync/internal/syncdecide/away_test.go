@@ -67,3 +67,80 @@ func TestRecognize_AnItemFoundWhereItCannotGoUpIsThere(t *testing.T) {
 		})
 	}
 }
+
+// Validates: R-6.2.14
+//
+// Where an item was found that it can't go up from says nothing of one that is at its place, nor
+// of one in a tree that is being let go: what is not at its place there never was here.
+func TestRecognize_AnItemIsNotAwayFromAPlaceItIsAtOrThatIsLetGo(t *testing.T) {
+	t.Parallel()
+
+	x := syncedItem(2, "x", syncdomain.ItemTypeFile, Root, 2)
+	other := syncedItem(3, "k", syncdomain.ItemTypeFile, Root, 3)
+	for name, tc := range map[string]struct {
+		releasing bool
+		here      []Entry
+		want      Presence
+	}{
+		"at its place": {here: []Entry{asSynced(&x, Here, ""), asSynced(&other, Here, "")}, want: Has},
+		"let go":       {releasing: true, here: []Entry{asSynced(&other, Here, "")}, want: None},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			seen, reads, err := Recognize(Known{NextKey: 9, Items: []Item{x, other}, Releasing: tc.releasing}, &Look{
+				Here:     {Began: 5, AwayAt: map[Key]string{x.Key: "away"}, Entries: tc.here},
+				OneDrive: {Began: 5, Entries: []Entry{asSynced(&x, OneDrive, ""), asSynced(&other, OneDrive, "")}},
+			})
+
+			require.NoError(t, err)
+			require.Empty(t, reads)
+			assert.Equal(t, tc.want, seen.by[x.Key].Sides[Here].Presence)
+			assert.Empty(t, seen.by[x.Key].Sides[Here].AwayAt)
+			assert.False(t, seen.by[x.Key].frozen, "its steps go on")
+		})
+	}
+}
+
+// Validates: R-6.2.14
+//
+// A file is found where it can't go up. OneDrive has none of it, and is to get it at another name than
+// the one it had here. What stands at that name now has it, also when that does not belong there: a place
+// here is one item's.
+func TestDecide_AnItemThatIsAwayGivesItsPlaceToWhatStandsThere(t *testing.T) {
+	t.Parallel()
+
+	const file, folder = syncdomain.ItemTypeFile, syncdomain.ItemTypeFolder
+	const at = "own"
+	own := syncedItem(2, at, file, Root, 2)
+	own.Sides[OneDrive] = Held{Place: Place{Parent: Root, Name: "new"}}
+	other := syncedItem(3, "other", file, Root, 3)
+	moved, renamed := asSynced(&other, Here, ""), asSynced(&other, OneDrive, "")
+	moved.Ref, moved.Name, renamed.Name = at, at, "third"
+	for name, tc := range map[string]struct {
+		items       []Item
+		here, there []Entry
+	}{
+		"a shared folder": {
+			items: []Item{own},
+			here:  []Entry{{Ref: at, Name: at, Type: folder, Shared: true, LeftAlone: true}},
+		},
+		"a file that OneDrive renamed": {items: []Item{own, other}, here: []Entry{moved}, there: []Entry{renamed}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			seen, reads, err := Recognize(Known{NextKey: 9, Items: tc.items}, &Look{
+				Here:     {Began: 5, AwayAt: map[Key]string{own.Key: "away"}, Entries: tc.here},
+				OneDrive: {Began: 5, Entries: tc.there},
+			})
+			require.NoError(t, err)
+			require.Empty(t, reads)
+			require.Equal(t, Has, seen.by[own.Key].Sides[Here].Presence)
+
+			_, err = Decide(seen, &Policy{})
+
+			require.NoError(t, err)
+			assert.Equal(t, None, seen.by[own.Key].Sides[Here].Presence)
+		})
+	}
+}
