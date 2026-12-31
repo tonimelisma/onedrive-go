@@ -315,8 +315,8 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 // decideAsLookedAt makes the decision that the plan will be made of, to be asked: only
 // what OneDrive answered for it is saved, and none of it is carried out. seen is what the
 // scan before it found.
-func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*syncdecide.Foresight, error) {
-	return func(ctx context.Context) (*syncdecide.Foresight, error) {
+func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*ownDecision, error) {
+	return func(ctx context.Context) (*ownDecision, error) {
 		start := flow.deps.now()
 		if err := flow.roots.refresh(ctx); err != nil {
 			return nil, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
@@ -338,7 +338,12 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 		for _, transfer := range flow.sched.RunningSteps() {
 			running = append(running, &transfer.Step)
 		}
-		foresight := syncdecide.Foresee(decision, running)
+		own := &ownDecision{
+			Foresight: syncdecide.Foresee(decision, running),
+			vanishedHere: slices.ContainsFunc(decision.Held, func(held syncdecide.HeldDelete) bool {
+				return held.From == syncdecide.OneDrive && held.Reason == syncdomain.DeleteSafetyReasonSideVanished
+			}),
+		}
 
 		flow.deps.logger.Debug("asked what becomes of the items at the shared folders' places",
 			slog.String("run_id", flow.runID),
@@ -346,7 +351,7 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 			slog.Int("transfers", len(running)),
 			slog.Duration("duration", flow.deps.since(start)))
 
-		return foresight, nil
+		return own, nil
 	}
 }
 
@@ -547,7 +552,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 func (flow *engineFlow) readCurrentObservation(
 	ctx context.Context, store *syncstore.SyncStore, seen localLook,
 ) (*currentObservation, error) {
-	shortcuts := placementScan{gone: seen.goneFolders}
+	shortcuts := placementScan{gone: seen.goneFolders, planned: true}
 	deletedShortcuts, sharedFolders, err := flow.shortcuts.deletedHere(ctx, shortcuts)
 	if err != nil {
 		return nil, err
