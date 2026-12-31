@@ -2,10 +2,12 @@ package sync
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -383,6 +385,28 @@ func TestRunOnce_WhatWentWhereItCannotGoUpDoesNotWaitAtItsOldPath(t *testing.T) 
 
 // Validates: R-6.2.14
 //
+// The old name of a new file that went where it can't go up is free: a synced folder that gets it
+// has it on OneDrive too.
+func TestRunOnce_ASyncedFolderGetsTheNameThatANewFileLeft(t *testing.T) {
+	t.Parallel()
+
+	w := newUserWait(t)
+	w.ignoreJunk(t)
+	syncfixture.WriteTestFile(t, w.root, "mine", "mine")
+	w.mode = syncdomain.SyncDownloadOnly
+	w.sync(t)
+	w.mode = syncdomain.SyncBidirectional
+	require.NoError(t, os.Rename(w.here("mine"), w.here("mine.partial")))
+	require.NoError(t, os.Rename(w.here("x"), w.here("mine")))
+
+	w.sync(t)
+
+	assert.Equal(t, map[string]string{"d": "/", "d/f": "of d/f", "keep": "of keep", "mine": "/", "mine/g": "of x/g"}, w.remote.tree())
+	requireNoIssueAt(t, w.eng, "x")
+}
+
+// Validates: R-6.2.14
+//
 // OneDrive has no copy to keep of what it never had, so nothing says that it keeps one.
 func TestRunOnce_ANewFileThatWentWhereItCannotGoUpHasNoFindingAtItsOldPath(t *testing.T) {
 	t.Parallel()
@@ -398,6 +422,92 @@ func TestRunOnce_ANewFileThatWentWhereItCannotGoUpHasNoFindingAtItsOldPath(t *te
 	w.sync(t)
 
 	requireNoIssueAt(t, w.eng, "mine")
+}
+
+// Validates: R-2.10.73, R-6.2.14
+//
+// What OneDrive has none of, in a folder that stands where it can't go up from, is said with that
+// folder. What OneDrive changes in such a folder still has a row.
+func TestRunOnce_WhatOnlyTheUserHasInAFolderThatCannotGoUpHasNoRow(t *testing.T) {
+	t.Parallel()
+
+	w := newUserWait(t)
+	w.ignoreJunk(t)
+	require.NoError(t, os.MkdirAll(w.here("gone/a/b"), 0o700))
+	require.NoError(t, os.MkdirAll(w.here("x/kept/own"), 0o700))
+	w.sync(t)
+	w.remote.deleteAt(t, "gone")
+	w.remote.deleteAt(t, "x/kept/own")
+	syncfixture.WriteTestFile(t, w.root, "gone/a/b/new", "mine")
+	syncfixture.WriteTestFile(t, w.root, "x/kept/own/new", "mine")
+	w.mode = syncdomain.SyncDownloadOnly
+	w.sync(t)
+	w.mode = syncdomain.SyncBidirectional
+	require.NoError(t, os.Rename(w.here("gone"), w.here("gone.partial")))
+	require.NoError(t, os.Rename(w.here("x"), w.here("x.partial")))
+	w.sync(t)
+	assert.Empty(t, w.waiting(t))
+
+	w.remote.putFileAt(t, "x/g", "changed")
+	w.sync(t)
+
+	assert.Equal(t, []string{"x.partial/g"}, slices.Collect(maps.Keys(w.waiting(t))))
+}
+
+// Validates: R-2.10.73
+//
+// The look names a file that stood where it can't go up only while it finds it there. One that may
+// be in a folder that can't be read has a row for what waits.
+func TestRunOnce_WhatWaitsForAFileThatWasWhereItCannotGoUpIsSaid(t *testing.T) {
+	t.Parallel()
+
+	w := newUserWait(t)
+	w.ignoreJunk(t)
+	require.NoError(t, os.Rename(w.here("keep"), w.here("keep.partial")))
+	w.sync(t)
+	w.remote.putFileAt(t, "keep", "changed")
+	w.sync(t)
+	require.Empty(t, w.waiting(t))
+	require.NoError(t, os.Rename(w.here("keep.partial"), w.here("d/keep.partial")))
+	require.NoError(t, os.Chmod(w.here("d"), 0))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(w.here("d"), 0o700)) }) //nolint:gosec // a folder has to be entered
+	w.sync(t)
+
+	assert.Len(t, w.waiting(t), 1)
+}
+
+// Validates: R-2.4.6, R-2.10.73
+//
+// What OneDrive deleted behind a link that is not followed any more waits for nothing, whether or not
+// the link is there still.
+func TestRunOnce_WhatOnlyTheUserHasBehindALinkNotFollowedHasNoRow(t *testing.T) {
+	t.Parallel()
+
+	w := newUserWait(t)
+	dir, target := t.TempDir(), t.TempDir()
+	follow := func(isFollowed bool) {
+		w.eng, w.root = newTestEngineInDirWith(t, t.Context(), w.remote.client(t), dir, func(in *engineInputs) {
+			in.ContentFilter = syncdomain.ContentFilterConfig{FollowSymlinks: isFollowed}
+			in.hooks.clock = w.clock
+		})
+	}
+	follow(true)
+	require.NoError(t, os.Mkdir(filepath.Join(target, "sub"), 0o700))
+	require.NoError(t, os.Symlink(target, w.here("link")))
+	w.sync(t)
+	w.remote.deleteAt(t, "link")
+	syncfixture.WriteTestFile(t, target, "sub/new", "mine")
+	w.mode = syncdomain.SyncDownloadOnly
+	w.sync(t)
+	w.mode = syncdomain.SyncBidirectional
+	require.NoError(t, w.eng.Close(t.Context()))
+	follow(false)
+
+	w.sync(t)
+	assert.Empty(t, w.waiting(t))
+	require.NoError(t, os.Remove(w.here("link")))
+	w.sync(t)
+	assert.Empty(t, w.waiting(t))
 }
 
 // Validates: R-2.10.73, R-6.2.14
