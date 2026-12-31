@@ -31,7 +31,7 @@ and dependency rules.
   vocabulary (`syncdomain`), the store (`syncstore`), shortcuts (`syncshortcut`), and four private
   packages wired only by the engine: observation (`syncobserve`), the decision about every item
   (`syncdecide`, [sync-decision.md](design/sync-decision.md)), execution (`syncexec`), and scheduling
-  (`syncsched`: which actions are held or waiting for a retry, and how many run at once)
+  (`syncsched`: which steps are held or waiting for a retry, and how many run at once)
   ([sync-engine.md](design/sync-engine.md); [ADR 0015](adr/0015-sync-split-by-authority.md)).
 - **Root-bound filesystem capabilities** (`internal/synctree`, `internal/fsroot`,
   `internal/localpath`): every write the client makes goes through a capability bound to its root
