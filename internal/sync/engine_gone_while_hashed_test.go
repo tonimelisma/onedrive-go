@@ -350,6 +350,56 @@ func TestRunOnce_AFileSavedAsItIsHashedComesBackWithTheFolderItWasIn(t *testing.
 
 // Validates: R-2.4.12
 //
+// A file that a scan met is gone when it is hashed, while a folder cannot be read. No later sync
+// finds it, so it may be in that folder: nothing is deleted on OneDrive until the folder can be
+// read, and then the file is where it went, or is deleted.
+func TestRunOnce_AFileThatGoesWhenItIsHashedMayBeInAFolderThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	for _, isDeleted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("deleted %v", isDeleted), func(t *testing.T) {
+			t.Parallel()
+
+			d := newHashedDrive(t)
+			online := d.remote.tree()
+			opened := func() { require.NoError(t, os.Chmod(d.at("s"), 0o700)) } //nolint:gosec // a folder has to be entered
+			closed := func() { require.NoError(t, os.Chmod(d.at("s"), 0)) }
+			t.Cleanup(opened)
+			closed()
+			d.touch("d/f")
+			d.atHash = func(string) {
+				if isDeleted {
+					require.NoError(t, os.Remove(d.at("d/f")))
+
+					return
+				}
+				opened()
+				d.rename("d/f", "s/f")
+				closed()
+			}
+			d.sync()
+			for range 2 {
+				require.Equal(t, online, d.remote.tree())
+				require.NoFileExists(t, d.at("d/f"), "it is not brought here again")
+				runScenarioPass(t, d.eng)
+			}
+			require.Equal(t, online, d.remote.tree())
+			assert.Empty(t, d.remote.deletes)
+
+			opened()
+			runScenarioPassTwice(t, d.eng)
+			if !isDeleted {
+				d.requireItem("item-f", "s/f", "f\n")
+				assert.Empty(t, d.remote.deletes)
+			}
+			assert.NotContains(t, d.remote.tree(), "d/f")
+			assert.Equal(t, nfcLocalTree(t, d.root), d.remote.tree())
+		})
+	}
+}
+
+// Validates: R-2.4.12
+//
 // A file that a sync missed in the folder, while it could be in one that cannot be read, is no such
 // file: it does not come back with the folder, and once that one can be read it is deleted.
 func TestRunOnce_AFileMissedInAFolderDoesNotComeBackWithIt(t *testing.T) {
