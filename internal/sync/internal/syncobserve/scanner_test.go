@@ -151,25 +151,11 @@ func TestDetectCaseCollisions_DetailContainsCollidingName(t *testing.T) {
 func TestFullScan_CaseCollision_InSkippedNotEvents(t *testing.T) {
 	t.Parallel()
 
+	synctest.SkipUnlessNamesCoexist(t, "File.txt", "file.txt")
+
 	syncRoot := t.TempDir()
-
-	// Create two files that differ only in case. On case-sensitive FS (Linux),
-	// both files coexist. On macOS (case-insensitive), only one is created.
-	f1 := filepath.Join(syncRoot, "File.txt")
-	f2 := filepath.Join(syncRoot, "file.txt")
-
-	require.NoError(t, os.WriteFile(f1, []byte("content1"), 0o600))
-
-	if err := os.WriteFile(f2, []byte("content2"), 0o600); err != nil {
-		t.Skip("case-insensitive filesystem — cannot create case-colliding files")
-	}
-
-	// Verify both files actually exist with distinct inodes (case-sensitive FS).
-	info1, err1 := os.Lstat(f1)
-	info2, err2 := os.Lstat(f2)
-	if err1 != nil || err2 != nil || os.SameFile(info1, info2) {
-		t.Skip("case-insensitive filesystem — files are the same inode")
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "File.txt"), []byte("content1"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "file.txt"), []byte("content2"), 0o600))
 
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Synced: syncfixture.EmptySyncedState(),
@@ -199,22 +185,11 @@ func TestFullScan_CaseCollision_InSkippedNotEvents(t *testing.T) {
 func TestFullScan_CaseCollision_NoFalseDeletion(t *testing.T) {
 	t.Parallel()
 
+	synctest.SkipUnlessNamesCoexist(t, "Doc.pdf", "doc.pdf")
+
 	syncRoot := t.TempDir()
-
-	f1 := filepath.Join(syncRoot, "Doc.pdf")
-	f2 := filepath.Join(syncRoot, "doc.pdf")
-
-	require.NoError(t, os.WriteFile(f1, []byte("pdf1"), 0o600))
-
-	if err := os.WriteFile(f2, []byte("pdf2"), 0o600); err != nil {
-		t.Skip("case-insensitive filesystem")
-	}
-
-	info1, err1 := os.Lstat(f1)
-	info2, err2 := os.Lstat(f2)
-	if err1 != nil || err2 != nil || os.SameFile(info1, info2) {
-		t.Skip("case-insensitive filesystem")
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Doc.pdf"), []byte("pdf1"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "doc.pdf"), []byte("pdf2"), 0o600))
 
 	// Pre-populate the synced state with both paths so deletion detection would
 	// fire if the scan did not mark them present.
@@ -238,6 +213,8 @@ func TestFullScan_CaseCollision_NoFalseDeletion(t *testing.T) {
 func TestFullScan_CaseCollision_SyncedItemReplacedBySymlinkStillHoldsItsName(t *testing.T) {
 	t.Parallel()
 
+	synctest.SkipUnlessNamesCoexist(t, "Foo.txt", "foo.txt")
+
 	syncRoot := t.TempDir()
 
 	// The synced Foo.txt is now an unfollowed symbolic link, and a new
@@ -245,14 +222,7 @@ func TestFullScan_CaseCollision_SyncedItemReplacedBySymlinkStillHoldsItsName(t *
 	// held back as a collision rather than uploaded into it.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "target"), []byte("t"), 0o600))
 	require.NoError(t, os.Symlink("target", filepath.Join(syncRoot, "Foo.txt")))
-	if err := os.WriteFile(filepath.Join(syncRoot, "foo.txt"), []byte("new"), 0o600); err != nil {
-		t.Skip("case-insensitive filesystem")
-	}
-	info1, err1 := os.Lstat(filepath.Join(syncRoot, "Foo.txt"))
-	info2, err2 := os.Lstat(filepath.Join(syncRoot, "foo.txt"))
-	if err1 != nil || err2 != nil || os.SameFile(info1, info2) {
-		t.Skip("case-insensitive filesystem")
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "foo.txt"), []byte("new"), 0o600))
 
 	synced := syncfixture.SyncedStateWith(
 		&syncdomain.SyncedEntry{Path: "Foo.txt", DriveID: driveid.New("d"), ItemID: "id1", ItemType: syncdomain.ItemTypeFile},

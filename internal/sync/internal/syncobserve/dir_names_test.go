@@ -87,15 +87,13 @@ func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
 func TestLocalCollisions_ScanJudgesTheNamesOnDisk(t *testing.T) {
 	t.Parallel()
 
+	synctest.SkipUnlessNamesCoexist(t, "Report.txt", "report.txt")
+	synctest.SkipUnlessNamesCoexist(t, "STRASSE.md", "straße.md")
+
 	dir := t.TempDir()
 	disk := []string{"Report.txt", "report.txt", "notes.txt", "STRASSE.md", "straße.md", "solo.md"}
 	for _, name := range disk {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600))
-	}
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err)
-	if len(entries) != len(disk) {
-		t.Skip("case-insensitive filesystem: colliding names fold into one file")
 	}
 
 	result, err := NewLocalObserver(&LocalObserverInputs{
@@ -149,13 +147,8 @@ func syncedScanRoot(t *testing.T, files map[string]string) (string, *syncfixture
 func writeCollider(t *testing.T, syncRoot, existing, name string) {
 	t.Helper()
 
-	path := filepath.Join(syncRoot, name)
-	require.NoError(t, os.WriteFile(path, []byte("collider"), 0o600))
-	a, errA := os.Lstat(filepath.Join(syncRoot, existing))
-	b, errB := os.Lstat(path)
-	if errA != nil || errB != nil || os.SameFile(a, b) {
-		t.Skip("case-insensitive filesystem: the two names are one file")
-	}
+	synctest.SkipUnlessNamesCoexist(t, existing, name)
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, name), []byte("collider"), 0o600))
 }
 
 func collisionPaths(result *ScanResult) []string {

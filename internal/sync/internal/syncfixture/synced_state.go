@@ -42,8 +42,9 @@ func NewSyncedSnapshot(entries []*syncdomain.SyncedEntry) *SyncedSnapshot {
 		byPath: make(map[string]*syncdomain.SyncedEntry, len(entries)),
 		byID:   make(map[string]*syncdomain.SyncedEntry, len(entries)),
 	}
-	for _, entry := range entries {
+	for i, entry := range entries {
 		owned := *entry
+		owned.Item = cmp.Or(owned.Item, int64(i)+1)
 		snapshot.byPath[owned.Path] = &owned
 		snapshot.byID[owned.ItemID] = &owned
 	}
@@ -98,6 +99,11 @@ func (b *SyncedSnapshot) SyncedAt(_ context.Context, path string) (*syncdomain.S
 	}
 
 	return &entry, nil
+}
+
+// OnlyHere implements syncobserve.SyncedState: a snapshot has only what both sides have.
+func (b *SyncedSnapshot) OnlyHere(context.Context, []uint64) ([]syncdomain.SyncedEntry, error) {
+	return nil, nil
 }
 
 // UnsyncedFolders implements syncobserve.SyncedState: the folders of the entries that are

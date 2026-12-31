@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // onePlaceScene is a synced drive in which two files come to one place.
@@ -332,8 +333,8 @@ func (c *comesToTheName) play(t *testing.T, when string) {
 	syncfixture.WriteTestFile(t, root, item+c.in, "of k")
 	syncfixture.WriteTestFile(t, root, "closed/s", "of s")
 	runScenarioPassTwice(t, eng)
-	if as != item && !localFSIsCaseSensitive(t.TempDir()) {
-		t.Skip("the disk takes both names for one")
+	if as != item {
+		synctest.SkipUnlessNamesCoexist(t, item, as)
 	}
 
 	readable := func() { require.NoError(t, os.Chmod(at("closed"), 0o700)) } //nolint:gosec // a folder has to be entered

@@ -9,7 +9,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Chaos Graph layer. chaosGraph wraps the scenario fake's client and,
@@ -846,7 +846,7 @@ func TestModel_ChaosGraphConverges(t *testing.T) {
 			syncfixture.LogSeedReplayOnFailure(t, modelSeedEnv, seed)
 			run := runModelScenarioWith(t, seed, chaosRunOptions())
 			require.Positive(t, run.chaos.faultCount(), "the storm injected no fault")
-			if seed != chaosRaceSeed || volumeFoldsCase(t) {
+			if seed != chaosRaceSeed || !synctest.NamesCoexist(t, "k", "K") {
 				return
 			}
 			run.chaos.mu.Lock()
@@ -1041,21 +1041,4 @@ func TestChaosGraph_SplitKeepsLastOccurrence(t *testing.T) {
 		}
 		assert.Equal(t, want, order, "seed %d: last occurrences out of order", seed)
 	}
-}
-
-// volumeFoldsCase reports whether the volume t's temporary folders are on
-// finds a name in another case: a case-insensitive volume, as macOS's is by
-// default.
-func volumeFoldsCase(t *testing.T) bool {
-	t.Helper()
-
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "probe"), nil, 0o600))
-	_, err := os.Lstat(filepath.Join(dir, "PROBE"))
-	if err == nil {
-		return true
-	}
-	require.ErrorIs(t, err, os.ErrNotExist)
-
-	return false
 }

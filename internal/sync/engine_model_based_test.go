@@ -25,6 +25,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -337,7 +338,7 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 	run := &modelRun{
 		t: t, seed: seed, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), //nolint:gosec // deterministic test RNG
 		remote: remote, syncRoot: h.syncRoot, harness: h,
-		caseSensitive: localFSIsCaseSensitive(t.TempDir()),
+		caseSensitive: synctest.NamesCoexist(t, "k", "K"),
 		clock:         newModelClock(seed),
 		chaos:         chaos,
 		noWipe:        opts.watch,

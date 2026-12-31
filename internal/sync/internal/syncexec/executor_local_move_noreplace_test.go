@@ -81,7 +81,7 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 		t.Run(entry.name, func(t *testing.T) {
 			t.Parallel()
 			if isLocalSpellingOnlyMove(entry.src, entry.dst) {
-				syncfixture.SkipUnlessNamesCoexist(t, entry.src, entry.dst)
+				synctest.SkipUnlessNamesCoexist(t, entry.src, entry.dst)
 			}
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
