@@ -138,7 +138,7 @@ func TestRunOnce_WhatWaitsIsSaid(t *testing.T) {
 				require.NoError(t, os.RemoveAll(w.here("d")))
 				syncfixture.WriteTestFile(t, w.root, "d", "mine")
 			},
-			waits: map[string]string{"d": "sending it to OneDrive waits: the name is still taken by d; the folder holds something that sync leaves alone: d/n"},
+			waits: map[string]string{"d": "sending it to OneDrive waits: the name belongs to d; the folder holds something that sync leaves alone: d/n"},
 			ends:  func(t *testing.T, w *userWait) { t.Helper(); w.remote.deleteAt(t, "d/n") },
 		},
 		"a notebook on OneDrive has the name of a new file": {
@@ -444,6 +444,34 @@ func TestRunOnce_OnlyWhatStandsAtThePlaceOfAnItemOutOfReachStaysWithIt(t *testin
 	}
 }
 
+// Validates: R-2.10.73
+//
+// What wants the name here of an item that was not found, and that OneDrive has where sync leaves it
+// alone, waits, and is not told that the item is here.
+func TestRunOnce_WhatWaitsForTheNameOfAMissingItemIsNotToldThatItIsHere(t *testing.T) {
+	t.Parallel()
+
+	(&waitScene{
+		does: func(t *testing.T, w *userWait) {
+			t.Helper()
+			w.notebook(t, "d/n")
+			w.move(t, "x", "d/n")
+			w.sync(t)
+			require.NoError(t, os.RemoveAll(w.here("x")))
+			require.NoError(t, os.Mkdir(w.here("con"), 0o700))
+			w.remote.moveAt(t, "keep", "x")
+		},
+		waits: map[string]string{
+			"keep": "moving it to x here waits: the name belongs to x; x was not found, and may be in what can't be read",
+		},
+		ends: func(t *testing.T, w *userWait) {
+			t.Helper()
+			w.move(t, "d/n/x", "d")
+			require.NoError(t, os.Remove(w.here("con")))
+		},
+	}).isSaid(t)
+}
+
 // Validates: R-2.10.73, R-6.6.28, R-6.2.5
 //
 // So is a change that waits for one that the user holds back, by a run in one direction or until a
@@ -557,7 +585,7 @@ func TestRunOnce_WhatWaitsForAHeldDeleteIsSaid(t *testing.T) {
 				require.NoError(t, os.RemoveAll(w.here("big")))
 				syncfixture.WriteTestFile(t, w.root, "big", "mine")
 			},
-			waits: map[string]string{"big": "sending it to OneDrive waits: the name is still taken by big; the delete of big waits for your confirmation"},
+			waits: map[string]string{"big": "sending it to OneDrive waits: the name belongs to big; the delete of big waits for your confirmation"},
 		},
 		"a file at the name of a folder whose delete on OneDrive waits for the user": {
 			does: func(t *testing.T, w *userWait) {
@@ -565,7 +593,7 @@ func TestRunOnce_WhatWaitsForAHeldDeleteIsSaid(t *testing.T) {
 				w.remote.deleteAt(t, "big")
 				w.remote.putFileAt(t, "big", "theirs")
 			},
-			waits: map[string]string{"big": "bringing it here waits: the name is still taken by big; the delete of big waits for your confirmation"},
+			waits: map[string]string{"big": "bringing it here waits: the name belongs to big; the delete of big waits for your confirmation"},
 		},
 		"new on OneDrive in a folder that was deleted here": {
 			does: func(t *testing.T, w *userWait) {

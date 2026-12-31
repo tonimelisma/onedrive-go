@@ -553,7 +553,7 @@ func (s *stepWork) waits() map[string]string {
 		if left.Fate(&end) == syncdecide.Blocked && !isSaid {
 			why := waitWords[end.Reason]
 			if left.ForName {
-				why = "the name is still taken by " + s.pathOn(left.On) + "; " + why
+				why = "the name belongs to " + s.pathOn(left.On) + "; " + why
 			}
 			why = strings.NewReplacer("{x}", s.inTheWay(&end), "{step}", s.stepText(&end, left.Item)).Replace(why)
 			at := s.pathOf(left.Item)
