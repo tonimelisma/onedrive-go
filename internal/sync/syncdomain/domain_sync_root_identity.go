@@ -92,6 +92,12 @@ func (s *SyncRootIdentity) Expected() *synctree.RootIdentity {
 	return &copied
 }
 
+// Unbound is the same identity to check a folder against, with nothing to record: what a
+// dry run has.
+func (s *SyncRootIdentity) Unbound() *SyncRootIdentity {
+	return NewSyncRootIdentity(ResolvedSyncRoot{Expected: s.Expected()}, s.refusalHint)
+}
+
 // CompleteBinding runs bind once while the identity still has to be
 // recorded, serialized with every other binding so two commits cannot write
 // two tokens. bind gets a copy of the expected identity (nil when none was

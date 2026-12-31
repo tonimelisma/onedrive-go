@@ -54,11 +54,23 @@ func (s *SyncStore) CreateScratchPlanningStore(
 	return scratch, cleanup, nil
 }
 
-// openScratch copies the store to path and opens the copy.
+// openScratch copies the store, with its record of the shared folders, to path and opens
+// the copy.
 func (s *SyncStore) openScratch(ctx context.Context, path string) (*SyncStore, error) {
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		return nil, fmt.Errorf("syncstore: copying the store: %w", err)
 	}
+	shared, err := s.ListShortcutRoots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scratch, err := openSyncStoreWithHooks(ctx, path, s.logger, false, s.nowFunc, s.hooks)
+	if err != nil {
+		return nil, err
+	}
+	if err := scratch.writeSharedFolders(shared); err != nil {
+		return nil, errors.Join(err, scratch.Close(ctx))
+	}
 
-	return openSyncStoreWithHooks(ctx, path, s.logger, false, s.nowFunc, s.hooks)
+	return scratch, nil
 }

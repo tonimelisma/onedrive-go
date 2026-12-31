@@ -28,7 +28,7 @@ func (rt *engineFlow) runCurrentPlan(
 	if err != nil {
 		return nil, err
 	}
-	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, seen)
+	observation, err := rt.readCurrentObservation(ctx, seen)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,17 @@ func (rt *engineFlow) runDryRunCurrentPlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
-) (*runtimePlan, error) {
+) (_ *runtimePlan, err error) {
+	done, err := rt.lookOnCopy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		// The copy's close runs its checkpoint detached under its own bound, so a
+		// canceled ctx does not skip it.
+		err = errors.Join(err, done(ctx))
+	}()
+
 	observeStart := rt.deps.now()
 	observation, err := rt.loadDryRunCurrentObservation(ctx, opts.FullReconcile)
 	if err != nil {
@@ -60,7 +70,7 @@ func (rt *engineFlow) runSteadyStateCurrentPlan(
 	mode syncdomain.SyncMode,
 	seen localLook,
 ) (*runtimePlan, error) {
-	observation, err := rt.readCurrentObservation(ctx, rt.deps.store, seen)
+	observation, err := rt.readCurrentObservation(ctx, seen)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +331,7 @@ func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (
 		if err := flow.roots.refresh(ctx); err != nil {
 			return nil, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 		}
-		observation, err := flow.readCurrentObservation(ctx, flow.deps.store, seen)
+		observation, err := flow.readCurrentObservation(ctx, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -369,11 +379,8 @@ func (flow *engineFlow) isOwn(ctx context.Context) func(synctree.FileIdentity, b
 	}
 }
 
-func (flow *engineFlow) observeLocalCurrentState(
-	ctx context.Context,
-	recordHashes bool,
-) (syncobserve.ScanResult, error) {
-	localResult, err := flow.observeLocal(ctx, recordHashes)
+func (flow *engineFlow) observeLocalCurrentState(ctx context.Context) (syncobserve.ScanResult, error) {
+	localResult, err := flow.observeLocal(ctx)
 	if err != nil {
 		return syncobserve.ScanResult{}, localCurrentRefreshFailure(localCurrentRefreshStepObservation, err)
 	}
@@ -412,7 +419,7 @@ func (flow *engineFlow) scanAndCommitLocal(
 	ctx context.Context,
 ) (syncobserve.ScanResult, syncshortcut.SightingOutcome, error) {
 	start := flow.deps.now()
-	localResult, err := flow.observeLocalCurrentState(ctx, true)
+	localResult, err := flow.observeLocalCurrentState(ctx)
 	if err != nil {
 		return syncobserve.ScanResult{}, syncshortcut.SightingOutcome{}, err
 	}
@@ -443,24 +450,14 @@ func (flow *engineFlow) scanAndCommitLocal(
 // The observer also receives platform-derived naming rules from the engine so
 // SharePoint-specific validation stays aligned across one-shot, watch, and
 // retry/trial observation paths.
-//
-// recordHashes installs the durable hash cache (R-2.2.8); a dry run passes
-// false, since it must leave the store as it found it.
-func (flow *engineFlow) observeLocal(
-	ctx context.Context,
-	recordHashes bool,
-) (syncobserve.ScanResult, error) {
+func (flow *engineFlow) observeLocal(ctx context.Context) (syncobserve.ScanResult, error) {
 	if err := flow.roots.refresh(ctx); err != nil {
 		return syncobserve.ScanResult{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 	}
 
-	var cache syncdomain.LocalHashCache
-	if recordHashes {
-		var cacheErr error
-		cache, cacheErr = flow.deps.store.NewLocalHashCache(ctx)
-		if cacheErr != nil {
-			return syncobserve.ScanResult{}, cacheErr
-		}
+	cache, err := flow.deps.store.NewLocalHashCache(ctx)
+	if err != nil {
+		return syncobserve.ScanResult{}, err
 	}
 	obs := flow.local.observer(&syncobserve.LocalObserverInputs{
 		Synced: flow.deps.store,
@@ -489,76 +486,55 @@ func (flow *engineFlow) observeLocal(
 // own error under it names the read that failed.
 const errReadingPlanningState = "sync: reading sync state: %w"
 
-func (flow *engineFlow) loadDryRunCurrentObservation(
-	ctx context.Context,
-	fullReconcile bool,
-) (result *currentObservation, err error) {
-	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
-	flow.noteListing(flow.deps.now())
-	observationBatch, err := flow.observeCurrentRoot(ctx, fullReconcile)
+// lookOnCopy has flow, a dry run that has yet to look, look and plan on a copy of its
+// store, which done removes: the look and the plan are those of a sync, and leave
+// nothing behind. The folder it scans is checked, but not marked as this drive's.
+func (flow *engineFlow) lookOnCopy(ctx context.Context) (done func(context.Context) error, err error) {
+	scratch, done, err := flow.deps.store.CreateScratchPlanningStore(ctx)
 	if err != nil {
+		return nil, err
+	}
+	flow.deps.store = scratch
+	flow.roots = newProtectedRootSet(scratch, flow.roots.namespaceID, flow.roots.syncRoot, flow.roots.others)
+	flow.shortcuts.store, flow.shortcuts.roots = scratch, flow.roots
+	flow.local.store, flow.local.identity = scratch, flow.local.identity.Unbound()
+
+	return done, nil
+}
+
+// loadDryRunCurrentObservation is the look of a dry run, on the copy of the store
+// (lookOnCopy). It puts no shared folder where it belongs: that changes files.
+func (flow *engineFlow) loadDryRunCurrentObservation(ctx context.Context, fullReconcile bool) (*currentObservation, error) {
+	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
+	if err := flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile); err != nil {
 		return nil, err
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
-	localResult, err := flow.observeLocalCurrentState(ctx, false)
+	localResult, seen, err := flow.scanAndCommitLocal(ctx)
 	if err != nil {
 		return nil, err
 	}
-
 	if localResult.IsUnsettled {
 		flow.deps.logger.Warn("The sync folder changed all the time while it was read, " +
 			"so this preview leaves out what may have been deleted there")
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressPlanning})
-	scratchStore, cleanup, err := flow.deps.store.CreateScratchPlanningStore(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		// The scratch store's close runs its checkpoint detached under its
-		// own bound, so a canceled ctx does not skip the cleanup.
-		if cleanupErr := cleanup(ctx); cleanupErr != nil {
-			err = errors.Join(err, cleanupErr)
-		}
-	}()
 
-	_, commitErr := scratchStore.CommitObservationWindow(ctx, flow.window(&observationBatch))
-	if commitErr != nil {
-		return nil, fmt.Errorf("sync: committing dry-run remote snapshot to scratch store: %w", commitErr)
-	}
-	if reconcileErr := scratchStore.ReconcileObservationFindings(ctx, &observationBatch.Findings); reconcileErr != nil {
-		return nil, fmt.Errorf("sync: reconciling dry-run remote observation findings in scratch store: %w", reconcileErr)
-	}
-	flow.logSkippedObservationFindings(localResult.Skipped, flow.knownObservationIssues(ctx))
-	localFindings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, localResult.Skipped)
-	if _, commitErr := scratchStore.CommitLocalSnapshot(ctx, &syncstore.LocalSnapshotCommit{
-		Rows:     localResult.Rows,
-		Findings: &localFindings,
-	}); commitErr != nil {
-		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
-	}
-
-	return flow.readCurrentObservation(ctx, scratchStore, localLook{
-		sharedFoldersAt: localResult.SharedFoldersAt,
-		isUnsettled:     localResult.IsUnsettled, lost: localResult.Lost, unsure: localResult.Unsure,
-		awayAt: localResult.AwayAt,
-	})
+	return flow.readCurrentObservation(ctx, lookedAt(&localResult, seen.Gone))
 }
 
-// readCurrentObservation reads from store what a plan is made from, after
+// readCurrentObservation reads from the store what a plan is made from, after
 // the look at the sync folder that found seen.
-func (flow *engineFlow) readCurrentObservation(
-	ctx context.Context, store *syncstore.SyncStore, seen localLook,
-) (*currentObservation, error) {
+func (flow *engineFlow) readCurrentObservation(ctx context.Context, seen localLook) (*currentObservation, error) {
 	shortcuts := placementScan{gone: seen.goneFolders, planned: true}
 	deletedShortcuts, sharedFolders, err := flow.shortcuts.deletedHere(ctx, shortcuts)
 	if err != nil {
 		return nil, err
 	}
 	flow.roots.letGoOnline(deletedShortcuts)
-	items, err := flow.readItemLook(ctx, store, &seen)
+	items, err := flow.readItemLook(ctx, flow.deps.store, &seen)
 	if err != nil {
 		return nil, err
 	}
