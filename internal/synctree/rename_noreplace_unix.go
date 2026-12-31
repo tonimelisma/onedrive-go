@@ -19,10 +19,10 @@ var ErrTargetExists = errors.New("destination already exists")
 
 // ErrSourceNotRemoved reports that a no-replace rename put the entry at its
 // destination but could not remove the source, which happens only where the
-// system refuses the no-replace flag and the entry is linked, or copied into
-// the root, and its source then cannot be removed, or cannot be checked to
-// still hold the entry before it is. The move itself succeeded; callers
-// treat it as success and report the leftover.
+// system refuses the no-replace flag and the entry is linked, and its source
+// then cannot be removed, or cannot be checked to still hold the entry before
+// it is. The move itself succeeded; callers treat it as success and report
+// the leftover.
 var ErrSourceNotRemoved = errors.New("the file is in place but the original could not be removed")
 
 // RenameNoReplace moves srcRel to dstRel inside the sync root, the entry
