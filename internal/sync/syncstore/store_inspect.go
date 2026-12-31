@@ -382,6 +382,9 @@ const sqlCountWaitingForOneDrive = `SELECT COUNT(*) FROM items WHERE r_presence 
 // sqlCountSyncedFiles counts the files the synced state records as synced.
 const sqlCountSyncedFiles = `SELECT COUNT(*) FROM synced WHERE item_type = 'file'`
 
+// sqlCountSyncedEntries counts what the synced state records, the root left out.
+const sqlCountSyncedEntries = `SELECT COUNT(*) FROM synced WHERE item_type <> 'root'`
+
 // readDriveStatusCounts reads the synced state and drift counts of a status
 // snapshot, each a pass over every item of the drive.
 func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncdomain.ContentFilterConfig) (DriveStatusSnapshot, error) {
@@ -392,7 +395,7 @@ func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncd
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status synced count: %w", err)
 	}
-	syncedItems, err := readCount(ctx, runner, "SELECT COUNT(*) FROM synced WHERE item_type <> 'root'")
+	syncedItems, err := readCount(ctx, runner, sqlCountSyncedEntries)
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status synced items: %w", err)
 	}

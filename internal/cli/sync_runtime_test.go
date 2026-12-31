@@ -20,6 +20,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 type testSyncDaemonOrchestrator struct {
@@ -312,9 +313,13 @@ func TestRunSyncOnce_AnAccountTheCatalogNoLongerHoldsIsNotSynced(t *testing.T) {
 	drive := driveid.MustCanonicalID("personal:signed-out-example-com")
 	cc := newCommandContext(&bytes.Buffer{}, "")
 
-	result := runSyncOnce(t.Context(), cc, config.NewHolder(&config.Config{}, ""), []*config.ResolvedDrive{{
+	drives := []*config.ResolvedDrive{{
 		CanonicalID: drive, DisplayName: "Own", SyncDir: t.TempDir(), DriveID: driveid.New("0000000000000001"),
-	}}, syncdomain.SyncBidirectional, syncengine.RunOptions{}, logger, "", nil, nil)
+	}}
+	cfg := syncOrchestratorConfig(t.Context(), cc, config.NewHolder(&config.Config{}, ""), drives, logger,
+		filepath.Join(synctest.ShortSocketDir(t), "control.sock"))
+
+	result := runSyncOnce(t.Context(), cc, cfg, drives, syncdomain.SyncBidirectional, syncengine.RunOptions{})
 
 	skipped := result.Startup.SkippedResults()
 	require.Len(t, skipped, 1)

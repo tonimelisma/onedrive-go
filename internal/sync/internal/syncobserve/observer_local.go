@@ -446,7 +446,7 @@ type LocalObserver struct {
 	// Watch-loop goroutine only.
 	watchUnavailable error
 
-	safetyScanInterval time.Duration // 0 → LocalWatchHealthySafetyScanInterval
+	safetyScanInterval time.Duration // LocalWatchHealthySafetyScanInterval, or networkSafetyScanInterval
 
 	// clock is the observer's time capability: safety-scan ticks, retry
 	// sleeps, and write-coalesce timers all read the same clock, so a test
@@ -539,8 +539,6 @@ type LocalObserverInputs struct {
 	// Scans takes the full scans of a watch to the runtime, which alone writes
 	// them to the store. Nil is an observer that only scans when asked to.
 	Scans chan<- *ScanResult
-	// SafetyScanInterval is the healthy safety-scan interval (0 → LocalWatchHealthySafetyScanInterval).
-	SafetyScanInterval time.Duration
 }
 
 // protectedRootsOrNone is the reader an observer was given, or one that
@@ -584,7 +582,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		descriptorBudget:   watchDescriptorBudget(),
 		oneWatchPerFolder:  oneWatchPerFolder,
 		filesystemKind:     localFilesystemKind,
-		safetyScanInterval: in.SafetyScanInterval,
+		safetyScanInterval: LocalWatchHealthySafetyScanInterval,
 		clock:              clock,
 		disk:               diskTime{now: diskClock, wait: waitForDisk},
 		scans:              in.Scans,
@@ -672,7 +670,7 @@ func (o *LocalObserver) recoveryScanDelayNow() time.Duration {
 	if !o.lastRecoveryScanEnd.IsZero() && o.clock.Now().Sub(o.lastRecoveryScanEnd) < o.lastRecoveryDelay {
 		delay = max(delay, 2*o.lastRecoveryDelay)
 	}
-	delay = min(delay, o.EffectiveSafetyScanInterval())
+	delay = min(delay, o.safetyScanInterval)
 	o.lastRecoveryDelay = delay
 
 	return delay
@@ -829,24 +827,16 @@ func (o *LocalObserver) adaptToRootFilesystem(syncRoot string) {
 		return
 	}
 
-	// Only the default interval is shortened: a non-default interval was
-	// chosen deliberately, and it is never lengthened.
-	if o.EffectiveSafetyScanInterval() == LocalWatchHealthySafetyScanInterval {
-		o.safetyScanInterval = networkSafetyScanInterval
-	}
-
+	o.safetyScanInterval = networkSafetyScanInterval
 	o.logger.Warn("The sync folder is on a network or FUSE filesystem ("+info.kind+"). "+
 		"Changes that reach it without going through this computer may not be reported as they happen; "+
-		"they are noticed by the periodic rescan, every "+humanunit.Duration(o.EffectiveSafetyScanInterval(), humanunit.Wait)+".",
+		"they are noticed by the periodic rescan, every "+humanunit.Duration(o.safetyScanInterval, humanunit.Wait)+".",
 		slog.String("filesystem", info.kind),
 	)
 }
 
-func (o *LocalObserver) EffectiveSafetyScanInterval() time.Duration {
-	if o.safetyScanInterval == 0 {
-		return LocalWatchHealthySafetyScanInterval
-	}
-
+// SafetyScanInterval is how often the watch scans the whole folder.
+func (o *LocalObserver) SafetyScanInterval() time.Duration {
 	return o.safetyScanInterval
 }
 

@@ -69,7 +69,7 @@ func (e *Engine) runWatch(ctx context.Context, rt *engineFlow, mode syncdomain.S
 	runCtx, end := rt.begin(ctx)
 	defer end()
 	err := e.watch(runCtx, rt, mode, opts)
-	if isWatchObserverStartupStopped(ctx, err) {
+	if isWatchShutdownError(ctx, err) {
 		return nil
 	}
 
@@ -112,24 +112,6 @@ func (e *Engine) watch(ctx context.Context, rt *engineFlow, mode syncdomain.Sync
 	}
 
 	return rt.runLoop(ctx, pipe)
-}
-
-// errWatchObserversDuringDrain reports a refusal to start watch observers
-// after a drain has begun. Callers branch on it to tell an ordinary startup
-// failure apart from a shutdown that overtook observer startup.
-var errWatchObserversDuringDrain = errors.New("sync: start watch observers during drain")
-
-// isWatchObserverStartupStopped reports whether a failure to start observers
-// describes the stop the caller asked for. Cancellation can land between
-// bootstrap draining and observer startup; the runtime then refuses to start
-// observers, and with the context already done that refusal is the shutdown
-// completing rather than a watch-mode failure.
-func isWatchObserverStartupStopped(ctx context.Context, err error) bool {
-	if isWatchShutdownError(ctx, err) {
-		return true
-	}
-
-	return ctx.Err() != nil && errors.Is(err, errWatchObserversDuringDrain)
 }
 
 // isWatchShutdownError reports whether a watch step failed with the stop the
@@ -184,10 +166,6 @@ func (rt *engineFlow) bootstrapSync(ctx context.Context, pipe *runPipeline) erro
 // to done.
 func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start time.Time) {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
-	if done.executed {
-		rt.upkeep.afterSync(ctx, false)
-	}
-
 	if !done.executed {
 		rt.deps.logger.Info("bootstrap sync complete: no changes detected",
 			slog.String("run_id", rt.runID),
@@ -195,6 +173,7 @@ func (rt *engineFlow) finishBootstrap(ctx context.Context, done *passes, start t
 		)
 		return
 	}
+	rt.upkeep.afterSync(ctx, false)
 	rt.deps.logger.Info("bootstrap sync complete",
 		slog.String("run_id", rt.runID),
 		slog.Int("succeeded", done.report.Succeeded),
@@ -223,7 +202,7 @@ func (rt *engineFlow) startObservers(
 ) error {
 	// Bootstrap uses loop termination to mean "quiesced"; the observer-backed
 	// loop must always start from steady-state running ownership.
-	if err := rt.beginObserverBackedRunning(); err != nil {
+	if err := rt.transition(runEventObserversStarted); err != nil {
 		return err
 	}
 
@@ -299,8 +278,7 @@ func (rt *engineFlow) buildWatchLocalObserver(
 				Type: engineDebugEventObserverFallbackScanned, Observer: engineDebugObserverLocal,
 			})
 		},
-		Scans:              localScans,
-		SafetyScanInterval: syncobserve.LocalWatchHealthySafetyScanInterval,
+		Scans: localScans,
 	}), nil
 }
 
@@ -349,7 +327,7 @@ func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syn
 			retryDelay = syncobserve.LocalWatchRetryInitialDelay
 		}
 
-		interval := localObs.EffectiveSafetyScanInterval()
+		interval := localObs.SafetyScanInterval()
 		rt.deps.emit(syncdomain.EngineDebugEvent{
 			Type: engineDebugEventObserverFallbackStarted, Observer: engineDebugObserverLocal,
 		})

@@ -118,5 +118,5 @@ func (rt *engineFlow) handleWatchLocalRefreshError(
 		return false, nil
 	}
 
-	return false, rt.finishWatchReplanStage(ctx, string(step), err)
+	return false, fmt.Errorf("sync: watch replan %s: %w", step, err)
 }

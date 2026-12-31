@@ -197,7 +197,6 @@ func TestOrchestrator_OneShotMountPerfIncludesContextRecordedMetrics(t *testing.
 func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-control-example-com", "PerfControl")
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
 
 	orch.perfRuntime.Collector().RecordHTTPRequest(http.StatusOK, 15*time.Millisecond, nil)
@@ -273,7 +272,6 @@ func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 func TestOrchestrator_OneShotControlSocket_PerfCaptureRejectsInvalidDuration(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-invalid-example-com", "PerfInvalid")
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
 
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeOneShot, nil, nil)

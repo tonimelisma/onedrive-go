@@ -135,9 +135,6 @@ type controlSocketServer struct {
 
 func startControlSocketServer(ctx context.Context, cfg *controlServerConfig) (*controlSocketServer, error) {
 	path, handler, logger := cfg.path, cfg.handler, cfg.logger
-	if path == "" {
-		return nil, errors.New("control socket path is empty")
-	}
 	socketDir := filepath.Dir(path)
 	if err := localpath.MkdirAll(socketDir, controlSocketDirPerm); err != nil {
 		return nil, fmt.Errorf("create control socket directory: %w", err)
@@ -362,27 +359,15 @@ func controlSocketLive(ctx context.Context, path string) bool {
 }
 
 func (s *controlSocketServer) Close(ctx context.Context) error {
-	if s == nil || s.server == nil {
-		return nil
-	}
-
 	err := s.server.Shutdown(ctx)
-	if s.done != nil {
-		<-s.done
-	}
+	<-s.done
 
 	if removeErr := localpath.Remove(s.path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-		if err == nil {
-			err = fmt.Errorf("remove control socket: %w", removeErr)
-		} else {
-			err = errors.Join(err, fmt.Errorf("remove control socket: %w", removeErr))
-		}
+		err = errors.Join(err, fmt.Errorf("remove control socket: %w", removeErr))
 	}
 	// Release ownership only after the socket is gone, so the next owner
 	// never meets this process's socket while holding the lock.
-	if lockErr := s.lock.release(); lockErr != nil {
-		err = errors.Join(err, lockErr)
-	}
+	err = errors.Join(err, s.lock.release())
 
 	if dirErr := removeEmptyRuntimeSocketDir(s.path); dirErr != nil {
 		s.logger.Debug("remove empty control socket runtime directory",
@@ -420,10 +405,6 @@ func (o *Orchestrator) startControlServer(
 	commands chan<- controlCommand,
 	fatal chan<- error,
 ) (*controlSocketServer, error) {
-	if o.cfg.ControlSocketPath == "" {
-		return &controlSocketServer{}, nil
-	}
-
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer := &controlAnswerRecorder{ResponseWriter: w}
 		started := o.clockNow()
@@ -681,17 +662,9 @@ func parseConfirmDeletesCommand(r *http.Request) (controlCommand, bool) {
 
 func writeControlResponse(w http.ResponseWriter, response controlResponse) {
 	if response.Err != nil {
-		status := response.StatusCode
-		if status == 0 {
-			status = http.StatusInternalServerError
-		}
-		code := response.Code
-		if code == "" {
-			code = synccontrol.ErrorInternal
-		}
-		writeJSON(w, status, synccontrol.MutationResponse{
+		writeJSON(w, response.StatusCode, synccontrol.MutationResponse{
 			Status:  synccontrol.StatusError,
-			Code:    code,
+			Code:    response.Code,
 			Message: response.Err.Error(),
 		})
 		return
@@ -803,18 +776,13 @@ func confirmTargetResponse(runners map[mountID]*watchRunner, id mountID) control
 }
 
 func closeListenerAndRemoveSocket(listener net.Listener, path string) error {
-	var err error
-	if closeErr := listener.Close(); closeErr != nil {
-		err = fmt.Errorf("close control socket listener: %w", closeErr)
+	var closeErr, removeErr error
+	if err := listener.Close(); err != nil {
+		closeErr = fmt.Errorf("close control socket listener: %w", err)
 	}
-	if removeErr := localpath.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-		removeErr = fmt.Errorf("remove control socket: %w", removeErr)
-		if err == nil {
-			err = removeErr
-		} else {
-			err = errors.Join(err, removeErr)
-		}
+	if err := localpath.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		removeErr = fmt.Errorf("remove control socket: %w", err)
 	}
 
-	return err
+	return errors.Join(closeErr, removeErr)
 }

@@ -87,9 +87,6 @@ type ownDecision struct {
 // safe to repeat: a stop between an effect and its record leaves places the next
 // scan and the next change list tell again.
 func (s *shortcutRoots) place(ctx context.Context, scan placementScan) (placed, error) {
-	if s == nil || s.store == nil {
-		return placed{}, nil
-	}
 	p, err := s.newPlacement(ctx, scan)
 	if err != nil || len(p.records) == 0 {
 		return placed{}, err
@@ -167,9 +164,6 @@ func (s *placementScan) judge(deleted, held []syncdomain.HeldDelete) {
 func (s *shortcutRoots) deletedHere(
 	ctx context.Context, scan placementScan,
 ) (deleted []syncdomain.HeldDelete, folders int, err error) {
-	if s == nil {
-		return nil, 0, nil
-	}
 	p, err := s.newPlacement(ctx, scan)
 	if err != nil {
 		return nil, 0, err

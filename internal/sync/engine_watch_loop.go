@@ -120,8 +120,9 @@ func (rt *engineFlow) runLoopStep(
 	p *runPipeline,
 	logC <-chan time.Time,
 ) (bool, error) {
-	// Whether the drain began is read by the loop steps; here only the drain matters.
-	_ = rt.beginDrainIfContextCanceled(ctx)
+	if ctx.Err() != nil && !rt.isDraining() {
+		rt.beginDrain(ctx)
+	}
 
 	switch rt.phase() {
 	case runPhaseDraining:
@@ -140,15 +141,6 @@ func (rt *engineFlow) runLoopStep(
 	}
 
 	return false, fmt.Errorf("sync: no loop step in phase %q", rt.phase())
-}
-
-func (rt *engineFlow) beginDrainIfContextCanceled(ctx context.Context) bool {
-	if ctx.Err() != nil && !rt.isDraining() {
-		rt.beginDrain(ctx)
-		return true
-	}
-
-	return ctx.Err() != nil
 }
 
 func (rt *engineFlow) runPassLoopStep(
@@ -182,7 +174,7 @@ func (rt *engineFlow) runPendingWatchReplan(
 	ctx context.Context,
 	p *runPipeline,
 ) (bool, error) {
-	if !rt.hasPendingReplan() || len(rt.outbox) > 0 || !rt.gate.BeginLook(rt.sched.RunningSteps()) {
+	if !rt.hasPendingReplan() || !rt.gate.BeginLook(rt.sched.RunningSteps()) {
 		return false, nil
 	}
 	defer rt.gate.EndLook()
@@ -208,10 +200,6 @@ func (rt *engineFlow) runLiveStep(
 	p *runPipeline,
 	logC <-chan time.Time,
 ) (bool, error) {
-	if rt.beginDrainIfContextCanceled(ctx) {
-		return false, nil
-	}
-
 	// Before the completions, which could otherwise put off the plan without end.
 	if rt.isDue(rt.changesDue()) {
 		rt.planChanges()
@@ -230,7 +218,7 @@ func (rt *engineFlow) runLiveStep(
 	}
 
 	dispatchCh, next := rt.dispatchChannelForOutbox()
-	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() {
+	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 {
 		// Every queued step is held back by its drive's pace, yet nothing
 		// is in flight to finish and make room: the in-flight accounting is
 		// broken. Said loudly rather than waited on forever.
@@ -372,24 +360,11 @@ func observerExitError(observerName string, err error) error {
 
 // dispatchChannelForOutbox returns the channel to hand the next outbox entry
 // to a worker on and that entry's index, or a nil channel and -1 when nothing
-// may be dispatched now: an empty outbox, a draining or replanning runtime,
-// or no entry whose drive's pace has room (R-6.8.25; a completion wakes the
-// loop).
+// may be dispatched now: an empty outbox, which a drain and a plan that waits to
+// be made leave, or no entry whose drive's pace has room (R-6.8.25; a completion
+// wakes the loop).
 func (rt *engineFlow) dispatchChannelForOutbox() (chan<- *syncexec.StepWork, int) {
-	outbox := rt.currentOutbox()
-	if len(outbox) == 0 {
-		return nil, -1
-	}
-
-	if rt.isDraining() {
-		rt.mustAssertDispatchAdmissionSealed(outbox, "dispatch channel for outbox")
-		return nil, -1
-	}
-	if rt.hasPendingReplan() {
-		return nil, -1
-	}
-
-	next := rt.nextDispatchable(outbox)
+	next := rt.nextDispatchable(rt.currentOutbox())
 	if next < 0 {
 		return nil, -1
 	}

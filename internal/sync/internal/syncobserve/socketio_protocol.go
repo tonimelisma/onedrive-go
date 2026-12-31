@@ -77,7 +77,7 @@ func readEngineOpenPacket(ctx context.Context, conn *websocket.Conn) error {
 		}
 
 		packet := string(payload)
-		_, ok, err := parseEngineOpenPacket(packet)
+		ok, err := parseEngineOpenPacket(packet)
 		if err != nil {
 			return err
 		}
@@ -87,17 +87,18 @@ func readEngineOpenPacket(ctx context.Context, conn *websocket.Conn) error {
 	}
 }
 
-func parseEngineOpenPacket(packet string) (*socketIOOpenPacket, bool, error) {
+// parseEngineOpenPacket reports whether packet opens the connection.
+func parseEngineOpenPacket(packet string) (bool, error) {
 	if !strings.HasPrefix(packet, "0") {
-		return nil, false, nil
+		return false, nil
 	}
 
 	var open socketIOOpenPacket
 	if err := json.Unmarshal([]byte(packet[1:]), &open); err != nil {
-		return nil, false, fmt.Errorf("socket.io parsing engine open: %w", err)
+		return false, fmt.Errorf("socket.io parsing engine open: %w", err)
 	}
 
-	return &open, true, nil
+	return true, nil
 }
 
 func handleSocketIOPacket(

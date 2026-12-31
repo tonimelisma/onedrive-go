@@ -507,7 +507,6 @@ func TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm(t *testin
 		Logger: synctest.TestLogger(t),
 	})
 	obs.clock = clock
-	obs.safetyScanInterval = LocalWatchHealthySafetyScanInterval
 
 	// A tree whose full scan takes 20 s is not rescanned 10 s apart.
 	obs.lastFullScanDuration = 20 * time.Second

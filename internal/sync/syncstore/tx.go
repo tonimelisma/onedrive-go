@@ -122,10 +122,6 @@ func (c beginContext) Err() error {
 // Commit refuses to begin once the context has ended. A commit that has begun is
 // finished, or fails for a reason of its own.
 func (tx *perfTx) Commit() error {
-	if tx == nil || tx.Tx == nil {
-		return nil
-	}
-
 	err := tx.stopped()
 	if err == nil {
 		err = tx.Tx.Commit()
@@ -142,10 +138,6 @@ func (tx *perfTx) Commit() error {
 // noted and not returned: the stop is all the caller has to know. It fails too when
 // SQLite interrupted a write, rolled back by itself and has no transaction any more.
 func (tx *perfTx) Rollback() error {
-	if tx == nil || tx.Tx == nil {
-		return nil
-	}
-
 	err := tx.Tx.Rollback()
 	tx.record()
 	if err != nil && tx.stopped() == nil {
@@ -161,10 +153,6 @@ func (tx *perfTx) Rollback() error {
 // finalizeTxRollback reports rollback failures on the function's returned
 // error while still allowing successful commits to suppress sql.ErrTxDone.
 func finalizeTxRollback(err error, tx txRollbacker, action string) error {
-	if tx == nil {
-		return err
-	}
-
 	rollbackErr := tx.Rollback()
 	if rollbackErr == nil || errors.Is(rollbackErr, sql.ErrTxDone) {
 		return err

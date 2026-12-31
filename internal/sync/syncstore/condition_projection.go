@@ -1,6 +1,7 @@
 package syncstore
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -45,9 +46,6 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 			issue.IssueType,
 			issue.ScopeKey,
 		)
-		if group == nil {
-			continue
-		}
 		group.Count++
 		group.Hides = group.Hides || issue.HidesWhatIsHere()
 		if issue.WaitsFor != "" {
@@ -74,9 +72,6 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 			block.Key.ConditionType(),
 			block.Key,
 		)
-		if group == nil {
-			continue
-		}
 		group.Count += projection.Count
 		if len(projection.Paths) > 0 {
 			group.Paths = append(group.Paths, projection.Paths...)
@@ -93,9 +88,6 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 			syncdomain.IssueDeletesHeld,
 			scopeKey,
 		)
-		if group == nil {
-			continue
-		}
 		group.Count++
 		group.Paths = append(group.Paths, held.Path)
 	}
@@ -164,9 +156,6 @@ func projectActionableRetryWork(
 			row.ConditionType,
 			syncdomain.ScopeKey{},
 		)
-		if group == nil {
-			continue
-		}
 		group.Count++
 		group.Paths = append(group.Paths, row.Path)
 	}
@@ -179,10 +168,6 @@ func ensureStoredConditionGroup(
 	conditionType syncdomain.IssueType,
 	scopeKey syncdomain.ScopeKey,
 ) *StoredConditionGroup {
-	if conditionKey == "" {
-		return nil
-	}
-
 	key := storedConditionGroupKey{
 		conditionKey: conditionKey,
 		scopeKey:     scopeKey.String(),
@@ -205,7 +190,7 @@ func ensureStoredConditionGroup(
 func finalizeStoredConditionGroups(groups []StoredConditionGroup) {
 	for i := range groups {
 		sort.Strings(groups[i].Paths)
-		groups[i].Paths = sortedUniqueStrings(groups[i].Paths)
+		groups[i].Paths = slices.Compact(groups[i].Paths)
 	}
 
 	sort.Slice(groups, func(i, j int) bool {

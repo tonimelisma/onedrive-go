@@ -1,6 +1,7 @@
 package syncstore
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -28,25 +29,9 @@ func GroupWaitingWork(rows []WaitingWork) map[syncdomain.ScopeKey]waitingGroup {
 
 	for key, group := range grouped {
 		sort.Strings(group.Paths)
-		group.Paths = sortedUniqueStrings(group.Paths)
+		group.Paths = slices.Compact(group.Paths)
 		grouped[key] = group
 	}
 
 	return grouped
-}
-
-func sortedUniqueStrings(values []string) []string {
-	if len(values) < 2 {
-		return values
-	}
-
-	result := values[:1]
-	for i := 1; i < len(values); i++ {
-		if values[i] == values[i-1] {
-			continue
-		}
-		result = append(result, values[i])
-	}
-
-	return result
 }

@@ -80,7 +80,6 @@ func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:logged-watch-example-com", "Logged")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	capture, logger := synctest.NewLogCapture()
 	cfg.Logger = logger

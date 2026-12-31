@@ -147,6 +147,6 @@ func TestRunWatch_CancelDuringBootstrapStopsWithoutStartingObservers(t *testing.
 
 	require.NoError(t, rt.runLoopSteps(ctx, &runPipeline{}, nil, true))
 	assert.Equal(t, runPhaseStopped, rt.phase())
-	require.ErrorIs(t, rt.beginObserverBackedRunning(), errWatchObserversDuringDrain)
+	require.Error(t, rt.transition(runEventObserversStarted))
 	assert.Zero(t, rt.resources.activeObservers)
 }

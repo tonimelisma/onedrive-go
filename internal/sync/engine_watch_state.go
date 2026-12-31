@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"maps"
 	"time"
@@ -125,21 +124,6 @@ func (rt *engineFlow) isDraining() bool {
 	return phase == runPhaseDraining || phase == runPhaseStopped
 }
 
-// beginObserverBackedRunning moves a watch whose start has settled to
-// watching. During a
-// drain it refuses with errWatchObserversDuringDrain, which RunWatch reads as
-// the stop it asked for.
-func (rt *engineFlow) beginObserverBackedRunning() error {
-	if rt.isDraining() {
-		return errWatchObserversDuringDrain
-	}
-	if rt.resources.activeObservers != 0 {
-		return fmt.Errorf("sync: start watch observers while %d observers are already active", rt.resources.activeObservers)
-	}
-
-	return rt.transition(runEventObserversStarted)
-}
-
 // enterDraining seals admission, reporting whether this call began the drain.
 func (rt *engineFlow) enterDraining() bool {
 	if rt.isDraining() {
@@ -207,7 +191,7 @@ func (rt *engineFlow) pendingReplanStartedAt() time.Time {
 // outboxEntry returns outbox entry i, or nil for the "nothing to dispatch"
 // index.
 func (rt *engineFlow) outboxEntry(i int) *syncexec.StepWork {
-	if i < 0 || i >= len(rt.outbox) {
+	if i < 0 {
 		return nil
 	}
 
