@@ -464,7 +464,10 @@ for create and overwrite alike.
 `judgeSession` alone says what became of a session whose attempt failed, and
 `settleSession` acts on it, the same whether the attempt opened the session or
 resumed it (`TestSessionUpload_WhatBecomesOfASessionIsJudgedAlikeFreshAndResumed`,
-every error for both):
+every error for both). It judges the session of a small file, which has no
+record, by the same rule once its last fragment was sent
+(`settleUnrecordedSession`,
+`TestUploadFileToItem_AFailedLastFragmentIsJudgedAlikeWithoutARecord`):
 
 | Verdict | When | Record and session | The upload |
 |---|---|---|---|
@@ -535,8 +538,7 @@ upload as a stale plan, and the upload was looked up a second time
 A failure after a create made its item still names that item. A fragment 404, final
 or not, on a fresh or resumed upload is an invalidation unless the item is
 adopted. The item is found by name as every lookup among siblings finds it
-(`lookupUploadTarget`, `namekey.Find`, R-2.12.3); the encapsulated small-file session gets
-the same adoption through `settleUploadedItem`. A session gone before its
+(`lookupUploadTarget`, `namekey.Find`, R-2.12.3). A session gone before its
 expiry while the item holds other bytes, or a fragment answered 404, is
 `ErrUploadSessionInvalidated`: another writer changed the item (live probe
 L-02), and sync turns it into a stale precondition. The expiry is judged on
@@ -668,8 +670,9 @@ file is synced, and a removal behind sync's back would be a delete that no plan
 decided. A `put` repeated at any time finishes the file: with its record it goes
 on in the item, without one it overwrites the item by ID.
 
-A small file has no record. When the lookup after its final fragment shows
-that the content did not land and the created item is still empty, the item is removed at once;
+A small file has no record, and nothing resumes its session. When the lookup
+after its final fragment shows that the content did not land, the created item is
+removed at once if it is still empty;
 the creation eTag no longer matches by then, because opening and canceling
 the session moved it, which is why the removal reads the eTag it deletes by
 (`TestUploadFile_UncertainFinalFragmentThatDidNotLandRemovesThePlaceholder`,

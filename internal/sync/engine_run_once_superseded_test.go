@@ -171,8 +171,23 @@ func TestRunOnce_AStepThatIsStaleAndFailsInTurnIsShownAsRetrying(t *testing.T) {
 // superseded and replanned in the same run, the replan sees both edits and
 // keeps both, and no retry work is left. Classified by its 412 first, the
 // attempt was recorded as transient_conflict retry work for a later pass.
-func TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun(t *testing.T) {
+// An edit saved while the content is sent ends the upload's session, and its
+// last fragment answers 404 (L-02): that says the same, of a small file too.
+func TestRunOnce_AnOverwriteThatMeetsAnEditIsReplannedInTheSameRun(t *testing.T) {
 	t.Parallel()
+
+	t.Run("before its session: 412", func(t *testing.T) {
+		t.Parallel()
+		testOverwriteMeetsAnEdit(t, false)
+	})
+	t.Run("in its session: 404", func(t *testing.T) {
+		t.Parallel()
+		testOverwriteMeetsAnEdit(t, true)
+	})
+}
+
+func testOverwriteMeetsAnEdit(t *testing.T, inSession bool) {
+	t.Helper()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFile(t, "item-doc", "root", "doc.txt", "first\n")
@@ -186,6 +201,9 @@ func TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun(t *testing.T) {
 		if raced.CompareAndSwap(0, 1) {
 			// Another device saves its edit after the preflight read the eTag.
 			remote.putFileAt(t, "doc.txt", "edited online\n")
+			if inSession {
+				return nil, &graph.FinalFragmentError{Err: &graph.GraphError{StatusCode: http.StatusNotFound, Err: graph.ErrNotFound}}
+			}
 		}
 
 		return upload(ctx, d, itemID, ifMatch, content, size, mtime, progress)
@@ -199,12 +217,12 @@ func TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), raced.Load(), "the first overwrite met the remote edit")
-	assert.Equal(t, 1, report.Superseded, "the 412 is a stale precondition")
+	assert.Equal(t, 1, report.Superseded, "the refusal is a stale precondition")
 	assert.Zero(t, report.Failed, "errors: %v", report.Errors)
 	assert.Zero(t, report.LeftForNextSync, "nothing is left for the next sync")
 	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, rows, "no transient_conflict retry work")
+	assert.Empty(t, rows, "no retry work")
 	assert.NotContains(t, remote.retainedContents(), "edited online\n", "the remote edit was never replaced")
 	remoteContents := modelContents(remote.tree())
 	assert.Contains(t, remoteContents, "edited online\n")

@@ -412,7 +412,8 @@ func (tm *TransferManager) settleSession(
 	up.verdict = sessionLanded
 	if err != nil {
 		answer := err
-		up.verdict, item, err = tm.judgeSession(ctx, up, session.ExpirationTime, fmt.Errorf("%s: %w", step, answer))
+		expired := !tm.now().Before(session.ExpirationTime)
+		up.verdict, item, err = tm.judgeSession(ctx, up.target, up.sent, expired, fmt.Errorf("%s: %w", step, answer))
 		tm.logger.Debug("the attempt through the upload session failed",
 			slog.String("path", up.localPath),
 			slog.String("session", string(up.verdict)),
@@ -423,20 +424,18 @@ func (tm *TransferManager) settleSession(
 	if up.verdict == sessionRefused || up.verdict == sessionStartOver {
 		tm.cancelSession(ctx, up.recordKey, session.UploadURL)
 	}
-	if up.verdict == sessionInvalidated {
-		err = fmt.Errorf("%s: %w", step, ErrUploadSessionInvalidated)
-	}
 
 	return item, err
 }
 
-// judgeSession says what became of the session that failed the upload with
-// err. When the file may have landed, the item is looked up first, and it is
-// the upload's only when adoptLandedUpload can prove it; a lookup that failed
-// concludes nothing. The error is what the upload fails with, nil when the
-// item found is its own.
+// judgeSession says what became of the session, recorded or not, that failed
+// the upload of sent to target with err. expired says that the session's time
+// is over. When the file may have landed, the item is looked up first, and it
+// is the upload's only when adoptLandedUpload can prove it; a lookup that
+// failed concludes nothing. The error is what the upload fails with, nil when
+// the item found is its own.
 func (tm *TransferManager) judgeSession(
-	ctx context.Context, up *upload, expires time.Time, err error,
+	ctx context.Context, target uploadTarget, sent uploadedContent, expired bool, err error,
 ) (sessionVerdict, *graph.Item, error) {
 	sentAll := graph.IsFinalFragmentUncertain(err)
 	gone := errors.Is(err, graph.ErrUploadSessionExpired)
@@ -448,7 +447,7 @@ func (tm *TransferManager) judgeSession(
 	case ctx.Err() != nil:
 		return sessionKept, nil, err // shutting down: the next run resumes
 	case sentAll || gone || finished:
-		landed, adopted, lookupErr := tm.adoptLandedUpload(ctx, up.target, up.sent)
+		landed, adopted, lookupErr := tm.adoptLandedUpload(ctx, target, sent)
 		if lookupErr != nil {
 			return sessionKept, nil, outcomeUnknownAfter(err.Error(), lookupErr)
 		}
@@ -458,10 +457,10 @@ func (tm *TransferManager) judgeSession(
 	}
 
 	switch {
-	case gone && !tm.now().Before(expires):
+	case gone && expired:
 		return sessionStartOver, nil, err
 	case gone || errors.Is(err, graph.ErrNotFound):
-		return sessionInvalidated, nil, err
+		return sessionInvalidated, nil, ErrUploadSessionInvalidated
 	case finished && !sentAll:
 		return sessionStartOver, nil, err
 	case graph.UploadSessionRefused(err):

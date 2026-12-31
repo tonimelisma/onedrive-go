@@ -534,7 +534,7 @@ remote-write capability (`UploadTransferError`; a changed upload source stays
 local-read). Their error keeps the Graph answer for the log, and the engine
 classifies a stale precondition before any status it carries, so the action is
 superseded and replanned in the same run
-(`TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun`).
+(`TestRunOnce_AnOverwriteThatMeetsAnEditIsReplannedInTheSameRun`).
 
 A folder delete on OneDrive is recursive, so after the preflight it lists the
 folder up to its first child (`validateRemoteFolderIsEmpty`). The decision
