@@ -604,6 +604,10 @@ says its direction leaves (`stepWork.deferred`):
   sync leaves alone, `TestDecide_TheFolderOfAHeldShortcutWaits`), or one that has to get a conflict
   name here first in an upload-only run, and one that a run in both directions could not make either.
 
+What waits for the name of an item with which nothing is to be done says why that item keeps it.
+Of one that the look here did not find it says what the look said of it, and that it stays only of
+one that is there (`Work.left`, `TestRunOnce_WhatWaitsForTheNameOfAMissingItemIsNotToldThatItIsHere`).
+
 What a finding of the look names already is not said again. Of an item that stands where it can't
 go up from the finding is at the path where it was synced last (`TestRunOnce_WhatWaitsIsSaid`,
 `TestRunOnce_WhatWaitsIsSaidWhereItIsNow`, `TestRunOnce_WhatWaitsForWhatIsHeldBackIsSaid`, `TestRunOnce_WhatWaitsForAHeldDeleteIsSaid`). What the
