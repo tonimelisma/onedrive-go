@@ -476,8 +476,7 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 
 	syncfixture.WriteLocalFile(t, syncRoot, "fresh-local.txt", "fresh-local")
 
-	result, err := flow.loadDryRunCurrentObservation(ctx, false)
-	require.NoError(t, err)
+	result := dryRunLook(t, flow)
 
 	planned := plannedByObservation(t, flow, result)
 	assert.Equal(t, []string{"fresh-local.txt"}, planned.oneDrive)
@@ -533,8 +532,7 @@ func TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly(t *test
 		NextTrialAt:   time.Unix(160, 0),
 	}))
 
-	_, err := flow.loadDryRunCurrentObservation(ctx, false)
-	require.NoError(t, err)
+	dryRunLook(t, flow)
 
 	liveObservationIssues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
@@ -565,8 +563,7 @@ func TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly(t 
 	syncstoretest.SeedObservationIssueForTest(t, eng.store, "stale-invalid.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "reserved name")
 
-	result, err := flow.loadDryRunCurrentObservation(ctx, false)
-	require.NoError(t, err)
+	result := dryRunLook(t, flow)
 
 	assert.Equal(t, plannedPaths{}, plannedByObservation(t, flow, result), "a name OneDrive refuses is left alone")
 

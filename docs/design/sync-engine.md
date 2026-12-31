@@ -570,11 +570,14 @@ Within that one-shot flow, current-plan construction is the same stage
 sequence, which ends by deciding whether to reconcile runtime state
 or to keep the dry-run build in memory without touching durable held-work state.
 Dry-run engine construction uses the same state-store open, startup
-normalization, and close housekeeping path as a live one-shot run. Dry-run
-current observation writes the fresh remote snapshot, remote observation
-findings, local snapshot, and local skipped-item findings into a scratch
-store only; the live `observation_issues`, local snapshot, and remote
-cursor remain unchanged. Dry-run also suppresses all executor-owned local
+normalization, and close housekeeping path as a live one-shot run. It then
+looks and plans on a scratch store, a copy of the live one with the record of the
+shared folders (`lookOnCopy`): what it sees is saved there by the code that saves what
+a sync sees, so the two judge the same, the shortcuts of shared folders deleted here
+included (`TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders`), and the live
+store stays as it is. Of a sync's look it leaves out what changes files: it does not
+mark the sync folder as this drive's, and puts no shared folder where it belongs.
+Dry-run also suppresses all executor-owned local
 sync-tree mutators and remote Graph content mutators; the allowed side effects
 are operational setup/housekeeping and scratch artifacts, not local or
 remote content mutation. Live, dry-run, watch bootstrap, and steady-state watch

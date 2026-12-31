@@ -78,6 +78,20 @@ func plannedByObservation(t *testing.T, flow *engineFlow, o *currentObservation)
 	return planned
 }
 
+// dryRunLook is the look of flow as a dry run, on the copy of the store that the test's
+// end removes.
+func dryRunLook(t *testing.T, flow *engineFlow) *currentObservation {
+	t.Helper()
+
+	done, err := flow.lookOnCopy(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, done(context.WithoutCancel(t.Context()))) })
+	look, err := flow.loadDryRunCurrentObservation(t.Context(), false)
+	require.NoError(t, err)
+
+	return look
+}
+
 // Validates: R-2.4.1, R-2.4.2
 func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing.T) {
 	t.Parallel()
@@ -121,7 +135,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	_, err = eng.flow.observeAndCommitCurrentState(ctx, fullReconcile)
 	require.NoError(t, err)
-	observation, err := eng.flow.readCurrentObservation(ctx, eng.store, localLook{})
+	observation, err := eng.flow.readCurrentObservation(ctx, localLook{})
 	require.NoError(t, err)
 
 	planned := plannedByObservation(t, eng.flow, observation)
@@ -141,7 +155,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	refreshTestFlowInputs(eng)
 	_, err = eng.flow.observeAndCommitCurrentState(ctx, false)
 	require.NoError(t, err)
-	observation, err = eng.flow.readCurrentObservation(ctx, eng.store, localLook{})
+	observation, err = eng.flow.readCurrentObservation(ctx, localLook{})
 	require.NoError(t, err)
 
 	planned = plannedByObservation(t, eng.flow, observation)
@@ -333,7 +347,7 @@ func TestBuildRuntimePlan_PrunesAndLoadsDurableRuntimeState(t *testing.T) {
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	observed, err := rt.readCurrentObservation(ctx, eng.store, localLook{})
+	observed, err := rt.readCurrentObservation(ctx, localLook{})
 	require.NoError(t, err)
 
 	runtime, err := rt.buildRuntimePlan(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)
@@ -361,8 +375,7 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	seedStaleRetryAndBlockScopeForCurrentPlanTest(t, ctx, eng)
 
 	runner := newEngineFlow(eng.flowInputs())
-	observed, err := runner.loadDryRunCurrentObservation(ctx, false)
-	require.NoError(t, err)
+	observed := dryRunLook(t, runner)
 
 	runtime, err := runner.buildPlan(ctx, syncdomain.SyncBidirectional, RunOptions{DryRun: true}, observed)
 	require.NoError(t, err)
@@ -406,7 +419,7 @@ func TestObserveLocal_MeasuresTheRacilyCleanWindowOnTheRunsClock(t *testing.T) {
 	})
 	installManualClockForTestEngine(eng, syncfixture.NewManualClock(ahead.Add(time.Hour)))
 
-	result, err := eng.flow.observeLocal(t.Context(), false)
+	result, err := eng.flow.observeLocal(t.Context())
 	require.NoError(t, err)
 
 	var scanned []string
