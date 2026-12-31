@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // The model makes its decisions again from the part of the drive that the
@@ -45,6 +46,27 @@ func decideOn(t *testing.T, known Known, look *Look, policy *Policy) (*Decision,
 	require.Empty(t, reads)
 
 	return Decide(seen, policy)
+}
+
+// syncedItem is an item that both sides have at one place, with the file number here, 0 for none.
+func syncedItem(key Key, id string, typ syncdomain.ItemType, in Key, inode uint64) Item {
+	held := Held{Presence: Has, Place: Place{Parent: in, Name: id}, Facts: Facts{ID: id}}
+	if typ == syncdomain.ItemTypeFile {
+		held.Version, held.Facts.Hash, held.Facts.Size = 1, "hash of "+id, 1
+	}
+	here := held
+	if inode != 0 {
+		here.Facts.HasIdentity, here.Facts.Identity = true, synctree.FileIdentity{Device: 1, Inode: inode}
+	}
+
+	return Item{Key: key, Type: typ, Agreed: &Agreement{Place: held.Place, Version: held.Version}, Sides: [2]Held{here, held}}
+}
+
+// asSynced is the entry that a side has of the item where it was synced.
+func asSynced(x *Item, side Side, in string) Entry {
+	held := &x.Sides[side]
+
+	return Entry{Ref: held.Facts.ID, Parent: in, Name: held.Place.Name, Type: x.Type, Facts: held.Facts}
 }
 
 // A part that is too small is refused, whatever it lacks.

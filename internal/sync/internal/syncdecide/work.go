@@ -28,6 +28,7 @@ const (
 	NameTaken   Reason = "something else has the name"
 	BehindLink  Reason = "it would go through a symbolic link, or lead a relative one elsewhere"
 	HoldsOthers Reason = "the folder holds something that sync leaves alone"
+	HoldsHeld   Reason = "the folder holds something whose delete waits for a confirmation"
 	OtherWay    Reason = "this run does not change that side"
 	SameName    Reason = "this run does not give it another name than one that OneDrive takes for the same"
 	Refused     Reason = "the step was refused"
@@ -580,6 +581,9 @@ func (x *row) whyUnseen() Reason {
 func (w *Work) nextDelete(x *row, side Side) state {
 	if inside := w.in[side][x.Key]; len(inside) > 0 {
 		return waitFor(w.by[slices.Max(slices.Collect(maps.Keys(inside)))], side)
+	}
+	if w.holding[side][x.Key] {
+		return state{reason: HoldsHeld}
 	}
 	if w.isLittered(side, x.Key) && (side == OneDrive || x.link() == synctree.NoLink) {
 		return state{reason: HoldsOthers, at: Place{Parent: x.Key, Name: w.littered[side][x.Key]}}

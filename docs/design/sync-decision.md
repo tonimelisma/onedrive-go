@@ -599,7 +599,9 @@ says its direction leaves (`stepWork.deferred`):
 - Withheld: the direction of the run or the hold of deletes keeps the change itself back, and the run
   says so in its own way.
 - Blocked: every other one. It has a row. So has a change that waits for a withheld one, such as a
-  new file at the name of a folder whose delete waits for the user, or one that has to get a conflict
+  new file at the name of a folder whose delete waits for the user, the delete of a folder that holds a
+  shared folder's shortcut whose delete waits (`Seen.holding`: the shortcut is no item, and nothing that
+  sync leaves alone, `TestDecide_TheFolderOfAHeldShortcutWaits`), or one that has to get a conflict
   name here first in an upload-only run, and one that a run in both directions could not make either.
 
 What a finding of the look names already is not said again. Of an item that stands where it can't
