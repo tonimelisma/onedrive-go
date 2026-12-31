@@ -203,10 +203,10 @@ out.
    earlier look missed in the folder still waits there
    (`TestRunOnce_AFileMissedInAFolderDoesNotComeBackWithIt`,
    `TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet`). An item that is not at its place
-   here and that OneDrive never had is forgotten, so that no delete waits for it
+   here and that OneDrive has none of is forgotten, unless both had it and the scan found it, so that no delete waits for it
    (`TestRecognize_WhatNoSideHasBehindALinkIsForgotten`).
    Of an item whose name or place the user changed to one sync leaves alone, the
-   scan knows where it is (`Listing.AwayAt`), and of one that something took the place of, that it
+   scan knows where it is (`Listing.AwayAt`, by the item and whatever OneDrive has of it), and of one that something took the place of, that it
    is not there (`Entry.Elsewhere`). While OneDrive has it, its delete there waits for the user.
    Where an item is is a fact about the item, and no entry stands for it (`reading.isAway`): it holds
    whatever place the item had here last, which is not the one it was synced at when the user had

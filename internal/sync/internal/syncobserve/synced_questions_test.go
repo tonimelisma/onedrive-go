@@ -42,6 +42,14 @@ func (s *askedState) SyncedAt(ctx context.Context, path string) (*syncdomain.Syn
 	return s.SyncedState.SyncedAt(ctx, path) //nolint:wrapcheck // the state's own answer
 }
 
+func (s *askedState) OnlyHere(ctx context.Context, inodes []uint64) ([]syncdomain.SyncedEntry, error) {
+	if err := s.onAsk("only here"); err != nil {
+		return nil, err
+	}
+
+	return s.SyncedState.OnlyHere(ctx, inodes) //nolint:wrapcheck // the state's own answer
+}
+
 func (s *askedState) UnsyncedFolders(ctx context.Context) ([]string, error) {
 	if err := s.onAsk("unsynced folders"); err != nil {
 		return nil, err
@@ -76,10 +84,10 @@ func TestFullScan_AQuestionWithoutAnAnswerEndsIt(t *testing.T) {
 
 	// Here a synced folder is gone with what was in it, and a synced file and a new one have
 	// names that sync leaves out. A scan has every question then, those of the walk once for
-	// each time it reads the tree, and none for a name that sync leaves out: there can be very
-	// many of these.
+	// each time it reads the tree, and one for all the names that sync leaves out: there can be
+	// very many of these.
 	walk := []string{"in ", "in k", "unsynced folders", "in gone"}
-	questions := slices.Concat([]string{"count"}, walk, walk)
+	questions := slices.Concat([]string{"count"}, walk, walk, []string{"only here"})
 	for i := range len(questions) + 1 {
 		t.Run(fmt.Sprint(i, append(questions, "none")[i]), func(t *testing.T) {
 			t.Parallel()

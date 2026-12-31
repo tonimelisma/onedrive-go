@@ -39,8 +39,9 @@ type LookOptions struct {
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
 	Unsure      map[string]bool
-	// AwayAt is where items stand that cannot go up from there (syncdecide.Listing).
-	AwayAt map[string]string
+	// AwayAt is where items stand that cannot go up from there (syncdecide.Listing), by the
+	// numbers of SyncedEntry.Item.
+	AwayAt map[int64]string
 }
 
 // ProtectedPath is what a name here is kept for.
@@ -595,7 +596,7 @@ func (l *lookReader) unseen(side syncdecide.Side, byRef map[string]int) map[stri
 		return unseen
 	}
 	for i := range l.known.Items {
-		if x := &l.known.Items[i]; l.options.AwayAt[x.Sides[syncdecide.OneDrive].Facts.ID] != "" {
+		if x := &l.known.Items[i]; l.options.AwayAt[int64(x.Key)] != "" {
 			delete(unseen, l.syncedAt(x))
 		}
 	}
@@ -673,7 +674,10 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 		return err
 	}
 	here.Began, here.IsUnsettled, here.Lost, here.Unsure = look, l.options.IsUnsettled, l.options.Lost, l.options.Unsure
-	here.AwayAt = l.options.AwayAt
+	here.AwayAt = make(map[syncdecide.Key]string, len(l.options.AwayAt))
+	for item, path := range l.options.AwayAt {
+		here.AwayAt[syncdecide.Key(item)] = path
+	}
 	here.LinksUnfollowed = !l.options.Filter.ShouldFollowSymlinks()
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)

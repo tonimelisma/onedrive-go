@@ -27,6 +27,7 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 		here, oneDrive syncdecide.Presence
 		at             string // its name here, when that is not the agreed one
 		unseen         bool
+		awayAt         string // where it was found, and cannot go up from
 		atOneDrive     string // its name there, when that is not the agreed one
 		own, synced    bool
 		left           bool // it is the drive's own, and not at its agreed path
@@ -42,6 +43,7 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 		"still here, renamed on OneDrive":            {agreed: true, here: has, oneDrive: has, atOneDrive: "old", own: true, synced: true},
 		"kept here, and renamed since":               {agreed: true, here: has, oneDrive: none, at: "mi:ne", own: true, left: true},
 		"kept here, and not found since":             {agreed: true, here: has, oneDrive: none, unseen: true, own: true, left: true},
+		"kept here, and found elsewhere since":       {agreed: true, here: has, oneDrive: none, awayAt: "above/mi:ne", own: true, left: true},
 		"new here, and OneDrive never had it":        {here: has, oneDrive: none},
 		"new here, and going up":                     {here: has, oneDrive: none, sending: true, own: true, left: true},
 		"new, and renamed there before both had it":  {here: has, oneDrive: has, atOneDrive: "old", own: true, left: true},
@@ -69,8 +71,8 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 			}
 			put(7, syncdecide.Place{Name: "above"}, true, has, has, "above-id")
 			put(8, syncdecide.Place{Parent: 7, Name: "docs"}, tc.agreed, tc.here, tc.oneDrive, "docs-id")
-			_, err := store.db.ExecContext(t.Context(), `UPDATE items SET l_name = ?, l_unseen = ?, r_name = ? WHERE key = 8`,
-				cmp.Or(tc.at, "docs"), tc.unseen, cmp.Or(tc.atOneDrive, "docs"))
+			_, err := store.db.ExecContext(t.Context(), `UPDATE items SET l_name = ?, l_unseen = ?, l_away_at = ?, r_name = ? WHERE key = 8`,
+				cmp.Or(tc.at, "docs"), tc.unseen, tc.awayAt, cmp.Or(tc.atOneDrive, "docs"))
 			require.NoError(t, err)
 
 			own, err := store.HasOwnAt(t.Context(), "above/docs")

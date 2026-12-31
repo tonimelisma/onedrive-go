@@ -92,6 +92,17 @@ func (w *userWait) move(t *testing.T, from, into string) {
 	w.remote.move(item.ID, folder.ID, item.Name)
 }
 
+// ignoreJunk goes on with an engine that ignores junk files.
+func (w *userWait) ignoreJunk(t *testing.T) {
+	t.Helper()
+
+	w.eng, w.root = newTestEngineInDirWith(t, t.Context(), w.remote.client(t), t.TempDir(), func(in *engineInputs) {
+		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreJunkFiles: true}
+		in.hooks.clock = w.clock
+	})
+	w.sync(t)
+}
+
 func (w *userWait) here(name string) string { return filepath.Join(w.root, filepath.FromSlash(name)) }
 
 // linkLeadsBack syncs the link l to x, deletes it while OneDrive does no deletes, and puts it
@@ -234,11 +245,7 @@ func TestRunOnce_WhatWaitsIsSaidWhereItIsNow(t *testing.T) {
 		"a file moved here goes on to a name that sync ignores, which another issue says": {
 			does: func(t *testing.T, w *userWait) {
 				t.Helper()
-				w.eng, w.root = newTestEngineInDirWith(t, t.Context(), w.remote.client(t), t.TempDir(), func(in *engineInputs) {
-					in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreJunkFiles: true}
-					in.hooks.clock = w.clock
-				})
-				w.sync(t)
+				w.ignoreJunk(t)
 				require.NoError(t, os.Rename(w.here("keep"), w.here("d/keep")))
 				w.mode = syncdomain.SyncDownloadOnly
 				w.sync(t)
@@ -271,6 +278,169 @@ func TestRunOnce_WhatWaitsIsSaidWhereItIsNow(t *testing.T) {
 			t.Parallel()
 			tc.isSaid(t)
 		})
+	}
+}
+
+// Validates: R-2.10.73, R-6.2.14
+//
+// What goes on to a name from where it can't go up has no row at its old path. The look found it,
+// also when OneDrive never had it and when it stands where a synced item had its place that did so.
+func TestRunOnce_WhatWentWhereItCannotGoUpDoesNotWaitAtItsOldPath(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]waitScene{
+		"a new file goes on to a name that another has, which another issue says": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				syncfixture.WriteTestFile(t, w.root, "x/new", "mine")
+				w.mode = syncdomain.SyncDownloadOnly
+				w.sync(t)
+				w.mode = syncdomain.SyncBidirectional
+				syncfixture.WriteTestFile(t, w.root, "d/c", "other")
+				require.NoError(t, os.Rename(w.here("x/new"), w.here("d/C")))
+			},
+			waits: map[string]string{},
+			ends: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.Rename(w.here("d/C"), w.here("d/new")))
+			},
+		},
+		"a new file goes on to a name that sync ignores while a folder can't be read": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.ignoreJunk(t)
+				syncfixture.WriteTestFile(t, w.root, "d/new", "mine")
+				w.mode = syncdomain.SyncDownloadOnly
+				w.sync(t)
+				w.mode = syncdomain.SyncBidirectional
+				require.NoError(t, os.Rename(w.here("d/new"), w.here("d/new~")))
+				require.NoError(t, os.Mkdir(w.here("con"), 0o700))
+			},
+			waits: map[string]string{},
+			ends:  func(t *testing.T, w *userWait) { t.Helper(); require.NoError(t, os.Remove(w.here("con"))) },
+		},
+		"a new file goes on to the name of a folder that has one that sync ignores": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.ignoreJunk(t)
+				require.NoError(t, os.Rename(w.here("x"), w.here("d/x.partial")))
+				syncfixture.WriteTestFile(t, w.root, "d/new", "mine")
+				w.mode = syncdomain.SyncDownloadOnly
+				w.sync(t)
+				w.mode = syncdomain.SyncBidirectional
+				require.NoError(t, os.Rename(w.here("d/new"), w.here("x")))
+			},
+			waits: map[string]string{},
+			ends: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.Rename(w.here("x"), w.here("d/new")))
+				require.NoError(t, os.Rename(w.here("d/x.partial"), w.here("x")))
+			},
+		},
+		"a synced file goes on to such a name, which another issue says": {
+			does: func(t *testing.T, w *userWait) {
+				t.Helper()
+				w.ignoreJunk(t)
+				require.NoError(t, os.Rename(w.here("x"), w.here("d/x.partial")))
+				require.NoError(t, os.Rename(w.here("keep"), w.here("x")))
+			},
+			waits: map[string]string{},
+			ends: func(t *testing.T, w *userWait) {
+				t.Helper()
+				require.NoError(t, os.Rename(w.here("x"), w.here("keep")))
+				require.NoError(t, os.Rename(w.here("d/x.partial"), w.here("x")))
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tc.isSaid(t)
+		})
+	}
+}
+
+// Validates: R-6.2.14
+//
+// OneDrive has no copy to keep of what it never had, so nothing says that it keeps one.
+func TestRunOnce_ANewFileThatWentWhereItCannotGoUpHasNoFindingAtItsOldPath(t *testing.T) {
+	t.Parallel()
+
+	w := newUserWait(t)
+	w.ignoreJunk(t)
+	syncfixture.WriteTestFile(t, w.root, "mine", "mine")
+	w.mode = syncdomain.SyncDownloadOnly
+	w.sync(t)
+	w.mode = syncdomain.SyncBidirectional
+	require.NoError(t, os.Rename(w.here("mine"), w.here("mine.partial")))
+
+	w.sync(t)
+
+	requireNoIssueAt(t, w.eng, "mine")
+}
+
+// Validates: R-2.10.73, R-6.2.14
+//
+// The old name of a folder that OneDrive deleted, and that stands here where it can't go up from, is
+// free. A new file gets it, and no row speaks of the folder there.
+func TestRunOnce_TheOldNameOfAnOwnFolderThatCannotGoUpIsFree(t *testing.T) {
+	t.Parallel()
+
+	for _, to := range []string{"gone.partial", "con"} {
+		t.Run(to, func(t *testing.T) {
+			t.Parallel()
+
+			w := newUserWait(t)
+			w.ignoreJunk(t)
+			require.NoError(t, os.Mkdir(w.here("gone"), 0o700))
+			w.sync(t)
+			w.remote.deleteAt(t, "gone")
+			syncfixture.WriteTestFile(t, w.root, "gone/new", "mine")
+			w.mode = syncdomain.SyncDownloadOnly
+			w.sync(t)
+			w.mode = syncdomain.SyncBidirectional
+			require.NoError(t, os.Rename(w.here("gone"), w.here(to)))
+			w.sync(t)
+			syncfixture.WriteTestFile(t, w.root, "gone", "a file")
+			want := w.remote.tree()
+			want["gone"] = "a file"
+
+			for range 2 {
+				w.sync(t)
+				assert.Equal(t, want, w.remote.tree())
+				assert.Empty(t, w.waiting(t))
+			}
+		})
+	}
+}
+
+// Validates: R-6.2.14
+//
+// Only what stands at the place of an item found elsewhere, or in a folder there, can't go up with
+// it. What else the user moved meanwhile goes up.
+func TestRunOnce_OnlyWhatStandsAtThePlaceOfAnItemOutOfReachStaysWithIt(t *testing.T) {
+	t.Parallel()
+
+	w := newUserWait(t)
+	w.ignoreJunk(t)
+	syncfixture.WriteTestFile(t, w.root, "d/new", "mine")
+	w.mode = syncdomain.SyncDownloadOnly
+	w.sync(t)
+	w.mode = syncdomain.SyncBidirectional
+	require.NoError(t, os.Rename(w.here("x"), w.here("d/x.partial")))
+	require.NoError(t, os.Mkdir(w.here("x"), 0o700))
+	require.NoError(t, os.Rename(w.here("d/new"), w.here("x/new")))
+	require.NoError(t, os.Rename(w.here("keep"), w.here("x/keep")))
+	require.NoError(t, os.Rename(w.here("d/f"), w.here("f")))
+	syncfixture.WriteTestFile(t, w.root, "f2", "mine")
+	want := w.remote.tree()
+	want["f"], want["f2"] = want["d/f"], "mine"
+	delete(want, "d/f")
+
+	for range 2 {
+		w.sync(t)
+		requireNoIssueAt(t, w.eng, "d/f")
+		assert.Equal(t, want, w.remote.tree())
+		assert.Empty(t, w.waiting(t))
 	}
 }
 

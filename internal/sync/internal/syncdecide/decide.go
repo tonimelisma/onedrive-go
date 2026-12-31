@@ -455,6 +455,7 @@ func (d *decider) givePlaces() {
 			held.Place.Name, held.Aside = "", ""
 		} else {
 			x.NeverHad(Here)
+			x.lives = false
 		}
 		d.note(x.Key, "not met here: its place is another's")
 	}

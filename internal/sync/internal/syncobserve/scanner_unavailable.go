@@ -1,10 +1,13 @@
 package syncobserve
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
+	slashpath "path"
 	"slices"
 	"strings"
 	"syscall"
@@ -99,18 +102,57 @@ func (s *fullScan) colliding(collisions []syncdomain.SkippedItem) []leftOut {
 // unavailable at their synced paths. An entry is a synced item by its filesystem identity. When
 // it is none by that, it is the one last seen at its path: an app that saves by a rename puts a new
 // file there. So an item that is not at its own place is kept as long as something is where it
-// went, and is gone when nothing is.
-func (o *LocalObserver) recordMovedOutOfReach(scan *fullScan, entries []leftOut) {
-	if len(entries) == 0 {
-		return
+// went, and is gone when nothing is. What stands at the place such an item had cannot go up either,
+// since the finding is there. An item that only this side has is told by its number alone.
+func (o *LocalObserver) recordMovedOutOfReach(ctx context.Context, scan *fullScan, entries []leftOut) error {
+	synced, wereAway := scan.byWhereTheyWent()
+	for len(entries) > 0 {
+		inodes := make([]uint64, 0, len(entries))
+		for i := range entries {
+			if entries[i].isKnown {
+				inodes = append(inodes, entries[i].is.Inode)
+			}
+		}
+		onlyHere, err := o.synced.OnlyHere(ctx, inodes)
+		if err != nil {
+			return fmt.Errorf("find what cannot go up among the new items: %w", err)
+		}
+		numbered := maps.Clone(synced)
+		for i := range onlyHere {
+			inode := onlyHere[i].LocalInode
+			numbered[inode] = append(slices.Clip(numbered[inode]), &onlyHere[i])
+		}
+		places := map[string]bool{}
+		for i := range entries {
+			left := &entries[i]
+			for _, entry := range scan.syncedAs(left, numbered[left.is.Inode], wereAway[left.path]) {
+				if o.recordAway(scan, left, entry) {
+					places[entry.Path] = true
+				}
+			}
+		}
+		entries = scan.standingAt(places)
 	}
-	numbered, wereAway := scan.byWhereTheyWent()
-	for i := range entries {
-		left := &entries[i]
-		for _, entry := range scan.syncedAs(left, numbered[left.is.Inode], wereAway[left.path]) {
-			o.recordAway(scan, left, entry)
+
+	return nil
+}
+
+// standingAt are the entries at the paths, and in the folders there.
+func (s *fullScan) standingAt(places map[string]bool) (entries []leftOut) {
+	if len(places) == 0 {
+		return nil
+	}
+	for i := range s.rows {
+		at := s.rows[i].Path
+		for at != "." && !places[at] {
+			at = slashpath.Dir(at)
+		}
+		if at != "." && s.paths[i].hasRow {
+			entries = append(entries, rowLeftOut(&s.rows[i]))
 		}
 	}
+
+	return entries
 }
 
 // byWhereTheyWent returns the items of fullScan.elsewhere by their file numbers, and by the paths
@@ -131,18 +173,22 @@ func (s *fullScan) byWhereTheyWent() (numbered map[uint64][]*syncdomain.SyncedEn
 	return numbered, wereAway
 }
 
-// recordAway records that a synced item is the entry left.
-func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdomain.SyncedEntry) {
-	if _, isKnown := scan.awayAt[entry.ItemID]; isKnown || scan.isInAway(entry.Path) {
-		return
+// recordAway records that an item is the entry left. It reports whether there is a finding at the
+// place the item had, as there is unless OneDrive has none of it.
+func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdomain.SyncedEntry) bool {
+	if _, isKnown := scan.awayAt[entry.Item]; isKnown || scan.isInAway(entry.Path) {
+		return false
 	}
 	is := "may now be"
 	if synced, _ := entry.FileIdentity(); left.isKnown && synctree.IdentityProvesSameEntry(synced, left.is) {
 		is = "is now"
 	}
-	scan.awayAt[entry.ItemID] = left.path
+	scan.awayAt[entry.Item] = left.path
 	if entry.ItemType == syncdomain.ItemTypeFolder {
 		scan.awayFolders = append(scan.awayFolders, entry.Path+"/")
+	}
+	if entry.ItemID == "" {
+		return false
 	}
 	scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
 		Path:   entry.Path,
@@ -153,6 +199,8 @@ func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdom
 	})
 	o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
 		slog.String("now_at", left.path))
+
+	return true
 }
 
 // isInAway reports whether a synced path is in a folder that is recorded as moved out of reach,

@@ -93,7 +93,7 @@ type localLook struct {
 	isUnsettled     bool
 	lost            []synctree.FileIdentity
 	unsure          map[string]bool
-	awayAt          map[string]string
+	awayAt          map[int64]string
 }
 
 func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
