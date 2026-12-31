@@ -374,7 +374,7 @@ still match, `size`, `mtime`, `ctime`, `local_device`, `local_inode` and
 goes and the next scan reads it once at start. A committed local snapshot
 prunes rows of files an item now has and of files the snapshot no longer
 has, so the table empties once the first pass has committed. A dry run
-neither reads nor writes it.
+reads and writes the copy in its scratch store only.
 
 ## `out_of_sight`
 

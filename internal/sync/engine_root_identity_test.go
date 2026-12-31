@@ -119,6 +119,9 @@ func TestNewEngine_RecordsSyncRootIdentityWithFirstCommittedSnapshot(t *testing.
 	state, err := eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, state.SyncRootIdentity, "a dry run must not record the sync folder identity")
+	here, err := eng.syncTree.RootIdentity()
+	require.NoError(t, err)
+	assert.Empty(t, here.Token, "nor mark the folder")
 
 	runScenarioPass(t, eng)
 	state, err = eng.store.ReadObservationState(t.Context())

@@ -160,3 +160,42 @@ func TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes(
 		})
 	}
 }
+
+// The user deletes everything in the sync folder, two shared folders included, and
+// somebody changes on OneDrive meanwhile where a shortcut is. The preview says of it what
+// the sync after it does: the shortcuts that are still where both sides had them are
+// among the deletes that are held, and the others are not.
+//
+// Validates: R-2.1.5, R-2.4.22, R-6.2.5
+func TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders(t *testing.T) {
+	for name, tc := range map[string]struct {
+		online func(c *friendsCloud)
+		held   int
+	}{
+		"nothing": {online: func(*friendsCloud) {}, held: 4},
+		"renamed": {online: func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") }, held: 3},
+		"moved into a folder that is deleted here": {
+			online: func(c *friendsCloud) { c.move(redLink, ownFolder, "Red") }, held: 3,
+		},
+		"deleted": {online: func(c *friendsCloud) { c.remove(redLink) }, held: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSyncedSharedFolders(t)
+			for _, folder := range []string{"Red", "Blue", "docs"} {
+				require.NoError(t, os.RemoveAll(s.at(folder)))
+			}
+			s.cloud.edit(func() { tc.online(s.cloud) })
+			online := s.cloud.tree(ownRoot)
+			held := map[bool]int{}
+			for _, isPreview := range []bool{true, false} {
+				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{DryRun: isPreview})
+				require.NotEmpty(t, result.Reports)
+				require.NoError(t, result.Reports[0].Err)
+				held[isPreview] = result.Reports[0].Report.HeldRemoteDeletes
+				assert.Zero(t, result.Reports[0].Report.RemoteDeletes, "a preview: %t", isPreview)
+				assert.Equal(t, online, s.cloud.tree(ownRoot))
+			}
+			assert.Equal(t, map[bool]int{true: tc.held, false: tc.held}, held, "by whether it is a preview")
+		})
+	}
+}

@@ -261,7 +261,7 @@ func TestLoop_ASharedFolderAtTheNameOfTheUsersFolderWaitsForThePlan(t *testing.T
 			require.NoError(t, eng.store.ReplaceLocalStateForTest(t.Context(),
 				slices.DeleteFunc(rows, func(row syncdomain.LocalStateRow) bool { return row.Path == "docs" })))
 			require.NoError(t, os.Rename(at("Alpha"), at("docs")))
-			seen, err := rt.observeLocalCurrentState(t.Context(), true)
+			seen, err := rt.observeLocalCurrentState(t.Context())
 			require.NoError(t, err)
 			ask, err := rt.applyLocalScan(t.Context(), &syncobserve.ScanResult{Rows: seen.Rows, SharedFolders: seen.SharedFolders})
 			require.NoError(t, err)
