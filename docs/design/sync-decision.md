@@ -208,7 +208,7 @@ out.
    earlier look missed in the folder still waits there
    (`TestRunOnce_AFileMissedInAFolderDoesNotComeBackWithIt`,
    `TestRecognize_WhatOneDriveTakesOutOfALinkIsNotHereYet`). An item that is not at its place
-   here and that OneDrive has none of is forgotten, unless both had it and the scan found it, so that no delete waits for it
+   here and that OneDrive has none of is forgotten, unless both had it and the scan found it, or the folder it is in, where it can't go up, so that no delete waits for it
    (`TestRecognize_WhatNoSideHasBehindALinkIsForgotten`).
    Of an item whose name or place the user changed to one sync leaves alone, the
    scan knows where it is (`Listing.AwayAt`, by the item and whatever OneDrive has of it), and of one that something took the place of, that it
@@ -589,7 +589,9 @@ A change that waits is an open step that nothing which runs or is still to run w
 `stepWork.waits` makes one row of each for `status` (R-2.10.73), from the plan itself and not from
 the forecast: what is to be done, the reason at the end of its wait (`Work.Causes`), and the path
 where the item is now. What is in a folder that stands where it can't go up from is named by
-where that stands (`Held.AwayAt`, `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`). The
+where that stands (`Held.AwayAt`, `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`). What
+OneDrive has none of there is said with that folder and has no row (`stepWork.isSaidByTheLook`,
+`TestRunOnce_WhatOnlyTheUserHasInAFolderThatCannotGoUpHasNoRow`). The
 rows are written with the decision (`saveWaits`) and once more when its steps are done and something
 else waits (`sayWhatStillWaits`), and each time they replace the ones before. `Left.Fate` alone sorts
 what is left, for the rows, for what the run counts as undone (`stepWork.undone`) and for what it

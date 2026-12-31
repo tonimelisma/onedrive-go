@@ -931,7 +931,8 @@ subtree:
   item has no finding, since OneDrive has nothing to keep: it is forgotten, and new wherever it can go up
   (`TestRunOnce_WhatWentWhereItCannotGoUpDoesNotWaitAtItsOldPath`). One that both sides had and that
   OneDrive deleted stays known, since that alone tells it from a shared folder's folder once it is back
-  (`TestRunOnce_AKeptOwnFolderThatComesBackToItsNameStaysTheUsersOwn`), until something else gets its
+  (`TestRunOnce_AKeptOwnFolderThatComesBackToItsNameStaysTheUsersOwn`, and with the folder it is in
+  `TestRunOnce_AKeptOwnFolderThatComesBackInItsFolderStaysTheUsersOwn`), until something else gets its
   name (`TestRunOnce_TheOldNameOfAnOwnFolderThatCannotGoUpIsFree`). A synced item
   that the user had moved into such a folder, a synced or a new one, is not gone either
   (`TestRunOnce_WhatWasMovedIntoAFolderWhoseNameCannotGoUpIsNotDeleted`). A finding

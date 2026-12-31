@@ -1,6 +1,7 @@
 package syncobserve
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -943,4 +944,115 @@ func TestFolderReading_IsAnother(t *testing.T) {
 		assert.Equal(t, c.isAnother, reading.isAnother(is), c.name)
 		assert.False(t, reading.isAnother(synctree.FileIdentity{}), "nobody knows which was met")
 	}
+}
+
+// Validates: R-6.2.14
+//
+// The folder p has a name that is another one's for OneDrive, which ignores an emoji in it. So what
+// is at its place can't go up either. That holds for what is there: a file that is another one by the
+// time it is to be hashed is not known to be there.
+func TestFullScan_WhatIsReplacedAtThePlaceOfAnItemOutOfReachIsNotThere(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "p/f", "k/b", "x")
+	r.move("p", "k\U0001F600")
+	r.move("x", "p")
+	syncfixture.WriteTestFile(t, r.root, "p", "edited since") // or it is not read
+	inputs := r.inputs(syncfixture.NewSyncedSnapshot(r.entries))
+	inputs.Hooks.HashFile = func(ctx context.Context, fsPath string, hash func(context.Context) (string, error)) (string, error) {
+		if fsPath == filepath.Join(r.root, "p") {
+			syncfixture.WriteTestFile(t, r.root, "saving", "saved by an app")
+			r.move("saving", "p")
+		}
+
+		return hash(ctx)
+	}
+	r.obs = NewLocalObserver(inputs)
+
+	result, err := r.obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	away := map[string]string{}
+	for i, entry := range r.entries {
+		if at := result.AwayAt[int64(i)+1]; at != "" {
+			away[entry.Path] = at
+		}
+	}
+	assert.Equal(t, map[string]string{"p": "k\U0001F600"}, away)
+	assert.Len(t, result.Lost, 1)
+}
+
+// endsAfter counts the rounds in which a scan looks at what stands where it can't go up, and ends the
+// scan with an error after so many.
+func (r *racedTree) endsAfter(most int) *int {
+	rounds := 0
+	r.asked(func(question string) error {
+		if question == "only here" {
+			rounds++
+		}
+		if rounds > most {
+			return errors.New("the scan looks at the same places again")
+		}
+
+		return nil
+	})
+
+	return &rounds
+}
+
+// Validates: R-6.2.14
+//
+// What changed places in a folder that is out of reach is judged once, however it stands there.
+func TestFullScan_WhatChangedPlacesInAFolderOutOfReachIsJudgedOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "p/file", "p/folder/b", "p/stays")
+	r.move("p", "~$p")
+	require.NoError(t, os.Mkdir(filepath.Join(r.root, "p"), 0o700))
+	r.move("~$p/file", "p/folder")
+	r.move("~$p/folder", "p/file")
+	rounds := r.endsAfter(2)
+
+	_, err := r.obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, *rounds)
+}
+
+// Validates: R-6.2.14
+//
+// A file and a folder changed places, and a new file has the name of one of them but for an emoji,
+// which OneDrive ignores. So neither can go up, each stands at the place of the other, and each is
+// found once.
+func TestFullScan_WhatChangedPlacesWhereANameClashesIsFoundOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "x", "y/f", "z")
+	r.move("x", "t")
+	r.move("y", "x")
+	r.move("t", "y")
+	syncfixture.WriteTestFile(t, r.root, "y\U0001F600", "new")
+	r.endsAfter(4)
+
+	result, err := r.obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"x", "y"}, slices.Collect(maps.Values(result.AwayAt)))
+}
+
+// Validates: R-6.2.14
+//
+// A file has a name that can't go up and another one that can, which is a hard link to it. Its number
+// doesn't tell which of the two the synced file is, so it is not found at the first.
+func TestFullScan_AFileWithAnotherNameThatCanGoUpIsNotAway(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "f", "z")
+	r.move("f", "a:b")
+	require.NoError(t, os.Link(filepath.Join(r.root, "a:b"), filepath.Join(r.root, "g")))
+
+	result, err := r.obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	assert.Empty(t, result.AwayAt)
 }

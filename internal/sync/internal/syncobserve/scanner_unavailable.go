@@ -109,9 +109,7 @@ func (o *LocalObserver) recordMovedOutOfReach(ctx context.Context, scan *fullSca
 	for len(entries) > 0 {
 		inodes := make([]uint64, 0, len(entries))
 		for i := range entries {
-			if entries[i].isKnown {
-				inodes = append(inodes, entries[i].is.Inode)
-			}
+			inodes = append(inodes, entries[i].is.Inode)
 		}
 		onlyHere, err := o.synced.OnlyHere(ctx, inodes)
 		if err != nil {
@@ -139,9 +137,6 @@ func (o *LocalObserver) recordMovedOutOfReach(ctx context.Context, scan *fullSca
 
 // standingAt are the entries at the paths, and in the folders there.
 func (s *fullScan) standingAt(places map[string]bool) (entries []leftOut) {
-	if len(places) == 0 {
-		return nil
-	}
 	for i := range s.rows {
 		at := s.rows[i].Path
 		for at != "." && !places[at] {
@@ -180,7 +175,7 @@ func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdom
 		return false
 	}
 	is := "may now be"
-	if synced, _ := entry.FileIdentity(); left.isKnown && synctree.IdentityProvesSameEntry(synced, left.is) {
+	if synced, _ := entry.FileIdentity(); synctree.IdentityProvesSameEntry(synced, left.is) {
 		is = "is now"
 	}
 	scan.awayAt[entry.Item] = left.path

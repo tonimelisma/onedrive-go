@@ -293,7 +293,7 @@ func TestStandsAt_GoesDownThroughWhatStands(t *testing.T) {
 //
 // What only this side has is found by its number, at its path here. What OneDrive has, or is
 // being given, is not among it, nor what it lost and the sync has yet to take in, nor what is not
-// here, or in a folder that is not.
+// here, or in a folder that is not. Folders that are in each other in a damaged store have no path.
 func TestOnlyHere_IsWhatOneDriveHasNoneOfByItsNumber(t *testing.T) {
 	t.Parallel()
 	const large, asStored = uint64(1<<63 + 5), int64(-1<<63 + 5) // the same bits
@@ -308,6 +308,7 @@ func TestOnlyHere_IsWhatOneDriveHasNoneOfByItsNumber(t *testing.T) {
 		"one that both sides had":  {change: `UPDATE items SET agreed = 1, agreed_name = 'new' WHERE key = 2`, want: []string{"a", "a/new"}},
 		"one that is gone":         {change: `UPDATE items SET l_presence = 2 WHERE key = 2`, want: []string{"a"}},
 		"one without a number":     {change: `UPDATE items SET l_has_identity = 0 WHERE key = 2`, want: []string{"a"}},
+		"folders in each other":    {change: `UPDATE items SET l_parent = 2, item_type = 'folder' WHERE key = 1`},
 		"one in a folder not here": {change: `UPDATE items SET l_name = '' WHERE key = 1`},
 	} {
 		t.Run(name, func(t *testing.T) {
