@@ -655,19 +655,6 @@ func modelTreeHasFold(tree map[string]string, p string) bool {
 	return false
 }
 
-// localFSIsCaseSensitive reports whether dir's filesystem tells names apart
-// by case. Case-only renames and cross-side case variants are only
-// meaningful on one that does.
-func localFSIsCaseSensitive(dir string) bool {
-	probe := filepath.Join(dir, "case-probe")
-	if err := os.WriteFile(probe, nil, 0o600); err != nil {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(dir, "CASE-PROBE"))
-
-	return os.IsNotExist(err)
-}
-
 // Validates: R-2.12.1
 //
 // A local file of a case-variant pair whose folder the engine kept apart as a

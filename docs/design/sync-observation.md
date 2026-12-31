@@ -926,8 +926,18 @@ subtree:
   (`ScanResult.AwayAt`, `l_away_at`). An app that saves by a rename puts a new file there,
   with a new number, so an entry that no number tells is the item last seen at its path. The walk has read every
   synced item, and keeps those that are not at their places (`fullScan.elsewhere`), so an entry
-  that cannot go up costs no question to the store, however many there are
-  (`TestFullScan_AQuestionWithoutAnAnswerEndsIt`). By number or
+  that cannot go up costs no question to the store. An item that only this side has, such as a new file
+  that a download-only sync saw, is synced nowhere, so the store is asked for these by the numbers of all
+  the entries at once (`SyncedState.OnlyHere`, `TestFullScan_AQuestionWithoutAnAnswerEndsIt`). Such an
+  item has no finding, since OneDrive has nothing to keep: it is forgotten, and new wherever it can go up
+  (`TestRunOnce_WhatWentWhereItCannotGoUpDoesNotWaitAtItsOldPath`). One that both sides had and that
+  OneDrive deleted stays known, since that alone tells it from a shared folder's folder once it is back
+  (`TestRunOnce_AKeptOwnFolderThatComesBackToItsNameStaysTheUsersOwn`), until something else gets its
+  name (`TestRunOnce_TheOldNameOfAnOwnFolderThatCannotGoUpIsFree`). A synced item
+  that the user had moved into such a folder, a synced or a new one, is not gone either
+  (`TestRunOnce_WhatWasMovedIntoAFolderWhoseNameCannotGoUpIsNotDeleted`). A finding
+  hides its path, so what stands now at the place of an item found elsewhere, or in a folder there,
+  cannot go up either, and is judged by the same rule in turn (`fullScan.standingAt`). By number or
   by path, the entry says where an item went only when the item is not at its place
   (`fullScan.isAtItsPlace`), which is judged once the walk has ended. A file at a synced file's
   place is that file, saved
@@ -961,7 +971,7 @@ subtree:
   (`TestLeftOutEntry_IsASyncedItemOnlyOfItsKind`). For both kinds of
   `local_unsyncable_replacement` the scan did look: the item is known not to be at
   its path, only where it went may be a guess. The look passes that on, of an item that was found
-  elsewhere by its ID (`Listing.AwayAt`) and of a replaced one by its path (`Entry.Elsewhere`), so
+  elsewhere by its number in the store (`Listing.AwayAt`) and of a replaced one by its path (`Entry.Elsewhere`), so
   an item OneDrive has lost too is forgotten, and the
   condition ends with the next scan
   (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`). Under every

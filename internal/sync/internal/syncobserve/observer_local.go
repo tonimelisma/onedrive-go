@@ -481,6 +481,8 @@ type SyncedState interface {
 	SyncedIn(ctx context.Context, path string) ([]syncdomain.SyncedEntry, error)
 	// SyncedAt returns the synced item at the stored path, nil when there is none.
 	SyncedAt(ctx context.Context, path string) (*syncdomain.SyncedEntry, error)
+	// OnlyHere returns the items that only this side has and that had one of these numbers here.
+	OnlyHere(ctx context.Context, inodes []uint64) ([]syncdomain.SyncedEntry, error)
 	// UnsyncedFolders returns the folders that are not synced any more and can still
 	// have synced items in them.
 	UnsyncedFolders(ctx context.Context) ([]string, error)

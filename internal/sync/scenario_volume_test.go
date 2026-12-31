@@ -78,7 +78,7 @@ func skipUnlessNamesCoexist(t *testing.T, a, b string) {
 	if scenarioVolumeOf(t) != nil {
 		t.Skipf("skipping: a case-insensitive volume cannot hold %q and %q as separate files", a, b)
 	}
-	syncfixture.SkipUnlessNamesCoexist(t, a, b)
+	synctest.SkipUnlessNamesCoexist(t, a, b)
 }
 
 // registeredScenarioVolume is the filesystem emulation registered for t or an
@@ -186,7 +186,7 @@ func TestCaseInsensitiveVolume_RunOnceScenariosPass(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
 
-	if volumeFoldsCase(t) {
+	if !synctest.NamesCoexist(t, "k", "K") {
 		t.Skip("a repeat: the host's volume is case-insensitive, and every scenario runs on it by itself")
 	}
 

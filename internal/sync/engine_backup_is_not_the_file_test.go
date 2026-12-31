@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // savedByApp is a synced folder in which an app saves files by a rename.
@@ -252,9 +253,7 @@ func TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem(t *testing.
 // Validates: R-6.2.14, R-2.12.2
 func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
 	t.Parallel()
-	if !localFSIsCaseSensitive(t.TempDir()) {
-		t.Skip("K and k are one file here")
-	}
+	synctest.SkipUnlessNamesCoexist(t, "k", "K")
 
 	files := map[string]string{"doc": "0", "k": "k", "Dir/one": "1", "Dir/in/two": "2", "Dir/in/three": "3"}
 	for saved, content := range map[string]string{"doc": "0", "Dir": "/"} {
@@ -291,9 +290,7 @@ func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
 // Validates: R-6.2.14, R-2.12.2
 func TestRunOnce_AnItemThatCollidesOutlivesAnotherAtItsPlace(t *testing.T) {
 	t.Parallel()
-	if !localFSIsCaseSensitive(t.TempDir()) {
-		t.Skip("K and k are one file here")
-	}
+	synctest.SkipUnlessNamesCoexist(t, "k", "K")
 
 	d := newSavedByApp(t, false, map[string]string{"doc": "0", "k": "k", "other": "o"})
 	d.rename("doc", "K")
