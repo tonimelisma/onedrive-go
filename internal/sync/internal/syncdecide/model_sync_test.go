@@ -474,7 +474,7 @@ func (m *modelSync) checkStable() {
 func (m *modelSync) traceDecision() {
 	m.trace("decided")
 	for _, x := range m.decision.seen.rows {
-		m.trace("  %d %v want %v lives %v held %v frozen %v agreed %v", x.Key, x.Type, x.want, x.lives, x.held, x.frozen, x.Agreed)
+		m.trace("  %d %v want %v lives %v held %v frozen %v agreed %v", x.Key, x.Type, x.want, x.lives, x.held, x.frozen(), x.Agreed)
 		for side := range x.Sides {
 			h := &x.Sides[side]
 			m.trace("     %v: %v %v v%d aside %q %s wrote %d begun %+v", Side(side), h.Presence, h.Place, h.Version, h.Aside, h.Facts.ID, h.Wrote, h.Begun)
@@ -593,7 +593,7 @@ func hasPlaceHere(folder *row) bool {
 func (m *modelSync) checkAsksAgain(seen *Seen, here *Listing) {
 	lacks := seen.Lacks()
 	for _, x := range seen.rows {
-		isOpen := x.unmet && x.Sides[Here].Presence == Has && !x.elsewhere[Here] && !x.leftAlone[Here]
+		isOpen := x.unmet && x.Sides[Here].Presence == Has && !x.elsewhere(Here) && !x.leftAlone(Here)
 		if isOpen && here.Unread == 0 && !lacks[Read{Here: x.Key}] {
 			m.breachf("nothing asks what became of item %d here", x.Key)
 		}
