@@ -109,9 +109,9 @@ func staysIn(x *row, folder Key) bool {
 func belongsIn(x *row, folder Key) bool { return x.lives && x.want.Place.Parent == folder }
 
 // inUse reports whether something is, or belongs, in the folder, was left out
-// of it as settled, or is left alone in it.
+// of it as settled, is left alone in it, or waits in it to be deleted.
 func (d *decider) inUse(folder Key, in func(x *row, folder Key) bool) bool {
-	return d.isLittered(Here, folder) || d.isLittered(OneDrive, folder) || d.known.SettledIn[folder] > 0 ||
+	return d.isLittered(Here, folder) || d.isLittered(OneDrive, folder) || d.holding[OneDrive][folder] || d.known.SettledIn[folder] > 0 ||
 		slices.ContainsFunc(d.naming(folder), func(x *row) bool { return in(x, folder) })
 }
 

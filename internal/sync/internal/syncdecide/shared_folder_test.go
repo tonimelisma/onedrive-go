@@ -149,7 +149,7 @@ func TestDecide_ShortcutsAreHeldWithTheOtherDeletes(t *testing.T) {
 	}
 }
 
-// Validates: R-2.4.23
+// Validates: R-2.4.23, R-2.10.73
 //
 // A shortcut in a mount point that is missing is held, and the folder it is in waits
 // with it, though the folder's own delete is confirmed.
@@ -182,6 +182,47 @@ func TestDecide_TheFolderOfAHeldShortcutWaits(t *testing.T) {
 			require.NotEqual(t, known.Items[folder].Key, step.Item, "OneDrive's folder stays for the shortcut")
 			work.Done(&step, &Result{})
 		}
+	}
+	require.Len(t, work.Left(), 1)
+	left, end := work.Left()[0], work.Causes()
+	assert.Equal(t, known.Items[folder].Key, left.Item)
+	assert.Equal(t, Delete, left.Kind)
+	assert.Equal(t, HoldsHeld, left.Reason)
+	at := end[left.ItemSide]
+	assert.Equal(t, Blocked, left.Fate(&at))
+}
+
+// Validates: R-2.4.23
+//
+// A folder with nothing in it but a held shortcut is not empty: of two folders that got one name
+// the other one gives way, though OneDrive has that one at the name.
+func TestDecide_AFolderWithAHeldShortcutIsNotEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, held := range []bool{true, false} {
+		known, look := Known{NextKey: 3}, &Look{{Began: 2}, {Began: 2}}
+		for i, name := range []string{"x", "y"} {
+			x := syncedItem(Key(i+1), name, syncdomain.ItemTypeFolder, Root, uint64(i+1))
+			known.Items = append(known.Items, x)
+			for side := range x.Sides {
+				look[side].Entries = append(look[side].Entries, asSynced(&x, Side(side), ""))
+			}
+		}
+		look[Here].Entries[0].Name, look[OneDrive].Entries[1].Name = otherName, otherName
+		policy := &Policy{SharedFolders: 1}
+		if held {
+			policy.Shortcuts = []Shortcut{{ID: "link", In: "x"}}
+			policy.RecentDeletes[OneDrive] = 10_000
+		}
+
+		d, err := decideOn(t, known, look, policy)
+
+		require.NoError(t, err)
+		require.Len(t, d.Held, len(policy.Shortcuts))
+		x, _ := d.Want(1)
+		y, _ := d.Want(2)
+		assert.Equal(t, held, x.Lives)
+		assert.Equal(t, !held, y.Lives)
 	}
 }
 
