@@ -76,13 +76,13 @@ func TestCommitObservation_PathSwapInOneWindow(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr, logs := orderTestStore(t)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFile("a", "a.txt"), obsFile("b", "b.txt"),
 		obsFolder("x", "x"), obsFile("x1", "x/one.txt"),
 		obsFolder("y", "y"), obsFile("y1", "y/two.txt"),
 	}, "t1", driveID))
 
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFile("a", "b.txt"), obsFile("b", "a.txt"),
 		obsFolder("x", "y"), obsFolder("y", "x"),
 	}, "t2", driveID))
@@ -101,13 +101,13 @@ func TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr, logs := orderTestStore(t)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFile("old", "doc.txt"),
 	}, "t1", driveID))
 
 	// A save-as-new-then-rename: the new item is reported at the path first,
 	// the old one's move away comes later in the window (another page).
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFile("new", "doc.txt"),
 		obsFile("old", "doc (old).txt"),
 	}, "t2", driveID))
@@ -122,13 +122,13 @@ func TestCommitObservation_DeleteAndRecreateSamePathAcrossPages(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr, logs := orderTestStore(t)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFolder("photos-1", "Photos"), obsFile("p1", "photos-1/a.jpg"),
 	}, "t1", driveID))
 
 	// The recreated folder and its child arrive before the old folder's
 	// tombstone, which only comes on a later page.
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFolder("photos-2", "Photos"),
 		{ItemID: "p2", ParentID: "photos-2", Name: "a.jpg", ItemType: syncdomain.ItemTypeFile, Hash: "h-p2", Size: 1},
 		obsDeleted("p1"),
@@ -145,7 +145,7 @@ func TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart(t *testing.T
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr, _ := orderTestStore(t)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFolder("src", "src"), obsFile("s1", "src/same.txt"),
 		obsFolder("dst", "dst"), obsFile("d1", "dst/same.txt"),
 	}, "t1", driveID))
@@ -153,7 +153,7 @@ func TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart(t *testing.T
 	// src is renamed onto dst's path while dst is not reported at all in this
 	// window: two live folders now claim one path. That is a real twin, held
 	// for the user, and it must not fail the commit.
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFolder("src", "dst"),
 	}, "t2", driveID))
 
@@ -206,8 +206,8 @@ func TestCommitObservation_WindowResultIsOrderIndependent(t *testing.T) {
 		rng.Shuffle(len(window), func(i, j int) { window[i], window[j] = window[j], window[i] })
 
 		mgr, logs := orderTestStore(t)
-		require.NoError(t, mgr.CommitObservation(t.Context(), initial, "t1", driveID))
-		require.NoError(t, mgr.CommitObservation(t.Context(), window, "t2", driveID), "round %d: %s", round, describeWindow(window))
+		require.NoError(t, commitObservation(t.Context(), mgr, initial, "t1", driveID))
+		require.NoError(t, commitObservation(t.Context(), mgr, window, "t2", driveID), "round %d: %s", round, describeWindow(window))
 
 		assert.Equal(t, want, remoteStatePathsByID(t, mgr), "round %d: %s", round, describeWindow(window))
 		requireNoTransientTwins(t, mgr, logs)
@@ -235,7 +235,7 @@ func TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree(t *test
 	driveID := driveid.New(syncfixture.TestDriveID)
 	for _, tombstoneFirst := range []bool{true, false} {
 		mgr, logs := orderTestStore(t)
-		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+		require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 			obsFolder("old", "old"), obsFolder("keep", "old/keep"), obsFile("g", "keep/g.txt"),
 		}, "t1", driveID))
 
@@ -247,7 +247,7 @@ func TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree(t *test
 		if !tombstoneFirst {
 			window[0], window[1] = window[1], window[0]
 		}
-		require.NoError(t, mgr.CommitObservation(t.Context(), window, "t2", driveID))
+		require.NoError(t, commitObservation(t.Context(), mgr, window, "t2", driveID))
 
 		assert.Equal(t, map[string]string{"keep": "keep", "g": "keep/g.txt"}, remoteStatePathsByID(t, mgr),
 			"tombstone first: %v", tombstoneFirst)
@@ -261,13 +261,13 @@ func TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation(t *test
 
 	driveID := driveid.New(syncfixture.TestDriveID)
 	mgr, logs := orderTestStore(t)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFile("a", "a.txt"), obsFile("b", "b.txt"),
 	}, "t1", driveID))
 
 	// a is renamed twice within the window; b takes a's first name between
 	// the two reports.
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		obsFile("a", "b.txt"), obsFile("b", "a.txt"), obsFile("a", "c.txt"),
 	}, "t2", driveID))
 

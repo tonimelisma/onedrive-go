@@ -1,7 +1,7 @@
 // Remote observation persistence of the sync store.
 //
 // Contents:
-//   - CommitObservation:        atomically persist remote mirror state + advance observation cursor
+//   - CommitObservationWindow: atomically persist remote mirror state + advance observation cursor
 //
 // Related files:
 //   - store_remote_tree.go: what a window changes of what OneDrive holds
@@ -21,14 +21,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
-
-// CommitObservation atomically persists observed remote mirror state and may
-// also advance the primary observation cursor in the same transaction.
-func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.ObservedItem, newToken string, driveID driveid.ID) error {
-	_, err := s.CommitObservationWindow(ctx, &ObservationWindow{Items: events, Cursor: newToken, DriveID: driveID, At: s.nowFunc()})
-
-	return err
-}
 
 // ObservationWindow is one report of what OneDrive holds.
 type ObservationWindow struct {
@@ -61,8 +53,8 @@ type ObservedWindow struct {
 	MissingDelete bool
 }
 
-// CommitObservationWindow is CommitObservation for a caller that acts on what
-// the window did. The items, the position after them and the time of the next
+// CommitObservationWindow saves one report of what OneDrive holds, and says what
+// that did. The items, the position after them and the time of the next
 // full check are saved together: a position is never past what is not saved.
 func (s *SyncStore) CommitObservationWindow(ctx context.Context, window *ObservationWindow) (did ObservedWindow, err error) {
 	tx, err := beginPerfTx(ctx, s.db, s.logger)

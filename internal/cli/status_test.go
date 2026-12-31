@@ -921,7 +921,8 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 			ItemID: itemID, Name: name, ItemType: syncdomain.ItemTypeFile,
 		})
 	}
-	require.NoError(t, store.CommitObservation(ctx, seen, "", testDriveID))
+	_, err = store.CommitObservationWindow(ctx, &syncstore.ObservationWindow{Items: seen, DriveID: testDriveID, At: time.Now()})
+	require.NoError(t, err)
 
 	_, err = store.RecordRetryWorkFailure(ctx, &syncstore.RetryWorkFailure{
 		Work: syncstore.RetryWorkForTest(1, "make on OneDrive", "/x.txt", ""),

@@ -142,7 +142,7 @@ func TestShouldRunFullRemoteRefresh_Overdue(t *testing.T) {
 	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	clock := syncfixture.NewManualClock(time.Unix(1_000, 0))
 	installManualClockForTestEngine(e, clock)
-	require.NoError(t, e.store.CommitObservation(t.Context(), nil, "token-1", e.driveID))
+	require.NoError(t, syncstoretest.CommitObservation(t.Context(), e.store, nil, "token-1", e.driveID))
 	syncstoretest.SaveNextFullCheckForTest(t, e.store, clock.Now().Add(-time.Minute))
 
 	shouldRun, err := observationOf(e.Engine).shouldRunFullRemoteRefresh(t.Context(), false)
@@ -157,7 +157,7 @@ func TestShouldRunFullRemoteRefresh_WithinCadence(t *testing.T) {
 	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	clock := syncfixture.NewManualClock(time.Unix(2_000, 0))
 	installManualClockForTestEngine(e, clock)
-	require.NoError(t, e.store.CommitObservation(t.Context(), nil, "token-1", e.driveID))
+	require.NoError(t, syncstoretest.CommitObservation(t.Context(), e.store, nil, "token-1", e.driveID))
 	syncstoretest.SaveNextFullCheckForTest(t, e.store, clock.Now().Add(time.Hour))
 
 	shouldRun, err := observationOf(e.Engine).shouldRunFullRemoteRefresh(t.Context(), false)
@@ -215,7 +215,7 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 
 	// Seed the synced state with file1 + file2 (OneDrive lists file2 no more).
 
-	require.NoError(t, e.store.CommitObservation(ctx, []syncdomain.ObservedItem{
+	require.NoError(t, syncstoretest.CommitObservation(ctx, e.store, []syncdomain.ObservedItem{
 		{ItemID: "f1", Name: "file1.txt", ItemType: syncdomain.ItemTypeFile},
 		{ItemID: "f2", Name: "file2.txt", ItemType: syncdomain.ItemTypeFile},
 	}, "", driveID))

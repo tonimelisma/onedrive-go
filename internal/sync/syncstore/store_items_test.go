@@ -461,7 +461,7 @@ func (d *itemDrive) changeThere() {
 
 func (d *itemDrive) observe(events ...syncdomain.ObservedItem) {
 	d.t.Helper()
-	require.NoError(d.t, d.CommitObservation(d.t.Context(), events, "", driveid.New(itemTestDrive)))
+	require.NoError(d.t, commitObservation(d.t.Context(), d.SyncStore, events, "", driveid.New(itemTestDrive)))
 }
 
 // list commits a listing of everything OneDrive holds.
@@ -903,10 +903,10 @@ func TestStoreItems_AnItemWithoutAnIDChangesNothingInTheTree(t *testing.T) {
 		refuses string
 	}{
 		"a report that it is gone": {func(d *itemDrive) error {
-			return d.CommitObservation(t.Context(), []syncdomain.ObservedItem{{IsDeleted: true}}, "", driveid.New(itemTestDrive))
+			return commitObservation(t.Context(), d.SyncStore, []syncdomain.ObservedItem{{IsDeleted: true}}, "", driveid.New(itemTestDrive))
 		}, ""},
 		"a report that it is there": {func(d *itemDrive) error {
-			return d.CommitObservation(t.Context(), []syncdomain.ObservedItem{fileThere("", "", "f")}, "", driveid.New(itemTestDrive))
+			return commitObservation(t.Context(), d.SyncStore, []syncdomain.ObservedItem{fileThere("", "", "f")}, "", driveid.New(itemTestDrive))
 		}, "has no ID"},
 		"a delete": {func(d *itemDrive) error {
 			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{noID}}))
@@ -1356,7 +1356,7 @@ func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 
 	store := openStoreAt(t, filepath.Join(t.TempDir(), "state.db"))
 	ctx, drive := t.Context(), driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(ctx, store, []syncdomain.ObservedItem{
 		{ItemID: "a", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 	}, "link", drive))
 

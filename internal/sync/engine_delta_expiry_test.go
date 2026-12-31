@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -392,7 +394,7 @@ func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *te
 	eng.remoteRootItemID = "mount-root"
 	commit := func(items ...syncdomain.ObservedItem) {
 		t.Helper()
-		require.NoError(t, eng.store.CommitObservation(t.Context(), items, "", eng.driveID))
+		require.NoError(t, syncstoretest.CommitObservation(t.Context(), eng.store, items, "", eng.driveID))
 	}
 	commit(syncdomain.ObservedItem{ItemID: "sub", Name: "new", ItemType: syncdomain.ItemTypeFolder})
 
@@ -401,7 +403,7 @@ func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *te
 	})
 
 	require.Len(t, events, 1)
-	require.NoError(t, eng.store.CommitObservation(t.Context(), events, "", eng.driveID))
+	require.NoError(t, syncstoretest.CommitObservation(t.Context(), eng.store, events, "", eng.driveID))
 	row, _, err := eng.store.GetRemoteStateByID(t.Context(), "b")
 	require.NoError(t, err)
 	assert.Equal(t, "new/b.txt", row.Path)
