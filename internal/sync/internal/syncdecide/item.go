@@ -284,8 +284,10 @@ func (h *Held) On() Place {
 // ErrNoPath says that a folder of a place is not known, has no place, or is in itself.
 var ErrNoPath = errors.New("no path leads to it")
 
-// maxFolders is deeper than any path either side can hold.
-const maxFolders = 4096
+// MaxFolders is deeper than any path either side can hold: what goes up from folder to folder
+// ends there, so that folders which lie in each other, as half a change list can have them, do not
+// keep it going.
+const MaxFolders = 4096
 
 // PathOf is where a side has a place, by the names its folders have there, or had. A
 // folder the side never had is named by where the other one has it, and one that was seen where it
@@ -295,7 +297,7 @@ func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, erro
 	path := place.Name
 	for n := 0; place.Parent != Root; n++ {
 		folder, err := item(place.Parent)
-		if err != nil || folder == nil || n == maxFolders {
+		if err != nil || folder == nil || n == MaxFolders {
 			return "", fmt.Errorf("folder %d above %q: %w", place.Parent, path, cmp.Or(err, ErrNoPath))
 		}
 		held := &folder.Sides[side]

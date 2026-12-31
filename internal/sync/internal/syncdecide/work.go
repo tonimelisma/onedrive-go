@@ -425,7 +425,7 @@ func (w *Work) disturbs(folder, other *Step) bool {
 
 func (w *Work) isIn(key Key, folder *Step) bool {
 	x := w.by[key]
-	for n := 0; x != nil && x.Key != folder.Item && n < maxFolders; n++ {
+	for n := 0; x != nil && x.Key != folder.Item && n < MaxFolders; n++ {
 		x = w.by[x.Sides[folder.Side].On().Parent]
 	}
 
