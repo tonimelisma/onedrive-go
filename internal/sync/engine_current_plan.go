@@ -303,9 +303,7 @@ func (flow *engineFlow) recordShortcutTopology(ctx context.Context, batch *synco
 func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementScan, publish bool) (placed, error) {
 	scan.transfers = flow.sched.RunningCount() > 0
 	did, err := flow.shortcuts.place(ctx, scan)
-	for _, path := range did.removed {
-		activity := shortcutRemoval(path)
-		activity.Success = true
+	for _, activity := range did.did {
 		flow.tell(activity)
 	}
 	if err != nil || !did.changed && !publish {

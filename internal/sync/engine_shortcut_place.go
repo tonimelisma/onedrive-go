@@ -44,10 +44,27 @@ type placement struct {
 
 // placed is what a placement came to: whether a record changed, whether a shared
 // folder stayed as it is only because nothing was decided about what is at its place,
-// and which shared folders' shortcuts it removed, by the path of their folder here.
+// and what it did that the user is told.
 type placed struct {
 	changed, undecided bool
-	removed            []string
+	did                []Activity
+}
+
+// didMake takes note that a folder was made here.
+func (p *placed) didMake(at string) {
+	p.did = append(p.did, Activity{Kind: ActivityFolderCreate, Path: at, Folder: true, Success: true})
+}
+
+// didMove takes note that a folder here moved, from where the user knew it: one that has
+// its name back did not move, and one that had none they knew is new to them.
+func (p *placed) didMove(from, to string) {
+	switch from {
+	case to:
+	case "":
+		p.didMake(to)
+	default:
+		p.did = append(p.did, Activity{Kind: ActivityLocalMove, Path: to, OldPath: from, Folder: true, Success: true})
+	}
 }
 
 // asksForPlan reports whether there is something for a plan to do: to take in what
@@ -585,6 +602,7 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 
 		return p.become(ctx, i, p.records[i].Waiting(syncshortcut.WaitsForMakeFolder))
 	}
+	p.didMake(target)
 	identity, err := p.syncTree.FolderIdentity(onDisk)
 	if err != nil {
 		return p.become(ctx, i, p.records[i].Waiting(syncshortcut.WaitsForMakeFolder))
@@ -759,6 +777,7 @@ func (p *placement) moveFolder(ctx context.Context, i int, place syncshortcut.Pl
 	}
 	p.logger.Debug("moved a shared folder's local folder after its shortcut",
 		slog.String("old_path", from), slog.String("path", target))
+	p.didMove(p.records[i].NamedPath(), target)
 
 	return p.become(ctx, i, p.records[i].Placed(target, *p.records[i].LocalRootIdentity, place))
 }
@@ -975,7 +994,9 @@ func (p *placement) removeShortcut(ctx context.Context, i int) error {
 	}
 	p.logger.Debug("removed a shared-folder shortcut on OneDrive after its local folder",
 		slog.String("binding_id", record.BindingItemID), slog.String("name", record.Online.Name))
-	p.removed = append(p.removed, record.LocalPath)
+	removal := shortcutRemoval(record.LocalPath)
+	removal.Success = true
+	p.did = append(p.did, removal)
 
 	return p.become(ctx, i, record.Gone())
 }
