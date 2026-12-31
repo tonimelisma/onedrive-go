@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -284,6 +285,95 @@ func TestRunOnce_AFileSavedAsItIsHashedIsTheFileWhereverOneDriveHasIt(t *testing
 			assert.NotContains(t, d.remote.tree(), "d/f")
 		})
 	}
+}
+
+// Validates: R-2.4.12
+//
+// A folder that is deleted here and that OneDrive renamed comes back with all that was in it. So
+// does a file that the scan met elsewhere, under another name that it had or where it was moved
+// before, and that an app saves by a rename as it is hashed: no sync takes it for missing in the
+// folder that came back. One that is only renamed once more is the same file, and moves.
+func TestRunOnce_AFileSavedAsItIsHashedComesBackWithTheFolderItWasIn(t *testing.T) {
+	t.Parallel()
+
+	moves := func(d *hashedDrive) { d.rename("d/f", "z/f") }
+	saves := func(d *hashedDrive) {
+		syncfixture.WriteTestFile(d.t, d.root, "z/new", "saved\n")
+		d.rename("z/new", "z/f")
+	}
+	back := map[string]string{"e/f": "f\n", "e/sub/deep": "deep\n", "z/f": "saved\n"}
+	for name, tc := range map[string]struct {
+		goes, atHash func(d *hashedDrive)
+		want         map[string]string
+	}{
+		"it was moved": {goes: moves, atHash: saves, want: back},
+		"it had two names": {goes: func(d *hashedDrive) {
+			require.NoError(d.t, os.Link(d.at("d/f"), d.at("z/f")))
+		}, atHash: saves, want: back},
+		"it was in one too": {goes: func(d *hashedDrive) { d.rename("d/sub/deep", "z/f") }, atHash: saves, want: back},
+		"it moves on": {goes: moves, atHash: func(d *hashedDrive) { d.rename("z/f", "z/f3") }, want: map[string]string{
+			"e/sub/deep": "deep\n", "z/f3": "f\n",
+		}},
+		"it moves into the folder": {goes: moves, atHash: func(d *hashedDrive) {
+			require.NoError(d.t, os.Mkdir(d.at("e"), 0o700))
+			d.rename("z/f", "e/f")
+		}, want: map[string]string{"e/f": "f\n", "e/sub/deep": "deep\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newHashedDrive(t)
+			d.remote.addFolder("item-sub", "item-d", "sub")
+			d.remote.addFile(t, "item-deep", "item-sub", "deep", "deep\n")
+			runScenarioPassTwice(t, d.eng)
+			tc.goes(d)
+			d.touch("z/f")
+			require.NoError(t, os.RemoveAll(d.at("d")))
+			d.remote.moveAt(t, "d", "e")
+			d.atHash = func(string) { tc.atHash(d) }
+			d.sync()
+			runScenarioPassTwice(t, d.eng)
+
+			assert.Empty(t, d.remote.deletes)
+			want := map[string]string{
+				"e": "/", "e/g": "g\n", "e/sub": "/", "keep": "keep\n", "s": "/", "s/t": "t\n", "z": "/",
+			}
+			maps.Copy(want, tc.want)
+			assert.Equal(t, want, d.remote.tree())
+			assert.Equal(t, want, nfcLocalTree(t, d.root))
+			if at, moved := want["z/f3"]; moved {
+				d.requireItem("item-f", "z/f3", at)
+			}
+		})
+	}
+}
+
+// Validates: R-2.4.12
+//
+// A file that a sync missed in the folder, while it could be in one that cannot be read, is no such
+// file: it does not come back with the folder, and once that one can be read it is deleted.
+func TestRunOnce_AFileMissedInAFolderDoesNotComeBackWithIt(t *testing.T) {
+	t.Parallel()
+
+	d := newHashedDrive(t)
+	opened := func() { require.NoError(t, os.Chmod(d.at("s"), 0o700)) } //nolint:gosec // a folder has to be entered
+	t.Cleanup(opened)
+	require.NoError(t, os.Chmod(d.at("s"), 0))
+	require.NoError(t, os.Remove(d.at("d/f")))
+	runScenarioPass(t, d.eng)
+	require.Empty(t, d.remote.deletes)
+	require.NoError(t, os.RemoveAll(d.at("d")))
+	d.remote.moveAt(t, "d", "e")
+	runScenarioPassTwice(t, d.eng)
+	require.FileExists(t, d.at("e/g"))
+	assert.NoFileExists(t, d.at("e/f"))
+	assert.Empty(t, d.remote.deletes)
+
+	opened()
+	runScenarioPassTwice(t, d.eng)
+	want := map[string]string{"e": "/", "e/g": "g\n", "keep": "keep\n", "s": "/", "s/t": "t\n", "z": "/"}
+	assert.Equal(t, want, d.remote.tree())
+	assert.Equal(t, want, nfcLocalTree(t, d.root))
 }
 
 // takesThePlace are ways in which something else comes to d/f, from which the synced file has
