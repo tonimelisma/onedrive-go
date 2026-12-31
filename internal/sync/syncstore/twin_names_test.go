@@ -27,7 +27,7 @@ func TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit(t *testing.T)
 
 		// Before: "UNIQUE constraint failed: remote_state.path" failed the
 		// whole commit, and every retry of the drive with it.
-		require.NoError(t, mgr.CommitObservation(t.Context(), items, "t1", driveID), order)
+		require.NoError(t, commitObservation(t.Context(), mgr, items, "t1", driveID), order)
 
 		holder := readRemoteStateRow(t, mgr, order[0])
 		twin := readRemoteStateRow(t, mgr, order[1])
@@ -45,11 +45,11 @@ func TestCommitObservation_RemoteTwinAcrossBatchesKeepsTheSyncedHolder(t *testin
 
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		{ItemID: "synced", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h1", Size: 1},
 	}, "t1", driveID))
 
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		{ItemID: "newcomer", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t2", driveID))
 
@@ -65,7 +65,7 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	folder := namekey.Stored("ά")
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		{ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder},
 		{ItemID: "tonos", Name: folder, ItemType: syncdomain.ItemTypeFolder},
 		{ItemID: "kid-a", ParentID: "oxia", Name: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "a", Size: 1},
@@ -77,7 +77,7 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 	assert.Equal(t, []string{folder}, twinIssuePaths(t, mgr), "the two folders share a name, what is in them does not")
 
 	// Deleting one folder leaves the other with what is in it.
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		{ItemID: "oxia", Name: folder, ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
 	}, "t2", driveID))
 
@@ -97,7 +97,7 @@ func TestCommitObservation_ATwinReplacesAnotherIssueAtItsPath(t *testing.T) {
 	mgr := newTestStore(t)
 	seedObservationIssueForTest(t, mgr, syncfixture.RemoteTwinPath, syncdomain.IssueLocalReadDenied, syncdomain.ScopeKey{})
 	seedObservationIssueForTest(t, mgr, "other.txt", syncdomain.IssueLocalReadDenied, syncdomain.ScopeKey{})
-	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 		{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
 		{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
 	}, "t1", driveid.New(syncfixture.TestDriveID)))
@@ -118,7 +118,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 	twins := func(t *testing.T) *SyncStore {
 		t.Helper()
 		mgr := newTestStore(t)
-		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+		require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 			{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
 			{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
 		}, "t1", driveID))
@@ -128,7 +128,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 	t.Run("holder deleted", func(t *testing.T) {
 		t.Parallel()
 		mgr := twins(t)
-		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+		require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 			{ItemID: "a", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		}, "t2", driveID))
 		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "b").Path)
@@ -154,7 +154,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 	t.Run("twin deleted", func(t *testing.T) {
 		t.Parallel()
 		mgr := twins(t)
-		require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+		require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 			{ItemID: "b", Name: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		}, "t2", driveID))
 		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr, "a").Path)
@@ -168,7 +168,7 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		t.Run(renamed.name, func(t *testing.T) {
 			t.Parallel()
 			mgr := twins(t)
-			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
+			require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{
 				{ItemID: renamed.moved, Name: "renamed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h" + renamed.moved, Size: 1},
 			}, "t2", driveID))
 			assert.Equal(t, "renamed.txt", readRemoteStateRow(t, mgr, renamed.moved).Path)
@@ -217,7 +217,7 @@ func TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath
 			t.Parallel()
 
 			mgr := newTestStore(t)
-			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{folder("docs", "docs"), file("a", "docs", "a.txt")}, "t1", driveID))
+			require.NoError(t, commitObservation(t.Context(), mgr, []syncdomain.ObservedItem{folder("docs", "docs"), file("a", "docs", "a.txt")}, "t1", driveID))
 			// The same window again answers the same: a pass that failed after
 			// the commit reads it once more.
 			for range 2 {

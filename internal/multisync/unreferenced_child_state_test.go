@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,7 +82,10 @@ func (f *unreferencedStateFixture) writeDriveStore(t *testing.T, drive, cursor s
 	}
 	_, err = store.ApplyShortcutTopology(t.Context(), &topology)
 	require.NoError(t, err)
-	require.NoError(t, store.CommitObservation(t.Context(), nil, cursor, driveid.New("d")))
+	_, err = store.CommitObservationWindow(t.Context(), &syncstore.ObservationWindow{
+		Cursor: cursor, DriveID: driveid.New("d"), At: time.Now(),
+	})
+	require.NoError(t, err)
 	require.NoError(t, store.Close(context.Background()))
 }
 

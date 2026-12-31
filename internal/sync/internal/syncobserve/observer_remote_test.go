@@ -1231,7 +1231,7 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 		return watch.Run(watchCtx)
 	})
 	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
-		return store.CommitObservation(context.WithoutCancel(ctx), batch.Observed, batch.CursorToken, driveID)
+		return syncstoretest.CommitObservation(context.WithoutCancel(ctx), store, batch.Observed, batch.CursorToken, driveID)
 	})
 
 	require.Eventually(t, func() bool {
@@ -1384,7 +1384,7 @@ func TestWatch_CommitsObservations(t *testing.T) {
 	committed := make(chan struct{})
 	var committedOnce sync.Once
 	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
-		err := store.CommitObservation(context.WithoutCancel(ctx), batch.Observed, batch.CursorToken, driveID)
+		err := syncstoretest.CommitObservation(context.WithoutCancel(ctx), store, batch.Observed, batch.CursorToken, driveID)
 		committedOnce.Do(func() { close(committed) })
 		return err
 	})
@@ -1614,7 +1614,7 @@ func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 
 	batches := make(chan RemoteObservationBatch, 10)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, func(batch RemoteObservationBatch) error {
-		return store.CommitObservation(context.WithoutCancel(ctx), batch.Observed, batch.CursorToken, driveID)
+		return syncstoretest.CommitObservation(context.WithoutCancel(ctx), store, batch.Observed, batch.CursorToken, driveID)
 	})
 	watch := rootWatchForTest(obs, "old-token", batches, time.Millisecond, nil)
 	err := synctest.RunWithin(t, ctx, "the first poll's sleep to end the watch", func(watchCtx context.Context) error {

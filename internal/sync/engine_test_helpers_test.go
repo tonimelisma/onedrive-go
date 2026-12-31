@@ -547,7 +547,7 @@ func seedSyncedState(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context
 	}
 
 	if deltaToken != "" {
-		require.NoError(t, mgr.CommitObservation(ctx, nil, deltaToken, driveid.New(syncfixture.EngineTestDriveID)), "seed CommitObservationCursor")
+		require.NoError(t, syncstoretest.CommitObservation(ctx, mgr, nil, deltaToken, driveid.New(syncfixture.EngineTestDriveID)), "seed CommitObservationCursor")
 	}
 }
 

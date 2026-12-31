@@ -198,7 +198,7 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampBringsTheNextFullCh
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
 
-	require.NoError(t, eng.store.CommitObservation(ctx, nil, "cursor-shared", eng.driveID))
+	require.NoError(t, syncstoretest.CommitObservation(ctx, eng.store, nil, "cursor-shared", eng.driveID))
 	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	initialDueAt := clock.Now().Add(syncdomain.FullRemoteRefreshInterval)
@@ -422,7 +422,7 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 			syncstoretest.SaveNextFullCheckForTest(t, eng.store, now.Add(syncdomain.FullRemoteRefreshInterval))
 
 			if tc.inStore {
-				require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{
+				require.NoError(t, syncstoretest.CommitObservation(ctx, eng.store, []syncdomain.ObservedItem{
 					{Name: "bin", ItemID: "item-bin", ItemType: syncdomain.ItemTypeFolder},
 				}, "", eng.driveID))
 			}
@@ -476,7 +476,7 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			item := func(id string) syncdomain.ObservedItem {
 				return syncdomain.ObservedItem{ItemID: id, ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
 			}
-			require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
+			require.NoError(t, syncstoretest.CommitObservation(ctx, eng.store, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
 
 			batch := buildPrimaryWatchBatch([]syncdomain.ObservedItem{item("new")}, "cursor-new")
 			if tc.fullRefresh {

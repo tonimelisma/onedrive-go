@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -90,7 +92,7 @@ func oneShotRootForTest(t *testing.T, r *listedRoot, sharedFolder bool, content 
 			inputs.RemoteRootDeltaCapable = true
 		}
 	})
-	require.NoError(t, eng.store.CommitObservation(t.Context(), nil, savedBefore, eng.driveID))
+	require.NoError(t, syncstoretest.CommitObservation(t.Context(), eng.store, nil, savedBefore, eng.driveID))
 	require.NoError(t, eng.store.UpdateObservationStateForTest(t.Context(), func(state *syncdomain.ObservationState) {
 		state.NextFullRemoteRefreshAt = time.Now().Add(syncdomain.FullRemoteRefreshInterval).UnixNano()
 	}))

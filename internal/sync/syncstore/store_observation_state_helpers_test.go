@@ -46,7 +46,7 @@ func TestContentDriveIDForRead_ReadsPersistedValueFromDB(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
 
-	require.NoError(t, store.CommitObservation(ctx, nil, "token-from-db", driveID))
+	require.NoError(t, commitObservation(ctx, store, nil, "token-from-db", driveID))
 
 	reopened, err := OpenSyncStoreForTest(
 		ctx, syncStorePathForStoreScopeTest(t, store), synctest.TestLogger(t), true, nil, Hooks{})
@@ -75,9 +75,9 @@ func TestCommitObservationCursor_RejectsMismatchedDriveID(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.CommitObservation(ctx, nil, "token-a", driveid.New("drive-a")))
+	require.NoError(t, commitObservation(ctx, store, nil, "token-a", driveid.New("drive-a")))
 
-	err := store.CommitObservation(ctx, nil, "token-b", driveid.New("drive-b"))
+	err := commitObservation(ctx, store, nil, "token-b", driveid.New("drive-b"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "belongs to a different OneDrive drive")
 }
@@ -120,7 +120,7 @@ func TestCommitObservationWindow_SavesWhenTheNextFullCheckIsDue(t *testing.T) {
 			item := func(id string) syncdomain.ObservedItem {
 				return syncdomain.ObservedItem{ItemID: id, Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
 			}
-			require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{item("old")}, "before", driveID))
+			require.NoError(t, commitObservation(ctx, store, []syncdomain.ObservedItem{item("old")}, "before", driveID))
 			var due int64
 			if tc.due > 0 {
 				due = now.Add(tc.due).UnixNano()

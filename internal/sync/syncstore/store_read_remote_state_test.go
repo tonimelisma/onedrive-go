@@ -19,7 +19,7 @@ func TestSyncStore_GetRemoteStateByID(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
 
-	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(ctx, store, []syncdomain.ObservedItem{
 		{ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{
 			ItemID:   "item-1",
@@ -56,7 +56,7 @@ func TestSyncStore_RemoteStateHasEachItemByPath(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
 
-	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(ctx, store, []syncdomain.ObservedItem{
 		{ItemID: "docs", Name: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{
 			ItemID:   "item-b",
