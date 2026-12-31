@@ -42,6 +42,11 @@ func formatStartFailure(identity *multisync.MountIdentity, err error) string {
 	if err == nil {
 		return ""
 	}
+	var noFolder *config.NoSyncDirError
+	if errors.As(err, &noFolder) {
+		// It names the drive and says what to do.
+		return noFolder.Error()
+	}
 	cause := err.Error()
 	var incompatible *syncstore.StateStoreIncompatibleError
 	if errors.As(err, &incompatible) {
@@ -106,8 +111,12 @@ func judgeStartFailure(identity *multisync.MountIdentity, err error) synccontrol
 	failure := synccontrol.StartFailure{Detail: err.Error()}
 	var incompatible *syncstore.StateStoreIncompatibleError
 	var unknown *driveops.UnknownDriveError
+	var noFolder *config.NoSyncDirError
 	var settings *driveSettingsError
 	switch {
+	case errors.As(err, &noFolder):
+		failure.Cause = noFolder.Cause()
+		failure.Action = noFolder.Action()
 	case errors.As(err, &incompatible):
 		failure.Cause = incompatible.Error()
 		failure.Detail += sharedFolderStore(identity)

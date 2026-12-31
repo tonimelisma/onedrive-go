@@ -67,7 +67,7 @@ func TestNewDriveSearchCmd_HasRunE(t *testing.T) {
 // Validates: R-3.3.2
 func TestBuildConfiguredDriveEntries_Empty(t *testing.T) {
 	cfg := config.DefaultConfig()
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	assert.Nil(t, entries)
 }
 
@@ -81,7 +81,7 @@ func TestBuildConfiguredDriveEntries_OneDrive_WithSyncDir(t *testing.T) {
 		SyncDir: "~/OneDrive",
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	require.Len(t, entries, 1)
 	assert.Equal(t, "personal:user-example-com", entries[0].CanonicalID.String())
 	assert.Equal(t, "user@example.com", entries[0].DisplayName)
@@ -103,7 +103,7 @@ func TestBuildConfiguredDriveEntries_WithStateDB_IsUpToDate(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{SyncDir: "~/OneDrive"}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	require.Len(t, entries, 1)
 	assert.Equal(t, driveStateReady, entries[0].State)
 }
@@ -131,14 +131,14 @@ func TestBuildConfiguredDriveEntries_StateMatchesStatus(t *testing.T) {
 		"up to date": {},
 	} {
 		syncQ := &mockSyncStateQuerier{state: syncState}
-		entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), syncQ, testDriveLogger(t))
+		entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), syncQ)
 		require.Len(t, entries, 1)
 
-		status := buildConfiguredStatusDrive(t.Context(), cfg, config.DefaultCatalog(), cid, &drive, syncQ)
+		status := buildConfiguredStatusDrive(t.Context(), config.DefaultCatalog(), cid, &drive, syncQ)
 		assert.Equal(t, status.State, entries[0].State, name)
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{state: &syncStateInfo{ConditionCount: 9}}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{state: &syncStateInfo{ConditionCount: 9}})
 	assert.Equal(t, driveStateIssues, entries[0].State)
 	assert.Equal(t, "issues", driveStateLabel(entries[0].State))
 }
@@ -160,7 +160,7 @@ func TestBuildConfiguredDriveEntries_PausedDrive(t *testing.T) {
 		Paused:  &paused,
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	require.Len(t, entries, 1)
 	assert.Equal(t, driveStatePaused, entries[0].State)
 }
@@ -171,60 +171,23 @@ func TestBuildConfiguredDriveEntries_MultipleDrives_Sorted(t *testing.T) {
 	cfg.Drives[driveid.MustCanonicalID("personal:zack-example-com")] = config.Drive{SyncDir: "~/OneDrive-Z"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")] = config.Drive{SyncDir: "~/OneDrive-A"}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	require.Len(t, entries, 2)
 	// Should be sorted by canonical ID.
 	assert.Equal(t, "business:alice-contoso-com", entries[0].CanonicalID.String())
 	assert.Equal(t, "personal:zack-example-com", entries[1].CanonicalID.String())
 }
 
-func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
-	// Set HOME to a temp dir to isolate from real token files.
+// Validates: R-3.3.2, R-4.8.6
+func TestBuildConfiguredDriveEntries_NoSyncDirIsShownAsNone(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfg := config.DefaultConfig()
 	cfg.Drives[driveid.MustCanonicalID("personal:user-example-com")] = config.Drive{}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	require.Len(t, entries, 1)
-	// Without a catalog account entry, personal defaults to "~/OneDrive".
-	assert.Equal(t, "~/OneDrive", entries[0].SyncDir)
-}
-
-// drive list names the folder a shared drive syncs into, which its default
-// takes from its display_name.
-//
-// Validates: R-3.3.2, R-4.1.5
-func TestBuildConfiguredDriveEntries_NoSyncDir_SharedDrive(t *testing.T) {
-	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("shared:user-example-com:b!drive1234567890:item")
-	cfg := config.DefaultConfig()
-	cfg.Drives[cid] = config.Drive{DisplayName: "Team Plans"}
-
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
-	require.Len(t, entries, 1)
-	assert.Equal(t, "~/OneDrive-Shared/Team Plans", entries[0].SyncDir)
-}
-
-func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) {
-	setTestDriveHome(t)
-	dataDir := config.DefaultDataDir()
-	require.NoError(t, os.MkdirAll(dataDir, 0o700))
-
-	// Create a token file and a catalog account with org_name.
-	bizCID := driveid.MustCanonicalID("business:alice-contoso-com")
-	writeTestTokenFile(t, dataDir, "token_business_alice-contoso-com.json")
-	seedCatalogAccount(t, bizCID, func(account *config.CatalogAccount) {
-		account.OrgName = workflowTestOrgContoso
-		account.DisplayName = snapshotTestDisplayNameAliceSmith
-	})
-
-	cfg := config.DefaultConfig()
-	cfg.Drives[bizCID] = config.Drive{}
-
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
-	require.Len(t, entries, 1)
-	assert.Equal(t, "~/OneDrive - Contoso", entries[0].SyncDir)
+	assert.Empty(t, entries[0].SyncDir)
 }
 
 // --- listAvailableDrives ---
@@ -294,7 +257,7 @@ func TestBuildConfiguredDriveEntries_ExplicitDisplayName(t *testing.T) {
 		DisplayName: "My Personal Drive",
 	}
 
-	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{}, testDriveLogger(t))
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, loadStoredCatalogForTest(t), &mockSyncStateQuerier{})
 	require.Len(t, entries, 1)
 	assert.Equal(t, "My Personal Drive", entries[0].DisplayName)
 }

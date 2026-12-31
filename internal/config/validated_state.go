@@ -32,13 +32,6 @@ const (
 // the catalog and validates cross-file invariants before returning a durable
 // snapshot, for the informational CLI surfaces that must show what they can
 // and preserve the config's warnings.
-//
-// Its warnings also cover each drive that sets no sync_dir and whose default
-// folder meets a folder the client keeps for itself, in the words sync
-// refuses that drive with. The check runs here, not in LoadOrDefaultLenient:
-// the default comes from the catalog's account names, and this load computes
-// it from the catalog it has just validated, while LoadOrDefaultLenient reads
-// the config file alone and also serves commands that discard its warnings.
 func LoadValidatedState(cfgPath string, logger *slog.Logger) (ValidatedState, []ConfigWarning, error) {
 	cfg, warnings, err := LoadOrDefaultLenient(cfgPath, logger)
 	if err != nil {
@@ -58,8 +51,6 @@ func LoadValidatedState(cfgPath string, logger *slog.Logger) (ValidatedState, []
 	if err := validateCatalogDriveOwners(stored); err != nil {
 		return ValidatedState{}, warnings, markInvalidConfig(err)
 	}
-
-	warnings = appendWarnings(warnings, checkDefaultSyncDirsMeetNoManagedFolder(cfg, stored))
 
 	return ValidatedState{
 		Config:  cfg,

@@ -30,7 +30,7 @@ func TestE2E_FileOps_RoundTrip(t *testing.T) {
 	})
 
 	t.Run("status_json", func(t *testing.T) {
-		assertRoundTripStatusJSON(t, cfgPath)
+		assertRoundTripStatusJSON(t)
 	})
 
 	t.Run("ls_root", func(t *testing.T) {
@@ -120,8 +120,11 @@ func TestE2E_FileOps_RoundTrip(t *testing.T) {
 
 // assertRoundTripStatusJSON checks that status --json reports the primary
 // drive with a name and a sync folder.
-func assertRoundTripStatusJSON(t *testing.T, cfgPath string) {
+func assertRoundTripStatusJSON(t *testing.T) {
 	t.Helper()
+
+	syncDir := t.TempDir()
+	cfgPath := writeConfigFile(t, fmt.Sprintf("[%q]\nsync_dir = %q\n", drive, syncDir))
 
 	stdout, _ := pollCLIWithConfigRetryingTransientGraphFailures(
 		t, cfgPath, nil, drive, "status", "--json",
@@ -141,7 +144,7 @@ func assertRoundTripStatusJSON(t *testing.T, cfgPath string) {
 	require.NotEmpty(t, out.Accounts)
 	require.NotEmpty(t, out.Accounts[0].Drives)
 	assert.NotEmpty(t, out.Accounts[0].Drives[0].Name)
-	assert.NotEmpty(t, out.Accounts[0].Drives[0].Folder)
+	assert.Equal(t, syncDir, out.Accounts[0].Drives[0].Folder)
 }
 
 func TestE2E_FileOps_ErrorCases(t *testing.T) {

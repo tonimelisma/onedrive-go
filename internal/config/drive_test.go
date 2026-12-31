@@ -308,22 +308,18 @@ func TestBuildResolvedDrive_DisplayName(t *testing.T) {
 	assert.Equal(t, "home", resolved.DisplayName)
 }
 
-// The organization's name is not known here, so a business drive's default
-// folder says "Business".
+// Validates: R-4.8.6
+//
+// A drive's folder is the one its section names. A section without one has
+// none, whatever the drive's type.
 func TestBuildResolvedDrive_SyncDir(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 
-	tests := []struct{ drive, configured, want string }{
-		{"personal:user-example-com", "", "OneDrive"},
-		{"business:alice-contoso-com", "", "OneDrive - Business"},
-		{"sharepoint:alice-contoso-com:marketing:Documents", "", "SharePoint - marketing - Documents"},
-		{"personal:user-example-com", "~/CustomDir", "CustomDir"},
-	}
-	for _, tt := range tests {
-		resolved := buildResolvedDrive(
-			DefaultConfig(), DefaultCatalog(), driveid.MustCanonicalID(tt.drive), &Drive{SyncDir: tt.configured}, testLogger(t))
-		assert.Equal(t, filepath.Join(home, tt.want), resolved.SyncDir, "%s, sync_dir %q", tt.drive, tt.configured)
+	for configured, want := range map[string]string{"": "", "~/CustomDir": filepath.Join(home, "CustomDir")} {
+		resolved := buildResolvedDrive(DefaultConfig(), DefaultCatalog(),
+			driveid.MustCanonicalID("personal:user-example-com"), &Drive{SyncDir: configured}, testLogger(t))
+		assert.Equal(t, want, resolved.SyncDir, "sync_dir %q", configured)
 	}
 }
 
@@ -483,94 +479,15 @@ display_name = "work"
 
 // --- otherSyncDirs ---
 
-// readOtherSyncDirs is otherSyncDirs with the names of the stored catalog.
-func readOtherSyncDirs(t *testing.T, cfg *Config, excludeID driveid.CanonicalID) []string {
-	t.Helper()
-	catalog, err := LoadCatalog()
-	require.NoError(t, err)
-
-	return otherSyncDirs(cfg, catalog, excludeID)
-}
-
-func TestOtherSyncDirs_Empty(t *testing.T) {
-	cfg := DefaultConfig()
-	dirs := readOtherSyncDirs(t, cfg, driveid.MustCanonicalID("personal:a-b-com"))
-	assert.Empty(t, dirs)
-}
-
-func TestOtherSyncDirs_ExcludesSelf(t *testing.T) {
+func TestOtherSyncDirs_AreTheFoldersTheOtherSectionsName(t *testing.T) {
 	cfg := DefaultConfig()
 	selfID := driveid.MustCanonicalID("personal:self-example-com")
 	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:other-contoso-com")] = Drive{SyncDir: "~/Work"}
+	cfg.Drives[driveid.MustCanonicalID("business:third-contoso-com")] = Drive{}
 
-	dirs := readOtherSyncDirs(t, cfg, selfID)
+	dirs := otherSyncDirs(cfg, selfID)
 	assert.Equal(t, []string{"~/Work"}, dirs)
-}
-
-func TestOtherSyncDirs_ComputesBaseForEmptySyncDir(t *testing.T) {
-	setTestDataDir(t) // isolated HOME
-
-	cfg := DefaultConfig()
-	selfID := driveid.MustCanonicalID("personal:self-example-com")
-	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice-contoso-com")] = Drive{} // no sync_dir
-
-	dirs := readOtherSyncDirs(t, cfg, selfID)
-	// Without a catalog account entry, business defaults to "~/OneDrive - Business" via baseSyncDir.
-	assert.Contains(t, dirs, "~/OneDrive - Business")
-}
-
-func TestOtherSyncDirs_WithCatalogAccount(t *testing.T) {
-	setTestDataDir(t)
-
-	bizCID := driveid.MustCanonicalID("business:alice-contoso-com")
-	seedCatalogAccount(t, bizCID, func(account *CatalogAccount) {
-		account.OrgName = "Contoso Ltd"
-		account.DisplayName = catalogAccountTestAlice
-	})
-
-	cfg := DefaultConfig()
-	selfID := driveid.MustCanonicalID("personal:self-example-com")
-	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[bizCID] = Drive{} // no sync_dir
-
-	dirs := readOtherSyncDirs(t, cfg, selfID)
-	// With org_name from the catalog account, business resolves to "~/OneDrive - Contoso Ltd".
-	assert.Contains(t, dirs, "~/OneDrive - Contoso Ltd")
-}
-
-// Validates: R-4.1.5
-//
-// A shared drive whose section sets display_name and no sync_dir has one
-// default folder: the one it syncs into is the one the other drives count it
-// as for their collisions.
-func TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers(t *testing.T) {
-	setTestDataDir(t)
-
-	cfg := DefaultConfig()
-	personalCID := driveid.MustCanonicalID("personal:self-example-com")
-	sharedCID := driveid.MustCanonicalID("shared:self-example-com:b!drive123:item456")
-	cfg.Drives[personalCID] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[sharedCID] = Drive{DisplayName: "Team Plans"}
-
-	own := EffectiveSyncDir(cfg, sharedCID, "", testLogger(t))
-	others := readOtherSyncDirs(t, cfg, personalCID)
-
-	require.Len(t, others, 1)
-	assert.Equal(t, "~/OneDrive-Shared/Team Plans", own)
-	assert.Equal(t, own, others[0])
-}
-
-func TestOtherSyncDirs_SkipsEmptyBaseName(t *testing.T) {
-	setTestDataDir(t)
-
-	cfg := DefaultConfig()
-	selfID := driveid.MustCanonicalID("personal:self-example-com")
-	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
-
-	dirs := readOtherSyncDirs(t, cfg, selfID)
-	assert.Empty(t, dirs)
 }
 
 // --- cleanup-correctness tests (no token metadata fallback) ---
@@ -599,20 +516,6 @@ func TestBuildResolvedDrive_NoCatalogDrive_DriveIDStaysZero(t *testing.T) {
 	resolved := buildResolvedDrive(cfg, storedCatalogForTest(t), cid, &d, testLogger(t))
 
 	assert.True(t, resolved.DriveID.IsZero(), "DriveID should be zero when no metadata exists")
-}
-
-func TestOtherSyncDirs_NoFallback(t *testing.T) {
-	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("business:noprofile-example-com")
-
-	cfg := DefaultConfig()
-	selfID := driveid.MustCanonicalID("personal:self-example-com")
-	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[cid] = Drive{} // no sync_dir, no catalog account entry
-
-	dirs := readOtherSyncDirs(t, cfg, selfID)
-	// Without a catalog account entry, business defaults to "~/OneDrive - Business" via baseSyncDir.
-	assert.Contains(t, dirs, "~/OneDrive - Business")
 }
 
 // Validates: R-3.1.4

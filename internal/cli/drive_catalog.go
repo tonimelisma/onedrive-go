@@ -53,7 +53,6 @@ func buildConfiguredDriveEntries(
 	cfg *config.Config,
 	stored *config.Catalog,
 	syncQ syncStateQuerier,
-	logger *slog.Logger,
 ) []driveListEntry {
 	if len(cfg.Drives) == 0 {
 		return nil
@@ -66,7 +65,7 @@ func buildConfiguredDriveEntries(
 		entries = append(entries, driveListEntry{
 			CanonicalID: id,
 			DisplayName: stored.DriveDisplayName(id, &d),
-			SyncDir:     shownSyncDir(cfg, id, logger),
+			SyncDir:     cfg.Drives[id].SyncDir,
 			State:       configuredDriveState(ctx, id, &d, syncQ).State,
 			Source:      "configured",
 		})

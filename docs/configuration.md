@@ -115,7 +115,7 @@ is bytes. **Durations** use Go syntax: `"90s"`, `"5m"`, `"1h30m"`.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `sync_dir` | path | chosen at `login` or `drive add` (see below) | The local folder this drive syncs with. Must be an absolute path or start with `~/`. If it exists it must be a directory. `sync` does not create a missing folder; it reports the drive as unavailable. The folder must be the one the drive's sync state was built from; after moving or restoring it, see `drive rebind-root` in [safety](safety.md#previewing-and-starting-over). |
+| `sync_dir` | path | none; `login` and `drive add` write one (see below) | The local folder this drive syncs with. A drive without one does not sync: run `onedrive-go drive add <drive>`, or write the line yourself. Must be an absolute path or start with `~/`. If it exists it must be a directory. `sync` does not create a missing folder; it reports the drive as unavailable. The folder must be the one the drive's sync state was built from; after moving or restoring it, see `drive rebind-root` in [safety](safety.md#previewing-and-starting-over). |
 | `included_dirs` | list of folders | empty (whole drive) | Sync only these folders (and what is inside them). |
 | `ignored_dirs` | list of folders | empty | Never sync these folders or anything inside them. |
 | `ignored_paths` | list of patterns | empty | Never sync files or folders matching these patterns. A matching folder excludes everything inside it. |
@@ -127,9 +127,9 @@ is bytes. **Durations** use Go syntax: `"90s"`, `"5m"`, `"1h30m"`.
 | `paused` | boolean | not paused | Written by `pause` and `resume`. |
 | `paused_until` | timestamp | empty | Written by `pause <duration>`; the drive resumes on its own after this time. |
 
-Default sync folders:
+The folder `login` and `drive add` write:
 
-| Drive type | Default `sync_dir` |
+| Drive type | `sync_dir` |
 | --- | --- |
 | Personal | `~/OneDrive` |
 | Work or school | `~/OneDrive - <organization>` |
@@ -139,11 +139,10 @@ Default sync folders:
 If that folder is already used by another configured drive, a more specific
 name is chosen (with the display name, then the account ID added).
 `status`, `drive list` and the other commands show a drive's folder as the
-config file writes it, or as `login` would write the default. Two
-drives can never share or nest sync folders: overlapping `sync_dir` values are
-a configuration error. A drive's sync folder, set by `sync_dir` or the default
-above, and a folder onedrive-go keeps for itself can also never be the same
-folder or contain one another. Those are its data folder, which holds your
+config file writes it. Two drives can never share or nest sync folders:
+overlapping `sync_dir` values are a configuration error. A drive's sync folder
+and a folder onedrive-go keeps for itself can also never be the same folder or
+contain one another. Those are its data folder, which holds your
 sign-ins and the sync state (`$XDG_DATA_HOME/onedrive-go`, else
 `~/.local/share/onedrive-go`), and its configuration folder
 (`$XDG_CONFIG_HOME/onedrive-go`, else `~/.config/onedrive-go`); on macOS,

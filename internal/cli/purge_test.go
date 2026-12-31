@@ -259,23 +259,28 @@ func TestLogout_NotifiesDaemon(t *testing.T) {
 	assert.Contains(t, out.String(), "Token removed for notified@example.com.")
 }
 
-// A drive on its default folder has no sync_dir in the config; `drive remove`
-// names the folder it synced, not the empty setting.
+// `drive remove` names the folder it leaves alone, and none for a section that
+// has none.
 //
 // Validates: R-3.3.7
 func TestDriveRemove_NamesTheFolderTheDriveSynced(t *testing.T) {
-	setTestDriveHome(t)
+	for section, want := range map[string]string{
+		"sync_dir = \"~/OneDrive\"\n": "kept for personal:removed-example-com.\nSync directory untouched: ~/OneDrive\nRun ",
+		"":                            "kept for personal:removed-example-com.\nRun ",
+	} {
+		setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:default-folder-example-com")
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\n"), 0o600))
+		cid := driveid.MustCanonicalID("personal:removed-example-com")
+		cfgPath := filepath.Join(t.TempDir(), "config.toml")
+		require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\n"+section), 0o600))
 
-	var out bytes.Buffer
-	cc := newCommandContext(&out, cfgPath)
-	cc.Flags.Drive = []string{cid.String()}
+		var out bytes.Buffer
+		cc := newCommandContext(&out, cfgPath)
+		cc.Flags.Drive = []string{cid.String()}
 
-	require.NoError(t, runDriveRemoveWithContext(t.Context(), cc, false))
-	assert.Contains(t, out.String(), "Sync directory untouched: ~/OneDrive\n")
+		require.NoError(t, runDriveRemoveWithContext(t.Context(), cc, false))
+		assert.Contains(t, out.String(), want)
+	}
 }
 
 // A display name two drives have names neither of them, so the commands that

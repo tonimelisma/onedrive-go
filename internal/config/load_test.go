@@ -271,9 +271,11 @@ sync_dir = "~/OneDrive"
 	assert.Contains(t, resolved.SyncDir, "OneDrive")
 }
 
-// Validates: R-4.8.5, R-4.9.2, R-4.9.3
-func TestResolveDrive_EmptyDriveSection_UsesResolvedSyncDirDefault(t *testing.T) {
-	home := setConfigTestHome(t)
+// Validates: R-4.8.5, R-4.9.2, R-4.8.6
+//
+// A section with no key is enough for a file command, and not for sync.
+func TestResolveDrive_EmptyDriveSection_ResolvesButDoesNotSync(t *testing.T) {
+	setConfigTestHome(t)
 
 	path := writeTestConfig(t, `
 ["personal:user-outlook-com"]
@@ -285,9 +287,8 @@ func TestResolveDrive_EmptyDriveSection_UsesResolvedSyncDirDefault(t *testing.T)
 	)
 	require.NoError(t, err)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user-outlook-com"), resolved.CanonicalID)
-	assert.Equal(t, filepath.Join(home, "OneDrive"), resolved.SyncDir)
-	require.NoError(t, os.MkdirAll(resolved.SyncDir, 0o700))
-	assert.NoError(t, ValidateResolvedForSync(resolved))
+	assert.Empty(t, resolved.SyncDir)
+	assert.ErrorIs(t, ValidateResolvedForSync(resolved), ErrInvalidConfig)
 }
 
 func TestResolveDrive_NoDrives_Error(t *testing.T) {

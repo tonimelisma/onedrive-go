@@ -143,7 +143,7 @@ func TestE2E_DriveList_PersonalAccountDoesNotDuplicateCanonicalDrive(t *testing.
 
 // Validates: R-3.3.2
 // TestE2E_DriveList_ConfiguredNoSyncDir verifies that a configured drive
-// without sync_dir is still listed, and ready.
+// without sync_dir is still listed, as one that cannot sync.
 func TestE2E_DriveList_ConfiguredNoSyncDir(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)
@@ -157,7 +157,7 @@ func TestE2E_DriveList_ConfiguredNoSyncDir(t *testing.T) {
 
 	assert.Contains(t, stdout, "Configured drives:", "should show configured drives header")
 	assert.Contains(t, stdout, drive, "should show the configured drive's canonical ID")
-	assert.Contains(t, stdout, "ready", "configured drive should show ready state")
+	assert.Regexp(t, `\(not set\)\s+\S+\s+unavailable\n`, stdout, "its folder, sign-in and state")
 }
 
 // Validates: R-4.8.4

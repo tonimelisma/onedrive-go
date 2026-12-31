@@ -54,7 +54,14 @@ func runDriveRebindRootWithInput(ctx context.Context, cc *CLIContext, stdin io.R
 	}
 
 	dbPath := config.DriveStatePath(cid)
-	syncDir := driveSyncDir(cfg, cid, cc.Logger)
+	drive := cfg.Drives[cid]
+	shownSyncDir, err := drive.SyncFolder(cid)
+	if err != nil {
+		return err //nolint:wrapcheck // the message is a whole sentence for the user
+	}
+	// Expanded: "~/..." names no folder, and the count below would find no
+	// files in a full one.
+	syncDir := config.ExpandTilde(shownSyncDir)
 	// An unreadable state is exactly when a rebind may be needed, so it is
 	// not a reason to refuse; the count is shown as unknown.
 	synced, err := syncstore.SyncedFileCount(ctx, dbPath, cc.Logger)
@@ -66,7 +73,7 @@ func runDriveRebindRootWithInput(ctx context.Context, cc *CLIContext, stdin io.R
 	if countErr != nil {
 		return fmt.Errorf("look at %s: %w", syncDir, countErr)
 	}
-	if err := confirmRebindRootIntent(stdin, cc.Status(), cid.String(), shownSyncDir(cfg, cid, cc.Logger), synced, present, yes); err != nil {
+	if err := confirmRebindRootIntent(stdin, cc.Status(), cid.String(), shownSyncDir, synced, present, yes); err != nil {
 		return err
 	}
 
