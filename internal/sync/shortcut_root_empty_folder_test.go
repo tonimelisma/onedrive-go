@@ -14,7 +14,8 @@ import (
 )
 
 // Everything in the sync folder is gone when a watch hears of a new shortcut. No folder is
-// made for it before a plan has judged the deletes, and none while that plan holds them.
+// made for it before a plan has judged the deletes, whatever comes first, and none while that
+// plan holds them.
 //
 // Validates: R-6.2.5
 func TestLoop_NoSharedFolderGetsAFolderInASyncFolderThatShowsNothing(t *testing.T) {
@@ -25,8 +26,9 @@ func TestLoop_NoSharedFolderGetsAFolderInASyncFolderThatShowsNothing(t *testing.
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	noteChangesForTest(rt)
+	away := t.TempDir()
 	for _, name := range []string{"Alpha", "Beta"} {
-		require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, name)))
+		require.NoError(t, os.Rename(filepath.Join(syncRoot, name), filepath.Join(away, name)))
 	}
 
 	batch := buildPrimaryWatchBatch(nil, "cursor")
@@ -39,6 +41,10 @@ func TestLoop_NoSharedFolderGetsAFolderInASyncFolderThatShowsNothing(t *testing.
 	assert.Empty(t, syncfixture.LocalNames(t, syncRoot))
 	assert.True(t, planAskedForTest(rt), "a plan is asked for")
 
+	require.NoError(t, rt.finishSettledPlan(t.Context()))
+
+	assert.Empty(t, syncfixture.LocalNames(t, syncRoot), "the plan that has settled was made before everything went")
+
 	require.NoError(t, eng.store.ReplaceHeldDeletes(t.Context(), []syncdomain.HeldDelete{{
 		Path: "Alpha", ItemID: "a", ItemType: syncdomain.ItemTypeFolder,
 		Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonSideVanished,
@@ -49,7 +55,10 @@ func TestLoop_NoSharedFolderGetsAFolderInASyncFolderThatShowsNothing(t *testing.
 	assert.Equal(t, syncshortcut.WaitsForSyncFolder, sharedFolderRecord(t, eng, "new").StateDetail)
 
 	require.NoError(t, eng.store.ReplaceHeldDeletes(t.Context(), nil))
+	for _, name := range []string{"Alpha", "Beta"} {
+		require.NoError(t, os.Rename(filepath.Join(away, name), filepath.Join(syncRoot, name)))
+	}
 	require.NoError(t, rt.finishSettledPlan(t.Context()))
 
-	assert.Equal(t, []string{"New"}, syncfixture.LocalNames(t, syncRoot), "once no delete waits")
+	assert.Equal(t, []string{"Alpha", "Beta", "New"}, syncfixture.LocalNames(t, syncRoot), "once no delete waits")
 }

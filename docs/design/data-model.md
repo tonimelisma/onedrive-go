@@ -50,6 +50,8 @@ rebuildable runtime facts:
   item that is out of sight because of a disk, only that is kept (`l_out_of_sight`; R-6.2.15).
 - what the user does with a name that cannot go up. Of an item that a scan saw there, only the
   path is kept (`l_away_at`; R-6.2.14), and the next scan asks which item that is.
+- why a side counts as empty. Of an item that sync made in the synced folder itself, only that nothing
+  proves that anything else was there then is kept (`l_unproven`, `r_unproven`; R-6.2.5).
 - what is behind a symbolic link. Each item that is a followed link has the text of it (`l_link`), and
   the folders above it say the rest ([sync-decision.md](sync-decision.md#symbolic-links)).
 - what was decided. The decision is worked out from the tables below on every

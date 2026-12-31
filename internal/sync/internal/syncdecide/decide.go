@@ -42,7 +42,8 @@ type ItemSide struct {
 // items belong is worked out again on the next look.
 type Decision struct {
 	// Items are the items whose facts changed, until the work changes them
-	// again, and Removed those that are gone.
+	// again, and Removed those that are gone. That one is not unproven any more is no such
+	// change (UnprovenSince).
 	Items   []*Item
 	Removed []Key
 	Held    []HeldDelete
@@ -50,6 +51,9 @@ type Decision struct {
 	// is gone from the one side and there on the other.
 	Approved map[ItemDelete]bool
 	Notes    []Note
+	// UnprovenSince is the time by side since when sync has to have made an item for it to stay unproven
+	// (Held.Unproven), also one that was not passed.
+	UnprovenSince [sides]int64
 
 	seen *Seen
 }
@@ -86,6 +90,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 			d.Items = append(d.Items, &x.Item)
 		}
 	}
+	d.judgeUnproven()
 
 	return &d.Decision, nil
 }

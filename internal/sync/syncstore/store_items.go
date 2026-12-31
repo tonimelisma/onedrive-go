@@ -23,7 +23,7 @@ import (
 // synced state by path (status, the observers) reads them.
 
 const itemSideColumns = `@presence, @unseen, @missed, @out_of_sight, @parent, @name, @version, @aside, @away_at, @id, @etag, @hash, @size,
-	@size_unknown, @mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @link, @begun, @wrote`
+	@size_unknown, @mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @link, @begun, @wrote, @unproven`
 
 // itemColumns are the columns of items in the order itemArgs binds and
 // scanItem reads them.
@@ -33,7 +33,7 @@ func itemColumns() string {
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 6 + 2*24
+const itemColumnCount = 6 + 2*25
 
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
@@ -51,15 +51,34 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	if err != nil {
 		return err
 	}
-	if len(d.Items)+len(d.Removed) == 0 && !changed {
+	judged, err := judgeUnprovenTx(ctx, tx, d)
+	if err != nil {
+		return err
+	}
+	if len(d.Items)+len(d.Removed) == 0 && !changed && judged == 0 {
 		return nil
 	}
 	err = keepOutOfSightTx(ctx, tx, hidden)
 	if err != nil {
 		return err
 	}
+	err = saveItemsTx(ctx, tx, d)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("syncstore: committing a decision: %w", err)
+	}
+	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
+		slog.Int("out_of_sight", len(hidden)))
+
+	return nil
+}
+
+// saveItemsTx takes out the items that are gone and saves those that changed.
+func saveItemsTx(ctx context.Context, tx *perfTx, d *syncdecide.Decision) error {
 	for _, key := range d.Removed {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM items WHERE key = ?`, key); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE key = ?`, key); err != nil {
 			return fmt.Errorf("syncstore: removing item %d: %w", key, err)
 		}
 	}
@@ -76,17 +95,11 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 			if (item.Sides[syncdecide.OneDrive].Facts.ID != "") != named {
 				continue
 			}
-			err = saveItem(item, func(args []any) (sql.Result, error) { return save.ExecContext(ctx, args...) })
-			if err != nil {
+			if err := saveItem(item, func(args []any) (sql.Result, error) { return save.ExecContext(ctx, args...) }); err != nil {
 				return err
 			}
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing a decision: %w", err)
-	}
-	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
-		slog.Int("out_of_sight", len(hidden)))
 
 	return nil
 }
@@ -174,6 +187,26 @@ func renumberDeviceTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
 	return changed, nil
 }
 
+// judgeUnprovenTx has what sync made count from the next look on, and says of how much it does.
+func judgeUnprovenTx(ctx context.Context, tx sqlTxRunner, d *syncdecide.Decision) (judged int64, err error) {
+	for side, statement := range [...]string{
+		syncdecide.Here:     `UPDATE items SET l_unproven = 0 WHERE l_unproven = 1 AND l_wrote < ?`,
+		syncdecide.OneDrive: `UPDATE items SET r_unproven = 0 WHERE r_unproven = 1 AND r_wrote < ?`,
+	} {
+		result, err := tx.ExecContext(ctx, statement, d.UnprovenSince[side])
+		if err != nil {
+			return 0, fmt.Errorf("syncstore: noting what a look showed: %w", err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("syncstore: counting what a look showed: %w", err)
+		}
+		judged += changed
+	}
+
+	return judged, nil
+}
+
 // sqlSaveItem writes an item over what its key has. One that names the ID of
 // another item fails: OneDrive's item is one item here.
 func sqlSaveItem() string {
@@ -223,7 +256,7 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 			held.Place.Parent, held.Place.Name, held.Version, held.Aside, held.AwayAt,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
-			boolInt(f.Identity.MountTop), f.Identity.Link, begun, held.Wrote)
+			boolInt(f.Identity.MountTop), f.Identity.Link, begun, held.Wrote, boolInt(held.Unproven))
 	}
 
 	return args, nil
@@ -262,7 +295,7 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 			&held.Aside, &held.AwayAt,
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
 			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &f.Identity.Link,
-			&begun[i], &held.Wrote)
+			&begun[i], &held.Wrote, &held.Unproven)
 	}
 	if err := row.Scan(into...); err != nil {
 		return item, fmt.Errorf("syncstore: reading an item: %w", err)

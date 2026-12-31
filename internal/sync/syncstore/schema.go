@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 62
+	currentSyncStoreGeneration = 63
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -168,6 +168,8 @@ CREATE INDEX idx_items_agreed_place ON items(agreed_parent, agreed_name) WHERE a
 CREATE INDEX idx_items_l_inode ON items(l_inode) WHERE l_has_identity = 1;
 CREATE UNIQUE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
 CREATE INDEX idx_items_r_parent ON items(r_parent) WHERE r_presence <> 0;
+CREATE INDEX idx_items_l_unproven ON items(key) WHERE l_unproven = 1;
+CREATE INDEX idx_items_r_unproven ON items(key) WHERE r_unproven = 1;
 
 CREATE TABLE remote_tree (
     item_id   TEXT NOT NULL PRIMARY KEY,
@@ -231,6 +233,7 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_unseen INTEGER NOT
     l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
     l_inode INTEGER NOT NULL DEFAULT 0, l_birth INTEGER NOT NULL DEFAULT 0, l_has_identity INTEGER NOT NULL DEFAULT 0,
     l_mount_top INTEGER NOT NULL DEFAULT 0, l_link TEXT NOT NULL DEFAULT '', l_begun TEXT, l_wrote INTEGER NOT NULL DEFAULT 0,
+    l_unproven INTEGER NOT NULL DEFAULT 0,
     r_presence INTEGER NOT NULL DEFAULT 0, r_unseen INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0,
     r_out_of_sight INTEGER NOT NULL DEFAULT 0,
     r_parent INTEGER NOT NULL DEFAULT 0,
@@ -240,7 +243,8 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_unseen INTEGER NOT
     r_size INTEGER NOT NULL DEFAULT 0, r_size_unknown INTEGER NOT NULL DEFAULT 0,
     r_mtime INTEGER NOT NULL DEFAULT 0, r_ctime INTEGER NOT NULL DEFAULT 0, r_device INTEGER NOT NULL DEFAULT 0,
     r_inode INTEGER NOT NULL DEFAULT 0, r_birth INTEGER NOT NULL DEFAULT 0, r_has_identity INTEGER NOT NULL DEFAULT 0,
-    r_mount_top INTEGER NOT NULL DEFAULT 0, r_link TEXT NOT NULL DEFAULT '', r_begun TEXT, r_wrote INTEGER NOT NULL DEFAULT 0`
+    r_mount_top INTEGER NOT NULL DEFAULT 0, r_link TEXT NOT NULL DEFAULT '', r_begun TEXT, r_wrote INTEGER NOT NULL DEFAULT 0,
+    r_unproven INTEGER NOT NULL DEFAULT 0`
 
 // errIncompatibleSchema marks a state DB that cannot be trusted under the
 // current canonical schema. The state is rebuildable, so incompatible stores

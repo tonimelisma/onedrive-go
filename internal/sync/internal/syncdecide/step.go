@@ -81,6 +81,9 @@ type Result struct {
 	At      int64
 	// NameLeft is a name the file moved here has kept beside its new one.
 	NameLeft *Place
+	// BesideNone says of an item made here in the synced folder that nothing stood there any more of
+	// what sync knew there.
+	BesideNone bool
 }
 
 // WentWell is the result of the step when nothing goes wrong, as far as it can be told
@@ -110,6 +113,7 @@ func (i Item) After(step *Step, result *Result) Item { //nolint:gocritic // a co
 	switch step.Kind {
 	case Make:
 		held.Presence, held.Place, held.Aside, held.Version = Has, step.To, "", result.Version
+		held.Unproven = step.To.Parent == Root && (step.Side == OneDrive || result.BesideNone)
 	case Move:
 		held.Place, held.Aside = step.To, ""
 		if result.NameLeft != nil {

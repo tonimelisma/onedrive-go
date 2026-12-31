@@ -155,12 +155,14 @@ func (s *protectedRootSet) letGoOnline(deleted []syncdomain.HeldDelete) {
 }
 
 // asLookedAt is what a look at the drive has of the shared folders: the names kept
-// for them here, and the shortcuts on OneDrive. Where a folder of theirs is, the records
+// for them here, the shortcuts on OneDrive, and whether a folder of theirs is
+// gone from the synced folder. Where a folder of theirs is, the records
 // say, and the scan for those of which this drive has no record, such as the folder of a
 // shared folder beside this one that the user put into it.
-func (s *protectedRootSet) asLookedAt(seen *localLook) (map[string]syncstore.ProtectedPath, []syncstore.LookShortcut) {
-	here := map[string]syncstore.ProtectedPath{}
-	var online []syncstore.LookShortcut
+func (s *protectedRootSet) asLookedAt(
+	seen *localLook,
+) (here map[string]syncstore.ProtectedPath, online []syncstore.LookShortcut, gone bool) {
+	here = map[string]syncstore.ProtectedPath{}
 	roots := s.current()
 	for i := range roots {
 		root := &roots[i]
@@ -173,7 +175,9 @@ func (s *protectedRootSet) asLookedAt(seen *localLook) (map[string]syncstore.Pro
 			}
 		}
 		if root.LocalPath != "" {
-			here[root.LocalPath] = syncstore.ProtectedPath{There: root.Identity != nil && !seen.goneFolders[root.ID()], Stays: root.StaysHere}
+			isGone := seen.goneFolders[root.ID()]
+			here[root.LocalPath] = syncstore.ProtectedPath{There: root.Identity != nil && !isGone, Stays: root.StaysHere}
+			gone = gone || isGone && path.Dir(root.LocalPath) == "."
 		}
 	}
 	for _, at := range seen.sharedFoldersAt {
@@ -182,7 +186,40 @@ func (s *protectedRootSet) asLookedAt(seen *localLook) (map[string]syncstore.Pro
 		}
 	}
 
-	return here, online
+	return here, online, gone
+}
+
+// isEmptied reports whether nothing stands in the synced folder any more of what sync knew there,
+// its own items and the shared folders' folders. What sync made there just now is not among them,
+// nor is what a look found gone since: of a shared folder, that is in gone by its record's ID.
+func (s *protectedRootSet) isEmptied(ctx context.Context, tree *synctree.Root, gone map[string]bool) (bool, error) {
+	known, stood, err := s.store.OwnInRoot(ctx, func(name string) bool {
+		_, err := tree.Lstat(tree.Spelling(name))
+
+		return err == nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("sync: read whether the synced folder was emptied: %w", err)
+	}
+	if stood {
+		return false, nil
+	}
+	records, err := s.store.ListShortcutRoots(ctx)
+	if err != nil {
+		return false, fmt.Errorf("sync: read whether the shared folders' folders are gone: %w", err)
+	}
+	for i := range records {
+		record := &records[i]
+		if record.LocalRootIdentity == nil || gone[record.ID()] || path.Dir(record.LocalPath) != "." {
+			continue
+		}
+		if at, there := tree.FolderAt(record.LocalPath); there && synctree.SameFolder(*record.LocalRootIdentity, at) {
+			return false, nil
+		}
+		known = true
+	}
+
+	return known, nil
 }
 
 // folderOnline is the ID of the folder on OneDrive that the shortcut is in, ""

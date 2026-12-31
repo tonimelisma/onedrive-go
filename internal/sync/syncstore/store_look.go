@@ -42,6 +42,8 @@ type LookOptions struct {
 	// AwayAt is where items stand that cannot go up from there (syncdecide.Listing), by the
 	// numbers of SyncedEntry.Item.
 	AwayAt map[int64]string
+	// SharedGone is whether a shared folder's folder is gone from the synced folder (syncdecide.Listing).
+	SharedGone bool
 }
 
 // ProtectedPath is what a name here is kept for.
@@ -678,6 +680,7 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 	for item, path := range l.options.AwayAt {
 		here.AwayAt[syncdecide.Key(item)] = path
 	}
+	here.SharedGone = l.options.SharedGone
 	here.LinksUnfollowed = !l.options.Filter.ShouldFollowSymlinks()
 	for _, since := range hidden {
 		here.Unread = max(here.Unread, since)
@@ -695,6 +698,11 @@ func (l *lookReader) count(ctx context.Context) error {
 	const leftOut = ` FROM settled WHERE key <> 0 AND key NOT IN (SELECT key FROM around)`
 	if err := l.tx.QueryRowContext(ctx, `SELECT COUNT(*)`+leftOut).Scan(&l.known.Settled); err != nil {
 		return fmt.Errorf("syncstore: counting what is settled: %w", err)
+	}
+	if err := l.tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(l_unproven), 0), COALESCE(SUM(r_unproven), 0)
+		FROM settled JOIN items USING (key) WHERE parent = 0 AND key NOT IN (SELECT key FROM around)`).
+		Scan(&l.known.SettledUnproven[syncdecide.Here], &l.known.SettledUnproven[syncdecide.OneDrive]); err != nil {
+		return fmt.Errorf("syncstore: counting what is settled and unproven: %w", err)
 	}
 	type count struct {
 		in syncdecide.Key
