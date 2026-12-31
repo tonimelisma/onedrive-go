@@ -155,7 +155,7 @@ func TestRunOnce_WhatWaitsIsSaid(t *testing.T) {
 				w.notebook(t, "n")
 				syncfixture.WriteTestFile(t, w.root, "n", "mine")
 			},
-			waits: map[string]string{"n": "sending it to OneDrive waits: n has the name; rename one of the two"},
+			waits: map[string]string{"n": "sending it to OneDrive waits: n has the name; rename one of the two if that stays so"},
 			ends: func(t *testing.T, w *userWait) {
 				t.Helper()
 				require.NoError(t, os.Rename(w.here("n"), w.here("mine")))
@@ -248,7 +248,7 @@ func TestRunOnce_WhatWaitsIsSaidWhereItIsNow(t *testing.T) {
 				require.NoError(t, os.Chmod(w.here("x"), 0o500))                      //nolint:gosec // a folder that can be read
 				t.Cleanup(func() { assert.NoError(t, os.Chmod(w.here("x"), 0o700)) }) //nolint:gosec // it is a folder
 			},
-			waits: map[string]string{"d/n": "sending it to OneDrive waits: x/d2/n has the name; rename one of the two"},
+			waits: map[string]string{"d/n": "sending it to OneDrive waits: x/d2/n has the name; rename one of the two if that stays so"},
 			ends: func(t *testing.T, w *userWait) {
 				t.Helper()
 				require.NoError(t, os.Chmod(w.here("x"), 0o700)) //nolint:gosec // it is a folder
@@ -662,7 +662,7 @@ func TestRunOnce_WhatWaitsForWhatIsHeldBackIsSaid(t *testing.T) {
 				syncfixture.WriteTestFile(t, w.root, "Docs", "mine")
 				w.remote.putFileAt(t, "docs", "theirs")
 			},
-			waits: map[string]string{"Docs": "sending it to OneDrive waits: docs has the name; rename one of the two"},
+			waits: map[string]string{"Docs": "sending it to OneDrive waits: docs has the name; rename one of the two if that stays so"},
 			ends: func(t *testing.T, w *userWait) {
 				t.Helper()
 				require.NoError(t, os.Rename(w.here("Docs"), w.here("mine")))

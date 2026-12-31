@@ -197,7 +197,7 @@ func TestRunOnce_UploadOnlyCreateOntoADifferentlySpelledRemoteNameIsADurableColl
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "it is not done, and the run says so")
-	assert.Contains(t, waitsOf(t, eng)["STRASSE.txt"], "straße.txt has the name; rename one of the two")
+	assert.Contains(t, waitsOf(t, eng)["STRASSE.txt"], "straße.txt has the name; rename one of the two if that stays so")
 
 	uploads := remote.uploads
 	clock.Advance(durableRecheckDelay / 2)
@@ -305,7 +305,7 @@ func TestRunOnce_UploadOnlyCollisionTheListingLagsBehindIsNamedBeforeACreate(t *
 	assert.Zero(t, creates.Load(), "OneDrive would refuse the create")
 	assert.Zero(t, report.Superseded)
 	assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "it is not done, and the run says so")
-	assert.Contains(t, waitsOf(t, eng)["STRASSE.txt"], "straße.txt has the name; rename one of the two")
+	assert.Contains(t, waitsOf(t, eng)["STRASSE.txt"], "straße.txt has the name; rename one of the two if that stays so")
 	assert.Equal(t, map[string]string{"straße.txt": "theirs\n"}, remote.tree())
 }
 
@@ -404,7 +404,7 @@ func TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurab
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), "it is not done, and the run says so")
-	assert.Contains(t, waitsOf(t, eng)["docs"], "Docs has the name; rename one of the two")
+	assert.Contains(t, waitsOf(t, eng)["docs"], "Docs has the name; rename one of the two if that stays so")
 
 	creates := len(remote.folderCreates)
 	// A pass a few seconds later, however long the first one took (over a

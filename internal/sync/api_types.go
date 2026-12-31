@@ -104,6 +104,8 @@ type (
 		KeptNotUploaded   KeptEntries
 		KeptNotWritable   KeptEntries
 		KeptNotRemoved    KeptEntries
+		// NotPreviewed is what a dry run cannot say what becomes of.
+		NotPreviewed []NotPreviewed
 
 		Succeeded int
 		// Failed is every failed step of every pass. What the run left is
@@ -119,6 +121,14 @@ type (
 		LastPassKeptForRetry int
 		LastPassAwaitingUser int
 		Errors               []error
+	}
+
+	// NotPreviewed is one thing of which a dry run does not say all that a sync does: what is
+	// at Path, a shared folder or an item whose change waits, or, with no Path, all that the
+	// engine syncs. Why is for the user, in the words of status.
+	NotPreviewed struct {
+		Path string
+		Why  string
 	}
 )
 

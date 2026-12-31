@@ -328,18 +328,26 @@ func (c *syncConsole) Summary(result multisync.RunOnceResult) map[string]synceng
 			case report.Report != nil:
 				mountID := report.Identity.MountID
 				c.printOut(prefix, c.reportSummary(c.tallyFor(mountID), report.Report, left[mountID]))
-				if held := heldBackSummary(report.Report); held != "" {
-					c.printOut(prefix, held)
-				}
-				if held := heldDeletesSummary(report.Report); held != "" {
-					// The deletes need the user, so the line goes to stderr.
-					c.printErr(prefix, held)
-				}
+				c.printNotDone(prefix, report.Report)
 			}
 		}
 	}
 
 	return left
+}
+
+// printNotDone prints what a mount's run, or its dry run, says that it did not do, or cannot say.
+func (c *syncConsole) printNotDone(prefix string, r *syncengine.Report) {
+	for _, left := range r.NotPreviewed {
+		c.printOut(prefix, notPreviewedLine(left))
+	}
+	if held := heldBackSummary(r); held != "" {
+		c.printOut(prefix, held)
+	}
+	if held := heldDeletesSummary(r); held != "" {
+		// The deletes need the user, so the line goes to stderr.
+		c.printErr(prefix, held)
+	}
 }
 
 // conditionReportDue records what the activity says of its path on mountID
@@ -430,7 +438,10 @@ func (c *syncConsole) reportSummary(tally *activityTally, r *syncengine.Report, 
 	parts := tally.parts()
 
 	if r.DryRun {
-		if len(parts) == 0 {
+		switch {
+		case len(parts) == 0 && len(r.NotPreviewed) > 0:
+			return "Dry run, nothing was changed."
+		case len(parts) == 0:
 			return "Dry run: nothing to do."
 		}
 		return "Dry run, nothing was changed. Would " + strings.Join(dryRunParts(tally), ", ") + "."
@@ -514,6 +525,16 @@ func dryRunParts(t *activityTally) []string {
 	}
 
 	return parts
+}
+
+// notPreviewedLine says what a dry run cannot say, and why.
+func notPreviewedLine(left syncengine.NotPreviewed) string {
+	line := "Not in this preview: "
+	if left.Path != "" {
+		line += left.Path + ": "
+	}
+
+	return line + left.Why
 }
 
 // heldDeletesSummary explains deletes the delete-safety hold kept for

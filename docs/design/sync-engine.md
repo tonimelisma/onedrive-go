@@ -85,7 +85,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | --- | --- |
 | A one-shot sync runs further passes while the previous one left work another pass can finish (a look that was not whole, a superseded step, a shared folder in the way, a pause that ends soon), up to four and never in dry-run; its report adds up every pass. Watch replans by itself once an unfinished plan settles (R-2.1.7). | `TestRunOnce_OneShotUploadsLocalEditInsideFolderRenamedOnline`, `TestRunOnce_OneShotDryRunPlansOnePass`, `TestRunOnce_RemoteMoveWithLocalEditMovesThenUploads`, `TestRunOnce_SwapOfTwoNamesConverges`, `TestRunOnce_BothSidesRenamedIdenticallyKeepsTheRemoteEditPending`, `TestRunWatch_FinishesWorkTheBootstrapMovesLeaveForTheNextPass`, `TestRunWatch_FinishesTheRemoteEditBehindARekey`, `TestReport_WithPassAddsWorkAndKeepsTheLastHeldState`, `TestRunOnce_ReplansASupersededMoveInTheSameRun`, `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`, `TestRunOnce_ASwapFinishesInOnePass` |
 | One-shot sync remains a bounded observe-plan-execute run without a live user-intent mailbox. | `TestBootstrapSync_NoChanges`, `TestBootstrapSync_WithChanges`, `TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork`, `TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady` |
-| Dry-run one-shot sync builds a preview without executor, durable cursor commits, durable observation-findings writes, or shortcut child publication, while normal engine startup/store/close housekeeping still runs. | `TestRunOnce_DryRun_NoExecution`, `TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly`, `TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly`, `TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken` |
+| Dry-run one-shot sync builds a preview without executor, durable cursor commits, or durable observation-findings writes, while normal engine startup/store/close housekeeping still runs. The shared folders are placed on the copy only, and published for dry runs of their own. | `TestRunOnce_APreviewSaysOfTheSharedFoldersWhatTheSyncDoes`, `TestRunOnce_APreviewSaysWhatLeavesWithARemovedSharedFolder`, `TestRunOnce_APreviewSaysWhatItLeavesOut`, `TestRunOnce_APreviewSaysHowMuchCannotSync`, `TestRunOnce_APreviewChangesNothingInRandomHistories`, `TestRunOnce_DryRun_NoExecution`, `TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly`, `TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly`, `TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken` |
 | A step sync has no operation for (an unknown kind, side or item type, or a folder to be written as a file) stops that drive's pass before anything runs, naming the path (R-6.2.16, `syncexec.CheckStep`, which asks whether the worker has an operation for it); a watch replan ends with it and the drive's runner restarts with backoff (R-2.8.11). A worker refuses such a step too. | `TestCheckStep_RefusesWhatNoOperationCarriesOut`, `TestForecast_RefusesAnItemOfAnUnknownType`, `TestSteps_ADecisionThatCannotBeMadeEndsTheRun` |
 | A failure that names a scope whose detection window is not crossed yet, and whose scope is not active, is persisted as timed retry work, and waits for no scope that does not exist; the activating failure alone waits for the scope it opened. The schema refuses work that waits for a scope without its row (R-2.10.33). | `TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock`, `TestRunOnce_ThreeQuotaRefusalsActivateTheScopeAndBlockTheRows`, `TestWaitingWorkSchema_RowsReferenceTheirScopeRow` |
 | A one-shot sync whose pass left work under a pause OneDrive asked for (a drive throttle or the service scope with work held under it, `EarliestPauseTrialAt`) waits for that scope's trial when it is within `oneShotScopeWaitLimit` (ten minutes) and passes again within the four-pass bound (`waitOutPause`, through the `engineHooks.wait` seam: tests on a manual clock skip the wait unless they advance their clock in it); a longer pause is logged and left to the next sync (R-2.1.7). | `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`, `TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes` |
@@ -567,11 +567,13 @@ or to keep the dry-run build in memory without touching durable held-work state.
 Dry-run engine construction uses the same state-store open, startup
 normalization, and close housekeeping path as a live one-shot run. It then
 looks and plans on a scratch store, a copy of the live one with the record of the
-shared folders (`lookOnCopy`): what it sees is saved there by the code that saves what
-a sync sees, so the two judge the same, the shortcuts of shared folders deleted here
-included (`TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders`), and the live
-store stays as it is. Of a sync's look it leaves out what changes files: it does not
-mark the sync folder as this drive's, and puts no shared folder where it belongs.
+shared folders (`lookOnCopy`): what it sees and what it decides is saved there by the code
+that saves them in a sync, so the two judge the same, the shortcuts of shared folders
+deleted here included (`TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders`), and the live
+store stays as it is. Its look is that of a sync, the placement of the shared folders
+included, which changes the copy and neither the disk nor OneDrive (`placementPreview`,
+[sync-shortcut.md](sync-shortcut.md)), and it does not mark the sync folder as this
+drive's.
 Dry-run also suppresses all executor-owned local
 sync-tree mutators and remote Graph content mutators; the allowed side effects
 are operational setup/housekeeping and scratch artifacts, not local or
@@ -2334,11 +2336,13 @@ a removed shared folder belongs to no run, whose report may be made by then, so
 (`TestRunOnce_ASharedFoldersFolderMovedToAPlaceThatWasFreedIsTold`). The release of a
 removed shared folder's local copy runs no steps, and tells each entry as it leaves
 (`releaseLocalTree`,
-`TestRunOnce_TheLocalCopyOfARemovedSharedFolderIsToldAndCounted`). Successes and failures are reported,
-shutdown and superseded completions are not (the work stopped on request or
-was replaced by newer truth), and bookkeeping steps (synced-state updates,
-cleanups) are never activity. A dry run reports each planned step with
-`Planned` set. `internal/multisync` tags activity with its mount
+`TestRunOnce_TheLocalCopyOfARemovedSharedFolderIsToldAndCounted`); a dry run tells what it
+would delete, from the survey that a release makes first (`previewRelease`). Successes and
+failures are reported, shutdown and superseded completions are not (the work stopped on
+request or was replaced by newer truth), and bookkeeping steps (synced-state updates,
+cleanups) are never activity. A dry run reports each planned step, and what the placement
+would do, with `Planned` set, and in `Report.NotPreviewed` what it cannot say and how much
+cannot sync as it is (`previewUnsynced`). `internal/multisync` tags activity with its mount
 (`MountActivity`) so multi-drive output can say where it happened. The listener
 runs on the completion path and must not block.
 

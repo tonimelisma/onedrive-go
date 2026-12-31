@@ -1,6 +1,7 @@
 package multisync
 
 import (
+	"cmp"
 	"fmt"
 
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
@@ -17,7 +18,7 @@ func engineMountConfigForMount(mount *mountSpec, dataDir string) (*syncengine.En
 		MountID:                mount.id.String(),
 		DBPath:                 mount.statePath,
 		SyncRoot:               mount.syncRoot,
-		DataDir:                dataDir,
+		DataDir:                cmp.Or(mount.scratchDir, dataDir),
 		DriveID:                mount.remoteDriveID,
 		DriveType:              mount.canonicalID.DriveType(),
 		AccountEmail:           mount.accountEmail,

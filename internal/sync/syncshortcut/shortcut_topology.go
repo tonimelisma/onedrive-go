@@ -81,7 +81,8 @@ type ShortcutChildEngineSpec struct {
 	LocalRoot     string
 	RemoteDriveID string
 	RemoteItemID  string
-	// LocalRootIdentity is the folder the parent issues for LocalRoot.
+	// LocalRootIdentity is the folder the parent issues for LocalRoot, nil only in a
+	// preview, for one that a sync would make.
 	LocalRootIdentity *synctree.RootIdentity
 	// OtherFolders is the folders of the parent's other shared folders, which this
 	// engine leaves alone where it meets one.

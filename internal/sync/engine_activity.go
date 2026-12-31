@@ -131,12 +131,6 @@ func (flow *engineFlow) tellCompletion(r *syncexec.Completion, decision *syncdom
 	flow.tell(activity)
 }
 
-// shortcutRemoval is the removal of the shortcut on OneDrive of the shared folder that
-// was at path here.
-func shortcutRemoval(path string) Activity {
-	return Activity{Kind: ActivityRemoteDelete, Path: path, Folder: true}
-}
-
 // failureAwaitsUser reports whether a failure is a condition only the user can
 // clear, recorded with its retry row under the condition the decision names,
 // which `status` lists under that condition (recordRetryWork, R-2.10.71): a
@@ -189,14 +183,8 @@ func failureKeptForRetry(class errclass.Class) bool {
 	return false
 }
 
-// tellPlan lists what a dry run would do, one activity per
-// user-visible planned action.
+// tellPlan lists the steps that a dry run would take, one activity per user-visible one.
 func (flow *engineFlow) tellPlan(plan *stepPlan) {
-	for _, path := range plan.Shortcuts {
-		activity := shortcutRemoval(path)
-		activity.Planned = true
-		flow.tell(activity)
-	}
 	for _, work := range plan.Steps {
 		activity := newActivity(work)
 		activity.Planned = true
