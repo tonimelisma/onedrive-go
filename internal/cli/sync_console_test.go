@@ -1062,6 +1062,31 @@ func TestSyncConsole_ADryRunCountsTheActionsItListed(t *testing.T) {
 	assert.Equal(t, map[string]int{"move_remote": 1, "download": 1, "create_folder": 1}, summary.Counts)
 }
 
+// A dry run that cannot say everything names what it leaves out and why, and does not say
+// that there is nothing to do.
+//
+// Validates: R-2.1.5, R-6.6.18
+func TestSyncConsole_ADryRunNamesWhatItCannotPreview(t *testing.T) {
+	t.Parallel()
+
+	result := singleMountResult(&syncengine.Report{DryRun: true, NotPreviewed: []syncengine.NotPreviewed{
+		{Path: "Red", Why: "Its place is not free yet."}, {Why: "The rest follows."},
+	}})
+	c, out, _ := testSyncConsole()
+	assert.False(t, c.Summary(result)["m1"].Any())
+	assert.Equal(t, "Dry run, nothing was changed.\n"+
+		"Not in this preview: Red: Its place is not free yet.\nNot in this preview: The rest follows.\n", out.String())
+
+	c, out, _ = testSyncConsole()
+	c.json = true
+	c.Summary(result)
+	var summary map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &summary))
+	assert.Equal(t, []any{
+		map[string]any{"path": "Red", "reason": "Its place is not free yet."}, map[string]any{"reason": "The rest follows."},
+	}, summary["not_previewed"])
+}
+
 // A deleted folder's own line marks it as a folder with a trailing slash,
 // done and planned; a file's line is unchanged.
 //

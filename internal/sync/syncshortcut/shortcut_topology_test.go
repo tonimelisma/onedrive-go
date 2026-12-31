@@ -44,6 +44,7 @@ func TestShortcutChildWorkSnapshotIncludesExplicitCleanupScope(t *testing.T) {
 			Online:        Place{ParentItemID: "shortcuts", Name: "Old"},
 			State:         ShortcutRootStateRemovedChildCleanupPending,
 		}},
+		nil,
 	)
 
 	require.Empty(t, publication.RunCommands)
@@ -75,6 +76,7 @@ func TestShortcutChildWorkSnapshotIncludesExplicitRunnerScope(t *testing.T) {
 			RemoteItemID:  "remote-root",
 			State:         ShortcutRootStateActive,
 		}},
+		nil,
 	)
 
 	require.Len(t, publication.RunCommands, 1)
@@ -117,6 +119,7 @@ func TestShortcutChildWorkSnapshotGivesTheParentsFilterAndTheFoldersPath(t *test
 			RemoteItemID:  "remote-root",
 			State:         ShortcutRootStateActive,
 		}},
+		nil,
 	)
 
 	require.Len(t, publication.RunCommands, 1)
@@ -145,6 +148,7 @@ func TestShortcutChildWorkSnapshotSkipsASharedFolderTheFiltersExclude(t *testing
 			RemoteItemID:  "remote-root",
 			State:         ShortcutRootStateActive,
 		}},
+		nil,
 	)
 
 	assert.Empty(t, publication.RunCommands)

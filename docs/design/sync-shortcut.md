@@ -213,10 +213,9 @@ here. Its shortcut goes only after the delete-safety hold has judged it with the
 plan's own deletes ([sync-decision.md](sync-decision.md)): `deletedHere` gives
 the hold the shortcuts, `placementScan.judge` takes its verdict, and the
 placement after the plan removes what may go. A held one waits, and
-`sync --confirm-deletes` lets it go with the rest. A removal is no step of the plan,
-but the plan names it (`stepPlan.Shortcuts`), so a dry run lists it and a sync that
-leaves OneDrive as it is counts it as held back by its direction; once done it is told
-and counted as a folder deleted on OneDrive
+`sync --confirm-deletes` lets it go with the rest. A removal is no step of the plan: the
+placement tells it, as a folder deleted on OneDrive, and a sync that leaves OneDrive as it
+is counts it as held back by its direction (`stepPlan.deferShortcuts`)
 (`TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted`).
 
 Everything is safe to repeat. A stop between an effect and its record leaves
@@ -238,12 +237,31 @@ leaves, and the emptied folder by the drive (`removeEmptiedFolder`). What stays 
 as kept, not as deleted
 (`TestRunOnce_TheLocalCopyOfARemovedSharedFolderIsToldAndCounted`).
 
-A dry run places nothing and says nothing of that, and it hands over no shared folder to
-sync, so it does not preview what is in one either. Whether a folder can be made or
-moved is read from the sync folder after each earlier effect, those of the plan's own
-steps included: a shared folder can go into a folder that the plan makes, or to a name
-that it frees. To say it without doing it would take a sync folder that is as those
-effects would leave it.
+### In a dry run
+
+A dry run makes the same placements on the copy of the store, and only the effects are left
+out (`placementPreview`). A shortcut that is moved or removed is so in the copy. A folder
+that would be made or moved here is told as planned and the disk stays, and so does the
+record of one that has a folder: nothing recorded says of the disk what is not so. The
+shared folders are then handed over as in a sync, and each has a dry run of its own:
+
+- one with a folder here in that folder, also when it would move
+  (`TestRunOnce_APreviewSaysOfTheSharedFoldersWhatTheSyncDoes`);
+- one that has yet to get a folder in an empty temporary one, with its state and its locks
+  beside it (`previewInScratch`), since that is what the sync would start with. Its run
+  command has no folder identity;
+- a removed one in its folder, where the survey of the release says whether everything
+  would go (`previewRelease`). The drive's part, the emptied folder, is told after it
+  (`tellPlannedFolderDeletes`). Nothing is acknowledged or cleaned up.
+
+Whether a folder can be made or moved is read from the sync folder after each earlier
+effect, those of the plan's own steps included: a shared folder can go into a folder that
+the plan makes, or to a name that it frees. To say that without doing it would take a
+second model of the sync folder. So a shared folder that is still held up in the copy at
+the end is named with the reason that `status` would give (`shortcutRoots.notPreviewed`),
+and so is each change of the drive's own items that waits, such as for a name that a shared
+folder leaves (`previewUnsynced`, `TestRunOnce_APreviewSaysWhatItLeavesOut`,
+`TestRunOnce_APreviewNamesBothOfTwoThatSwapNames`).
 
 ### Where that is kept
 

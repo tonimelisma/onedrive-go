@@ -202,6 +202,18 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	}
 
 	children := childMounts(decisions.Mounts)
+	if c.opts.DryRun {
+		removeScratch, scratchErr := previewInScratch(children)
+		defer func() {
+			if err := removeScratch(); err != nil {
+				c.appendReports(mountReport(parent, nil, fmt.Errorf("clean up after a preview: %w", err)))
+			}
+		}()
+		if scratchErr != nil {
+			c.appendReports(mountReport(parent, nil, scratchErr))
+			return
+		}
+	}
 	childWork, childStartup, childReports := c.orchestrator.prepareRunOnceWork(
 		ctx,
 		c.mode,
@@ -219,6 +231,12 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		// cleanup and no final-drain acknowledgement: either would act on
 		// that store. The next run retries both.
 		c.appendStuck(stuckErr)
+		return
+	}
+
+	if c.opts.DryRun {
+		// Nothing is done, so there is nothing to finish or to clean up.
+		tellPlannedFolderDeletes(parent, children, childReports, c.orchestrator.cfg)
 		return
 	}
 

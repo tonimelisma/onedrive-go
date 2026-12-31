@@ -42,6 +42,15 @@ type syncJSONEvent struct {
 	Failed       *int           `json:"failed,omitempty"`
 	WillRetry    *int           `json:"will_retry,omitempty"`
 	StillOpen    *int           `json:"still_open,omitempty"`
+	// NotPreviewed is what a dry run cannot say.
+	NotPreviewed []syncJSONNotPreviewed `json:"not_previewed,omitempty"`
+}
+
+// syncJSONNotPreviewed is one thing a dry run cannot say what becomes of: what is at Path, or,
+// with no path, the rest of what the summary is about.
+type syncJSONNotPreviewed struct {
+	Path   string `json:"path,omitempty"`
+	Reason string `json:"reason"`
 }
 
 const (
@@ -181,6 +190,9 @@ func (c *syncConsole) summaryJSONEvents(
 		event.Failed = &counts.Failed
 		event.WillRetry = &counts.WillRetry
 		event.StillOpen = &notSynced
+		for _, unsaid := range r.NotPreviewed {
+			event.NotPreviewed = append(event.NotPreviewed, syncJSONNotPreviewed{Path: unsaid.Path, Reason: unsaid.Why})
+		}
 		event.Counts = make(map[string]int, len(tally.counts))
 		for kind, n := range tally.counts {
 			if n > 0 {

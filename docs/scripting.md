@@ -106,17 +106,16 @@ Each line is one JSON object with an `event` field:
 | `start` | One-shot sync begins, one line per drive; `sync_dir` is the full path | `drive`, `sync_dir`, `account`, `mode`, `dry_run`, `paused` |
 | `watching` | `sync --watch` is running, one line per drive; `sync_dir` is the full path | `drive`, `sync_dir`, `account`, `mode`, `paused` |
 | `activity` | A file action finished (or, in a dry run, is planned) | `drive`, `action`, `path`, `old_path` (moves), `size`, `folder`, `status`, `condition`, `error` |
-| `summary` | A drive's one-shot sync finished; `failed`, `will_retry` and `still_open` are what its last pass left | `drive`, `status`, `duration_ms`, `counts`, `folder_counts`, `failed`, `will_retry`, `still_open`, `dry_run`, `error` |
+| `summary` | A drive's one-shot sync finished; `failed`, `will_retry` and `still_open` are what its last pass left | `drive`, `status`, `duration_ms`, `counts`, `folder_counts`, `failed`, `will_retry`, `still_open`, `dry_run`, `not_previewed`, `error` |
 | `stopped` | `sync --watch` stopped | |
 
 - `mode` is `bidirectional`, `download_only` or `upload_only`.
 - `action` is `download`, `upload`, `delete_local`, `delete_remote`,
   `move_local`, `move_remote`, `create_folder` or `conflict_copy`. The folder
   that a folder shared with you gets here, and its move after its shortcut, are a
-  `create_folder` and a `move_local` of the drive that has the shortcut; a dry
-  run does not list them. Of a shared folder that was removed from OneDrive, what
-  was in its folder here is a `delete_local` each of the shared folder, and the folder
-  itself is one of the drive.
+  `create_folder` and a `move_local` of the drive that has the shortcut. Of a
+  shared folder that was removed from OneDrive, what was in its folder here is a
+  `delete_local` each of the shared folder, and the folder itself is one of the drive.
 - `status` on an `activity` is `done`, `planned` (dry run), `will_retry`,
   `still_open` or `failed`. `still_open` is an action refused by a condition
   only you can clear, such as a path OneDrive refuses as too long: `condition`
@@ -145,6 +144,9 @@ Each line is one JSON object with an `event` field:
   by itself. A sync can make more than one pass, and a file an earlier pass
   failed and a later pass finished is in none of them. They are the numbers
   of the text summary.
+- `not_previewed` is on the `summary` of a dry run that cannot say everything: a
+  list of objects with the `path` of a shared folder, file or folder and the `reason`. Without a
+  `path` it is about all that the summary's drive or shared folder syncs.
 - Held deletes are not part of the `summary` object; read `status --json` and
   look for an issue with `type` `deletes_held`.
 

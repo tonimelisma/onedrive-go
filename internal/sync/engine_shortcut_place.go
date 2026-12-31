@@ -67,6 +67,26 @@ func (p *placed) didMove(from, to string) {
 	}
 }
 
+// placementPreview is what the placement of a dry run would do here, by record ID. The disk
+// stays as it is, and the records with it, though they are a copy: what only the rest of the
+// sync could tell once a folder is somewhere else is not known. A shortcut that is moved or
+// removed is that in the copy of the records, since nothing looks at OneDrive again.
+type placementPreview struct {
+	// toMake is the shared folders that would get a folder, and said all of whose
+	// folder something would be done.
+	toMake, said map[string]bool
+}
+
+func newPlacementPreview() *placementPreview {
+	return &placementPreview{toMake: make(map[string]bool), said: make(map[string]bool)}
+}
+
+// planned reports whether this is a dry run that has said what becomes of the i-th shared
+// folder's folder.
+func (p *placement) planned(i int) bool {
+	return p.preview != nil && p.preview.said[p.records[i].ID()]
+}
+
 // asksForPlan reports whether there is something for a plan to do: to take in what
 // changed, or to decide.
 func (p placed) asksForPlan() bool { return p.changed || p.undecided }
@@ -187,6 +207,9 @@ func (s *shortcutRoots) deletedHere(
 	}
 	for i := range p.records {
 		record := &p.records[i]
+		if p.preview != nil && p.preview.toMake[record.ID()] {
+			folders++ // a sync has made it by now
+		}
 		if record.Removed() || record.LocalRootIdentity == nil {
 			continue
 		}
@@ -245,6 +268,9 @@ func (p *placement) heldBack(i int, why string) *syncshortcut.ShortcutRootRecord
 
 // settle does what there is to do for the i-th shared folder now.
 func (p *placement) settle(ctx context.Context, i int) error {
+	if p.planned(i) {
+		return nil
+	}
 	record := &p.records[i]
 	folder := p.folderHere(i)
 	if record.Removed() {
@@ -524,7 +550,7 @@ func (p *placement) otherShortcutAt(i int, place syncshortcut.Place) int {
 // has one: only when what it waits for is leaving and somebody waits for the place
 // it has. The name it is to have is the shortcut's.
 func (p *placement) setFolderAside(ctx context.Context, i int) error {
-	if p.records[i].SetAside() {
+	if p.records[i].SetAside() || p.preview != nil {
 		return nil
 	}
 	from := p.records[i].LocalPath
@@ -592,6 +618,9 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 	if why != "" {
 		return p.become(ctx, i, p.records[i].Waiting(why))
 	}
+	if p.preview != nil {
+		return p.sayMade(ctx, i, target)
+	}
 	// Existing parents are addressed as spelled on disk; the folder itself,
 	// new, gets the stored name, and adopts no entry it did not make
 	// (R-2.12.10): another at the name fails it (synctree.ErrTargetExists).
@@ -609,6 +638,17 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 	}
 
 	return p.become(ctx, i, p.records[i].Placed(target, identity, place))
+}
+
+// sayMade is makeFolder in a dry run.
+func (p *placement) sayMade(ctx context.Context, i int, target string) error {
+	p.didMake(target)
+	id := p.records[i].ID()
+	p.preview.said[id], p.preview.toMake[id] = true, true
+	next := p.records[i].Nowhere().GoingOn()
+	next.LocalPath = target
+
+	return p.become(ctx, i, next)
 }
 
 // waitsForSyncFolder is what a folder waits for that is to be made in the sync folder,
@@ -757,17 +797,13 @@ func (p *placement) moveFolder(ctx context.Context, i int, place syncshortcut.Pl
 		return err
 	}
 	if why != "" {
-		wanted, wantedErr := p.folderPathIsWanted(ctx, i)
-		if wantedErr != nil {
-			return wantedErr
-		}
-		if wanted && leaves {
-			if err := p.setFolderAside(ctx, i); err != nil {
-				return err
-			}
-		}
+		return p.waitToMoveFolder(ctx, i, why, leaves)
+	}
+	if p.preview != nil {
+		p.didMove(p.records[i].NamedPath(), target)
+		p.preview.said[p.records[i].ID()] = true
 
-		return p.held(ctx, i, why)
+		return p.become(ctx, i, p.records[i].GoingOn())
 	}
 	if err := p.renameFolder(from, target, p.records[i].TemporaryName()); err != nil {
 		p.logger.Debug("could not move a shared folder's local folder after its shortcut",
@@ -780,6 +816,22 @@ func (p *placement) moveFolder(ctx context.Context, i int, place syncshortcut.Pl
 	p.didMove(p.records[i].NamedPath(), target)
 
 	return p.become(ctx, i, p.records[i].Placed(target, *p.records[i].LocalRootIdentity, place))
+}
+
+// waitToMoveFolder has the i-th shared folder's folder wait for why, out of the way of who
+// waits for the place it has when what it waits for is leaving.
+func (p *placement) waitToMoveFolder(ctx context.Context, i int, why string, leaves bool) error {
+	wanted, err := p.folderPathIsWanted(ctx, i)
+	if err != nil {
+		return err
+	}
+	if wanted && leaves {
+		if err := p.setFolderAside(ctx, i); err != nil {
+			return err
+		}
+	}
+
+	return p.held(ctx, i, why)
 }
 
 // isItself reports whether the folder at from answers to the name to: on a volume
@@ -931,6 +983,9 @@ func (p *placement) moveShortcutTo(
 	if p.items == nil {
 		return errors.New("sync: moving a shortcut requires the parent drive's item client")
 	}
+	if p.preview != nil {
+		return nil
+	}
 	parent := "" // for the folder it is in
 	if place.ParentItemID != record.Online.ParentItemID {
 		parent = cmp.Or(place.ParentItemID, syncexec.GraphRootID)
@@ -992,11 +1047,7 @@ func (p *placement) removeShortcut(ctx context.Context, i int) error {
 
 		return p.failed(ctx, i, syncshortcut.WaitsForRemoveShortcut)
 	}
-	p.logger.Debug("removed a shared-folder shortcut on OneDrive after its local folder",
-		slog.String("binding_id", record.BindingItemID), slog.String("name", record.Online.Name))
-	removal := shortcutRemoval(record.LocalPath)
-	removal.Success = true
-	p.did = append(p.did, removal)
+	p.did = append(p.did, Activity{Kind: ActivityRemoteDelete, Path: record.LocalPath, Folder: true, Success: true})
 
 	return p.become(ctx, i, record.Gone())
 }
@@ -1018,10 +1069,15 @@ func (p *placement) deleteShortcut(ctx context.Context, record *syncshortcut.Sho
 	if !record.LeadsTo(driveid.New(drive), folder) {
 		return errLeadsElsewhere
 	}
+	if p.preview != nil {
+		return nil
+	}
 	err = p.items.DeleteItemIfMatch(ctx, p.driveID, record.BindingItemID, live.item.ETag)
 	if err != nil && !errors.Is(err, graph.ErrNotFound) {
 		return fmt.Errorf("sync: delete shortcut: %w", err)
 	}
+	p.logger.Debug("removed a shared-folder shortcut on OneDrive after its local folder",
+		slog.String("binding_id", record.BindingItemID), slog.String("name", record.Online.Name))
 
 	return nil
 }
@@ -1038,6 +1094,11 @@ func (p *placement) release(ctx context.Context, i int) error {
 	result := p.removeEmptiedFolder(localPath)
 	if known := record.NamedPath(); result.Removed && known != "" {
 		p.did = append(p.did, Activity{Kind: ActivityLocalDelete, Path: known, Folder: true, Success: true})
+	}
+	if result.Removed && p.preview != nil {
+		p.preview.said[record.ID()] = true
+
+		return nil
 	}
 	if result.NotEmpty {
 		// The child released its tree before acknowledging, so something

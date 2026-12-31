@@ -263,9 +263,11 @@ given, because files it created would be owned by root.
 
 - `sync --dry-run` plans a full sync and prints it without changing any file
   on either side. It may still refresh your sign-in, write logs and update
-  internal state files. Of folders shared with you it lists only the shortcuts
-  that it would remove because you deleted the folder here: not the folders it
-  would make or move for them, nor what would sync in them.
+  internal state files. Folders shared with you are previewed like the rest: the
+  folder each would get here or that would move, and what would sync in it. What
+  only the rest of the sync decides, such as where something goes whose
+  place a shared folder still has, it names with the reason, as "Not in this preview". It says
+  there too how many files or folders cannot sync as they are, such as for their name.
 - `drive reset-sync-state` deletes a drive's synced state and state database and
   starts it fresh. Your files are not touched, and where your shared folders are
   is kept; the next sync behaves like a first sync and merges both sides.

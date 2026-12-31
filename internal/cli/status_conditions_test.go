@@ -342,7 +342,7 @@ func TestBuildStatusConditionJSON_OnlyWhatHidesSomethingHasWaitingDeletes(t *tes
 func TestStatus_SaysOfAChangeThatWaitsWhatForInTextAndJSON(t *testing.T) {
 	t.Parallel()
 
-	waits := "sending it to OneDrive waits: n has the name; rename one of the two"
+	waits := "sending it to OneDrive waits: n has the name; rename one of the two if that stays so"
 	conditions := buildStatusConditionJSON(&syncstore.DriveStatusSnapshot{
 		DriveConditions: syncstore.DriveConditions{ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "CON", IssueType: syncdomain.IssueInvalidFilename},
