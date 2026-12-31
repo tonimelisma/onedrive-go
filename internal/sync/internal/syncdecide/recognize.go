@@ -165,6 +165,14 @@ func (x *row) leftAlone(side Side) bool { return x.sight[side]&isLeftAlone != 0 
 
 func (x *row) elsewhere(side Side) bool { return x.sight[side]&isElsewhere != 0 }
 
+// hasName reports whether the item has a name on the side, as far as is known.
+func (x *row) hasName(side Side) bool { return x.Sides[side].Presence == Has && !x.elsewhere(side) }
+
+// isAt reports whether that name is the one at.
+func (x *row) isAt(side Side, at slot) bool {
+	return x.hasName(side) && slotOf(x.Sides[side].Place) == at
+}
+
 // Seen is what the sides hold, by item.
 type Seen struct {
 	known Known
@@ -553,7 +561,7 @@ func (r *reading) isAnother(x *row, n *node) bool {
 	place, _ := n.place()
 	was := &x.was.Sides[Here]
 
-	return (was.Unseen || was.Presence == Gone) && (x.elsewhere(OneDrive) || slotOf(there.Place) != slotOf(place))
+	return (was.Unseen || was.Presence == Gone) && !x.isAt(OneDrive, slotOf(place))
 }
 
 func isEmpty(f *Facts) bool { return !f.SizeUnknown && f.Size == 0 }
