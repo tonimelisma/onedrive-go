@@ -302,6 +302,27 @@ func TestStandaloneMountSelection_APausedDriveWithoutASyncDirIsRefusedToo(t *tes
 	assert.ErrorAs(t, selection.StartupResults[0].Err, &noFolder)
 }
 
+// The account of a drive was signed out before a single run comes to make the drive's
+// engine, which it then does not: that would make a store for it anew.
+//
+// Validates: R-3.7.5
+func TestRunSyncOnce_AnAccountTheCatalogNoLongerHoldsIsNotSynced(t *testing.T) {
+	setTestDriveHome(t)
+	logger := slog.New(slog.DiscardHandler)
+	drive := driveid.MustCanonicalID("personal:signed-out-example-com")
+	cc := newCommandContext(&bytes.Buffer{}, "")
+
+	result := runSyncOnce(t.Context(), cc, config.NewHolder(&config.Config{}, ""), []*config.ResolvedDrive{{
+		CanonicalID: drive, DisplayName: "Own", SyncDir: t.TempDir(), DriveID: driveid.New("0000000000000001"),
+	}}, syncdomain.SyncBidirectional, syncengine.RunOptions{}, logger, "", nil, nil)
+
+	skipped := result.Startup.SkippedResults()
+	require.Len(t, skipped, 1)
+	assert.Equal(t, "find the account personal:signed-out-example-com: graph: not logged in. "+
+		"Run 'onedrive-go login' first.", formatStartupResultMessage(&skipped[0]))
+	assert.NoFileExists(t, config.DriveStatePath(drive))
+}
+
 // testSyncDaemonRun is a bidirectional watch of every drive in holder that
 // newOrchestrator runs, for a command context of its own.
 func testSyncDaemonRun(

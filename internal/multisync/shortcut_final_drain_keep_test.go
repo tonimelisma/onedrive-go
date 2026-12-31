@@ -199,7 +199,9 @@ func TestFinalDrain_RunsBidirectionalFullReconcileInOneShotAndWatch(t *testing.T
 			return errors.New("a final drain does not watch")
 		},
 	}
-	orch := NewOrchestrator(testOrchestratorConfig(t))
+	cfg := testOrchestratorConfig(t)
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	orch := NewOrchestrator(cfg)
 	orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
 		return engine, nil
 	}
