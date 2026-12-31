@@ -168,6 +168,11 @@ out.
    step touches the item or what is in it, and it still has its name. The other
    side is recorded as seen. An item left alone on both sides is forgotten and
    nothing is deleted.
+   How clearly a side showed an item is one fact for each side (`row.sight`): the item may be in
+   what the side could not show, its entry is one that sync leaves alone, it is known not to be at
+   its place, or this look cannot say where it is. That no step touches the item follows from the two
+   (`row.frozen`), so what is settled for one side, as that an item never was here, says nothing of
+   the other (`TestRecognize_WhatIsTakenOutHereIsStillLeftAloneOnOneDrive`).
    A followed link that leads back to a folder it is in cannot be gone into
    (`Entry.LeadsBack`). The link itself is an entry like any other, but what an item had in
    it, at any depth, is then not known and never gone, and OneDrive keeps it. That is so
@@ -604,6 +609,11 @@ says its direction leaves (`stepWork.deferred`):
   sync leaves alone, `TestDecide_TheFolderOfAHeldShortcutWaits`), or one that has to get a conflict
   name here first in an upload-only run, and one that a run in both directions could not make either.
 
+An item that a side did not show clearly waits for no other: nothing is done with it whatever else is
+in its way, so the reason is always what the look said of it, `NotSeen`, `Missing` or `Unplaced`
+(`Work.next`, `TestWork_WhatCouldNotBeSeenWaitsForNothingElse`,
+`TestWork_WhatTheLookSaidOfAnItemIsWhyNothingIsDone`).
+
 What waits for the name of an item with which nothing is to be done says why that item keeps it.
 Of one that the look here did not find it says what the look said of it, and that it stays only of
 one that is there (`Work.left`, `TestRunOnce_WhatWaitsForTheNameOfAMissingItemIsNotToldThatItIsHere`).
@@ -635,7 +645,7 @@ in the words of `Work.Left`:
 | none | the item is gone from the name at the end, and needed nobody for that |
 | `Running` | a transfer that runs is what it waits for, or uses the name: it can be bringing a new file, where nothing stands yet. So also for items that swap names beside any transfer: a ring comes apart only once nothing runs |
 | `HeldBack`, `Vanished` | a delete, or everything on a side, waits for the user |
-| `NotSeen` | it, a folder around it or what it waits for could not be read, or is not known in this look |
+| `NotSeen`, `Missing`, `Unplaced` | it, a folder around it or what it waits for could not be read, was not found, or is not known in this look |
 | `Stays`, or any other | the item is where it belongs, or cannot leave; nothing has the name, or OneDrive has no such folder |
 
 What an item waits for can wait itself: `Work.Causes` follows each wait to its end, whose

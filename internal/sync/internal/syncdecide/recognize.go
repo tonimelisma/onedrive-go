@@ -129,25 +129,41 @@ type row struct {
 	lives bool
 	// held says that a delete of the item waits for the user.
 	held bool
-	// frozen says that a side did not show the item clearly: no step touches
-	// it or anything in it.
-	frozen bool
-	// later says that this look cannot say where the item is (Listing.IsUnsettled, Listing.Unsure). Until the next
-	// one it takes no part in names and keeps no folder. That is more than frozen, which an item
-	// on a disk that is away is for weeks.
-	later bool
+	// sight is how clearly each side showed the item.
+	sight [sides]sight
 	// anew says that OneDrive has the item under another ID than before.
 	anew bool
-	// leftAlone says on which side the item's entry is one sync leaves alone.
-	leftAlone [sides]bool
-	// elsewhere says on which side the item, or a folder it is in, is known not to be at its
-	// place, though that side has it (Entry.Elsewhere, takeInLeftAlone). It has no name there.
-	// Of one that is not here its delete on OneDrive waits for the user, and with
-	// nothing there either it is forgotten.
-	elsewhere [sides]bool
 	// unmet says that the look here did not show the item, gone or not.
 	unmet bool
 }
+
+// sight is all that keeps a side from having shown an item clearly, nothing when it did or when
+// the item is known to be gone.
+type sight uint8
+
+const (
+	// mayBeThere: the side did not show the item, which may be in what it could not show.
+	mayBeThere sight = 1 << iota
+	// isLeftAlone: the item's entry is one that sync leaves alone.
+	isLeftAlone
+	// isElsewhere: the item, or a folder it is in, is known not to be at its place, though the
+	// side has it (Entry.Elsewhere, takeInLeftAlone). It has no name there. Of one that is not
+	// here its delete on OneDrive waits for the user, and with nothing there either it is forgotten.
+	isElsewhere
+	// isUnplaced: this look cannot say where the item is (Listing.IsUnsettled, Listing.Unsure).
+	isUnplaced
+)
+
+// frozen says that a side did not show the item clearly: no step touches it or anything in it.
+func (x *row) frozen() bool { return x.sight[Here]|x.sight[OneDrive] != 0 }
+
+// later says that this look cannot say where the item is. Until the next one it takes no part in
+// names and keeps no folder. That is more than frozen, which an item on a disk that is away is for weeks.
+func (x *row) later() bool { return (x.sight[Here]|x.sight[OneDrive])&isUnplaced != 0 }
+
+func (x *row) leftAlone(side Side) bool { return x.sight[side]&isLeftAlone != 0 }
+
+func (x *row) elsewhere(side Side) bool { return x.sight[side]&isElsewhere != 0 }
 
 // Seen is what the sides hold, by item.
 type Seen struct {
@@ -537,7 +553,7 @@ func (r *reading) isAnother(x *row, n *node) bool {
 	place, _ := n.place()
 	was := &x.was.Sides[Here]
 
-	return (was.Unseen || was.Presence == Gone) && (x.elsewhere[OneDrive] || slotOf(there.Place) != slotOf(place))
+	return (was.Unseen || was.Presence == Gone) && (x.elsewhere(OneDrive) || slotOf(there.Place) != slotOf(place))
 }
 
 func isEmpty(f *Facts) bool { return !f.SizeUnknown && f.Size == 0 }
@@ -599,14 +615,14 @@ func (r *reading) takeOut() {
 		func(x *row) bool {
 			isForgotten := x.Sides[OneDrive].Presence == None && (x.Agreed == nil || !r.isAway(x))
 
-			return x.elsewhere[Here] && !x.later && (isForgotten || r.isTakenOut(x))
+			return x.elsewhere(Here) && !x.later() && (isForgotten || r.isTakenOut(x))
 		},
 		r.isInNoFolder,
 	} {
 		for _, x := range r.rows {
 			if isOut(x) {
 				x.NeverHad(Here)
-				x.frozen, x.leftAlone[Here], x.elsewhere[Here], x.later = false, false, false, false
+				x.sight[Here] = 0
 			}
 		}
 	}
@@ -648,7 +664,7 @@ func (r *reading) isTakenOut(x *row) bool {
 		}
 		up := r.by[x.Sides[OneDrive].Place.Parent]
 		if up != nil && (r.of[up.Key] == nil || r.of[up.Key].LeftAlone) {
-			if up.frozen && !up.elsewhere[Here] { // it is only out of sight, wherever OneDrive has it
+			if up.frozen() && !up.elsewhere(Here) { // it is only out of sight, wherever OneDrive has it
 				return false
 			}
 			x = up
@@ -670,7 +686,10 @@ func (r *reading) takeInLeftAlone(n *node) {
 	held := &n.row.Sides[r.side]
 	at, isKnown := n.place() // which here says less than Entry.Elsewhere: it stands for an item
 	isMoved := r.side == OneDrive && (!isKnown || slotOf(at) != slotOf(held.Place))
-	n.row.frozen, n.row.leftAlone[r.side], n.row.elsewhere[r.side] = true, true, n.Elsewhere || isMoved
+	n.row.sight[r.side] = isLeftAlone
+	if n.Elsewhere || isMoved {
+		n.row.sight[r.side] |= isElsewhere
+	}
 	isIt := held.Presence == Has || held.Presence == Gone && held.Facts.Identity.IsStill(n.Facts.Identity)
 	if isIt && n.isInFront() {
 		held.OutOfSight = true
@@ -691,7 +710,7 @@ func (r *reading) isAway(x *row) bool {
 
 // takeInAway records where an item is that is away.
 func (r *reading) takeInAway(x *row) {
-	x.frozen, x.leftAlone[Here], x.elsewhere[Here], x.unmet = true, true, true, true
+	x.sight[Here], x.unmet = isLeftAlone|isElsewhere, true
 	held := &x.Sides[Here]
 	held.AwayAt, held.Unseen = r.AwayAt[x.Key], false
 }
@@ -801,30 +820,33 @@ func (r *reading) takeInAbsence(x *row) {
 	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
 	x.unmet = r.side == Here
 	hidden, in := r.hides(held)
-	x.later = r.isUnsure(x)
+	isUnsure := r.isUnsure(x)
+	if isUnsure {
+		x.sight[r.side] |= isUnplaced
+	}
 	link := r.unfollowed(x)
 	switch {
 	case r.letsGo(), r.isReplaced(link):
 		x.NeverHad(r.side)
 	case link != nil:
-		x.frozen, x.elsewhere[r.side] = true, true
+		x.sight[r.side] |= isElsewhere
 	case r.leadsBack(in):
-		x.frozen, x.leftAlone[r.side], x.elsewhere[r.side] = true, true, true
-	case in.leftAlone[r.side], r.raced[held.Facts.ID]:
-		x.frozen, x.leftAlone[r.side], x.elsewhere[r.side] = true, in.leftAlone[r.side], in.elsewhere[r.side]
-		if in.elsewhere[r.side] && in.Sides[r.side].Unseen && held.Presence == Has { // it is missing with its folder
+		x.sight[r.side] |= isLeftAlone | isElsewhere
+	case in.leftAlone(r.side), r.raced[held.Facts.ID]:
+		x.sight[r.side] |= mayBeThere | in.sight[r.side]&(isLeftAlone|isElsewhere)
+		if in.elsewhere(r.side) && in.Sides[r.side].Unseen && held.Presence == Has { // it is missing with its folder
 			r.lose(x, in.Sides[r.side].Missed != 0)
 		}
 	case held.Presence == None:
 		if r.side == Here { // on OneDrive the request may still arrive (dropMakes)
 			held.Begun = nil
 		}
-	case begun != nil && begun.Kind == Delete && !x.later: // or the scan met it
+	case begun != nil && begun.Kind == Delete && !isUnsure: // or the scan met it
 		id := held.Facts.ID
 		held = x.empty(r.side)
 		held.Facts.ID, held.Wrote = id, begun.At
-	case hidden, x.later:
-		x.frozen = true
+	case hidden, isUnsure:
+		x.sight[r.side] |= mayBeThere
 		r.lose(x, hidden)
 	default:
 		held.Presence, held.Unseen, held.Missed, held.AwayAt, held.Begun = Gone, false, 0, "", nil
@@ -838,7 +860,7 @@ func (r *reading) takeInAbsence(x *row) {
 func (r *reading) dropMakes() {
 	for _, x := range r.rows {
 		held := &x.Sides[r.side]
-		if held.Presence == None && held.Begun != nil && !x.frozen && x.Sides[Here].Presence != Has && held.Begun.At < r.Began {
+		if held.Presence == None && held.Begun != nil && !x.frozen() && x.Sides[Here].Presence != Has && held.Begun.At < r.Began {
 			held.Begun = nil
 		}
 	}
@@ -892,7 +914,7 @@ func (s *Seen) Lacks() map[Read]bool {
 		if held := &x.Sides[OneDrive]; held.Unseen {
 			lacks[Read{Ref: held.Facts.ID}] = true
 		}
-		if x.later {
+		if x.later() {
 			lacks[Read{Here: x.Key}] = true
 		}
 	}
@@ -958,4 +980,4 @@ func (s *Seen) partFromAnew(there []*node) {
 }
 
 // hidden reports whether neither side lets sync see the item.
-func (x *row) hidden() bool { return x.leftAlone[Here] && x.leftAlone[OneDrive] }
+func (x *row) hidden() bool { return x.leftAlone(Here) && x.leftAlone(OneDrive) }

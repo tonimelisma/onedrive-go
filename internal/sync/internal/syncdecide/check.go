@@ -35,7 +35,7 @@ func (d *decider) check() error {
 		if err := d.checkFolders(x); err != nil {
 			return err
 		}
-		if x.isFile() && !x.frozen && !x.held && !x.isWritten(Here) && !x.isWritten(OneDrive) {
+		if x.isFile() && !x.frozen() && !x.held && !x.isWritten(Here) && !x.isWritten(OneDrive) {
 			return broken(x, "no side holds the content it should have")
 		}
 	}
@@ -73,9 +73,9 @@ func (d *decider) checkFolders(x *row) error {
 			return broken(x, "it belongs in a file, or in a folder nobody knows")
 		case steps > len(d.rows):
 			return broken(x, "its folder is inside itself")
-		case !up.lives && !x.held && !x.frozen:
+		case !up.lives && !x.held && !x.frozen():
 			return broken(x, "its folder does not live")
-		case up.later: // what is in it waits with it
+		case up.later(): // what is in it waits with it
 			return nil
 		}
 		at = up.want.Place.Parent
