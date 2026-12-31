@@ -61,6 +61,9 @@ type mountSpec struct {
 	childWorkSink syncshortcut.ShortcutChildWorkSink
 	// command is what a shared folder's drive asked to run, nil for a drive.
 	command *syncshortcut.ShortcutChildRunCommand
+	// scratchDir is, in a preview of a shared folder that has no folder here yet, where
+	// all its data is instead of the data directory (previewInScratch).
+	scratchDir string
 }
 
 // mountSettings are the settings of a runner that are compared as they are: one of them

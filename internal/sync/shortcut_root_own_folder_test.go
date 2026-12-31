@@ -102,7 +102,7 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 			assert.Equal(t, tt.says, root.StateDetail)
 			taken := tt.wantState == syncshortcut.ShortcutRootStateActive
 			assert.Equal(t, taken, root.LocalRootIdentity != nil && root.Doubt == "", "the folder is taken for the shared one")
-			work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+			work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter, nil)
 			require.NoError(t, err)
 			assert.Equal(t, taken, len(work.RunCommands) > 0, "the shared folder syncs")
 			if tt.file != "" {

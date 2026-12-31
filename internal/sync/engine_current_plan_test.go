@@ -86,7 +86,9 @@ func dryRunLook(t *testing.T, flow *engineFlow) *currentObservation {
 	done, err := flow.lookOnCopy(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, done(context.WithoutCancel(t.Context()))) })
-	look, err := flow.loadDryRunCurrentObservation(t.Context(), false)
+	seen, err := flow.observeAndCommitCurrentState(t.Context(), false)
+	require.NoError(t, err)
+	look, err := flow.readCurrentObservation(t.Context(), seen)
 	require.NoError(t, err)
 
 	return look

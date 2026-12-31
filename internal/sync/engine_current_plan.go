@@ -37,29 +37,53 @@ func (rt *engineFlow) runCurrentPlan(
 	return rt.buildRuntimePlan(ctx, mode, opts, observation)
 }
 
+// runDryRunCurrentPlan looks and plans as a pass does, the placement of the shared folders
+// included, on the copy of the store (lookOnCopy), and publishes the shared folders for their
+// own dry runs.
 func (rt *engineFlow) runDryRunCurrentPlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
-) (_ *runtimePlan, err error) {
-	done, err := rt.lookOnCopy(ctx)
+) (*runtimePlan, error) {
+	observeStart := rt.deps.now()
+	seen, err := rt.observeAndCommitCurrentState(ctx, opts.FullReconcile)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		// The copy's close runs its checkpoint detached under its own bound, so a
-		// canceled ctx does not skip it.
-		err = errors.Join(err, done(ctx))
-	}()
-
-	observeStart := rt.deps.now()
-	observation, err := rt.loadDryRunCurrentObservation(ctx, opts.FullReconcile)
+	if seen.isUnsettled {
+		rt.deps.logger.Warn("The sync folder changed all the time while it was read, " +
+			"so this preview leaves out what may have been deleted there")
+	}
+	observation, err := rt.readCurrentObservation(ctx, seen)
 	if err != nil {
 		return nil, err
 	}
 	rt.deps.perf.RecordObserve(observation.observedPaths, rt.deps.since(observeStart))
 
-	return rt.buildPlan(ctx, mode, opts, observation)
+	runtime, err := rt.buildPlan(ctx, mode, opts, observation)
+	if err != nil {
+		return nil, err
+	}
+
+	return runtime, rt.previewSharedFolders(ctx, runtime)
+}
+
+// previewSharedFolders places the shared folders after the plan of a dry run, hands them over
+// and reads what is left unsaid of them.
+func (rt *engineFlow) previewSharedFolders(ctx context.Context, runtime *runtimePlan) error {
+	if err := rt.recordHeldDeletes(ctx, runtime.Plan); err != nil {
+		return err
+	}
+	if err := rt.placeDeletedSharedFolders(ctx, runtime); err != nil {
+		return err
+	}
+	if _, err := rt.shortcuts.publishChildWork(ctx); err != nil {
+		return err
+	}
+	left, err := rt.shortcuts.notPreviewed(ctx)
+	runtime.Report.NotPreviewed = left
+
+	return err
 }
 
 // runWatchCurrentPlan plans on the local truth the replan just
@@ -304,6 +328,7 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 	scan.transfers = flow.sched.RunningCount() > 0
 	did, err := flow.shortcuts.place(ctx, scan)
 	for _, activity := range did.did {
+		activity.Success, activity.Planned = flow.shortcuts.preview == nil, flow.shortcuts.preview != nil
 		flow.tell(activity)
 	}
 	if err != nil || !did.changed && !publish {
@@ -485,7 +510,8 @@ const errReadingPlanningState = "sync: reading sync state: %w"
 
 // lookOnCopy has flow, a dry run that has yet to look, look and plan on a copy of its
 // store, which done removes: the look and the plan are those of a sync, and leave
-// nothing behind. The folder it scans is checked, but not marked as this drive's.
+// nothing behind. The shared folders are placed in the copy, and not on the disk or
+// OneDrive. The folder it scans is checked, but not marked as this drive's.
 func (flow *engineFlow) lookOnCopy(ctx context.Context) (done func(context.Context) error, err error) {
 	scratch, done, err := flow.deps.store.CreateScratchPlanningStore(ctx)
 	if err != nil {
@@ -493,33 +519,10 @@ func (flow *engineFlow) lookOnCopy(ctx context.Context) (done func(context.Conte
 	}
 	flow.deps.store = scratch
 	flow.roots = newProtectedRootSet(scratch, flow.roots.namespaceID, flow.roots.syncRoot, flow.roots.others)
-	flow.shortcuts.store, flow.shortcuts.roots = scratch, flow.roots
+	flow.shortcuts.store, flow.shortcuts.roots, flow.shortcuts.preview = scratch, flow.roots, newPlacementPreview()
 	flow.local.store, flow.local.identity = scratch, flow.local.identity.Unbound()
 
 	return done, nil
-}
-
-// loadDryRunCurrentObservation is the look of a dry run, on the copy of the store
-// (lookOnCopy). It puts no shared folder where it belongs: that changes files.
-func (flow *engineFlow) loadDryRunCurrentObservation(ctx context.Context, fullReconcile bool) (*currentObservation, error) {
-	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
-	if err := flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile); err != nil {
-		return nil, err
-	}
-
-	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
-	localResult, seen, err := flow.scanAndCommitLocal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if localResult.IsUnsettled {
-		flow.deps.logger.Warn("The sync folder changed all the time while it was read, " +
-			"so this preview leaves out what may have been deleted there")
-	}
-
-	flow.deps.progress(Progress{Kind: ProgressPlanning})
-
-	return flow.readCurrentObservation(ctx, lookedAt(&localResult, seen.Gone))
 }
 
 // readCurrentObservation reads from the store what a plan is made from, after
@@ -562,10 +565,8 @@ func (flow *engineFlow) buildRuntimePlan(
 		return nil, reconcileErr
 	}
 	flow.upkeep.removePartials(runtime.Leftovers)
-	if len(runtime.Shortcuts.deletes) > 0 {
-		if _, placeErr := flow.placeSharedFolders(ctx, runtime.Shortcuts, true); placeErr != nil {
-			return nil, placeErr
-		}
+	if placeErr := flow.placeDeletedSharedFolders(ctx, runtime); placeErr != nil {
+		return nil, placeErr
 	}
 	if loadErr := flow.loadRuntimeState(ctx, runtime); loadErr != nil {
 		return nil, loadErr
@@ -583,9 +584,28 @@ func (flow *engineFlow) buildRuntimePlan(
 	return runtime, nil
 }
 
-func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPlan) error {
+// placeDeletedSharedFolders places the shared folders once more when the user deleted the
+// folder of one: runtime's plan says whether its shortcut may go.
+func (flow *engineFlow) placeDeletedSharedFolders(ctx context.Context, runtime *runtimePlan) error {
+	if len(runtime.Shortcuts.deletes) == 0 {
+		return nil
+	}
+	_, err := flow.placeSharedFolders(ctx, runtime.Shortcuts, true)
+
+	return err
+}
+
+func (flow *engineFlow) recordHeldDeletes(ctx context.Context, plan *stepPlan) error {
 	if err := flow.deps.store.ReplaceHeldDeletes(ctx, plan.HeldDeletes); err != nil {
 		return fmt.Errorf("sync: recording held deletes: %w", err)
+	}
+
+	return nil
+}
+
+func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPlan) error {
+	if err := flow.recordHeldDeletes(ctx, plan); err != nil {
+		return err
 	}
 	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, allRetryWorkOf(plan.Steps))
 	if err != nil {

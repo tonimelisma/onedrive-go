@@ -378,19 +378,17 @@ func (flow *engineFlow) buildPlan(
 	steps.leftOut = forecast.leftOut
 	plan.DeferredByMode = steps.deferred()
 	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
-	plan.addShortcuts(observation, mode)
-	if !opts.DryRun {
-		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
-			return nil, fmt.Errorf("sync: saving a decision: %w", err)
-		}
-		steps.said = steps.waits()
-		if waitsErr := flow.saveWaits(ctx, steps.said); waitsErr != nil {
-			return nil, waitsErr
-		}
-		if observation.items.known.Releasing && !opts.ReleaseLocalTree { // the folder is shared again
-			if err = flow.deps.store.EndRelease(ctx); err != nil {
-				return nil, fmt.Errorf("sync: ending the release of the local tree: %w", err)
-			}
+	plan.deferShortcuts(observation, mode)
+	if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
+		return nil, fmt.Errorf("sync: saving a decision: %w", err)
+	}
+	steps.said = steps.waits()
+	if err := flow.saveWaits(ctx, steps.said); err != nil {
+		return nil, err
+	}
+	if observation.items.known.Releasing && !opts.ReleaseLocalTree { // the folder is shared again
+		if err := flow.deps.store.EndRelease(ctx); err != nil {
+			return nil, fmt.Errorf("sync: ending the release of the local tree: %w", err)
 		}
 	}
 	gaps := observation.items.gaps
@@ -527,9 +525,9 @@ var waitWords = map[syncdecide.Reason]string{
 	syncdecide.NotSeen:     "{x} can't be read, or is something that sync leaves alone",
 	syncdecide.Missing:     "{x} was not found, and may be in what can't be read",
 	syncdecide.Unplaced:    "",
-	syncdecide.NameTaken:   "{x} has the name; rename one of the two",
+	syncdecide.NameTaken:   "{x} has the name; rename one of the two if that stays so",
 	syncdecide.BehindLink:  "it would go through a symbolic link, or lead a relative one elsewhere: {x}",
-	syncdecide.SameName:    "{x} has the name; rename one of the two",
+	syncdecide.SameName:    "{x} has the name; rename one of the two if that stays so",
 	syncdecide.HoldsOthers: "the folder holds something that sync leaves alone: {x}",
 	syncdecide.HoldsHeld:   "the folder holds something whose delete waits for your confirmation",
 	syncdecide.OtherWay:    "first comes {step}, which this run does not do",
@@ -916,9 +914,6 @@ type stepPlan struct {
 	// many more there are.
 	Steps    []*syncexec.StepWork
 	Unlisted int
-	// Shortcuts are the paths that the shared folders deleted here had, whose shortcuts
-	// go. That is no step: the placement of the shared folders does it.
-	Shortcuts []string
 	// DeferredByMode is the work the selected sync direction leaves.
 	DeferredByMode syncdomain.DeferredCounts
 	// HeldDeletes are the deletes the delete-safety hold keeps back until the
@@ -926,16 +921,14 @@ type stepPlan struct {
 	HeldDeletes []syncdomain.HeldDelete
 }
 
-// addShortcuts adds the removal of the shortcuts that the hold let go, which the
-// placement of the shared folders does, or leaves to a sync of the other direction.
-func (p *stepPlan) addShortcuts(observation *currentObservation, mode syncdomain.SyncMode) {
+// deferShortcuts counts the removal of the shortcuts that the hold let go and that the
+// placement of the shared folders leaves to a sync of the other direction.
+func (p *stepPlan) deferShortcuts(observation *currentObservation, mode syncdomain.SyncMode) {
+	if syncshortcut.PlaceStepRemoveShortcut.AllowedIn(mode) {
+		return
+	}
 	for i := range observation.deletedShortcuts {
-		shortcut := &observation.deletedShortcuts[i]
-		switch {
-		case !observation.shortcuts.deletes[shortcut.ItemID]:
-		case syncshortcut.PlaceStepRemoveShortcut.AllowedIn(mode):
-			p.Shortcuts = append(p.Shortcuts, shortcut.Path)
-		default:
+		if observation.shortcuts.deletes[observation.deletedShortcuts[i].ItemID] {
 			p.DeferredByMode.RemoteDeletes++
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -40,6 +41,8 @@ type shortcutRoots struct {
 	// mode is the run's: which side it may change.
 	mode   syncdomain.SyncMode
 	logger *slog.Logger
+	// preview is set in a dry run, which puts nothing anywhere.
+	preview *placementPreview
 }
 
 // shortcutRoots is the engine's shortcut roots as configured now. A run takes
@@ -62,6 +65,24 @@ func (e *Engine) shortcutRoots() *shortcutRoots {
 		mode:          syncdomain.SyncMode(e.syncMode.Load()),
 		logger:        e.logger,
 	}
+}
+
+// notPreviewed is the shared folders of which a preview does not say all, each with the
+// reason, in the words of status: what holds one up, until the rest of the sync has run or for
+// good.
+func (s *shortcutRoots) notPreviewed(ctx context.Context) ([]NotPreviewed, error) {
+	records, err := s.store.ListShortcutRoots(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sync: read what a preview cannot say of the shared folders: %w", err)
+	}
+	records = slices.DeleteFunc(records, func(r syncshortcut.ShortcutRootRecord) bool { return !r.LeavesWork() })
+	views := syncshortcut.ShortcutRootStatusViewsFromRecords(records, s.namespaceID, s.syncRoot)
+	left := make([]NotPreviewed, 0, len(views))
+	for i := range views {
+		left = append(left, NotPreviewed{Path: views[i].SortPath, Why: views[i].Reason})
+	}
+
+	return left, nil
 }
 
 // recordRootChange stores what one shared folder's record became, once its
@@ -117,6 +138,9 @@ func (s *shortcutRoots) removeEmptiedFolder(localPath string) syncshortcut.Short
 	}
 	if notEmpty, err := s.shortcutRootHoldsEntries(relativePath); err != nil || notEmpty {
 		return syncshortcut.ShortcutRootReleaseResult{NotEmpty: notEmpty, Err: err}
+	}
+	if s.preview != nil {
+		return syncshortcut.ShortcutRootReleaseResult{Removed: true}
 	}
 	removeErr := s.syncTree.RemoveEmptyDirNoFollow(relativePath)
 	if removeErr == nil {
