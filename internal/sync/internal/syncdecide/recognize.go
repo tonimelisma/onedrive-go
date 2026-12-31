@@ -159,6 +159,8 @@ type Seen struct {
 	// stayed for what sync ignores (Known.Kept), which has none.
 	taken    [sides]map[slot]bool
 	littered [sides]map[Key]string
+	// holding are the folders with something in them that is no item and whose delete waits for the user.
+	holding [sides]map[Key]bool
 	// shared are the taken names that a shared folder has, or that are kept for one.
 	shared [sides]map[slot]bool
 	// foreign are the names here at which the look shows something that is no item's.
@@ -303,7 +305,7 @@ func newReading(s *Seen, side Side, listing *Listing) *reading {
 		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, unsure: map[*row]bool{}, raced: map[string]bool{},
 	}
 	s.taken[side], s.littered[side], s.stays[side] = map[slot]bool{}, map[Key]string{}, map[Key]bool{}
-	s.shared[side] = map[slot]bool{}
+	s.shared[side], s.holding[side] = map[slot]bool{}, map[Key]bool{}
 	entries := listing.Now()
 	nodes := make([]node, len(entries))
 	for i := range entries {

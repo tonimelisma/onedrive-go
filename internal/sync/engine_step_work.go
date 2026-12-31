@@ -530,6 +530,7 @@ var waitWords = map[syncdecide.Reason]string{
 	syncdecide.BehindLink:  "it would go through a symbolic link, or lead a relative one elsewhere: {x}",
 	syncdecide.SameName:    "{x} has the name; rename one of the two",
 	syncdecide.HoldsOthers: "the folder holds something that sync leaves alone: {x}",
+	syncdecide.HoldsHeld:   "the folder holds something whose delete waits for your confirmation",
 	syncdecide.OtherWay:    "first comes {step}, which this run does not do",
 	syncdecide.Stays:       "{x} stays here, since OneDrive has it where sync leaves it alone",
 	syncdecide.Running:     "",
