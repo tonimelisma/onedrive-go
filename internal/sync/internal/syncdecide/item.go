@@ -283,7 +283,8 @@ var ErrNoPath = errors.New("no path leads to it")
 const maxFolders = 4096
 
 // PathOf is where a side has a place, by the names its folders have there, or had. A
-// folder the side never had is named by where the other one has it.
+// folder the side never had is named by where the other one has it, and one that was seen where it
+// cannot go up from by where that is (Held.AwayAt).
 // item finds an item, nil when it is not known.
 func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, error) {
 	path := place.Name
@@ -293,6 +294,9 @@ func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, erro
 			return "", fmt.Errorf("folder %d above %q: %w", place.Parent, path, cmp.Or(err, ErrNoPath))
 		}
 		held := &folder.Sides[side]
+		if held.AwayAt != "" {
+			return namekey.StoredPath(slashpath.Join(held.AwayAt, path)), nil
+		}
 		if held.Place.Name == "" {
 			held = &folder.Sides[side.Other()]
 		}

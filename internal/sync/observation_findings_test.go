@@ -129,6 +129,8 @@ func TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports(t *t
 	keptUnmanaged := map[syncdomain.IssueType]string{
 		syncdomain.IssueLocalMountMissing: "a scan cannot tell which folder was synced at a place; the decision does, and " +
 			"saveOutOfSight replaces what the one before found (TestRunOnce_MountMissingClearsWhenTheSyncedFolderIsThere)",
+		syncdomain.IssueChangeWaits: "the decision finds what waits, and saveWaits replaces what the one before found " +
+			"(TestRunOnce_WhatWaitsIsSaid)",
 	}
 	// clearedOnly names each type the local findings batch manages though no
 	// scan reports it, with the reason a scan must clear it.

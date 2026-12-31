@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -70,12 +71,24 @@ func printIssueSection(w io.Writer, indent string, groups []statusConditionJSON)
 				return err
 			}
 		}
-		if err := printIssuePaths(w, indent+"  ", group.Paths, group.Count); err != nil {
+		if err := printIssuePaths(w, indent+"  ", issueLines(&group), group.Count); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// issueLines are the paths of the issue, each with what the change there waits for.
+func issueLines(group *statusConditionJSON) []string {
+	lines := slices.Clone(group.Paths)
+	for i, path := range lines {
+		if why := group.WaitsFor[path]; why != "" {
+			lines[i] = path + ": " + why
+		}
+	}
+
+	return lines
 }
 
 func issueTitle(title string) string {

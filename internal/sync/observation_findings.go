@@ -35,6 +35,7 @@ func appendSkippedObservationFinding(
 		Path:      item.Path,
 		DriveID:   driveID,
 		IssueType: item.Reason,
+		WaitsFor:  item.WaitsFor,
 	}
 	// Any finding that proved a subtree unknown (an unreadable folder, a
 	// synced folder now out of reach, a mount boundary) is a read boundary:

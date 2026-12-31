@@ -94,9 +94,11 @@ const (
 	// moving and left the stuck call behind, freeing its worker
 	// (graph.ErrLocalCallAbandoned, R-6.8.32). Unlike an IssueLocalBusy it
 	// waits on the durable curve, under its condition from the first failure.
-	IssueLocalCallAbandoned   IssueType = "local_call_abandoned"
-	IssueLocalCrossDevice     IssueType = "local_cross_device"
-	IssueLocalBehindLink      IssueType = "local_behind_link"
+	IssueLocalCallAbandoned IssueType = "local_call_abandoned"
+	IssueLocalCrossDevice   IssueType = "local_cross_device"
+	// IssueChangeWaits marks a change that sync has seen and cannot make yet. The decision finds
+	// it, and what it waits for is in the issue (ObservationIssue.WaitsFor).
+	IssueChangeWaits          IssueType = "change_waits"
 	IssueUnsupportedOperation IssueType = "unsupported_operation"
 	IssueMalwareDetected      IssueType = "malware_detected"
 	IssueLocalDatabaseOpen    IssueType = "local_database_open"

@@ -410,7 +410,8 @@ out.
    is gone (`TestSteps_AnItemMadeAnewOnOneDriveIsNotTheOneDeletedHere`). It
    keeps the ID it had, which a confirmation of its delete is bound to
    (`TestDecide_AHeldDeleteOfAReplacedFileHasTheIDItHad`). What sync leaves alone under
-   another ID there, such as a notebook, is never the item, folder or file: the item is gone
+   another ID there, such as a notebook, is never the item, folder or file: the item is gone, and
+   what waits for the name says so
    (`TestRunOnce_WhatIsLeftAloneAtTheNameOfADeletedItemIsAnother`). Only where an ID is not
    known, as when the answer to a create was lost or what is there could not be read, may that be the item
    (`TestRecognize_ACreateIsNotGivenUpWithoutAnAnswer`).
@@ -466,8 +467,8 @@ out.
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
    there are too many (R-6.2.5), or when the folder of a mount is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
-   What takes the name of an item whose delete is held waits with it, and gets
-   no other name.
+   What takes the name of an item whose delete is held waits until that is free, and
+   gets no other name.
    So does the folder that an item whose delete is held is in: it is neither
    deleted nor made again, though something may belong further down
    (`TestRunOnce_AFileMovedOnlineIntoADiskWhoseFoldersAreGoneStopsNoSync`).
@@ -562,8 +563,8 @@ A one-way run runs no step on the side it does not change. An upload-only run
 therefore leaves a conflict as it found it: the copy cannot be renamed here, and
 a make waits for that. When OneDrive has the name in another spelling, which no
 later run in that direction changes, `Work.Left` says `NameTaken` and which item
-has it (`TestWork_LeftSaysWhoHasTheName`), and the engine reports the create as
-failed with both names (`stepWork.impossible`, R-5.6.14). A synced item renamed here
+has it (`TestWork_LeftSaysWhoHasTheName`), and `status` lists the create with both
+names (R-2.10.73). A synced item renamed here
 onto such a name gets the conflict name on OneDrive, because two items there
 cannot have the one name and the other has it. The rename to the conflict name
 here waits for a run that may change this side.
@@ -578,8 +579,33 @@ The engine carries a decision out twice: first as a forecast in which every step
 goes well, for the report and the dry run, and only then for real. The forecast
 refuses a step no operation stands for, such as one of an unknown kind or a
 folder with content to write, and stops the pass before anything runs
-(`syncexec.CheckStep`, R-6.2.16). What the forecast leaves (`Work.Left`) is what stays as
-it is however well the run goes: each is logged at Debug with its path, the side,
+(`syncexec.CheckStep`, R-6.2.16). Nobody asks of what is left (`Work.Left`) whom it waits for.
+A change that waits is an open step that nothing which runs or is still to run will free.
+`stepWork.waits` makes one row of each for `status` (R-2.10.73), from the plan itself and not from
+the forecast: what is to be done, the reason at the end of its wait (`Work.Causes`), and the path
+where the item is now. What is in a folder that stands where it can't go up from is named by
+where that stands (`Held.AwayAt`, `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`). The
+rows are written with the decision (`saveWaits`) and once more when its steps are done and something
+else waits (`sayWhatStillWaits`), and each time they replace the ones before. `Left.Fate` alone sorts
+what is left, for the rows, for what the run counts as undone (`stepWork.undone`) and for what it
+says its direction leaves (`stepWork.deferred`):
+
+- Settled: a folder that goes on one side and stays on the other only for what sync leaves alone in
+  it, such as an ignored file, a link that is not followed, or a notebook. Nothing is left to do
+  (`TestRunOnce_AFolderThatStaysForWhatSyncLeavesAloneIsDone`). What waits for its name still waits.
+- Later: the wait ends in a step that runs or was refused, or in an item that this look can't place
+  yet, such as a file saved as it was hashed. The next look or a retry does it
+  (`TestRunOnce_WhatALookCannotPlaceYetIsLeftForTheNextAndNotSaidToWait`).
+- Withheld: the direction of the run or the hold of deletes keeps the change itself back, and the run
+  says so in its own way.
+- Blocked: every other one. It has a row. So has a change that waits for a withheld one, such as a
+  new file at the name of a folder whose delete waits for the user, or one that has to get a conflict
+  name here first in an upload-only run, and one that a run in both directions could not make either.
+
+What a finding of the look names already is not said again. Of an item that stands where it can't
+go up from the finding is at the path where it was synced last (`TestRunOnce_WhatWaitsIsSaid`,
+`TestRunOnce_WhatWaitsIsSaidWhereItIsNow`, `TestRunOnce_WhatWaitsForWhatIsHeldBackIsSaid`, `TestRunOnce_WhatWaitsForAHeldDeleteIsSaid`). What the
+forecast leaves is logged at Debug, each with its path, the side,
 the reason and what it waits for, up to 100 a run and then their number
 (R-6.6.42). A move made here that does not stand as the user made it is said at
 Info with the three paths (`stepWork.logMoveNotice`): OneDrive moved the item
@@ -735,11 +761,11 @@ has everything that follows from it:
   that is not here yet, or that is known and not at its place since the link leads back, as well as in
   the link itself. That holds up no content: the item is here where it was, and what a step here
   writes goes where the file, or the folder it is in, is here now, wherever that belongs
-  (`Work.nextPlace`, `Work.isFrozen`). So a file that OneDrive put there, and what is in a folder it
+  (`Work.nextPlace`, `Work.frozenOn`). So a file that OneDrive put there, and what is in a folder it
   put there, sync both ways (`TestRunOnce_WhatOneDrivePutsIntoALinkThatLeadsBackIsStillSynced`,
   `TestRunOnce_WhatIsInAFolderThatOneDrivePutsIntoALinkIsStillSynced`). It waits for no name, so two files that
-  swap theirs behind a link are reported and not taken for a ring. The engine reports it as failed without asking anybody (`stepWork.impossible`), as
-  the condition `local_behind_link`, and it counts as left in every sync
+  swap theirs behind a link are reported and not taken for a ring. `status` lists it with what else
+  waits, and it counts as left in every sync
   (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`,
   `TestRunOnce_WhatALinkForbidsWaitsAndIsNotTried`).
 - **A link goes alone.** Deleted on OneDrive, the link is deleted here, and everything behind it is

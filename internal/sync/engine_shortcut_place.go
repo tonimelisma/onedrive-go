@@ -659,7 +659,7 @@ func waitsForOwn(keeps syncdecide.Reason) (why string, leaves bool) {
 		return syncshortcut.WaitsForTransfer, false
 	case syncdecide.HeldBack, syncdecide.Vanished:
 		return syncshortcut.WaitsForHeldDelete, false
-	case syncdecide.NotSeen:
+	case syncdecide.NotSeen, syncdecide.Missing, syncdecide.Unplaced:
 		return syncshortcut.WaitsForUnseenItem, false
 	}
 

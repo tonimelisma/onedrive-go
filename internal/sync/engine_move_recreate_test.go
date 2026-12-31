@@ -4737,13 +4737,13 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 	requireScenarioQuietPlan(t, eng)
 }
 
-// Validates: R-2.17.1, R-2.17.6
+// Validates: R-2.17.1, R-2.17.6, R-2.10.73
 //
 // Here folder c is respelled C, a file c is saved beside it and d is deleted,
 // while OneDrive moves c's in.txt into d and puts the same file at c. The two
 // names are one to OneDrive, so the clash is reported and in.txt moves nowhere
 // until the user renames one of them. d, which holds in.txt on OneDrive, is not
-// deleted there before.
+// deleted there before. Status names each once, at the path where it is.
 func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	t.Parallel()
 	skipUnlessNamesCoexist(t, "C", "c")
@@ -4763,13 +4763,21 @@ func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	remote.putFileAt(t, "c", "file c\n")
 
 	// The first sync reports the clash; the later ones meet it as known.
-	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-	require.NoError(t, err)
+	runScenarioPass(t, eng)
 	for range 2 {
 		report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
 		assert.Zero(t, report.Superseded, "the delete is not planned while the file waits in the folder")
 	}
+	rows, err := eng.store.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	issues := map[string]syncdomain.IssueType{}
+	for i := range rows {
+		issues[rows[i].Path] = rows[i].IssueType
+	}
+	assert.Equal(t, map[string]syncdomain.IssueType{
+		"C": syncdomain.IssueCaseCollision, "C/in.txt": syncdomain.IssueCaseCollision, "c": syncdomain.IssueCaseCollision,
+	}, issues, "each once, where it is")
 	assert.Equal(t, "in\n", remote.tree()["d/in.txt"], "the file stays on OneDrive")
 	assert.FileExists(t, local("C/in.txt"))
 	assert.Empty(t, remote.deletes)

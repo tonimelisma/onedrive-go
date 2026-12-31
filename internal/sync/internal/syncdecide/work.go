@@ -22,13 +22,16 @@ const (
 	Running     Reason = "is being done"
 	HeldBack    Reason = "its delete waits for a confirmation"
 	Vanished    Reason = "everything on that side is gone, which waits for a confirmation"
-	NotSeen     Reason = "it, or a folder around it, could not be read or is left alone"
+	NotSeen     Reason = "it can't be read, or is something that sync leaves alone"
+	Missing     Reason = "it was not found, and may be in what can't be read"
+	Unplaced    Reason = "this look could not say where it is"
 	NameTaken   Reason = "something else has the name"
-	BehindLink  Reason = "it would go through a symbolic link"
-	HoldsOthers Reason = "the folder holds something sync leaves alone"
+	BehindLink  Reason = "it would go through a symbolic link, or lead a relative one elsewhere"
+	HoldsOthers Reason = "the folder holds something that sync leaves alone"
 	OtherWay    Reason = "this run does not change that side"
+	SameName    Reason = "this run does not give it another name than one that OneDrive takes for the same"
 	Refused     Reason = "the step was refused"
-	Stays       Reason = "it is where it belongs"
+	Stays       Reason = "it stays where it is"
 )
 
 // Left is one thing a decision wants that is not done.
@@ -36,11 +39,58 @@ type Left struct {
 	ItemSide
 
 	Reason Reason
-	// On is the item waited for when Reason is Waits, the one that has the
-	// name when it is NameTaken, none for something sync leaves alone, and the link
-	// when it is BehindLink, whose step, of the kind Kind, is not taken.
-	On   ItemSide
+	// On is the item waited for when Reason is Waits, the link when it is BehindLink, what can't be
+	// seen when it is NotSeen, Missing or Unplaced, the one that has the name when it is NameTaken,
+	// none for something sync leaves alone, and when it is SameName the one whose name is the same.
+	On ItemSide
+	// ForName says that the item On is waited for because it has the name.
+	ForName bool
+	// At is where something is in the way that is no item: what has the name when Reason is
+	// NameTaken, and one thing in the folder, if its name is known, when it is HoldsOthers.
+	At Place
+	// Kind is what is to be done.
 	Kind StepKind
+	// otherWay says that it is on the side that a one-way run does not change.
+	otherWay bool
+}
+
+// Fate is what comes of something left when the run is over.
+type Fate int
+
+// The fates.
+const (
+	Blocked  Fate = iota // it stays undone until what it waits for has changed
+	Withheld             // the run, or the hold of deletes, keeps it itself back, and says so
+	Later                // the next look or a retry can do it
+	Settled              // nothing is to be done: the folder stays for what sync leaves alone in it
+)
+
+// Fate is that of l, which comes to end (Work.Causes). What is withheld itself is one thing,
+// and what waits for such a thing is another: that is blocked. So is what would be blocked in a
+// run in both directions too.
+func (l *Left) Fate(end *Left) Fate {
+	if l.Reason == HeldBack {
+		return Withheld
+	}
+	fate := Blocked
+	switch end.Reason { //nolint:exhaustive // the rest does not end by itself, in whatever direction the run goes
+	case HoldsOthers:
+		if l.Kind == Delete {
+			return Settled
+		}
+
+		return Blocked
+	case Running, Refused, Unplaced:
+		fate = Later
+	case OtherWay, SameName, Waits:
+	default:
+		return Blocked
+	}
+	if l.otherWay {
+		return Withheld
+	}
+
+	return fate
 }
 
 // Work hands out the steps of a decision that are safe now. Every item and
@@ -79,6 +129,7 @@ type state struct {
 	on     ItemSide
 	// forName says that it waits for the name the other item stands at.
 	forName bool
+	at      Place // Left.At
 	// uses is the name here that a running step has in Work.busy.
 	uses slot
 }
@@ -225,8 +276,10 @@ func (w *Work) take() (steps []Step) {
 			}
 			if s.kind == Move { // others may have started since it was looked at
 				if between := w.folderBetween(w.by[at.Item], at.Side); between != nil {
-					w.open[at] = waitFor(between, at.Side)
-					w.waiters[w.open[at].on] = append(w.waiters[w.open[at].on], at)
+					s = waitFor(between, at.Side)
+					s.kind = Move
+					w.open[at] = s
+					w.waiters[s.on] = append(w.waiters[s.on], at)
 
 					continue
 				}
@@ -285,6 +338,9 @@ func (w *Work) Done(step *Step, result *Result) {
 	}
 }
 
+// KeepFolder notes that a folder stays here for what sync ignores in it, which its delete found.
+func (w *Work) KeepFolder(folder Key) { w.litter(Here, folder, "") }
+
 // Left is everything that is not as decided and why, in a fixed order. When
 // it is empty the sync is finished.
 func (w *Work) Left() []Left {
@@ -297,12 +353,20 @@ func (w *Work) Left() []Left {
 }
 
 func (w *Work) left(at ItemSide) Left {
-	s, isOpen := w.open[at]
-	if !isOpen { // something waits for its name, and nothing is to be done with it
-		return Left{ItemSide: at, Reason: Stays}
+	if s, isOpen := w.open[at]; isOpen {
+		return Left{
+			ItemSide: at, Reason: cmp.Or(s.reason, Running), On: s.on, ForName: s.forName, At: s.at, Kind: s.kind,
+			otherWay: w.forbids(at.Side),
+		}
+	}
+	switch x := w.by[at.Item]; { // something waits for its name, and nothing is to be done with it
+	case x != nil && x.held: // it is gone there, and comes back only if the user wants that
+		return Left{ItemSide: at, Reason: HeldBack}
+	case x != nil && x.later:
+		return Left{ItemSide: at, Reason: Unplaced}
 	}
 
-	return Left{ItemSide: at, Reason: cmp.Or(s.reason, Running), On: s.on, Kind: s.kind}
+	return Left{ItemSide: at, Reason: Stays}
 }
 
 // Causes says of everything left what it comes to: itself, or what is at the end of
@@ -420,12 +484,27 @@ func (w *Work) weigh(at ItemSide) {
 		return // it stays here as it is, since nothing comes here from where OneDrive has it
 	}
 	s := w.next(x, at.Side)
+	s.kind = cmp.Or(s.kind, x.kind(at.Side))
 	w.open[at] = s
 	if s.reason == Waits {
 		w.waiters[s.on] = append(w.waiters[s.on], at)
 	}
 	if s.reason == "" {
 		w.ready = append(w.ready, at)
+	}
+}
+
+// kind is what is to be done to the item on a side that is not as decided.
+func (x *row) kind(side Side) StepKind {
+	switch {
+	case !x.lives:
+		return Delete
+	case x.isPlaced(side):
+		return Write
+	case x.Sides[side].Presence == Has:
+		return Move
+	default:
+		return Make
 	}
 }
 
@@ -438,6 +517,8 @@ func (w *Work) next(x *row, side Side) state {
 	switch {
 	case x.held:
 		return state{reason: HeldBack}
+	case x.leftAlone[OneDrive]: // nothing is done with it, whatever else is in its way
+		return state{reason: NotSeen, on: ItemSide{Item: x.Key, Side: side}}
 	case !x.lives:
 		s = w.nextDelete(x, side)
 	case x.isPlaced(side):
@@ -445,31 +526,53 @@ func (w *Work) next(x *row, side Side) state {
 	default:
 		s = w.nextPlace(x, side)
 	}
-	if s.reason != "" && !x.leftAlone[OneDrive] { // which nothing is done with, whatever else is in its way
+	if s.reason != "" {
 		return s
 	}
-	link := w.linkIn(x, side, s.kind)
+	link, unseen := w.linkIn(x, side, s.kind), w.frozenOn(x, side, s.kind)
 	switch {
-	case w.forbids(side):
-		// A one-way run cannot give what was made here another name than one that
-		// OneDrive takes for the same: the user has to rename one of the two.
-		on := x.Sides[side].On()
-		if other := w.by[w.at[OneDrive][slotOf(on)]]; x.Agreed == nil && other != nil && other.Sides[OneDrive].On().Name != on.Name {
-			return state{reason: NameTaken, on: ItemSide{Item: other.Key, Side: OneDrive}}
-		}
-
-		return state{reason: OtherWay}
 	case w.vanished[side]:
 		return state{reason: Vanished}
 	case link != nil && !x.frozen:
 		return state{kind: s.kind, reason: BehindLink, on: ItemSide{Item: link.Key, Side: Here}}
-	case w.isFrozen(x, side, s.kind):
-		return state{reason: NotSeen}
+	case unseen != nil:
+		return state{reason: unseen.whyUnseen(), on: ItemSide{Item: unseen.Key, Side: side}}
+	case w.forbids(side):
+		return w.leftByMode(x, side, s.kind)
 	case w.refused[ItemSide{Item: x.Key, Side: side}] == s.kind:
 		return state{reason: Refused}
 	}
 
 	return s
+}
+
+// leftByMode is the state of a step on the side that a one-way run does not change. Such a run cannot
+// give what was made here another name than one that OneDrive takes for the same: the user has to
+// rename one of the two.
+func (w *Work) leftByMode(x *row, side Side, kind StepKind) state {
+	on := x.Sides[side].On()
+	other := w.by[w.at[OneDrive][slotOf(on)]]
+	if x.Agreed != nil || other == nil || other.Sides[OneDrive].On().Name == on.Name {
+		return state{kind: kind, reason: OtherWay}
+	}
+	reason := SameName
+	if other == x { // nothing else would say so
+		reason = NameTaken
+	}
+
+	return state{kind: kind, reason: reason, on: ItemSide{Item: other.Key, Side: OneDrive}}
+}
+
+// whyUnseen is why nothing is done with an item that is frozen.
+func (x *row) whyUnseen() Reason {
+	switch {
+	case x.later:
+		return Unplaced
+	case x.Sides[Here].Missed != 0:
+		return Missing
+	default:
+		return NotSeen
+	}
 }
 
 // nextDelete deletes a folder after everything in it, and a file after every
@@ -478,8 +581,8 @@ func (w *Work) nextDelete(x *row, side Side) state {
 	if inside := w.in[side][x.Key]; len(inside) > 0 {
 		return waitFor(w.by[slices.Max(slices.Collect(maps.Keys(inside)))], side)
 	}
-	if w.littered[side][x.Key] && (side == OneDrive || x.link() == synctree.NoLink) {
-		return state{reason: HoldsOthers}
+	if w.isLittered(side, x.Key) && (side == OneDrive || x.link() == synctree.NoLink) {
+		return state{reason: HoldsOthers, at: Place{Parent: x.Key, Name: w.littered[side][x.Key]}}
 	}
 	for _, key := range w.unwritten[side][x.Sides[side].Facts.Hash] { // never of a folder or an unknown content
 		if other := w.by[key]; !other.isWritten(side) {
@@ -494,11 +597,7 @@ func (w *Work) nextDelete(x *row, side Side) state {
 // there, the name is free, and, for a make, the other side holds it at its
 // final place.
 func (w *Work) nextPlace(x *row, side Side) state {
-	held, source := &x.Sides[side], &x.Sides[side.Other()]
-	kind := Make
-	if held.Presence == Has {
-		kind = Move
-	}
+	source, kind := &x.Sides[side.Other()], x.kind(side)
 	if w.linkIn(x, side, kind) != nil { // next says so: it waits for no name and no folder
 		return state{kind: x.whereItStays(side, kind)}
 	}
@@ -513,7 +612,7 @@ func (w *Work) nextPlace(x *row, side Side) state {
 		return state{reason: Waits, on: ItemSide{Item: occupant, Side: side}, forName: true}
 	}
 	if w.taken[side][at] {
-		return state{reason: NameTaken}
+		return state{reason: NameTaken, at: x.want.Place}
 	}
 	if kind == Move {
 		return state{kind: Move}
@@ -522,7 +621,7 @@ func (w *Work) nextPlace(x *row, side Side) state {
 		return waitFor(x, side.Other())
 	}
 	if in := w.unplacedIn(x, side); in != nil {
-		return state{kind: Make, reason: NotSeen, on: ItemSide{Item: in.Key, Side: side}}
+		return state{kind: Make, reason: Unplaced, on: ItemSide{Item: in.Key, Side: side}}
 	}
 
 	return state{kind: Make}
@@ -588,7 +687,7 @@ func (w *Work) isMoving(x *row, side Side) bool {
 	return s.reason == Running && s.kind == Move
 }
 
-// StepLeft is the step that is not taken because of a link (BehindLink).
+// StepLeft is the step that is left (Left.Kind).
 func (w *Work) StepLeft(left *Left) Step { return w.step(left.ItemSide, left.Kind) }
 
 // step is the step of the kind for an item and side as they are now.
@@ -616,14 +715,15 @@ func (w *Work) forbids(side Side) bool {
 	return w.mode == syncdomain.SyncUploadOnly && side == Here || w.mode == syncdomain.SyncDownloadOnly && side == OneDrive
 }
 
-// isFrozen reports whether x, the folder it is in or into, the one that the step is taken in,
-// could not be seen. A step here is taken where that folder is here now, wherever it belongs.
+// frozenOn is what keeps x from being touched because it could not be seen: x, a folder it is in,
+// or into, the one that the step is taken in, or one above that. It is nil when all could. A step
+// here is taken where that folder is here now, wherever it belongs.
 // A folder that is known not to be at its place here (row.elsewhere) says nothing against a step
 // on OneDrive for what is here now, whether that is in it there or leaves it.
-func (w *Work) isFrozen(x *row, side Side, kind StepKind) bool {
+func (w *Work) frozenOn(x *row, side Side, kind StepKind) *row {
 	stops := func(up *row) bool { return up.frozen && (up == x || side == Here || !up.elsewhere[Here]) }
 	if stops(x) {
-		return true
+		return x
 	}
 	into := x.want.Place.Parent
 	if kind == Write { // which goes where x is, also when a link keeps that from where it belongs
@@ -631,7 +731,7 @@ func (w *Work) isFrozen(x *row, side Side, kind StepKind) bool {
 	}
 	for up := w.by[into]; up != nil; {
 		if stops(up) {
-			return true
+			return up
 		}
 		folder := up.want.Place.Parent
 		if side == Here {
@@ -640,25 +740,26 @@ func (w *Work) isFrozen(x *row, side Side, kind StepKind) bool {
 		up = w.by[folder]
 	}
 	if x.Sides[side].Presence != Has {
-		return false
+		return nil
 	}
 	for up := w.by[x.Sides[side].Place.Parent]; up != nil; up = w.by[up.Sides[side].Place.Parent] {
 		if stops(up) {
-			return true
+			return up
 		}
 	}
 
-	return false
+	return nil
 }
 
 // breakRings finds the rings of items that each wait for the next and puts
 // one item of each aside: one that stands at a name the ring wants. A chain
-// that ends in something that cannot move is no ring and just waits.
+// that ends in something that cannot move, or that comes to the side that a one-way run
+// does not change, is no ring and just waits.
 func (w *Work) breakRings() {
 	done := map[ItemSide]bool{}
 	for _, start := range w.sorted() {
 		var path []ItemSide
-		for at := start; !done[at] && w.open[at].reason == Waits; at = w.open[at].on {
+		for at := start; !done[at] && w.open[at].reason == Waits && !w.forbids(at.Side); at = w.open[at].on {
 			if from := slices.Index(path, at); from >= 0 {
 				w.putAside(path[from:])
 
@@ -683,7 +784,7 @@ func (w *Work) putAside(ring []ItemSide) {
 	slices.SortFunc(ring, func(a, b ItemSide) int { return cmp.Compare(w.open[a].on.Item, w.open[b].on.Item) })
 	for _, at := range ring {
 		s := w.open[at]
-		if s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side, SetAside) && w.refused[s.on] != SetAside {
+		if s.forName && !w.forbids(s.on.Side) && w.frozenOn(w.by[s.on.Item], s.on.Side, SetAside) == nil && w.refused[s.on] != SetAside {
 			w.open[s.on] = state{kind: SetAside}
 			w.ready = append(w.ready, s.on)
 

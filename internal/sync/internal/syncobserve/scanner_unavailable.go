@@ -208,6 +208,11 @@ func (o *LocalObserver) recordFolder(scan *fullScan, at *walkedFolder, row *sync
 	scan.folders = append(scan.folders, at.fsPath)
 }
 
+// ChangeWaitsSkippedItem reports a change at a path that sync can't make yet, and what it waits for.
+func ChangeWaitsSkippedItem(path, why string) syncdomain.SkippedItem {
+	return syncdomain.SkippedItem{Path: path, Reason: syncdomain.IssueChangeWaits, Detail: why, WaitsFor: why}
+}
+
 // MountMissingSkippedItem is the finding of a folder that stands in front of the one
 // that was synced there (syncdecide.Seen.OutOfSight).
 func MountMissingSkippedItem(dbRelPath string) syncdomain.SkippedItem {

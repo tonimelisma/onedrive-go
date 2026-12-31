@@ -10,7 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-const sqlSelectObservationIssueCols = `path, issue_type, scope_key`
+const sqlSelectObservationIssueCols = `path, issue_type, scope_key, waits_for`
 
 // ReconcileObservationFindings makes the stored issues of the batch's managed
 // types match the batch, in a transaction of its own. A batch that reports an
@@ -122,11 +122,12 @@ func (s *SyncStore) upsertObservationIssuesTx(
 
 	stmt, err := tx.PrepareContext(ctx,
 		`INSERT INTO observation_issues
-			(path, issue_type, scope_key)
-		VALUES (?, ?, ?)
+			(path, issue_type, scope_key, waits_for)
+		VALUES (?, ?, ?, ?)
 		ON CONFLICT(path) DO UPDATE SET
 			issue_type = excluded.issue_type,
-			scope_key = excluded.scope_key`)
+			scope_key = excluded.scope_key,
+			waits_for = excluded.waits_for`)
 	if err != nil {
 		return fmt.Errorf("syncstore: prepare observation issue upsert: %w", err)
 	}
@@ -146,6 +147,7 @@ func (s *SyncStore) upsertObservationIssuesTx(
 			issue.Path,
 			string(issue.IssueType),
 			issue.ScopeKey.String(),
+			issue.WaitsFor,
 		); execErr != nil {
 			return fmt.Errorf("syncstore: upsert observation issue for %s: %w", issue.Path, execErr)
 		}
@@ -173,6 +175,7 @@ func scanObservationIssueRow(
 		&row.Path,
 		&issueType,
 		&scopeKey,
+		&row.WaitsFor,
 	); err != nil {
 		return fmt.Errorf("syncstore: scanning observation issue row: %w", err)
 	}
