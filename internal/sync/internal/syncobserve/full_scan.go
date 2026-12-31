@@ -57,7 +57,7 @@ type fullScan struct {
 	lost        []synctree.FileIdentity
 	// leftOut are the entries the walk found that cannot go up, and awayAt ScanResult.AwayAt.
 	leftOut []leftOut
-	awayAt  map[string]string
+	awayAt  map[int64]string
 	// awayFolders are the synced paths of the folders among those, each with a slash at the end.
 	awayFolders []string
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
@@ -93,7 +93,7 @@ func newFullScan(root string, expected int, readings *treeReadings) *fullScan {
 		droppedHashJobs: map[string]struct{}{},
 		readings:        readings,
 		unsure:          map[string]bool{},
-		awayAt:          map[string]string{},
+		awayAt:          map[int64]string{},
 	}
 }
 

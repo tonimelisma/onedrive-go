@@ -289,6 +289,57 @@ func TestStandsAt_GoesDownThroughWhatStands(t *testing.T) {
 	}
 }
 
+// Validates: R-6.2.14
+//
+// What only this side has is found by its number, at its path here. What OneDrive has, or is
+// being given, is not among it, nor what it lost and the sync has yet to take in, nor what is not
+// here, or in a folder that is not.
+func TestOnlyHere_IsWhatOneDriveHasNoneOfByItsNumber(t *testing.T) {
+	t.Parallel()
+	const large, asStored = uint64(1<<63 + 5), int64(-1<<63 + 5) // the same bits
+	for name, tc := range map[string]struct {
+		change string
+		want   []string
+	}{
+		"both":                     {want: []string{"a", "a/new"}},
+		"one that OneDrive has":    {change: `UPDATE items SET r_presence = 1, r_id = 'f' WHERE key = 2`, want: []string{"a"}},
+		"one that OneDrive lost":   {change: `UPDATE items SET r_presence = 2, r_id = 'f' WHERE key = 2`, want: []string{"a"}},
+		"one that is going up":     {change: `UPDATE items SET r_begun = '{}' WHERE key = 2`, want: []string{"a"}},
+		"one that both sides had":  {change: `UPDATE items SET agreed = 1, agreed_name = 'new' WHERE key = 2`, want: []string{"a", "a/new"}},
+		"one that is gone":         {change: `UPDATE items SET l_presence = 2 WHERE key = 2`, want: []string{"a"}},
+		"one without a number":     {change: `UPDATE items SET l_has_identity = 0 WHERE key = 2`, want: []string{"a"}},
+		"one in a folder not here": {change: `UPDATE items SET l_name = '' WHERE key = 1`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			_, err := s.db.ExecContext(t.Context(), `INSERT INTO items
+				(key, item_type, l_presence, l_parent, l_name, l_device, l_inode, l_has_identity) VALUES
+				(1, 'folder', 1, 0, 'a', 1, 7, 1), (2, 'file', 1, 1, 'new', 1, ?, 1), (3, 'file', 1, 0, 'other', 1, 9, 1)`, asStored)
+			require.NoError(t, err)
+			if tc.change != "" {
+				_, err = s.db.ExecContext(t.Context(), tc.change)
+				require.NoError(t, err)
+			}
+
+			found, err := s.OnlyHere(t.Context(), []uint64{7, large, 100})
+
+			require.NoError(t, err)
+			var paths []string
+			for i := range found {
+				paths = append(paths, found[i].Path)
+				assert.Empty(t, found[i].ItemID)
+				assert.Equal(t, map[string]int64{"a": 1, "a/new": 2}[found[i].Path], found[i].Item)
+				assert.Equal(t, map[string]uint64{"a": 7, "a/new": large}[found[i].Path], found[i].LocalInode)
+			}
+			assert.ElementsMatch(t, tc.want, paths)
+			none, err := s.OnlyHere(t.Context(), nil)
+			require.NoError(t, err)
+			assert.Empty(t, none)
+		})
+	}
+}
+
 // Validates: R-6.1.1
 //
 // A scan asks once for each folder, and the place of a shared folder is looked for by its
@@ -312,6 +363,7 @@ func TestSynced_AFolderAndANumberAreFoundByIndex(t *testing.T) {
 	assert.NotContains(t, standing, "SCAN i")
 	assert.Contains(t, queryPlan(t, s, sqlStandsAt(sqlSameName), `["docs","a.txt"]`), "USING INDEX idx_items_agreed_place (agreed_parent=?)")
 	assert.Contains(t, queryPlan(t, s, sqlSyncedWithInode, 7), "USING INDEX idx_items_l_inode (l_inode=?)")
+	assert.Contains(t, queryPlan(t, s, sqlOnlyHere, `[7,8]`), "SEARCH s USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlOwnIdentities, "folder", 7), "USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlSyncedByID, "id"), "USING INDEX idx_items_r_id (r_id=?)")
 }

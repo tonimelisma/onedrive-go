@@ -71,7 +71,7 @@ func (f listingWithoutName) ReadDir(name string) ([]fs.DirEntry, error) {
 // check again did not change, the rename failed half way.
 func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(t *testing.T) {
 	t.Parallel()
-	syncfixture.SkipUnlessNamesCoexist(t, "Notes.txt", "notes.txt")
+	synctest.SkipUnlessNamesCoexist(t, "Notes.txt", "notes.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
@@ -104,7 +104,7 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 // move ends as a destination taken before it, which replans it.
 func TestExecutor_RenameLocal_SpellingRenameOntoAnotherFileKeepsBoth(t *testing.T) {
 	t.Parallel()
-	syncfixture.SkipUnlessNamesCoexist(t, "Plan.txt", "plan.txt")
+	synctest.SkipUnlessNamesCoexist(t, "Plan.txt", "plan.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
@@ -162,7 +162,7 @@ func spellingMove(from, to string) *StepWork {
 // so are an error naming the folder, and neither is renamed onto the name.
 func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) {
 	t.Parallel()
-	syncfixture.SkipUnlessNamesCoexist(t, "Docs.txt", "DOCS.txt")
+	synctest.SkipUnlessNamesCoexist(t, "Docs.txt", "DOCS.txt")
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)

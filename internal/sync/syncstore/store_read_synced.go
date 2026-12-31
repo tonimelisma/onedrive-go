@@ -17,7 +17,7 @@ import (
 // that is read to its end before it returns, so the store's one connection is free again
 // before its caller acts on the answer.
 const (
-	sqlSyncedColumns = `item_id, item_type, local_hash, remote_hash, local_size, local_mtime,
+	sqlSyncedColumns = `key, item_id, item_type, local_hash, remote_hash, local_size, local_mtime,
 		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, local_mount_top, local_link, local_away_at`
 
 	sqlSyncedItems = `SELECT path, ` + sqlSyncedColumns + ` FROM synced`
@@ -54,6 +54,20 @@ const (
 	sqlSyncedByID      = sqlWithPath + ` AND item_id = ?`
 	sqlSyncedWithInode = sqlWithPath + ` AND local_has_identity = 1 AND local_inode = ?`
 
+	// sqlOnlyHere asks for items that OneDrive has none of, nor is being given, by their numbers here.
+	sqlOnlyHere = `SELECT (
+			WITH RECURSIVE up(key, path, depth) AS (
+				SELECT s.l_parent, s.l_name, 0
+				UNION ALL
+				SELECT i.l_parent, i.l_name || '/' || up.path, up.depth + 1
+				FROM up JOIN items i ON i.key = up.key AND i.l_name <> '' WHERE up.depth < 4096
+			)
+			SELECT path FROM up WHERE key = 0
+		) AS path, key, '' AS item_id, item_type, NULL, NULL, NULL, NULL,
+		0, l_device, l_inode, l_birth, l_has_identity, l_mount_top, l_link, l_away_at
+		FROM items s WHERE l_has_identity = 1 AND l_inode IN (SELECT value FROM json_each(?))
+		AND l_presence = 1 AND l_name <> '' AND r_presence = 0 AND r_begun IS NULL AND path IS NOT NULL`
+
 	sqlUnsyncedFolders = `SELECT ` + sqlPathUp + ` FROM items s
 		WHERE s.agreed = 1 AND s.item_type = 'folder' AND s.key NOT IN (SELECT key FROM synced_items) AND path IS NOT NULL`
 )
@@ -62,15 +76,15 @@ const (
 // the path or to a file.
 func sqlStandsAt(isNamed string) string {
 	return `WITH RECURSIVE way(name, depth) AS (SELECT value, key FROM json_each(?)),
-		stands(key, depth, path) AS (
+		stands(item, depth, path) AS (
 			SELECT 0, 0, ''
 			UNION ALL
 			SELECT i.key, w.depth + 1, CASE w.depth WHEN 0 THEN '' ELSE s.path || '/' END || w.name
 			FROM stands s CROSS JOIN way w ON w.depth = s.depth
-			CROSS JOIN items i ON i.agreed_parent = s.key AND ` + isNamed + ` AND i.agreed = 1
+			CROSS JOIN items i ON i.agreed_parent = s.item AND ` + isNamed + ` AND i.agreed = 1
 			WHERE i.l_presence = 1 AND i.l_aside = '' AND i.l_parent = i.agreed_parent AND i.l_name = i.agreed_name
 		)
-		SELECT path, ` + sqlSyncedColumns + ` FROM stands CROSS JOIN synced_items ON synced_items.key = stands.key
+		SELECT path, ` + sqlSyncedColumns + ` FROM stands CROSS JOIN synced_items ON synced_items.key = stands.item
 		WHERE depth = (SELECT COUNT(*) FROM way) OR item_type = 'file'`
 }
 
@@ -134,6 +148,21 @@ func (s *SyncStore) SyncedByID(ctx context.Context, itemID string) (*syncdomain.
 // own, and gives that of a deleted entry to a new one.
 func (s *SyncStore) SyncedWithInode(ctx context.Context, inode uint64) ([]syncdomain.SyncedEntry, error) {
 	return s.readSynced(ctx, sqlSyncedWithInode, int64(inode))
+}
+
+// OnlyHere returns the items that only this side has and that had one of these numbers here, by
+// their paths here. Whether one of them is the entry that has the number now is the caller's to judge.
+func (s *SyncStore) OnlyHere(ctx context.Context, inodes []uint64) ([]syncdomain.SyncedEntry, error) {
+	numbers := make([]int64, len(inodes))
+	for i := range inodes {
+		numbers[i] = int64(inodes[i])
+	}
+	asked, err := json.Marshal(numbers)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: encoding the numbers of entries: %w", err)
+	}
+
+	return s.readSynced(ctx, sqlOnlyHere, string(asked))
 }
 
 // UnsyncedFolders returns the paths of the folders that both sides had and that are not
@@ -228,7 +257,7 @@ func readSyncedRows(
 		var localHash, remoteHash sql.NullString
 		var localSize, localMtime sql.NullInt64
 		var device, inode int64
-		if err := rows.Scan(&e.Path, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
+		if err := rows.Scan(&e.Path, &e.Item, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
 			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink, &e.LocalAwayAt); err != nil {
 			return e, fmt.Errorf("scanning a synced item: %w", err)
 		}

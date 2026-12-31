@@ -267,7 +267,7 @@ func TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed(t *testing.
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
 
-	coexist := syncfixture.NamesCoexist(t, "edit.txt", "EDIT.txt")
+	coexist := synctest.NamesCoexist(t, "edit.txt", "EDIT.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, "edit.txt", "content")
 	if coexist {
 		require.NoError(t, os.Link(filepath.Join(syncRoot, "edit.txt"), filepath.Join(syncRoot, "EDIT.txt")))
@@ -288,7 +288,7 @@ func TestExecutor_LocalMove_SpellingOnlyRenameOntoDifferentFileIsStale(t *testin
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
-	syncfixture.SkipUnlessNamesCoexist(t, "edit.txt", "EDIT.txt")
+	synctest.SkipUnlessNamesCoexist(t, "edit.txt", "EDIT.txt")
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "edit.txt", "content")
 	syncfixture.WriteExecTestFile(t, syncRoot, "EDIT.txt", "other content")

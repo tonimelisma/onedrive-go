@@ -59,9 +59,9 @@ type ScanResult struct {
 	// the IDs of what is synced at their paths: they may have moved behind the back of the scan.
 	Lost   []synctree.FileIdentity
 	Unsure map[string]bool
-	// AwayAt are the paths where synced items stand now that cannot go up from there, by the
-	// items' IDs (recordMovedOutOfReach).
-	AwayAt map[string]string
+	// AwayAt are the paths where items stand now that cannot go up from there, by the numbers
+	// that the store has for them (recordMovedOutOfReach).
+	AwayAt map[int64]string
 	// Folders are the folders the scan read, by their paths on disk (WatchRead).
 	Folders []string
 }
@@ -109,7 +109,10 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		return ScanResult{}, err
 	}
 
-	o.recordMovedOutOfReach(scan, scan.leftOut)
+	err = o.recordMovedOutOfReach(ctx, scan, scan.leftOut)
+	if err != nil {
+		return ScanResult{}, err
+	}
 
 	// Phase 2: Hash — parallel file hashing. Panics in hash goroutines are
 	// recovered and converted to SkippedItems (defensive coding).
@@ -141,7 +144,10 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	// their rows stay, so a collider never reads as a local delete (R-2.12.1).
 	var caseSkipped []syncdomain.SkippedItem
 	scan.changed, caseSkipped = DetectCaseCollisions(scan.changed, scan.names)
-	o.recordMovedOutOfReach(scan, scan.colliding(caseSkipped))
+	err = o.recordMovedOutOfReach(ctx, scan, scan.colliding(caseSkipped))
+	if err != nil {
+		return ScanResult{}, err
+	}
 	scan.skipped = append(scan.skipped, caseSkipped...)
 	o.logNameCollisions(caseSkipped)
 

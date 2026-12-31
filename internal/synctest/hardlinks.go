@@ -10,8 +10,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-// hardLinkProbePerm is the mode of the probe file.
-const hardLinkProbePerm = 0o600
+// probePerm is the mode of the files that probe the temporary filesystem.
+const probePerm = 0o600
 
 // SkipWithoutHardLinks skips the calling test on a temporary filesystem
 // without hard links. A test that needs a no-replace rename to link its entry
@@ -20,7 +20,7 @@ const hardLinkProbePerm = 0o600
 func SkipWithoutHardLinks(t *testing.T) {
 	t.Helper()
 
-	probe, err := localpath.OpenFile(filepath.Join(t.TempDir(), "hard-link-probe"), os.O_CREATE|os.O_WRONLY, hardLinkProbePerm)
+	probe, err := localpath.OpenFile(filepath.Join(t.TempDir(), "hard-link-probe"), os.O_CREATE|os.O_WRONLY, probePerm)
 	require.NoError(t, err)
 	require.NoError(t, probe.Close())
 	err = os.Link(probe.Name(), probe.Name()+"-link")

@@ -66,9 +66,9 @@ type Listing struct {
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
 	Unsure      map[string]bool
-	// AwayAt are the paths here at which items stand that cannot go up from there, by their ID on
-	// OneDrive: another name that OneDrive refuses, say, or one that is ignored.
-	AwayAt map[string]string
+	// AwayAt are the paths here at which items stand that cannot go up from there, whatever
+	// OneDrive has of them: another name that OneDrive refuses, say, or one that is ignored.
+	AwayAt map[Key]string
 	// LinksUnfollowed says that the look here went by the links without following them.
 	LinksUnfollowed bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
@@ -589,13 +589,17 @@ func (r *reading) takeInAbsences() {
 }
 
 // takeOut has every item that is not at its place here (row.elsewhere) count as one that this
-// side never had, when OneDrive never had it either or has it where this side would show it. The
-// first is forgotten, so nothing waits for it, and the other comes here.
+// side never had, when OneDrive has none of it or has it where this side would show it. The
+// first is forgotten, so nothing waits for it, and the other comes here. One that both sides had
+// and that the scan found (isAway) stays known: it is the user's own (SyncStore.HasOwnFolder),
+// also once it is back at a name that a shared folder is to get.
 // What is remembered in such a folder goes with it (isInNoFolder).
 func (r *reading) takeOut() {
 	for _, isOut := range []func(*row) bool{
 		func(x *row) bool {
-			return x.elsewhere[Here] && !x.later && (x.Sides[OneDrive].Presence == None || r.isTakenOut(x))
+			isForgotten := x.Sides[OneDrive].Presence == None && (x.Agreed == nil || !r.isAway(x))
+
+			return x.elsewhere[Here] && !x.later && (isForgotten || r.isTakenOut(x))
 		},
 		r.isInNoFolder,
 	} {
@@ -682,14 +686,14 @@ func (r *reading) takeInLeftAlone(n *node) {
 func (r *reading) isAway(x *row) bool {
 	n := r.of[x.Key]
 
-	return r.side == Here && !r.letsGo() && r.AwayAt[x.Sides[OneDrive].Facts.ID] != "" && (n == nil || n.LeftAlone)
+	return r.side == Here && !r.letsGo() && r.AwayAt[x.Key] != "" && (n == nil || n.LeftAlone)
 }
 
 // takeInAway records where an item is that is away.
 func (r *reading) takeInAway(x *row) {
 	x.frozen, x.leftAlone[Here], x.elsewhere[Here], x.unmet = true, true, true, true
 	held := &x.Sides[Here]
-	held.AwayAt, held.Unseen = r.AwayAt[x.Sides[OneDrive].Facts.ID], false
+	held.AwayAt, held.Unseen = r.AwayAt[x.Key], false
 }
 
 // lose records of an item that the look has no entry of at its place whether it is unseen: the

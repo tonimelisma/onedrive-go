@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // cannotGoUp is a name that a synced file or folder gets here and under which it cannot go up.
@@ -82,8 +83,8 @@ func (u *upTree) saveOver(path, in, content string) {
 func (c *upScene) play(t *testing.T) {
 	t.Helper()
 
-	if c.needsTwo && !localFSIsCaseSensitive(t.TempDir()) {
-		t.Skip("the disk has one entry for both names")
+	if c.needsTwo {
+		synctest.SkipUnlessNamesCoexist(t, "k", "K")
 	}
 	u := newUpTree(t, map[string]string{"item" + c.in: "synced", "k": "of k", syncfixture.NfcCafe: "of the café"})
 	require.NoError(t, os.MkdirAll(filepath.Dir(u.at(c.to)), 0o700))
@@ -313,8 +314,8 @@ func TestRunOnce_AnIncompleteFolderBesideWhatCannotGoUpDeletesNothing(t *testing
 	for _, to := range []string{"CON", ".x", "K"} {
 		t.Run(to, func(t *testing.T) {
 			t.Parallel()
-			if to == "K" && !localFSIsCaseSensitive(t.TempDir()) {
-				t.Skip("K and k are one file here")
+			if to == "K" {
+				synctest.SkipUnlessNamesCoexist(t, "k", "K")
 			}
 			u := newUpTree(t, map[string]string{"item/one": "1", "item/two": "2", "k": "of k"})
 			want := u.remote.tree()
@@ -387,6 +388,44 @@ func TestRunWatch_VirtualTime_WhatIsDeletedUnderANameThatCannotGoUpIsDeletedByTh
 				cancel()
 				require.NoError(t, <-done)
 			})
+		})
+	}
+}
+
+// Validates: R-6.2.14
+//
+// A synced file that was moved into another folder went along when that folder got a name that cannot
+// go up. OneDrive did not have the move, so it keeps the file, which comes here again where OneDrive
+// has it. Whether OneDrive has the folder, or ever had it, makes no difference.
+func TestRunOnce_WhatWasMovedIntoAFolderWhoseNameCannotGoUpIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	for name, folder := range map[string]string{"a synced folder": "x", "a new folder": "n", "a folder that OneDrive deleted": "gone"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newUserWait(t)
+			w.ignoreJunk(t)
+			if folder == "gone" {
+				require.NoError(t, os.Mkdir(w.here(folder), 0o700))
+				w.sync(t)
+				w.remote.deleteAt(t, folder)
+			}
+			syncfixture.WriteTestFile(t, w.root, folder+"/new", "mine")
+			require.NoError(t, os.Rename(w.here("keep"), w.here(folder+"/keep")))
+			w.mode = syncdomain.SyncDownloadOnly
+			w.sync(t)
+			w.mode = syncdomain.SyncBidirectional
+			there := w.remote.tree()
+			require.NoError(t, os.Rename(w.here(folder), w.here(folder+".partial")))
+			here := harnessLocalTree(t, w.root)
+			here["keep"] = there["keep"]
+			for range 2 {
+				w.sync(t)
+				assert.Equal(t, there, w.remote.tree())
+				assert.Equal(t, here, harnessLocalTree(t, w.root))
+				assert.Empty(t, w.waiting(t))
+			}
 		})
 	}
 }

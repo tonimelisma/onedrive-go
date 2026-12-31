@@ -1403,7 +1403,7 @@ The model makes case-variant creates (`case-variant-create`), which are one
 entry on a case-insensitive volume, so on macOS the run takes another course
 and draws other faults; nothing failed to converge.
 Resolution / mitigation: the draw check runs only where the seed was
-chosen, a volume that tells the two cases apart (`volumeFoldsCase`, a probe
+chosen, a volume that tells the two cases apart (`NamesCoexist`, a probe
 in the test's temporary folder); every model check still runs everywhere.
 Promoted docs: none.
 

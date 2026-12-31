@@ -19,9 +19,11 @@ type SkippedItem struct {
 	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
 }
 
-// SyncedEntry is what both sides last agreed on for one item, by its path.
+// SyncedEntry is what both sides last agreed on for one item, by its path. Of an item that only
+// this computer has (SyncStore.OnlyHere) it says where that was here, and has no ItemID.
 type SyncedEntry struct {
 	Path           string
+	Item           int64 // the number that the store has for the item
 	DriveID        driveid.ID
 	ItemID         string
 	ItemType       ItemType

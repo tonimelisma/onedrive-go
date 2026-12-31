@@ -1,4 +1,4 @@
-package syncfixture
+package synctest
 
 import (
 	"os"
@@ -12,13 +12,15 @@ import (
 
 // NamesCoexist reports whether the test temp filesystem can hold two distinct
 // files named a and b. Case-insensitive volumes fold differently (APFS also
-// folds ß to ss), so tests probe the exact pair they need.
+// folds ß to ss), so tests probe the exact pair they need. A test that needs only
+// names that OneDrive takes for one can do without: OneDrive ignores an emoji in
+// a name, and every volume tells k😀 from k.
 func NamesCoexist(t *testing.T, a, b string) bool {
 	t.Helper()
 
 	probe := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(probe, a), []byte("a"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(probe, b), []byte("b"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(probe, a), []byte("a"), probePerm))
+	require.NoError(t, os.WriteFile(filepath.Join(probe, b), []byte("b"), probePerm))
 	data, err := localpath.ReadFile(filepath.Join(probe, a))
 	require.NoError(t, err)
 

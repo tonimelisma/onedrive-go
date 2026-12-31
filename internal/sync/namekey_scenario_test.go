@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.12.3, R-5.6.14
@@ -24,7 +25,7 @@ func TestRunOnce_FullCaseFoldingVariantNeverOverwritesTheSyncedFile(t *testing.T
 	remote.addFile(t, "item-strasse", "root", "straße.txt", "original\n")
 
 	eng, syncRoot := newTestEngine(t, remote.client(t))
-	syncfixture.SkipUnlessNamesCoexist(t, "straße.txt", "STRASSE.txt")
+	synctest.SkipUnlessNamesCoexist(t, "straße.txt", "STRASSE.txt")
 	runScenarioPass(t, eng)
 	require.FileExists(t, filepath.Join(syncRoot, "straße.txt"))
 

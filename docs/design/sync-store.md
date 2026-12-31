@@ -842,7 +842,8 @@ store.
 The questions are in `store_read_synced.go`: all of it (`Synced`), what is in a folder
 (`SyncedIn`), what is at a path (`SyncedAt`), what stands here still at a path, or as a
 file above it (`StandsAt`), what has an ID (`SyncedByID`) or had a file
-number (`SyncedWithInode`), the folders that are not synced any more
+number (`SyncedWithInode`), which items only this side has with one of some file numbers
+(`OnlyHere`, by the paths here, since these were synced nowhere), the folders that are not synced any more
 (`UnsyncedFolders`) and how many items there are (`CountSynced`). Each query is
 read to its end before the next, because the store has one connection: a second
 question while rows are open would wait for itself.
