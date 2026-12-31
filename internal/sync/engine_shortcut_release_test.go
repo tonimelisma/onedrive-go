@@ -392,7 +392,7 @@ func TestReleaseLocalTree_ANewOrChangedFileIsLeftForTheNextDrain(t *testing.T) {
 			tc.change(t, syncRoot)
 
 			report := &Report{Mode: syncdomain.SyncBidirectional}
-			require.NoError(t, eng.releaseLocalTree(t.Context(), report))
+			require.NoError(t, eng.releaseLocalTree(t.Context(), report, func(Activity) {}))
 
 			assert.Equal(t, 1, report.LeftWork().WillRetry, "the file is work for the next drain")
 			assert.Zero(t, report.KeptNotOnOneDrive.Count)
@@ -501,8 +501,13 @@ func TestReleaseLocalTree_AReadableFolderStopsAtTheFirstRefusal(t *testing.T) {
 	rewriteSyncedLocalHash(t, eng, fmt.Sprintf("Docs/f%03d.txt", refused))
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
-	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
+	told := map[string]bool{}
+	require.NoError(t, eng.releaseLocalTree(t.Context(), report, func(gone Activity) {
+		assert.Equal(t, Activity{Kind: ActivityLocalDelete, Path: gone.Path, Success: true}, gone)
+		told[gone.Path] = true
+	}))
 
+	assert.Len(t, told, refused)
 	assert.Equal(t, 1, report.LeftWork().WillRetry, "the refused file is work for the next drain")
 	rows := releaseSyncedPaths(t, eng)
 	assert.Contains(t, rows, releaseSyncedFolder)
@@ -511,6 +516,7 @@ func TestReleaseLocalTree_AReadableFolderStopsAtTheFirstRefusal(t *testing.T) {
 		if i < refused {
 			assert.NoFileExists(t, filepath.Join(syncRoot, filepath.FromSlash(storedPath)))
 			assert.NotContains(t, rows, storedPath)
+			assert.Contains(t, told, storedPath)
 			continue
 		}
 		assert.FileExists(t, filepath.Join(syncRoot, filepath.FromSlash(storedPath)), "nothing after the refusal is removed")
@@ -634,7 +640,9 @@ func TestReleaseLocalTree_ASyncedFileAlreadyGoneLeavesWithItsRow(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, releaseFileTop)))
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
-	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
+	require.NoError(t, eng.releaseLocalTree(t.Context(), report, func(gone Activity) {
+		assert.NotEqual(t, releaseFileTop, gone.Path, "it was gone before")
+	}))
 
 	assert.False(t, report.LocalTreeHolds().Any(), "%+v", report.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot))

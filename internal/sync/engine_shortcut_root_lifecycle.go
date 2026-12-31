@@ -120,7 +120,7 @@ func (s *shortcutRoots) removeEmptiedFolder(localPath string) syncshortcut.Short
 	}
 	removeErr := s.syncTree.RemoveEmptyDirNoFollow(relativePath)
 	if removeErr == nil {
-		return syncshortcut.ShortcutRootReleaseResult{}
+		return syncshortcut.ShortcutRootReleaseResult{Removed: true}
 	}
 	// An entry that arrived after the check refuses the removal; that is the
 	// child's again, not a blocked cleanup.

@@ -129,7 +129,12 @@ func (e *Engine) endOneShotRun(
 		return nil
 	}
 
-	return e.releaseLocalTree(ctx, done.report)
+	err := e.releaseLocalTree(ctx, done.report, rt.tell)
+	if done.report != nil {
+		done.report.count(rt.results.did)
+	}
+
+	return err
 }
 
 // reportWhatTheRunLeft adds to a live run's report the issues the store holds
@@ -241,11 +246,13 @@ func (e *Engine) runOnceDryRun(
 	return e.completeDryRunReport(start, runtime.Report), nil
 }
 
-// count says on a pass's report what the pass did, by kind.
+// count adds to a report what was done, by kind.
 func (r *Report) count(did map[ActivityKind]int) {
-	r.FolderCreates = did[ActivityFolderCreate]
-	r.Moves = did[ActivityLocalMove] + did[ActivityRemoteMove]
-	r.Downloads, r.Uploads = did[ActivityDownload], did[ActivityUpload]
-	r.LocalDeletes, r.RemoteDeletes = did[ActivityLocalDelete], did[ActivityRemoteDelete]
-	r.ConflictCopies = did[ActivityConflictCopy]
+	r.FolderCreates += did[ActivityFolderCreate]
+	r.Moves += did[ActivityLocalMove] + did[ActivityRemoteMove]
+	r.Downloads += did[ActivityDownload]
+	r.Uploads += did[ActivityUpload]
+	r.LocalDeletes += did[ActivityLocalDelete]
+	r.RemoteDeletes += did[ActivityRemoteDelete]
+	r.ConflictCopies += did[ActivityConflictCopy]
 }

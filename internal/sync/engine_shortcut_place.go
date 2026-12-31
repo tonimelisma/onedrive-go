@@ -1036,6 +1036,9 @@ func (p *placement) release(ctx context.Context, i int) error {
 	localPath, wasSaid := record.LocalPath, record.StateDetail == syncshortcut.WaitsForRemoveFolder
 	p.tried[i] = true
 	result := p.removeEmptiedFolder(localPath)
+	if known := record.NamedPath(); result.Removed && known != "" {
+		p.did = append(p.did, Activity{Kind: ActivityLocalDelete, Path: known, Folder: true, Success: true})
+	}
 	if result.NotEmpty {
 		// The child released its tree before acknowledging, so something
 		// arrived since; the child, which owns that content, runs again.
