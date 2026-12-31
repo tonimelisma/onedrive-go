@@ -167,6 +167,12 @@ func isUnsettledItemError(err error) (*GraphError, bool) {
 }
 
 func isTransientSimpleUploadMtimeError(err error) (*GraphError, bool) {
+	// Not found by the read after the change is the same lag as not found by
+	// the change.
+	var unread *ChangeNotReadBackError
+	if errors.As(err, &unread) {
+		err = unread.Answer
+	}
 	if graphErr, ok := isUnsettledItemError(err); ok {
 		return graphErr, true
 	}

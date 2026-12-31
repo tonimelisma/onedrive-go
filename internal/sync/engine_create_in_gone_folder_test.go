@@ -25,6 +25,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
+// itemNotFoundAnswer is what OneDrive says of an item it does not have.
+const itemNotFoundAnswer = `{"error":{"code":"itemNotFound","message":"not found"}}`
+
 // childrenRoute puts OneDrive's children route in front of the creates of a
 // fake: the real Graph client asks it first, with the waits it makes, and the
 // fake makes the item once the route has let the create through.
@@ -84,7 +87,7 @@ func (r *childrenRoute) RoundTrip(req *http.Request) (*http.Response, error) {
 	asked := r.asked[parentID]
 	r.mu.Unlock()
 	if r.missing(parentID, asked) {
-		status, answer = http.StatusNotFound, `{"error":{"code":"itemNotFound","message":"not found"}}`
+		status, answer = http.StatusNotFound, itemNotFoundAnswer
 	}
 
 	return &http.Response{
