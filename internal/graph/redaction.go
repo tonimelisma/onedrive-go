@@ -8,11 +8,18 @@ import (
 	"strings"
 )
 
+// sensitiveKeys are the JSON keys whose values are credentials, in any case.
+const sensitiveKeys = `(?i:access_token|authorization|client_secret|device_code|downloadurl|` +
+	`id_token|notificationurl|refresh_token|uploadurl)`
+
 var (
-	bearerTokenPattern = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
-	jsonTokenPattern   = regexp.MustCompile(
-		`(?i)("?(?:access_token|refresh_token|id_token|device_code|client_secret|authorization)"?\s*:\s*")([^"]+)(")`)
-	urlPattern = regexp.MustCompile(`https://[^\s"'<>]+`)
+	bearerTokenPattern      = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
+	sensitiveJSONKeyPattern = regexp.MustCompile(`^` + sensitiveKeys + `$`)
+	// sensitiveJSONPairPattern is a sensitive key and its value in a text that
+	// is no JSON document, such as a body cut off in the middle, maybe in the
+	// value. An escaped quote is part of the value.
+	sensitiveJSONPairPattern = regexp.MustCompile(`("?` + sensitiveKeys + `"?\s*:\s*")(?s:[^"\\]|\\.?)+`)
+	urlPattern               = regexp.MustCompile(`https://[^\s"'<>]+`)
 	// sharePathPattern is the encoded sharing link in a shares API path.
 	sharePathPattern = regexp.MustCompile(`(/shares/)u![^/?\s]+`)
 )
@@ -32,9 +39,9 @@ const (
 // sanitizeGraphErrorText redacts the credentials a Graph answer can echo
 // back. In a text that is a JSON document it replaces the values of sensitive
 // keys and, in every string, bearer tokens and sensitive URLs; in any other
-// text, bearer tokens, quoted token pairs and sensitive URLs. Every text an
-// error answer brings (its codes, message and body) passes through it before
-// anything prints or logs it.
+// text, the same keys' quoted values, bearer tokens and sensitive URLs. Every
+// text an error answer brings (its codes, message and body) passes through it
+// before anything prints or logs it.
 func sanitizeGraphErrorText(raw string) string {
 	if raw == "" {
 		return ""
@@ -45,7 +52,7 @@ func sanitizeGraphErrorText(raw string) string {
 	}
 
 	redacted := bearerTokenPattern.ReplaceAllString(raw, "Bearer [REDACTED]")
-	redacted = jsonTokenPattern.ReplaceAllString(redacted, `${1}[REDACTED]${3}`)
+	redacted = sensitiveJSONPairPattern.ReplaceAllString(redacted, `${1}[REDACTED]`)
 
 	return redactSensitiveURLs(redacted)
 }
@@ -85,7 +92,7 @@ func sanitizeJSONValue(value any) any {
 	case map[string]any:
 		sanitized := make(map[string]any, len(typed))
 		for key, child := range typed {
-			if isSensitiveJSONKey(key) {
+			if sensitiveJSONKeyPattern.MatchString(key) {
 				sanitized[key] = "[REDACTED]"
 				continue
 			}
@@ -105,16 +112,6 @@ func sanitizeJSONValue(value any) any {
 		return sanitizeGraphErrorString(typed)
 	default:
 		return value
-	}
-}
-
-func isSensitiveJSONKey(key string) bool {
-	switch strings.ToLower(key) {
-	case "access_token", "authorization", "client_secret", "device_code", "downloadurl",
-		"id_token", "notificationurl", "refresh_token", "uploadurl":
-		return true
-	default:
-		return false
 	}
 }
 
