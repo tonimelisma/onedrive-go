@@ -109,7 +109,7 @@ func (i Item) After(step *Step, result *Result) Item { //nolint:gocritic // a co
 	held.Begun, held.Wrote, held.Facts = nil, result.At, result.Facts
 	switch step.Kind {
 	case Make:
-		held.Presence, held.Place, held.Version = Has, step.To, result.Version
+		held.Presence, held.Place, held.Aside, held.Version = Has, step.To, "", result.Version
 	case Move:
 		held.Place, held.Aside = step.To, ""
 		if result.NameLeft != nil {

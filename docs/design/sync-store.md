@@ -375,7 +375,10 @@ gone: a change list asked for before the removal still has it
 (`TestStoreItems_AMakeTakenBackAfterALookLeavesTheItemAsItWas`). `CommitStep` records in one transaction
 what the step left: on the item, and in `remote_tree` or `local_state`, with
 the delete ledger, so that the next look finds the two agreeing before
-OneDrive's change list or a scan reports it.
+OneDrive's change list or a scan reports it. The place is the one that the item has
+after the step (`Item.After`) and not the one the step names: a look can have seen a file renamed
+while its content was written, and the write leaves it there
+(`TestStoreItems_AWriteLeavesAFileWhereALookHasSeenItSince`).
 
 Notes and records that wait for the store's connection at the same time are
 written together by the first of them (`shareTx`, `store_step_share.go`): one

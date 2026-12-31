@@ -258,10 +258,10 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 		return folderMove{}, err
 	}
 	if side == syncdecide.OneDrive {
-		return folderMove{}, recordTreeStepTx(ctx, tx, c)
+		return folderMove{}, recordTreeStepTx(ctx, tx, c, after.Sides[side].On())
 	}
 
-	return recordLocalStepTx(ctx, tx, c, was)
+	return recordLocalStepTx(ctx, tx, c, was, after.Sides[side].On())
 }
 
 // keepFolderTx records a folder that could not go. The item stays, gone from
@@ -284,17 +284,16 @@ func keepFolderTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item, mt
 	return nil
 }
 
-func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error {
+// recordTreeStepTx records in what was last seen of OneDrive a step that left the item at the place. That
+// is where the item is and not what the step says: a look made while the step ran can have seen the
+// item renamed, and a write leaves it there.
+func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, place syncdecide.Place) error {
 	if c.Step.Kind == syncdecide.Delete {
 		if err := deleteRemoteSubtreeTx(ctx, tx, c.Step.Before.Facts.ID); err != nil {
 			return fmt.Errorf("syncstore: recording a delete on OneDrive: %w", err)
 		}
 
 		return nil
-	}
-	place := c.Step.To
-	if c.Step.Kind == syncdecide.Write {
-		place = c.Step.Before.On()
 	}
 	parentID := ""
 	if place.Parent != syncdecide.Root {
@@ -310,7 +309,8 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 	})
 }
 
-func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) (folderMove, error) {
+// recordLocalStepTx is recordTreeStepTx for a step here. was is the path the item had before.
+func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string, place syncdecide.Place) (folderMove, error) {
 	var moved folderMove
 	if name, has := c.Step.Before.SecondName(); has { // the step took it away too
 		second, err := sidePathTx(ctx, tx, syncdecide.Here, name)
@@ -324,13 +324,9 @@ func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was s
 	if c.Step.Kind == syncdecide.Delete {
 		return moved, deleteLocalStatePrefixTx(ctx, tx, was)
 	}
-	path := was
-	if c.Step.Kind != syncdecide.Write {
-		to, err := sidePathTx(ctx, tx, syncdecide.Here, c.Step.To)
-		if err != nil {
-			return moved, err
-		}
-		path = to
+	path, err := sidePathTx(ctx, tx, syncdecide.Here, place)
+	if err != nil {
+		return moved, err
 	}
 	if c.Step.Kind != syncdecide.Make && path != was {
 		if err := deleteLocalStatePathTx(ctx, tx, was); err != nil {
