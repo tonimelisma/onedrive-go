@@ -1,6 +1,7 @@
 package multisync
 
 import (
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -1343,4 +1346,46 @@ func TestRunOnce_AFolderIsHeldWithTheSharedFolderInIt(t *testing.T) {
 
 	assert.Equal(t, online, s.cloud.tree(ownRoot))
 	assert.Empty(t, s.here())
+}
+
+// The user signs out, with logout --purge, while a single run syncs their drive. What
+// they changed in a shared folder does not go to the friend after that, though the run
+// still holds the sign-in it read before.
+//
+// Validates: R-3.7.5
+func TestRunOnce_ASharedFolderOfAnAccountSignedOutMeanwhileIsNotSynced(t *testing.T) {
+	s := newSyncedSharedFolders(t)
+	account := s.cfg.StandaloneMounts[0].TokenOwnerCanonical
+	s.cfg.AccountInCatalog = func(account driveid.CanonicalID) error {
+		catalog, err := config.LoadCatalogForDataDir(s.cfg.DataDir)
+		if err != nil {
+			return fmt.Errorf("load catalog: %w", err)
+		}
+		if _, found := catalog.AccountByCanonicalID(account); !found {
+			return graph.ErrNotLoggedIn
+		}
+
+		return nil
+	}
+	var isSignedOut atomic.Bool
+	s.cfg.Runtime.TokenSourceFn = func(path string, logger *slog.Logger) (graph.TokenSource, error) {
+		if isSignedOut.Load() {
+			return nil, graph.ErrNotLoggedIn
+		}
+
+		return stubTokenSourceFn(path, logger)
+	}
+	s.cfg.ActivityHook = func(MountActivity) {
+		if !isSignedOut.Swap(true) {
+			assert.NoError(t, config.ApplyPurgeLogout(t.Context(), s.cfg.DataDir, account))
+		}
+	}
+	s.write("docs/a.txt", "own-2")
+	s.write("Red/red.txt", "of-me")
+
+	s.syncOnce(syncdomain.SyncBidirectional, syncengine.RunOptions{})
+
+	require.True(t, isSignedOut.Load())
+	assert.Equal(t, "red/ red/red.txt=of-red", s.cloud.tree(friendsRoot(redDrive)))
+	assert.Contains(t, s.here(), "Red/red.txt=of-me")
 }

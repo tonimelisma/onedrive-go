@@ -740,7 +740,9 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 func TestBuildEngineWork_FinalDrainChildPreservesDryRunOption(t *testing.T) {
 	t.Parallel()
 
-	orch := NewOrchestrator(testOrchestratorConfig(t))
+	cfg := testOrchestratorConfig(t)
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	orch := NewOrchestrator(cfg)
 	mount := testFinalDrainMount(t, "child-dry-run", "binding-dry-run")
 
 	var gotMode syncdomain.SyncMode
@@ -1140,24 +1142,22 @@ func TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds(t *testi
 
 	for _, tc := range []struct {
 		name    string
-		answer  func(driveid.CanonicalID) (bool, error)
+		answer  error
 		wantErr string
 	}{
 		{
-			name: "not in the catalog", answer: func(driveid.CanonicalID) (bool, error) { return false, nil },
-			wantErr: "its account is no longer signed in",
+			name: "not in the catalog", answer: graph.ErrNotLoggedIn,
+			wantErr: "not logged in",
 		},
-		{name: "catalog unreadable", answer: func(driveid.CanonicalID) (bool, error) {
-			return false, errors.New("catalog damaged")
-		}, wantErr: "catalog damaged"},
+		{name: "catalog unreadable", answer: errors.New("catalog damaged"), wantErr: "catalog damaged"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 			cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 			var asked []driveid.CanonicalID
-			cfg.AccountInCatalog = func(account driveid.CanonicalID) (bool, error) {
+			cfg.AccountInCatalog = func(account driveid.CanonicalID) error {
 				asked = append(asked, account)
-				return tc.answer(account)
+				return tc.answer
 			}
 			orch := NewOrchestrator(cfg)
 			engines := 0

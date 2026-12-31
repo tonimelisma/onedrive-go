@@ -243,24 +243,32 @@ func runSyncOnce(
 		return cc.seams.syncRunOnce(ctx, holder, drives, mode, opts, logger, controlSocketPath)
 	}
 
-	runtime := cc.syncSessionRuntime(logger)
-	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
-	logStandaloneSelection(&standaloneSelection, logger)
+	cfg := syncOrchestratorConfig(ctx, cc, holder, drives, logger, controlSocketPath)
+	cfg.ActivityHook = activity
+	cfg.ProgressHook = progress
 
-	orch := multisync.NewOrchestrator(&multisync.OrchestratorConfig{
+	return multisync.NewOrchestrator(cfg).RunOnce(ctx, mode, opts)
+}
+
+// syncOrchestratorConfig is what a single run and a watch of drives have in common.
+func syncOrchestratorConfig(
+	ctx context.Context, cc *CLIContext, holder *config.Holder, drives []*config.ResolvedDrive,
+	logger *slog.Logger, controlSocketPath string,
+) *multisync.OrchestratorConfig {
+	selection := standaloneMountSelectionFromResolvedDrives(drives)
+	logStandaloneSelection(&selection, logger)
+
+	return &multisync.OrchestratorConfig{
 		Holder:                holder,
-		StandaloneMounts:      standaloneSelection.Mounts,
-		InitialStartupResults: standaloneSelection.StartupResults,
-		Runtime:               runtime,
+		StandaloneMounts:      selection.Mounts,
+		InitialStartupResults: selection.StartupResults,
+		Runtime:               cc.syncSessionRuntime(logger),
 		DataDir:               config.DefaultDataDir(),
 		Logger:                logger,
 		ControlSocketPath:     controlSocketPath,
-		ActivityHook:          activity,
-		ProgressHook:          progress,
 		PerfParent:            perf.FromContext(ctx),
-	})
-
-	return orch.RunOnce(ctx, mode, opts)
+		AccountInCatalog:      requireAccountInCatalog,
+	}
 }
 
 // syncSessionRuntime is the one session runtime of a sync command: the
