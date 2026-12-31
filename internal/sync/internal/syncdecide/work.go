@@ -363,8 +363,8 @@ func (w *Work) left(at ItemSide) Left {
 	switch x := w.by[at.Item]; { // something waits for its name, and nothing is to be done with it
 	case x != nil && x.held: // it is gone there, and comes back only if the user wants that
 		return Left{ItemSide: at, Reason: HeldBack}
-	case x != nil && x.later:
-		return Left{ItemSide: at, Reason: Unplaced}
+	case x != nil && x.unmet:
+		return Left{ItemSide: at, Reason: x.whyUnseen()}
 	}
 
 	return Left{ItemSide: at, Reason: Stays}

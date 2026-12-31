@@ -340,7 +340,7 @@ func TestRunOnce_TheNameALeftAloneItemHadIsFreeOnOneDrive(t *testing.T) {
 						report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 						require.NoError(t, err)
 						require.True(t, report.LeftWork().Any(), "it waits for the user, who is told")
-						require.Equal(t, "bringing it here waits: the name is still taken by "+at+"; "+at+
+						require.Equal(t, "bringing it here waits: the name belongs to "+at+"; "+at+
 							" stays here, since OneDrive has it where sync leaves it alone", waitsOf(t, eng)[at])
 						require.Equal(t, there, remote.tree(), "on OneDrive all is as it was made")
 						require.Equal(t, here, harnessLocalTree(t, root), "nothing here moves away for it")
