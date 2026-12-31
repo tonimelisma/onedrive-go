@@ -146,19 +146,14 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 	stopped := 0
 	for _, id := range stopOrderForWatchRunners(run.runners) {
 		wr := run.runners[id]
-		parentRestarting := false
-		if wr.mount.kind() == MountKindChild {
-			_, parentRestarting = restartingParents[wr.mount.parentMountID]
-		}
+		_, parentRestarting := restartingParents[wr.mount.parentMountID]
 		if !parentRestarting && brokenParents[wr.mount.parentMountID] != nil {
 			continue // nothing says what became of the shortcut
 		}
 		next, ok := runnable[id]
-		if ok && !parentRestarting {
-			if mountSpecsEquivalentForWatchRestart(wr.mount, next) {
-				wr.mount = next
-				continue
-			}
+		if ok && mountSpecsEquivalentForWatchRestart(wr.mount, next) {
+			wr.mount = next
+			continue
 		}
 
 		if err := o.retireWatchRunner(ctx, run.runners, id); err != nil {
@@ -201,13 +196,7 @@ func removeChildRunnablesForParents(
 	runnable map[mountID]*mountSpec,
 	parentIDs map[mountID]struct{},
 ) {
-	if len(parentIDs) == 0 {
-		return
-	}
 	for id, mount := range runnable {
-		if mount.kind() != MountKindChild {
-			continue
-		}
 		if _, ok := parentIDs[mount.parentMountID]; ok {
 			delete(runnable, id)
 		}
@@ -218,9 +207,6 @@ func removeCleanupWorkForParents(
 	decisions *runtimeWorkSet,
 	parentIDs map[mountID]struct{},
 ) {
-	if len(parentIDs) == 0 || len(decisions.CleanupChildren) == 0 {
-		return
-	}
 	kept := decisions.CleanupChildren[:0]
 	for _, cleanup := range decisions.CleanupChildren {
 		if _, ok := parentIDs[mountID(cleanup.namespaceID)]; ok {

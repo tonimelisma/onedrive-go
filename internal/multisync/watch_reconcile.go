@@ -137,8 +137,9 @@ func (o *Orchestrator) startMissingWatchRunners(
 ) (started int, startResults []MountStartupResult) {
 	for _, mount := range mounts {
 		id := mount.id
-		if mount.paused && mount.kind() == MountKindStandalone {
+		if mount.paused {
 			startResults = append(startResults, pausedMountStartupResult(mount))
+			continue
 		}
 		if runnable[id] == nil || run.runners[id] != nil {
 			continue
