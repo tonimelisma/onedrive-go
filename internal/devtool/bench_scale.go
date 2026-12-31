@@ -144,12 +144,12 @@ type benchScaleRun struct {
 
 // benchScalePhaseResult is the line the engine's test prints.
 type benchScalePhaseResult struct {
-	Phase           string            `json:"phase"`
-	Files           int               `json:"files"`
-	ElapsedMicros   int64             `json:"elapsed_micros"`
-	UserCPUMicros   int64             `json:"user_cpu_micros"`
-	SystemCPUMicros int64             `json:"system_cpu_micros"`
-	Perf            *benchPerfSummary `json:"perf"`
+	Phase           string           `json:"phase"`
+	Files           int              `json:"files"`
+	ElapsedMicros   int64            `json:"elapsed_micros"`
+	UserCPUMicros   int64            `json:"user_cpu_micros"`
+	SystemCPUMicros int64            `json:"system_cpu_micros"`
+	Perf            benchPerfSummary `json:"perf"`
 }
 
 // sample measures one run of the phase. Time and processor time are the

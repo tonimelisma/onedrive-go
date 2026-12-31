@@ -271,7 +271,7 @@ func TestRunBidirectionalSampleCommandOrderAndPerfSummary(t *testing.T) {
 	assert.Equal(t, BenchSampleSuccess, sample.Status)
 	require.NotNil(t, sample.PerfSummary)
 	require.NotNil(t, sample.Setup)
-	assert.EqualValues(t, 42, sample.PerfSummary.DurationMS)
+	assert.InDelta(t, 42, sample.PerfSummary["duration_ms"], 0)
 	assert.Equal(t, 1, sample.Setup.DeltaProbeAttempts)
 	assert.Contains(t, script.calls[0], "stat --json /onedrive-go-e2e-bench/golden/test-fixture")
 	assert.Contains(t, script.calls[1], "rm -r /onedrive-go-e2e-bench/work/test/slot-00")
@@ -413,12 +413,7 @@ func (s *scriptedBidirectionalSampleSubject) measureSync(spec benchCommandSpec) 
 			require.NoError(s.t, removeAll(scopeRoot))
 			require.NoError(s.t, materializeBenchLiveFixture(scopeRoot, s.fixture.ExpectedFiles))
 		}
-		require.NoError(s.t, writeBenchLivePerfLog(logPath, &benchPerfSummary{
-			DurationMS:    42,
-			Result:        "success",
-			DownloadCount: 2,
-			UploadCount:   2,
-		}))
+		require.NoError(s.t, writeBenchLivePerfLog(logPath, benchPerfSummary{"duration_ms": 42, "download_count": 2, "upload_count": 2}))
 	}
 
 	return benchMeasuredProcess{ElapsedMicros: 1234, PeakRSSBytes: 4096}, nil
