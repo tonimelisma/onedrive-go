@@ -49,9 +49,10 @@ func (r *ShortcutRootRecord) Draining(mode syncdomain.SyncMode, inIt string) *Sh
 }
 
 // ShortcutRootReleaseResult is what removing a released shared folder's folder found:
-// it is gone (removed now or already absent), it still holds
+// it is gone, by this removal (Removed) or before it, it still holds
 // something, or the removal failed for a reason no final drain can fix.
 type ShortcutRootReleaseResult struct {
+	Removed  bool
 	NotEmpty bool
 	Err      error
 }

@@ -232,6 +232,12 @@ not told: the move that ends it names the folder as both sides last knew it
 is known, since the shortcut was removed and came back, the folder is told as made
 (`TestEngine_ATemporaryNameOfASharedFoldersFolderIsNotTold`).
 
+The local copy of a removed shared folder is deleted here, which is told and counted as
+every delete: each file and folder in it by the shared folder's own last sync, as it
+leaves, and the emptied folder by the drive (`removeEmptiedFolder`). What stays is told
+as kept, not as deleted
+(`TestRunOnce_TheLocalCopyOfARemovedSharedFolderIsToldAndCounted`).
+
 A dry run places nothing and says nothing of that, and it hands over no shared folder to
 sync, so it does not preview what is in one either. Whether a folder can be made or
 moved is read from the sync folder after each earlier effect, those of the plan's own
