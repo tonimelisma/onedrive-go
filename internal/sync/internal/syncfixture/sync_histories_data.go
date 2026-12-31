@@ -1501,14 +1501,13 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item", "follow-folder"},
 		},
 		{
-			Name:  "a folder respelled here beside a new file of its old name, its file moved into a folder deleted here",
-			Needs: []string{"tells-case"},
+			Name:  "a folder renamed here to what OneDrive takes for the same name beside a new file of its old name, its file moved into a folder deleted here",
 			Start: "c/in.txt d/",
 			Steps: []string{
-				"here: mv c C; put c =file-c; rm d",
+				"here: mv c c😀; put c =file-c; rm d",
 				"onedrive: mv c/in.txt d/in.txt; rm c; put c =file-c",
 			},
-			Holds:     []string{"onedrive: d/in.txt=c/in.txt", "here: C/in.txt=c/in.txt"},
+			Holds:     []string{"onedrive: d/in.txt=c/in.txt", "here: c😀/in.txt=c/in.txt"},
 			Choices:   []string{"clash-waits"},
 			Unsettled: true,
 			Note:      "two names here that OneDrive takes for one, so the sides cannot be equal until the user renames one",

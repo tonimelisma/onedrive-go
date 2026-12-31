@@ -85,7 +85,7 @@ func TestRunOnce_AMountRootPositionThatIsNotALinkIsRecoveredByAFullEnumeration(t
 	tmpDir := t.TempDir()
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:                 filepath.Join(tmpDir, "test.db"),
 		SyncRoot:               syncRoot,
 		DriveID:                driveID,
@@ -143,7 +143,7 @@ func TestRunOnce_AMountRootPositionWhoseChangeListLeadsBackIsRecoveredByAFullEnu
 	tmpDir := t.TempDir()
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:                 filepath.Join(tmpDir, "test.db"),
 		SyncRoot:               syncRoot,
 		DriveID:                driveID,

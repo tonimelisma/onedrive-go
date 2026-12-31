@@ -86,7 +86,7 @@ func TestRunWatch_AnOwnFolderKeptWhenOneDriveDeletedItStaysTheUsersOwn(t *testin
 		ctx, stop := context.WithCancel(t.Context())
 		ended := make(chan error, 1)
 		go func() {
-			ended <- NewOrchestrator(s.cfg).RunWatch(ctx, syncdomain.SyncBidirectional,
+			ended <- s.orchestrator().RunWatch(ctx, syncdomain.SyncBidirectional,
 				syncengine.WatchOptions{PollInterval: time.Minute, Debounce: time.Millisecond})
 		}()
 		for _, file := range files {

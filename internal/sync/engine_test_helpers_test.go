@@ -177,6 +177,20 @@ func newTestEngineOnFS(
 	})
 }
 
+// openTestEngine is newEngine with synctest.FailOnTwins beneath what the inputs interpose.
+func openTestEngine(t *testing.T, ctx context.Context, inputs *engineInputs) (*Engine, error) {
+	t.Helper()
+
+	checked, over := *inputs, inputs.hooks.interposeSyncTree
+	checked.hooks.interposeSyncTree = synctest.FailOnTwins(t)
+	if over != nil {
+		beneath := checked.hooks.interposeSyncTree
+		checked.hooks.interposeSyncTree = func(h synctree.Handle) synctree.Handle { return over(beneath(h)) }
+	}
+
+	return newEngine(ctx, &checked)
+}
+
 // newTestEngineInDirWith is newTestEngineInDir with a last word on the
 // engine's inputs.
 func newTestEngineInDirWith(
@@ -193,7 +207,7 @@ func newTestEngineInDirWith(
 	}
 	skipOffTheScenarioVolume(t)
 
-	eng, err := newEngine(ctx, inputs)
+	eng, err := openTestEngine(t, ctx, inputs)
 	require.NoError(t, err, "NewEngine")
 	eng.hooks.assertInvariants = true
 	applyRegisteredDispatchOrder(t, eng)

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -22,8 +23,7 @@ func TestEngine_ASharedFoldersEngineNeverTouchesAnotherFolderAtItsPath(t *testin
 	t.Parallel()
 
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
-		tree, err := synctree.Open(inputs.SyncRoot)
-		require.NoError(t, err)
+		tree := synctest.OpenSyncTree(t, inputs.SyncRoot)
 		identity, err := tree.FolderIdentity(".")
 		require.NoError(t, err)
 		inputs.ExpectedSyncRootIdentity = &identity

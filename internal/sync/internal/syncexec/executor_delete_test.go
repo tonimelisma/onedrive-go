@@ -95,8 +95,7 @@ func newDeleteTestExecutor(t *testing.T) (*Executor, string) {
 	syncRoot := t.TempDir()
 	driveID := driveid.New(synctest.TestDriveID)
 	logger := synctest.TestLogger(t)
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 
 	items := &syncfixture.ExecutorMockItemClient{}
 	dl := &syncfixture.ExecutorMockDownloader{}
@@ -118,8 +117,7 @@ func TestDeleteLocalFolder_JunkFileWhenIgnoreJunkDisabled_Fails(t *testing.T) {
 	syncRoot := t.TempDir()
 	driveID := driveid.New(synctest.TestDriveID)
 	logger := synctest.TestLogger(t)
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items:     &syncfixture.ExecutorMockItemClient{},
@@ -458,8 +456,7 @@ func TestFindNonDisposable(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tree, err := synctree.Open(dir)
-	require.NoError(t, err)
+	tree := synctest.OpenSyncTree(t, dir)
 
 	// All disposable.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte{0}, 0o600))

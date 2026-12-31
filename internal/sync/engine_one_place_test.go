@@ -329,13 +329,10 @@ func (c *comesToTheName) play(t *testing.T, when string) {
 		in.hooks.observe.MountTop = func(info fs.FileInfo) bool { return info.IsDir() && info.Mode().Perm() == mountMode }
 	})
 	at := func(path string) string { return filepath.Join(root, path) }
-	item := strings.ToLower(as)
+	item := strings.TrimSuffix(as, synctest.Emoji)
 	syncfixture.WriteTestFile(t, root, item+c.in, "of k")
 	syncfixture.WriteTestFile(t, root, "closed/s", "of s")
 	runScenarioPassTwice(t, eng)
-	if as != item {
-		synctest.SkipUnlessNamesCoexist(t, item, as)
-	}
 
 	readable := func() { require.NoError(t, os.Chmod(at("closed"), 0o700)) } //nolint:gosec // a folder has to be entered
 	require.NoError(t, os.Rename(at(item), at("closed/k")))
@@ -392,17 +389,17 @@ func TestRunOnce_WhatComesToTheNameOfAMissingItemIsNew(t *testing.T) {
 	mount := func(at string) error { return os.Mkdir(at, mountMode) }
 	ignored := func(at string) error { return os.WriteFile(at, nil, 0o600) }
 	for name, c := range map[string]comesToTheName{
-		"nothing":                              {},
-		"nothing, for a folder":                {in: "/f"},
-		"a link":                               {put: link},
-		"a link, for a folder":                 {put: link, in: "/f"},
-		"a link in another case":               {put: link, as: "K"},
-		"a link in another case, for a folder": {put: link, as: "K", in: "/f"},
-		"a pipe":                               {put: pipe},
-		"a pipe in another case":               {put: pipe, as: "K"},
-		"a disk for a file":                    {put: mount},
-		"a disk in another case":               {put: mount, as: "K"},
-		"an ignored file, for a folder":        {put: ignored, as: "k~", in: "/f"},
+		"nothing":                            {},
+		"nothing, for a folder":              {in: "/f"},
+		"a link":                             {put: link},
+		"a link, for a folder":               {put: link, in: "/f"},
+		"a link with an emoji":               {put: link, as: "k" + synctest.Emoji},
+		"a link with an emoji, for a folder": {put: link, as: "k" + synctest.Emoji, in: "/f"},
+		"a pipe":                             {put: pipe},
+		"a pipe with an emoji":               {put: pipe, as: "k" + synctest.Emoji},
+		"a disk for a file":                  {put: mount},
+		"a disk with an emoji":               {put: mount, as: "k" + synctest.Emoji},
+		"an ignored file, for a folder":      {put: ignored, as: "k~", in: "/f"},
 	} {
 		for _, when := range []string{renamedMeanwhile, renamedLater, renamedLaterAndNeverEmpty} {
 			t.Run(name+", renamed "+when, func(t *testing.T) {

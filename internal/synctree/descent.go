@@ -109,7 +109,9 @@ func (f *Folder) Enter(name string, isLink bool) (*Folder, error) {
 		if into.resolved, err = localpath.EvalSymlinks(into.resolved); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrTargetUnread, err) //nolint:errorlint // it must not match os.ErrNotExist
 		}
-		into.tree, into.rel = newRoot(into.resolved), "."
+		ops := f.tree.ops
+		ops.openRoot = ops.openTarget
+		into.tree, into.rel = &Root{dir: into.resolved, ops: ops}, "."
 	}
 	for in := f; in != nil; in = in.above {
 		if in.resolved == into.resolved {

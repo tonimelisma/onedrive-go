@@ -138,7 +138,7 @@ func TestRunWatch_AnOwnItemAtTheSharedFoldersNameHidesNoDelete(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		ended := make(chan error, 1)
 		go func() {
-			ended <- NewOrchestrator(s.cfg).RunWatch(ctx, syncdomain.SyncBidirectional,
+			ended <- s.orchestrator().RunWatch(ctx, syncdomain.SyncBidirectional,
 				syncengine.WatchOptions{PollInterval: time.Minute, Debounce: time.Millisecond})
 		}()
 		for _, by := range []string{"scan", "watch"} { // the second is met once the watch runs
@@ -181,7 +181,7 @@ func TestRunWatch_AnOwnFolderThatStaysAtAKeptNameSyncs(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			ended := make(chan error, 1)
 			go func() {
-				ended <- NewOrchestrator(s.cfg).RunWatch(ctx, syncdomain.SyncBidirectional,
+				ended <- s.orchestrator().RunWatch(ctx, syncdomain.SyncBidirectional,
 					syncengine.WatchOptions{PollInterval: time.Minute, Debounce: time.Millisecond})
 			}()
 			becomes := func(online string) {

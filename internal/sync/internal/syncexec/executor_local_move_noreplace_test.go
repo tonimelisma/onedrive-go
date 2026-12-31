@@ -68,21 +68,18 @@ func (m localMoveEntry) requireAtSource(t *testing.T, syncRoot string) {
 // a plain rename of a folder would replace. A folder is refused by the
 // system's no-replace flag, and where the system has none, by the check of
 // the destination on its folder's descriptor that the rename makes. A move
-// to another spelling of the same name is refused the same way on a volume
-// that tells the spellings apart (and skipped where it cannot hold both).
+// to another spelling of what OneDrive takes for the same name is refused the
+// same way.
 func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 	t.Parallel()
 
 	entries := append(localMoveEntries(),
-		localMoveEntry{name: "a file to another spelling", src: "Report.txt", dst: "report.txt", itemType: syncdomain.ItemTypeFile},
-		localMoveEntry{name: "a folder to another spelling", src: "Docs", dst: "docs", itemType: syncdomain.ItemTypeFolder},
+		localMoveEntry{name: "a file to another spelling", src: "Report.txt", dst: "Report.txt" + synctest.Emoji, itemType: syncdomain.ItemTypeFile},
+		localMoveEntry{name: "a folder to another spelling", src: "Docs", dst: "Docs" + synctest.Emoji, itemType: syncdomain.ItemTypeFolder},
 	)
 	for _, entry := range entries {
 		t.Run(entry.name, func(t *testing.T) {
 			t.Parallel()
-			if isLocalSpellingOnlyMove(entry.src, entry.dst) {
-				synctest.SkipUnlessNamesCoexist(t, entry.src, entry.dst)
-			}
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			e := NewExecution(cfg)

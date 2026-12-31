@@ -61,24 +61,13 @@ func requireNamesAVolumeCanHold(t *testing.T, syncRoot string) {
 		require.NoError(t, filepath.WalkDir(syncRoot, func(name string, _ fs.DirEntry, err error) error {
 			key := filepath.Join(filepath.Dir(name), strings.ToLower(filepath.Base(name)))
 			if other, taken := held[key]; taken {
-				assert.Fail(t, "a case-insensitive volume cannot hold both names", "%s and %s: call skipUnlessNamesCoexist", other, name)
+				assert.Fail(t, "a case-insensitive volume cannot hold both names", "%s and %s: add synctest.Emoji to one", other, name)
 			}
 			held[key] = name
 
 			return err
 		}))
 	})
-}
-
-// skipUnlessNamesCoexist skips a scenario that needs a and b as two entries of
-// one folder, on the host's volume or the emulated one.
-func skipUnlessNamesCoexist(t *testing.T, a, b string) {
-	t.Helper()
-
-	if scenarioVolumeOf(t) != nil {
-		t.Skipf("skipping: a case-insensitive volume cannot hold %q and %q as separate files", a, b)
-	}
-	synctest.SkipUnlessNamesCoexist(t, a, b)
 }
 
 // registeredScenarioVolume is the filesystem emulation registered for t or an

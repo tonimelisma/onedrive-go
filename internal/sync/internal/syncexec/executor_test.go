@@ -46,8 +46,7 @@ func newTestExecutorConfig(t *testing.T, items *syncfixture.ExecutorMockItemClie
 	syncRoot := t.TempDir()
 	driveID := driveid.New(synctest.TestDriveID)
 	logger := synctest.TestLogger(t)
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree, DriveID: driveID, Logger: logger,
@@ -288,14 +287,13 @@ func TestExecutor_LocalMove_SpellingOnlyRenameOntoDifferentFileIsStale(t *testin
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg)
-	synctest.SkipUnlessNamesCoexist(t, "edit.txt", "EDIT.txt")
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "edit.txt", "content")
-	syncfixture.WriteExecTestFile(t, syncRoot, "EDIT.txt", "other content")
+	syncfixture.WriteExecTestFile(t, syncRoot, "edit.txt"+synctest.Emoji, "other content")
 
 	step := &StepForTest{
 		Does:    LocalMoveForTest,
-		Path:    "EDIT.txt",
+		Path:    "edit.txt" + synctest.Emoji,
 		OldPath: "edit.txt",
 	}
 

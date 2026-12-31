@@ -197,7 +197,7 @@ func TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes(
 			}
 			s.cloud.edit(func() { tc.online(s.cloud) })
 			sync := func(mode syncdomain.SyncMode, opts syncengine.RunOptions) *syncengine.Report {
-				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), mode, opts)
+				result := s.orchestrator().RunOnce(t.Context(), mode, opts)
 				require.NotEmpty(t, result.Reports)
 				require.NoError(t, result.Reports[0].Err)
 
@@ -242,7 +242,7 @@ func TestRunOnce_ASharedFolderGetsAFolderBesideOneRenamedToARefusedName(t *testi
 			s.cloud.edit(func() { addGreenShortcut(s.cloud) })
 
 			for range 2 {
-				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), mode, syncengine.RunOptions{})
+				result := s.orchestrator().RunOnce(t.Context(), mode, syncengine.RunOptions{})
 				require.NotEmpty(t, result.Reports)
 				require.NoError(t, result.Reports[0].Err)
 			}
@@ -279,7 +279,7 @@ func TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders(t *testing.T) 
 			online := s.cloud.tree(ownRoot)
 			held := map[bool]int{}
 			for _, isPreview := range []bool{true, false} {
-				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{DryRun: isPreview})
+				result := s.orchestrator().RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{DryRun: isPreview})
 				require.NotEmpty(t, result.Reports)
 				require.NoError(t, result.Reports[0].Err)
 				held[isPreview] = result.Reports[0].Report.HeldRemoteDeletes
@@ -334,7 +334,7 @@ func TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted(t *te
 			}
 			for _, isPreview = range []bool{true, false} {
 				told = nil
-				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), tc.mode, syncengine.RunOptions{DryRun: isPreview})
+				result := s.orchestrator().RunOnce(t.Context(), tc.mode, syncengine.RunOptions{DryRun: isPreview})
 				require.NotEmpty(t, result.Reports)
 				require.NoError(t, result.Reports[0].Err)
 				report := result.Reports[0].Report
