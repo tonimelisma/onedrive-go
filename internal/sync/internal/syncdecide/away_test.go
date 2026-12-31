@@ -97,7 +97,7 @@ func TestRecognize_AnItemIsNotAwayFromAPlaceItIsAtOrThatIsLetGo(t *testing.T) {
 			require.Empty(t, reads)
 			assert.Equal(t, tc.want, seen.by[x.Key].Sides[Here].Presence)
 			assert.Empty(t, seen.by[x.Key].Sides[Here].AwayAt)
-			assert.False(t, seen.by[x.Key].frozen, "its steps go on")
+			assert.False(t, seen.by[x.Key].frozen(), "its steps go on")
 		})
 	}
 }

@@ -61,7 +61,7 @@ func (d *decider) nameApart() {
 // may have left it, one whose delete waits for the user may lose it, and one that OneDrive has
 // where sync leaves everything alone has none there and keeps the one here: whoever wants the
 // name waits until it is free.
-func (x *row) needsName() bool { return !x.later && !x.held && !x.leftAlone[OneDrive] }
+func (x *row) needsName() bool { return !x.later() && !x.held && !x.leftAlone(OneDrive) }
 
 // claim orders those who want one name: who has it on OneDrive comes first, and who is known not
 // to be at the name here either (row.elsewhere) last.
@@ -70,7 +70,7 @@ func claim(x *row, at slot) int {
 	switch {
 	case there.Presence == Has && slotOf(there.Place) == at:
 		return 0
-	case !x.elsewhere[Here]:
+	case !x.elsewhere(Here):
 		return 1
 	default:
 		return 2
@@ -84,7 +84,7 @@ func claim(x *row, at slot) int {
 func (d *decider) areOne(there, here *row) bool {
 	return there.Type == here.Type && there.Sides[OneDrive].Presence == Has &&
 		here.Sides[OneDrive].Presence == None && here.Sides[Here].Presence == Has &&
-		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen && d.goesInto(there, here)) &&
+		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen() && d.goesInto(there, here)) &&
 		(!there.isFile() || sameKnownContent(&there.Sides[OneDrive].Facts, &here.Sides[Here].Facts))
 }
 
@@ -149,7 +149,7 @@ func (d *decider) join(there, here *row) []*row {
 	there.Sides[Here].Version = there.Sides[OneDrive].Version
 	// What this computer had is the start, so OneDrive's spelling stands.
 	there.Agreed = nil // until both sides spell its name alike, nothing is agreed
-	there.frozen = there.frozen || here.frozen
+	there.sight[Here] |= here.sight[Here]
 	d.note(there.Key, "one item: made on both sides")
 	here.lives = false
 	here.empty(Here)
@@ -196,7 +196,7 @@ func (x *row) hasDisk() bool {
 // has its name. Neither may be frozen: x would go, and to not come in its place. A link
 // does not go: that it leads somewhere is something in it.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || to.frozen || x.hasDisk() || x.link() != synctree.NoLink || d.inUse(x.Key, belongsIn) {
+	if x.isFile() || to.isFile() || x.frozen() || to.frozen() || x.hasDisk() || x.link() != synctree.NoLink || d.inUse(x.Key, belongsIn) {
 		return false
 	}
 	lacks := OneDrive
