@@ -367,9 +367,6 @@ func (s *controlSocketServer) Close(ctx context.Context) error {
 	}
 
 	err := s.server.Shutdown(ctx)
-	if errors.Is(err, http.ErrServerClosed) {
-		err = nil
-	}
 	if s.done != nil {
 		<-s.done
 	}

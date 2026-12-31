@@ -272,9 +272,6 @@ func (flow *engineFlow) noteListing(began time.Time) {
 // observation that says it is saved: a stop in between has it said again. It
 // reports whether there was anything to record.
 func (flow *engineFlow) recordShortcutTopology(ctx context.Context, batch *syncobserve.RemoteObservationBatch) (bool, error) {
-	if flow.shortcuts == nil {
-		return false, nil
-	}
 	topology := batch.ShortcutTopology
 	if topology.NamespaceID == "" {
 		topology.NamespaceID = flow.cfg.shortcutNamespaceID
@@ -304,9 +301,6 @@ func (flow *engineFlow) recordShortcutTopology(ctx context.Context, batch *synco
 // their work when that changed a record, or when publish says that something
 // before it did.
 func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementScan, publish bool) (placed, error) {
-	if flow.shortcuts == nil {
-		return placed{}, nil
-	}
 	scan.transfers = flow.sched.RunningCount() > 0
 	did, err := flow.shortcuts.place(ctx, scan)
 	for _, path := range did.removed {

@@ -44,9 +44,6 @@ const (
 // upsertRetryWorkTx replaces the row of the same work, whose last try was now, and
 // says so in row.
 func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *RetryWorkRow, now time.Time) error {
-	if row == nil {
-		return errors.New("syncstore: upserting retry_work: nil row")
-	}
 	if row.Item <= 0 {
 		return fmt.Errorf("syncstore: upserting retry_work for %s: the work names no item", row.Path)
 	}
@@ -90,9 +87,6 @@ func (s *SyncStore) RecordRetryWorkFailure(
 	failure *RetryWorkFailure,
 	delayFn func(int) time.Duration,
 ) (row *RetryWorkRow, err error) {
-	if failure == nil {
-		return nil, errors.New("syncstore: record retry_work failure: nil failure")
-	}
 	if failure.Work.Path == "" {
 		return nil, errors.New("syncstore: record retry_work failure: missing path")
 	}

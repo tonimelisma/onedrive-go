@@ -181,10 +181,6 @@ func (wp *WorkerPool) worker(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if work == nil {
-				continue
-			}
-
 			wp.safeRunStep(ctx, work)
 		}
 	}
@@ -530,19 +526,11 @@ func (wp *WorkerPool) recordLivePreconditionSuperseded(r *Completion, outcome *O
 
 	switch r.FailureCapability {
 	case syncdomain.PermissionCapabilityLocalRead, syncdomain.PermissionCapabilityLocalWrite:
-		wp.collector().RecordSuperseded(perf.SupersededSourceLiveLocalPrecondition, 1)
+		wp.perfCollector.RecordSuperseded(perf.SupersededSourceLiveLocalPrecondition, 1)
 	case syncdomain.PermissionCapabilityRemoteRead, syncdomain.PermissionCapabilityRemoteWrite:
-		wp.collector().RecordSuperseded(perf.SupersededSourceLiveRemotePrecondition, 1)
+		wp.perfCollector.RecordSuperseded(perf.SupersededSourceLiveRemotePrecondition, 1)
 	case syncdomain.PermissionCapabilityUnknown:
 	}
-}
-
-func (wp *WorkerPool) collector() *perf.Collector {
-	if wp == nil {
-		return nil
-	}
-
-	return wp.perfCollector
 }
 
 func (wp *WorkerPool) closeCompletions() {

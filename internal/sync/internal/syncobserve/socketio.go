@@ -266,7 +266,7 @@ func (s *socketIOWakeSource) retryAfterError(
 
 func (s *socketIOWakeSource) refreshDeadline(endpoint *graph.SocketIOEndpoint) time.Time {
 	now := s.clock.Now()
-	if endpoint != nil && !endpoint.ExpirationTime.IsZero() {
+	if !endpoint.ExpirationTime.IsZero() {
 		refreshAt := endpoint.ExpirationTime.Add(-s.refreshLeadTime)
 		if refreshAt.Before(now) {
 			return now
@@ -292,10 +292,6 @@ func (s *socketIOWakeSource) sleepUntilRetry(ctx context.Context, delay time.Dur
 }
 
 func (s *socketIOWakeSource) logRetry(message string, err error, delay time.Duration) {
-	if err == nil {
-		return
-	}
-
 	// Socket.io is only a best-effort wake source: watch keeps polling on
 	// its interval whatever happens here, so a retry is never a warning.
 	// The first retry of an outage is one Info line; repeats are Debug.
