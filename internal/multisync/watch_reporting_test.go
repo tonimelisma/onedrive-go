@@ -851,6 +851,83 @@ func TestHandleWatchRunnerEvent_AFinalDrainThatLeavesSomethingWaitsBeforeItRunsA
 	assert.Empty(t, h.stopWarnings(), "the folder's own notice says what holds it")
 }
 
+// The shortcut of a removed shared folder came back while the folder's last sync ran.
+// That sync ends clean, and the drive is told nothing of it: the folder is synced
+// again, at once. It waited like a drive that had failed.
+//
+// Validates: R-2.4.8
+//
+//stress:repeat
+func TestHandleWatchRunnerEvent_AShortcutThatCameBackDuringItsLastSyncIsSyncedAtOnce(t *testing.T) {
+	for name, isBack := range map[string]bool{"removed": false, "came back": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newBackoffHarness(t)
+			parent := h.orch.cfg.StandaloneMounts[0]
+			child := testChildRecord(t, h.id, "binding-drain", "Shortcuts/Docs")
+			child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+			seedShortcutChildRunCommand(h.childWork, &parent, &child)
+
+			var drains, syncs, acknowledged atomic.Int32
+			h.orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
+				engine := blockingWatchEngine()
+				switch {
+				case req.Mount.isFinalDrainChild():
+					drains.Add(1)
+					engine.report = &syncengine.Report{}
+				case req.Mount.kind() == MountKindChild:
+					syncs.Add(1)
+				default:
+					engine.ackDrainFn = func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
+						acknowledged.Add(1)
+						h.childWork.receive(h.id, syncshortcut.ShortcutChildWorkSnapshot{})
+
+						return nil
+					}
+				}
+
+				return engine, nil
+			}
+
+			h.reconcile()
+			event := synctest.ReceiveWithin(t, h.events, "the last sync to end")
+			require.NoError(t, event.err)
+			if isBack {
+				child.Mode = syncshortcut.ShortcutChildRunModeNormal
+				seedShortcutChildRunCommand(h.childWork, &parent, &child)
+			}
+			require.NoError(t, h.orch.handleWatchRunnerEvent(t.Context(), testWatchRun(h.runners, h.events, h.childWork), event))
+
+			assert.Equal(t, int32(1), drains.Load())
+			assert.Equal(t, !isBack, acknowledged.Load() == 1, "the drive is told")
+			assert.Equal(t, !isBack, h.capture.Contains("Finished removing shortcut"))
+			assert.Equal(t, isBack, syncs.Load() == 1, "the folder is synced at once")
+		})
+	}
+}
+
+// A drive with a shared folder is paused: the watch says that of the drive alone, and
+// its shared folder stops with it.
+//
+// Validates: R-2.6.1, R-2.8.1
+//
+//stress:repeat
+func TestReconcileWatchRunners_APausedDriveIsTheOnlyOneSaidToBePaused(t *testing.T) {
+	h := newBackoffHarness(t)
+	parent := h.orch.cfg.StandaloneMounts[0]
+	child := testChildRecord(t, h.id, "binding-docs", "Shortcuts/Docs")
+	seedShortcutChildRunCommand(h.childWork, &parent, &child)
+	h.reconcile()
+	require.Len(t, h.runners, 2)
+
+	h.orch.cfg.StandaloneMounts[0].Paused = true
+	h.reconcile()
+
+	assert.Empty(t, h.runners)
+	paused := h.orch.watchReports().paused
+	require.Len(t, paused, 1)
+	assert.Equal(t, h.id.String(), paused[0].Identity.MountID)
+}
+
 // The sync folder is moved away for longer than the watch takes to look at it,
 // and comes back: the drive starts again with it, and what changes here then is
 // synced.

@@ -54,7 +54,8 @@ type mountSpec struct {
 	mountSettings
 	contentFilter  syncdomain.ContentFilterConfig
 	selectionIndex int
-	paused         bool
+	// paused is a drive's: a paused drive runs no shared folders (buildRuntimeWorkForParents).
+	paused bool
 	// childWorkSink takes what a drive publishes of its shared folders, from the start
 	// of its runner on.
 	childWorkSink syncshortcut.ShortcutChildWorkSink
@@ -128,7 +129,8 @@ func buildStandaloneMountSpecs(configs []StandaloneMountConfig, dataDir string) 
 
 // buildRuntimeWorkForParents is each drive in its selected order, followed by
 // its shared folders in the order of their IDs, with the clean-ups the drives
-// asked for. A drive whose snapshot is broken holds up none of the others.
+// asked for. A paused drive has nothing but itself, and one whose snapshot is
+// broken holds up none of the others.
 func buildRuntimeWorkForParents(
 	parents []*mountSpec,
 	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
@@ -137,6 +139,9 @@ func buildRuntimeWorkForParents(
 	work := &runtimeWorkSet{Mounts: make([]*mountSpec, 0, len(parents)), Broken: make(map[mountID]error)}
 	for _, parent := range parents {
 		work.Mounts = append(work.Mounts, parent)
+		if parent.paused {
+			continue
+		}
 		snapshot := snapshots[parent.id]
 		children, err := buildChildMountSpecs(parent, snapshot.RunCommands, dataDir)
 		cleanups, cleanupErr := shortcutChildArtifactCleanups(parent.id, snapshot.CleanupCommands)
@@ -216,7 +221,6 @@ func buildChildMountFromCommand(
 		mountSettings:  settings,
 		contentFilter:  command.Engine.ContentFilter,
 		selectionIndex: parent.selectionIndex,
-		paused:         parent.paused,
 		command:        command,
 	}, nil
 }

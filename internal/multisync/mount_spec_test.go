@@ -339,7 +339,7 @@ func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 }
 
 // Validates: R-2.8.1
-func TestBuildRuntimeWork_ParentPausePausesChildWithoutParentReservationSynthesis(t *testing.T) {
+func TestBuildRuntimeWork_APausedDriveRunsNoSharedFolder(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	parent := testStandaloneMount(t, "personal:owner-example-com", "Parent")
 	parent.Paused = true
@@ -350,11 +350,9 @@ func TestBuildRuntimeWork_ParentPausePausesChildWithoutParentReservationSynthesi
 		t.TempDir(),
 	)
 	require.NoError(t, err)
-	require.Len(t, decisions.Mounts, 2)
+	require.Len(t, decisions.Mounts, 1)
+	assert.True(t, decisions.Mounts[0].paused)
 	assert.Empty(t, decisions.Skipped)
-
-	childMount := decisions.Mounts[1]
-	assert.True(t, childMount.paused)
 }
 
 // Validates: R-2.8.1
