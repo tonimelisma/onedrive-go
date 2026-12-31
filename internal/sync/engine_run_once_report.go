@@ -53,9 +53,10 @@ func (e *Engine) completeDryRunReport(start time.Time, report *Report) *Report {
 	return report
 }
 
-// logPassComplete closes a pass whose plan has settled.
-func (rt *engineFlow) logPassComplete(report *Report, planned int) {
-	if planned == 0 && report.DeferredByMode.Total() == 0 && report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
+// logPassComplete closes a pass whose plan has settled. hadWork is whether it planned a
+// step or did something that is none, such as removing a shared folder's shortcut.
+func (rt *engineFlow) logPassComplete(report *Report, hadWork bool) {
+	if !hadWork && report.DeferredByMode.Total() == 0 && report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
 		rt.deps.logger.Info("sync pass complete: no changes detected", slog.Duration("duration", report.Duration))
 		return
 	}

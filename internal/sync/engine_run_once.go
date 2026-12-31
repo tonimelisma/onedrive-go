@@ -235,29 +235,17 @@ func (e *Engine) runOnceDryRun(
 		return nil, err
 	}
 
-	e.emitPlannedActivity(runtime.Plan)
+	rt.tellPlan(runtime.Plan)
+	runtime.Report.count(rt.results.did)
 
 	return e.completeDryRunReport(start, runtime.Report), nil
 }
 
-// buildReportFromCounts populates a Report with plan counts and directionally
-// work left to the other direction.
-func buildReportFromCounts(
-	counts map[ActivityKind]int,
-	deferred syncdomain.DeferredCounts,
-	mode syncdomain.SyncMode,
-	opts RunOptions,
-) *Report {
-	return &Report{
-		Mode:           mode,
-		DryRun:         opts.DryRun,
-		FolderCreates:  counts[ActivityFolderCreate],
-		Moves:          counts[ActivityLocalMove] + counts[ActivityRemoteMove],
-		Downloads:      counts[ActivityDownload],
-		Uploads:        counts[ActivityUpload],
-		LocalDeletes:   counts[ActivityLocalDelete],
-		RemoteDeletes:  counts[ActivityRemoteDelete],
-		ConflictCopies: counts[ActivityConflictCopy],
-		DeferredByMode: deferred,
-	}
+// count says on a pass's report what the pass did, by kind.
+func (r *Report) count(did map[ActivityKind]int) {
+	r.FolderCreates = did[ActivityFolderCreate]
+	r.Moves = did[ActivityLocalMove] + did[ActivityRemoteMove]
+	r.Downloads, r.Uploads = did[ActivityDownload], did[ActivityUpload]
+	r.LocalDeletes, r.RemoteDeletes = did[ActivityLocalDelete], did[ActivityRemoteDelete]
+	r.ConflictCopies = did[ActivityConflictCopy]
 }

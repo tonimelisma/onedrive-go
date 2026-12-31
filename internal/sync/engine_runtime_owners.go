@@ -7,6 +7,9 @@ package sync
 
 // runResults owns what the run will report when it finishes.
 type runResults struct {
+	// did is what the current pass did, or a dry run would do, by kind (tell), until
+	// its report takes it over.
+	did       map[ActivityKind]int
 	succeeded int
 	failed    int
 	// open are the steps of the current plan whose last try failed.

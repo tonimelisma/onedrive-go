@@ -250,7 +250,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 	var activities []Activity
-	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
+	flow.deps.activityFeed = func(a Activity) { activities = append(activities, a) }
 
 	refused := errors.New("refused")
 	for _, tc := range []struct {
@@ -312,7 +312,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 		completion := syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: tc.step(0), Path: "a.txt"}, HTTPStatus: tc.httpStatus, Err: tc.err})
 		require.Equal(t, tc.httpStatus == http.StatusForbidden, shouldHandleRemote403Permission(completion), tc.name)
 
-		eng.emitActivity(completion, &tc.decision, true)
+		flow.tellCompletion(completion, &tc.decision, true)
 		flow.recordError(&tc.decision, completion)
 
 		require.Len(t, activities, 1, tc.name)
