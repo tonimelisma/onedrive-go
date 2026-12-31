@@ -117,11 +117,6 @@ func NewSyncStore(ctx context.Context, dbPath string, logger *slog.Logger) (*Syn
 	return openSyncStoreWithHooks(ctx, dbPath, logger, true, nil, Hooks{})
 }
 
-// SqliteDriverName is the database/sql driver the store opens its database
-// with. Tests open through a fault-injecting wrapper of the same driver
-// (Hooks.Driver) to reach the store's failure branches.
-const SqliteDriverName = "sqlite"
-
 const (
 	// SqlitePragmaParam is the URI parameter whose values the SQLite driver
 	// runs as PRAGMA statements on every connection it opens.
@@ -233,7 +228,6 @@ func openSyncStoreWithHooks(
 	}
 
 	store := &SyncStore{
-		stepWrites:        stepWrites{prepared: map[string]*sql.Stmt{}},
 		db:                db,
 		logger:            logger,
 		nowFunc:           now,

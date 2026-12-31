@@ -1,8 +1,8 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_items_own.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/waiting_work_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_items_own.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/waiting_work_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_waits.go, internal/sync/syncstore/retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/kept_statements.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
-Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
+Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2, R-6.7.40
 
 ## Overview
 
@@ -40,6 +40,26 @@ A statement that looks a table up by something no index holds makes SQLite read
 the whole table to build one each time it runs. When a test of `syncstore` ends,
 every statement its store was sent is explained, and one that does so fails the
 test (`requireNoIndexIsMissing`, `missing_index_test.go`).
+
+### Kept statements
+
+SQLite reads and plans the text of a statement each time it is sent one, which
+costs more than most of the store's statements do. The store's driver
+(`SqliteDriverName`, `kept_statements.go`) wraps SQLite's: each connection keeps
+the statements it ran, by their text, until it closes. Every query goes through
+it, in a transaction or not, so no caller prepares anything for that. A statement
+whose rows are being read runs a second time as one that is not kept
+(`TestKeptStatements_AStatementRunsWhileItsRowsAreRead`). A connection keeps 128
+at most and closes the one that has not run for the longest, because a text built
+with as many placeholders as it has values is a new one each time
+(`TestKeptStatements_WhatHasNotRunForLongGoes`). An engine's connection has about
+110, which take 0.65 MB.
+
+When a table is made or goes, SQLite reads every statement anew at its next run,
+which keeps them right (`TestKeptStatements_AStatementRunsOnTheTablesAsTheyAre`)
+and costs what keeping them saves. So the temporary tables of a look are made once
+for a connection, and only what is in them goes with the look
+(`TestReadLook_LeavesItsTablesEmptyForTheNextLook`).
 
 ### A tree of rows
 
@@ -387,8 +407,7 @@ step still runs only once its note is durable. When the shared transaction
 fails, each is written again alone, so that only the one at fault fails
 (`TestShareTx_WritesWhatWaitsTogetherAndFailsOneByOne`). When none can begin,
 because another process holds the store, one wait is over for all, and for those
-that came meanwhile (`TestShareTx_StepsWaitForAnotherConnectionOnce`). The statements of
-these writes stay prepared.
+that came meanwhile (`TestShareTx_StepsWaitForAnotherConnectionOnce`).
 
 A step records the local filesystem identity it observed, for folders as well
 as files (a failed lookup records "no identity", never a stale one), and only
