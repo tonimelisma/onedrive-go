@@ -2331,7 +2331,10 @@ watch mode, right after classification, and what a placement of the shared folde
 (`placed.did`) after it (`placeSharedFolders`). A placement that follows the last sync of
 a removed shared folder belongs to no run, whose report may be made by then, so
 `AcknowledgeChildFinalDrain` tells the listener alone, from which the CLI's summary counts
-(`TestRunOnce_ASharedFoldersFolderMovedToAPlaceThatWasFreedIsTold`). Successes and failures are reported,
+(`TestRunOnce_ASharedFoldersFolderMovedToAPlaceThatWasFreedIsTold`). The release of a
+removed shared folder's local copy runs no steps, and tells each entry as it leaves
+(`releaseLocalTree`,
+`TestRunOnce_TheLocalCopyOfARemovedSharedFolderIsToldAndCounted`). Successes and failures are reported,
 shutdown and superseded completions are not (the work stopped on request or
 was replaced by newer truth), and bookkeeping steps (synced-state updates,
 cleanups) are never activity. A dry run reports each planned step with
