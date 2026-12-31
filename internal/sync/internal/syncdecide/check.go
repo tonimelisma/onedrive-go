@@ -15,7 +15,7 @@ func broken(x *row, problem string) error {
 
 // check proves the decision before anything of it is saved: what lives belongs
 // somewhere, every folder something belongs in lives, none is inside itself, no two
-// living items have one name, and some side holds every content that is wanted.
+// living items that need one (needsName) have one name, and some side holds every content that is wanted.
 func (d *decider) check() error {
 	names := make(map[slot]Key, len(d.names))
 	for _, x := range d.rows {
@@ -25,7 +25,7 @@ func (d *decider) check() error {
 		if x.want.Place.Name == "" {
 			return broken(x, "it belongs nowhere")
 		}
-		if !x.later {
+		if x.needsName() {
 			at := slotOf(x.want.Place)
 			if other, taken := names[at]; taken && !x.held {
 				return broken(x, fmt.Sprintf("item %d belongs at the same name", other))

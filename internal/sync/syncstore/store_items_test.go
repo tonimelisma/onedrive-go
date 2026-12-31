@@ -225,16 +225,18 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 			d.requireSameItem(work, step)
 		}
 	}
-	d.requireDone(work.Left())
+	d.requireDone(work, &wholeLook[syncdecide.OneDrive])
 
 	return ran
 }
 
 // requireDone fails when something is left that nothing holds back: what waits
-// for another item waits in the end for one with a reason of its own.
-func (d *itemDrive) requireDone(left []syncdecide.Left) {
+// for another item waits in the end for one with a reason of its own, or for the name
+// here of one that sync leaves alone on OneDrive, with which nothing is to be done.
+func (d *itemDrive) requireDone(work *syncdecide.Work, there *syncdecide.Listing) {
 	d.t.Helper()
 
+	left := work.Left()
 	of := map[syncdecide.ItemSide]syncdecide.Left{}
 	for _, l := range left {
 		of[l.ItemSide] = l
@@ -242,7 +244,13 @@ func (d *itemDrive) requireDone(left []syncdecide.Left) {
 	for _, l := range left {
 		for range left {
 			if l.Reason == syncdecide.Waits {
-				l = of[l.On]
+				on, isLeft := of[l.On]
+				if !isLeft && l.On.Side == syncdecide.Here && slices.ContainsFunc(there.Entries, func(e syncdecide.Entry) bool {
+					return e.LeftAlone && e.Ref == work.Item(l.On.Item).Sides[syncdecide.OneDrive].Facts.ID
+				}) {
+					on.Reason = syncdecide.Stays
+				}
+				l = on
 			}
 		}
 		require.NotContains(d.t, []syncdecide.Reason{"", syncdecide.Running, syncdecide.Waits}, l.Reason, "stuck: %+v", left)
