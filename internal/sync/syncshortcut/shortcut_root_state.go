@@ -3,6 +3,7 @@ package syncshortcut
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -136,6 +137,19 @@ func (r *ShortcutRootRecord) WhyUnfound() string {
 // its shortcut's name while it has none.
 func (r *ShortcutRootRecord) DisplayPath() string {
 	return cmp.Or(r.LocalPath, r.Online.Name)
+}
+
+// NamedPath is where the folder here is, by a name the user knows: for one that is set
+// aside, the name both sides last agreed on, and empty when they agreed on none.
+func (r *ShortcutRootRecord) NamedPath() string {
+	switch {
+	case !r.folderSetAside():
+		return r.LocalPath
+	case r.Agreed.Name == "":
+		return ""
+	}
+
+	return path.Join(path.Dir(r.LocalPath), r.Agreed.Name)
 }
 
 // Removed reports whether the shortcut is gone from OneDrive and the shared

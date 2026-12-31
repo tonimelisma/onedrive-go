@@ -222,6 +222,23 @@ and counted as a folder deleted on OneDrive
 Everything is safe to repeat. A stop between an effect and its record leaves
 places that the next scan and the next change list tell again.
 
+### What the user is told
+
+A folder that a placement makes or moves here is told and counted as any other
+(`placed.did`,
+`TestRunOnce_ASharedFoldersFolderMadeOrMovedHereIsToldAndCounted`). A temporary name is
+not told: the move that ends it names the folder as both sides last knew it
+(`ShortcutRootRecord.NamedPath`), and is none when it gets that name back. Where no name
+is known, since the shortcut was removed and came back, the folder is told as made
+(`TestEngine_ATemporaryNameOfASharedFoldersFolderIsNotTold`).
+
+A dry run places nothing and says nothing of that, and it hands over no shared folder to
+sync, so it does not preview what is in one either. Whether a folder can be made or
+moved is read from the sync folder after each earlier effect, those of the plan's own
+steps included: a shared folder can go into a folder that the plan makes, or to a name
+that it frees. To say it without doing it would take a sync folder that is as those
+effects would leave it.
+
 ### Where that is kept
 
 Where the user has put a shared folder here is their decision, as a drive's `sync_dir`

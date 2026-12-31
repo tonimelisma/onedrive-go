@@ -111,7 +111,10 @@ Each line is one JSON object with an `event` field:
 
 - `mode` is `bidirectional`, `download_only` or `upload_only`.
 - `action` is `download`, `upload`, `delete_local`, `delete_remote`,
-  `move_local`, `move_remote`, `create_folder` or `conflict_copy`.
+  `move_local`, `move_remote`, `create_folder` or `conflict_copy`. The folder
+  that a folder shared with you gets here, and its move after its shortcut, are a
+  `create_folder` and a `move_local` of the drive that has the shortcut; a dry
+  run does not list them.
 - `status` on an `activity` is `done`, `planned` (dry run), `will_retry`,
   `still_open` or `failed`. `still_open` is an action refused by a condition
   only you can clear, such as a path OneDrive refuses as too long: `condition`

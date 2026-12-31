@@ -258,3 +258,45 @@ func TestRunOnce_ASharedFolderAndTheDrivesOwnSwapNamesHere(t *testing.T) {
 	assert.FileExists(t, at("docs/friends.txt"))
 	assert.FileExists(t, at("Team/a.txt"))
 }
+
+// A sync that was stopped left a shared folder's folder under a temporary name. The user
+// is told of its move by the name they know, and of nothing when it gets that one back. Where
+// nobody knows that name, the folder is one that was made.
+//
+// Validates: R-2.4.8, R-6.6.18
+func TestEngine_ATemporaryNameOfASharedFoldersFolderIsNotTold(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		agreed, online string
+		told           []Activity
+	}{
+		"its own name comes back": {agreed: "Alpha", online: "Alpha"},
+		"the shortcut was renamed": {
+			agreed: "Alpha", online: "Gamma",
+			told: []Activity{{Kind: ActivityLocalMove, Path: "Gamma", OldPath: "Alpha", Folder: true, Success: true}},
+		},
+		"no name is known: its shortcut was removed and is back": {
+			online: "Gamma",
+			told:   []Activity{{Kind: ActivityFolderCreate, Path: "Gamma", Folder: true, Success: true}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			eng, syncRoot := newSharedFolderEngine(t, &syncfixture.EngineMockClient{})
+			record := haveSharedFolder(t, eng, syncRoot, "Alpha", syncshortcut.ShortcutRootStateActive)
+			record.LocalPath = record.TemporaryPlace(0).Name
+			record.Agreed.Name, record.Online.Name = tc.agreed, tc.online
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, "Alpha"), filepath.Join(syncRoot, record.LocalPath)))
+			recordSharedFolders(t, eng, record)
+			var got []Activity
+			eng.listeners.Activity = func(a Activity) { got = append(got, a) }
+
+			placeSharedFolders(t, eng)
+
+			assert.Equal(t, []string{tc.online}, syncfixture.LocalNames(t, syncRoot))
+			assert.Equal(t, tc.told, got)
+		})
+	}
+}
