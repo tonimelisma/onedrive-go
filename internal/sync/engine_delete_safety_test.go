@@ -128,6 +128,7 @@ func TestDeleteSafety_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.
 	assert.FileExists(t, deleteSafetyFilePath(syncRoot, 0), "local files must survive an empty remote enumeration")
 	assert.FileExists(t, filepath.Join(syncRoot, "keep.txt"))
 	assert.Equal(t, 6, report.HeldLocalDeletes, "every local delete is held: four files and two folders")
+	assert.Zero(t, report.DeferredByMode, "they wait for the user, and not for a run in the other direction")
 	held := readHeldDeletes(t, eng)
 	require.NotEmpty(t, held)
 	assert.Equal(t, "local", held[0].Side)

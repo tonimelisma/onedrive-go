@@ -1147,7 +1147,7 @@ func (s *stepWork) deferred() syncdomain.DeferredCounts {
 	counts, causes := map[ActivityKind]int{}, s.Causes()
 	for _, left := range s.Left() {
 		end := causes[left.ItemSide]
-		if left.Fate(&end) == syncdecide.Withheld && left.Reason != syncdecide.HeldBack {
+		if left.Fate(&end) == syncdecide.OtherSide {
 			step := s.StepLeft(&left)
 			counts[activityOf(&step)]++
 		}

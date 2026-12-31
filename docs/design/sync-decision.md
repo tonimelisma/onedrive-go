@@ -601,9 +601,10 @@ says its direction leaves (`stepWork.deferred`):
 - Later: the wait ends in a step that runs or was refused, or in an item that this look can't place
   yet, such as a file saved as it was hashed. The next look or a retry does it
   (`TestRunOnce_WhatALookCannotPlaceYetIsLeftForTheNextAndNotSaidToWait`).
-- Withheld: the direction of the run or the hold of deletes keeps the change itself back, and the run
-  says so in its own way.
-- Blocked: every other one. It has a row. So has a change that waits for a withheld one, such as a
+- Unconfirmed: a delete that waits for the user, which the run says in its own way.
+- OtherSide: the direction of the run leaves that side as it is, and the run says how much of that
+  there is.
+- Blocked: every other one. It has a row. So has a change that waits for one of the last two, such as a
   new file at the name of a folder whose delete waits for the user, the delete of a folder that holds a
   shared folder's shortcut whose delete waits (`Seen.holding`: the shortcut is no item, and nothing that
   sync leaves alone, `TestDecide_TheFolderOfAHeldShortcutWaits`), or one that has to get a conflict
