@@ -785,7 +785,7 @@ Static verification is a first-class architectural constraint, not a best-effort
   retrying. Without the sentinel a path that escapes the root would read as
   merely unavailable and be retried forever instead of surfacing.
 - Synctree refusals are `treeRefusalError` values: `errors.Is` matches
-  `ErrUnsafePath` or `ErrUnsupportedTreeEntry`, but the error has no `Unwrap`
+  `ErrUnsafePath`, but the error has no `Unwrap`
   and its message is the detail alone ("a/b is a symbolic link", "parent
   folder a is not a folder"). Wrapping the sentinel with `%w` would make the bare
   sentinel the innermost error, and the sync console, which reports the
