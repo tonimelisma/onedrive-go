@@ -56,7 +56,7 @@ func failedUploads(actions *syncsched.Scheduler, paths ...string) []syncexec.Com
 func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Scheduler) []syncexec.Completion {
 	t.Helper()
 
-	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
+	require.NoError(t, syncstoretest.CommitObservation(t.Context(), eng.store, []syncdomain.ObservedItem{{
 		ItemID:   goneItemID,
 		Name:     "gone.txt",
 		ItemType: syncdomain.ItemTypeFile,

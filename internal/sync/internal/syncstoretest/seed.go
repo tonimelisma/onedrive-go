@@ -1,7 +1,10 @@
 package syncstoretest
 
 import (
+	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -51,12 +54,27 @@ func SeedSynced(t *testing.T, store *syncstore.SyncStore, items ...Synced) {
 	}
 }
 
+// CommitObservation saves items as what a change list says of driveID, and cursor as the
+// position after them.
+func CommitObservation(
+	ctx context.Context, store *syncstore.SyncStore, items []syncdomain.ObservedItem, cursor string, driveID driveid.ID,
+) error {
+	_, err := store.CommitObservationWindow(ctx, &syncstore.ObservationWindow{
+		Items: items, Cursor: cursor, DriveID: driveID, At: time.Now(),
+	})
+	if err != nil {
+		return fmt.Errorf("commit an observation: %w", err)
+	}
+
+	return nil
+}
+
 // SeedOneDrive records items as what OneDrive was last seen to hold. A folder
 // comes before what is in it.
 func SeedOneDrive(t *testing.T, store *syncstore.SyncStore, items ...syncdomain.ObservedItem) {
 	t.Helper()
 
-	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveid.New(syncfixture.EngineTestDriveID)), "seeding what OneDrive holds")
+	require.NoError(t, CommitObservation(t.Context(), store, items, "", driveid.New(syncfixture.EngineTestDriveID)), "seeding what OneDrive holds")
 }
 
 // ChangeRemembered changes what store remembers of the synced items as they

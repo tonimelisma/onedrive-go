@@ -189,7 +189,7 @@ func TestSyncStore_LogsObservationChanges(t *testing.T) {
 		}
 	}
 	cursor := func(ctx context.Context, store *SyncStore) error {
-		return store.CommitObservation(ctx, nil, "delta-link", drive)
+		return commitObservation(ctx, store, nil, "delta-link", drive)
 	}
 
 	runStoreLogCases(t, []storeLogCase{
@@ -307,8 +307,8 @@ func TestSyncStore_NeverLogsTheRemotePosition(t *testing.T) {
 	const position = "https://graph.example/delta?token=secret-position"
 	store, capture := newLoggedTestStore(t)
 	drive := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, store.CommitObservation(t.Context(), nil, position, drive))
-	require.NoError(t, store.CommitObservation(t.Context(), nil, position+"-2", drive))
+	require.NoError(t, commitObservation(t.Context(), store, nil, position, drive))
+	require.NoError(t, commitObservation(t.Context(), store, nil, position+"-2", drive))
 
 	require.NotEmpty(t, capture.Records())
 	for _, record := range capture.Records() {

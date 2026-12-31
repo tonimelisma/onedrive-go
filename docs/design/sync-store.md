@@ -297,7 +297,7 @@ decodes or encodes (`TestStoredTimes_EveryDecodeIsDeclared`,
 
 ### Observation writes
 
-`CommitObservation()` is the remote-observation boundary. It atomically:
+`CommitObservationWindow()` is the remote-observation boundary. It atomically:
 
 - applies the window to `remote_tree`
 - advances `observation_state.cursor`

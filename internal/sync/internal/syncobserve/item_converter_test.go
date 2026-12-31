@@ -68,7 +68,7 @@ func observeWindowsInPagesOf(t *testing.T, pageSize int, windows ...[]graph.Item
 		events, token, err := obs.FullDelta(t.Context(), "saved")
 		require.NoError(t, err)
 		require.Equal(t, "done", token, "no window holds the cursor")
-		require.NoError(t, store.CommitObservation(t.Context(), events, token, driveID))
+		require.NoError(t, syncstoretest.CommitObservation(t.Context(), store, events, token, driveID))
 	}
 	rows, err := store.ListRemoteStateForTest(t.Context())
 	require.NoError(t, err)

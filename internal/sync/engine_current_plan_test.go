@@ -124,7 +124,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	syncstoretest.SeedOneDrive(t, eng.store,
 		syncdomain.ObservedItem{ItemID: "item-hidden", Name: "hidden", ItemType: syncdomain.ItemTypeFolder},
 		syncdomain.ObservedItem{ItemID: "item-hidden-remote", ParentID: "item-hidden", Name: "remote.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-hidden-remote", Size: 20})
-	require.NoError(t, eng.store.CommitObservation(ctx, nil, "cursor-current", driveID))
+	require.NoError(t, syncstoretest.CommitObservation(ctx, eng.store, nil, "cursor-current", driveID))
 	syncstoretest.SaveNextFullCheckForTest(t, eng.store, clock.Now().Add(syncdomain.FullRemoteRefreshInterval))
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}

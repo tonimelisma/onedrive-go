@@ -81,7 +81,7 @@ func TestSynced_EveryQuestionHasTheSameAnswer(t *testing.T) {
 		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
 			t.Parallel()
 			s, random := newTestStore(t), rand.New(rand.NewPCG(seed, 1)) //nolint:gosec // a tree that a seed names
-			require.NoError(t, s.CommitObservation(t.Context(), nil, "token", driveid.New(syncfixture.TestDriveID)))
+			require.NoError(t, commitObservation(t.Context(), s, nil, "token", driveid.New(syncfixture.TestDriveID)))
 			allPlaced := seed%2 == 0
 			paths, inodes := seedRandomItems(t, s, random, allPlaced)
 
