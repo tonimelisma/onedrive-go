@@ -7,11 +7,11 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func startupTestDrive(name string) MountIdentity {
-	canonicalID := driveid.MustCanonicalID("personal:" + name + "-example-com")
+	canonicalID := synctest.CanonicalID("personal:" + name + "-example-com")
 
 	return MountIdentity{
 		MountID:     canonicalID.String(),

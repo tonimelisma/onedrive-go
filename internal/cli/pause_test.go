@@ -12,6 +12,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestParseDuration_GoSyntax(t *testing.T) {
@@ -111,7 +112,7 @@ func TestPauseEndText_NamesAnotherYear(t *testing.T) {
 func TestRunPause_WithoutADurationReplacesATimedPause(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	at := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 
 	for name, later := range map[string]time.Duration{"still paused": time.Hour, "pause over": 3 * time.Hour} {

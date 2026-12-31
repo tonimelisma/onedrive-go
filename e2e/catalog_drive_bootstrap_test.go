@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 var errUnexpectedFetch = errors.New("unexpected fetch")
@@ -30,7 +30,7 @@ func TestEnsureCatalogDriveRecords_WritesMissingPersonalDriveRecord(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, 1, fetchCalls)
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	catalog, err := config.LoadCatalog()
 	require.NoError(t, err)
 	identity, found := catalog.DriveByCanonicalID(cid)
@@ -42,7 +42,7 @@ func TestEnsureCatalogDriveRecords_WritesMissingPersonalDriveRecord(t *testing.T
 func TestEnsureCatalogDriveRecords_SkipsExistingRecord(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("business:user-example-com")
+	cid := synctest.CanonicalID("business:user-example-com")
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		catalog.UpsertDrive(&config.CatalogDrive{
 			CanonicalID:   cid.String(),

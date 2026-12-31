@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 
 func TestCatalogAccountFields_RoundTrip(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
+	cid := synctest.CanonicalID("personal:alice-outlook-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestUser123
@@ -40,7 +40,7 @@ func TestCatalogAccountFields_RoundTrip(t *testing.T) {
 
 func TestCatalogAccount_NotFound(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:nobody-example-com")
+	cid := synctest.CanonicalID("personal:nobody-example-com")
 
 	account, found := loadCatalogAccount(t, cid)
 	assert.False(t, found)
@@ -49,7 +49,7 @@ func TestCatalogAccount_NotFound(t *testing.T) {
 
 func TestCatalogAccount_BusinessFields(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("business:bob-contoso-com")
+	cid := synctest.CanonicalID("business:bob-contoso-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = "u456"
@@ -64,7 +64,7 @@ func TestCatalogAccount_BusinessFields(t *testing.T) {
 
 func TestCatalogAccount_Overwrites(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
+	cid := synctest.CanonicalID("personal:alice-outlook-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestOld
@@ -83,7 +83,7 @@ func TestCatalogAccount_Overwrites(t *testing.T) {
 
 func TestCatalogAccount_CreatesDirectory(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
+	cid := synctest.CanonicalID("personal:alice-outlook-com")
 
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
 		account.UserID = catalogAccountTestUser123
@@ -99,19 +99,19 @@ func TestCatalogAccount_CreatesDirectory(t *testing.T) {
 }
 
 func TestCatalogOwnerOf_PersonalReturnsSelf(t *testing.T) {
-	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
+	cid := synctest.CanonicalID("personal:alice-outlook-com")
 	got := DefaultCatalog().OwnerOf(cid)
 	assert.Equal(t, cid, got)
 }
 
 func TestCatalogOwnerOf_BusinessReturnsSelf(t *testing.T) {
-	cid := driveid.MustCanonicalID("business:bob-contoso-com")
+	cid := synctest.CanonicalID("business:bob-contoso-com")
 	got := DefaultCatalog().OwnerOf(cid)
 	assert.Equal(t, cid, got)
 }
 
 func TestCatalogOwnerOf_SharePointReturnsBusiness(t *testing.T) {
-	cid := driveid.MustCanonicalID("sharepoint:bob-contoso-com:site:lib")
+	cid := synctest.CanonicalID("sharepoint:bob-contoso-com:site:lib")
 	got := DefaultCatalog().OwnerOf(cid)
 	assert.Equal(t, "business:bob-contoso-com", got.String())
 }

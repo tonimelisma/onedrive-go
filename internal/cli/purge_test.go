@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // A purge deletes every file SQLite keeps for a store, not only the
@@ -27,7 +28,7 @@ import (
 func TestDeleteStateDB_RemovesTheWholeFamily(t *testing.T) {
 	setTestDriveHome(t)
 
-	statePath := config.DriveStatePath(driveid.MustCanonicalID("personal:user-example-com"))
+	statePath := config.DriveStatePath(synctest.CanonicalID("personal:user-example-com"))
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
 	for _, path := range append(config.StateDBFamily(statePath), config.SharedFoldersPath(statePath)) {
 		require.NoError(t, os.WriteFile(path, []byte("fake"), 0o600))
@@ -46,7 +47,7 @@ func TestDeleteStateDB_RemovesTheWholeFamily(t *testing.T) {
 func TestDeleteStateDB_NothingThereIsNothingToDo(t *testing.T) {
 	setTestDriveHome(t)
 
-	statePath := config.DriveStatePath(driveid.MustCanonicalID("personal:user-example-com"))
+	statePath := config.DriveStatePath(synctest.CanonicalID("personal:user-example-com"))
 	removed, err := deleteStateDB(t.Context(), statePath, "", "rerun", testDriveLogger(t))
 	require.NoError(t, err)
 	assert.False(t, removed)
@@ -114,7 +115,7 @@ func assertStateKept(t *testing.T, err error, statePath, rerun string) {
 func TestDriveRemovePurge_KeepsTheStateWhileAnEngineHoldsIt(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:purge-held-example-com")
+	cid := synctest.CanonicalID("personal:purge-held-example-com")
 	cfgPath, statePath := seedPurgeDrive(t, cid)
 	release := holdDriveState(t, statePath)
 
@@ -138,7 +139,7 @@ func TestDriveRemovePurge_KeepsTheStateWhileAnEngineHoldsIt(t *testing.T) {
 func TestLogoutPurge_KeepsTheStateWhileAnEngineHoldsIt(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:logout-held-example-com")
+	cid := synctest.CanonicalID("personal:logout-held-example-com")
 	cfgPath, statePath := seedPurgeDrive(t, cid)
 	release := holdDriveState(t, statePath)
 
@@ -196,7 +197,7 @@ func watchThatRetiresOnReload(
 func TestDriveRemovePurge_NotifiesTheWatchBeforeDeleting(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:purge-watch-example-com")
+	cid := synctest.CanonicalID("personal:purge-watch-example-com")
 	cfgPath, statePath := seedPurgeDrive(t, cid)
 	reloads := watchThatRetiresOnReload(t, cid, cfgPath, statePath, holdDriveState(t, statePath))
 
@@ -215,7 +216,7 @@ func TestDriveRemovePurge_NotifiesTheWatchBeforeDeleting(t *testing.T) {
 func TestLogoutPurge_NotifiesTheWatchBeforeDeleting(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:logout-watch-example-com")
+	cid := synctest.CanonicalID("personal:logout-watch-example-com")
 	cfgPath, statePath := seedPurgeDrive(t, cid)
 	reloads := watchThatRetiresOnReload(t, cid, cfgPath, statePath, holdDriveState(t, statePath))
 
@@ -270,7 +271,7 @@ func TestDriveRemove_NamesTheFolderTheDriveSynced(t *testing.T) {
 	} {
 		setTestDriveHome(t)
 
-		cid := driveid.MustCanonicalID("personal:removed-example-com")
+		cid := synctest.CanonicalID("personal:removed-example-com")
 		cfgPath := filepath.Join(t.TempDir(), "config.toml")
 		require.NoError(t, os.WriteFile(cfgPath, []byte("[\""+cid.String()+"\"]\n"+section), 0o600))
 
@@ -290,8 +291,8 @@ func TestDriveRemove_NamesTheFolderTheDriveSynced(t *testing.T) {
 func TestDriveRemovePurge_RefusesADisplayNameTwoDrivesHave(t *testing.T) {
 	setTestDriveHome(t)
 
-	personal := driveid.MustCanonicalID("personal:same-name-example-com")
-	business := driveid.MustCanonicalID("business:work-same-name-example-com")
+	personal := synctest.CanonicalID("personal:same-name-example-com")
+	business := synctest.CanonicalID("business:work-same-name-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	content := "[\"" + personal.String() + "\"]\ndisplay_name = \"Work\"\n\n" +
 		"[\"" + business.String() + "\"]\ndisplay_name = \"Work\"\n"
@@ -317,7 +318,7 @@ func TestDriveRemovePurge_RefusesADisplayNameTwoDrivesHave(t *testing.T) {
 func TestLogoutPurge_RemovesALoneSidecarOfTheAccount(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:lone-log-example-com")
+	cid := synctest.CanonicalID("personal:lone-log-example-com")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_lone-log-example-com.json")
 	statePath := config.DriveStatePath(cid)
 	require.NoError(t, os.WriteFile(statePath+"-wal", []byte("log of a deleted store"), 0o600))

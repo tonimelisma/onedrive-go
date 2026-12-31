@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
@@ -255,7 +254,7 @@ func TestMainWithWriters_ASignInFileThatCannotBeReadAsItStandsExits78(t *testing
 		t.Run(name, func(t *testing.T) {
 			setTestDriveHome(t)
 			dir := t.TempDir()
-			cid := driveid.MustCanonicalID("personal:user-example-com")
+			cid := synctest.CanonicalID("personal:user-example-com")
 			seedCatalogAccount(t, cid, nil)
 			seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) { drive.RemoteDriveID = synctest.TestDriveID })
 			cfgPath, syncDir := filepath.Join(dir, "config.toml"), filepath.Join(dir, "OneDrive")
@@ -311,7 +310,7 @@ func TestMainWithWriters_NamesTheDriveWithoutADriveID(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			setTestDriveHome(t)
-			drive := driveid.MustCanonicalID("personal:user-example-com")
+			drive := synctest.CanonicalID("personal:user-example-com")
 			writeTestTokenFile(t, config.DefaultDataDir(), filepath.Base(config.DriveTokenPath(drive)))
 			if tt.noCatalog {
 				require.NoError(t, os.Remove(config.CatalogPathForDataDir(config.DefaultDataDir())))

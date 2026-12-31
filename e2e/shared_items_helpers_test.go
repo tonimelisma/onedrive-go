@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
@@ -458,7 +459,7 @@ func readShortcutChildRecords(
 ) ([]shortcutChildE2ERecord, error) {
 	t.Helper()
 
-	parentID := driveid.MustCanonicalID(fixture.ParentDrive)
+	parentID := synctest.CanonicalID(fixture.ParentDrive)
 	statePath := e2eDriveStatePath(env, parentID)
 	roots, err := syncstore.ReadShortcutRootStatusSnapshot(statePath, parentID.String(), "")
 	if err != nil {

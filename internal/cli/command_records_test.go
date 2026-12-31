@@ -46,7 +46,7 @@ func driveCommandContext(t *testing.T) (*CLIContext, *synctest.LogCapture, drive
 	t.Helper()
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")

@@ -98,3 +98,14 @@ func sharedConstructorCases() []constructorCase {
 		}),
 	}
 }
+
+// mustCanonicalID is the canonical ID raw spells. synctest.CanonicalID is the same
+// for other packages; it can't serve this one, which it is made of.
+func mustCanonicalID(raw string) CanonicalID {
+	id, err := NewCanonicalID(raw)
+	if err != nil {
+		panic(err)
+	}
+
+	return id
+}

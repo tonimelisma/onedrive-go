@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
@@ -35,7 +36,7 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 
 	accountCID := cid
 	if cid.IsSharePoint() {
-		accountCID = driveid.MustCanonicalID("business:" + cid.AccountID())
+		accountCID = synctest.CanonicalID("business:" + cid.AccountID())
 	}
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		account := config.CatalogAccount{
@@ -58,8 +59,8 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 //
 // Validates: R-2.10.47
 func TestClearAccountAuthScopes_ClearsPersistedAuthScope(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:user-example-com")
-	business := driveid.MustCanonicalID("business:work-user-example-com")
+	personal := synctest.CanonicalID("personal:user-example-com")
+	business := synctest.CanonicalID("business:work-user-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		proved, other := pair[0], pair[1]
@@ -98,7 +99,7 @@ func hasPersistedAccountAuthRequirement(t *testing.T, account driveid.CanonicalI
 func TestAttachAccountAuthProof_ClearsOnAuthenticatedSuccess(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +128,7 @@ func TestAttachAccountAuthProof_ClearsOnAuthenticatedSuccess(t *testing.T) {
 func TestAttachAccountAuthProof_DoesNotClearOnUnauthorized(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -151,7 +152,7 @@ func TestStatusCommand_JSONSurfacesSyncAuthRejectedOffline(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
@@ -180,7 +181,7 @@ func TestStatusCommand_DoesNotClearPersistedAuthScope(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
@@ -268,7 +269,7 @@ func TestAuthReasonTextAndAction_ReturnExpectedStrings(t *testing.T) {
 func TestInspectSavedLogin_DoesNotLogATokenLoad(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	var logs bytes.Buffer

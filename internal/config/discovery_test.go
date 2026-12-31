@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestDiscoverAccountStateDBs_NoAccountHasNone(t *testing.T) {
@@ -33,7 +34,7 @@ func TestDiscoverAccountStateDBs_ReadDirError(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	discover := func(dir string, readErr error) ([]string, error) {
-		return discoverAccountStateDBs(dir, driveid.MustCanonicalID("personal:abc"), logger, configIO{
+		return discoverAccountStateDBs(dir, synctest.CanonicalID("personal:abc"), logger, configIO{
 			readManagedDir: func(path string) ([]os.DirEntry, error) {
 				return nil, fmt.Errorf("reading managed directory %s: %w", path, readErr)
 			},

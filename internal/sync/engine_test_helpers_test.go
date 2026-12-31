@@ -215,7 +215,7 @@ func newTestEngineInDirWith(
 // testEngineAccountCanonicalID is the personal account a test engine syncs
 // with, whose address is engineTestEmail.
 func testEngineAccountCanonicalID() driveid.CanonicalID {
-	return driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + engineTestAccountID)
+	return synctest.CanonicalID(driveid.DriveTypePersonal + ":" + engineTestAccountID)
 }
 
 // seedTestEngineAccount records the test engine's account in the catalog of

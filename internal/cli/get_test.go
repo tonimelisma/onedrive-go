@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // getCommand is the command path of get, for runFileCommand.
@@ -382,7 +383,7 @@ func TestRunGet_ARewrittenFileIsAWarningOnlyForAPersonalAccount(t *testing.T) {
 		t.Run(account, func(t *testing.T) {
 			setTestDriveHome(t)
 			cc, fake := jsonContractFileContext(t)
-			cc.Cfg.CanonicalID = driveid.MustCanonicalID(account)
+			cc.Cfg.CanonicalID = synctest.CanonicalID(account)
 			var log bytes.Buffer
 			cc.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			id := addFakeItem(fake, fakeGraphRootID, "plan.docx", false, "rewritten")

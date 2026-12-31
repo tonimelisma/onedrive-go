@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // sharedTargetForTest is the target a selector names, reached with the
@@ -23,9 +24,9 @@ import (
 func sharedTargetForTest(t *testing.T, selector string) *sharedTarget {
 	t.Helper()
 
-	id := driveid.MustCanonicalID(selector)
+	id := synctest.CanonicalID(selector)
 
-	return &sharedTarget{ID: id, Account: driveid.MustCanonicalID("personal:" + id.AccountID()), Email: "user@example.com"}
+	return &sharedTarget{ID: id, Account: synctest.CanonicalID("personal:" + id.AccountID()), Email: "user@example.com"}
 }
 
 // A personal and a work account can share an address. The ID of a shared item
@@ -88,7 +89,7 @@ func TestSharedTarget_AnUnknownAccountAsksForASignIn(t *testing.T) {
 
 func TestResolveSharedTargetBootstrap_SelectorSkipsConfig(t *testing.T) {
 	setTestDriveHome(t)
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice-example-com"), nil)
+	seedCatalogAccount(t, synctest.CanonicalID("personal:alice-example-com"), nil)
 
 	cc := &CLIContext{
 		Flags:        CLIFlags{},
@@ -109,7 +110,7 @@ func TestResolveSharedTargetBootstrap_SelectorSkipsConfig(t *testing.T) {
 	require.NotNil(t, target)
 
 	assert.Equal(t, "shared:alice-example-com:b!drive1234567890:01DEF456", target.ID.String())
-	assert.Equal(t, driveid.MustCanonicalID("personal:alice-example-com"), target.Account)
+	assert.Equal(t, synctest.CanonicalID("personal:alice-example-com"), target.Account)
 	assert.Equal(t, "alice@example.com", target.Email)
 }
 
@@ -256,8 +257,8 @@ func TestSharedTargetInput(t *testing.T) {
 //
 // Validates: R-1.6.2, R-6.6.23
 func TestSharedLinkAccount_AnAccountThatNeedsASignInIsNoChoice(t *testing.T) {
-	works := driveid.MustCanonicalID("personal:alice-example-com")
-	ended := driveid.MustCanonicalID("business:bob-example-com")
+	works := synctest.CanonicalID("personal:alice-example-com")
+	ended := synctest.CanonicalID("business:bob-example-com")
 
 	for name, end := range map[string]func(ctx context.Context) error{
 		"OneDrive refused it": func(ctx context.Context) error {

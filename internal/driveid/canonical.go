@@ -107,18 +107,6 @@ func NewCanonicalID(raw string) (CanonicalID, error) {
 	return cid, nil
 }
 
-// MustCanonicalID is like NewCanonicalID but panics on invalid input.
-// It panics if the format is invalid (no colon, unknown type, or no account ID).
-// Use only in tests and initialization code where the value is known-good.
-func MustCanonicalID(raw string) CanonicalID {
-	cid, err := NewCanonicalID(raw)
-	if err != nil {
-		panic(err)
-	}
-
-	return cid
-}
-
 // Construct builds a canonical ID from separate drive type and account ID parts.
 // Returns an error if the resulting ID is invalid.
 //

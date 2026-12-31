@@ -14,13 +14,14 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func setupConfiguredInvalidSavedLogin(t *testing.T) (string, driveid.CanonicalID) {
 	t.Helper()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:blocked-example-com")
+	cid := synctest.CanonicalID("business:blocked-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Blocked User"
@@ -39,7 +40,7 @@ func setupUnconfiguredInvalidSavedLogin(t *testing.T) driveid.CanonicalID {
 
 	return setupUnconfiguredInvalidSavedLoginCID(
 		t,
-		driveid.MustCanonicalID("business:blocked-example-com"),
+		synctest.CanonicalID("business:blocked-example-com"),
 		"Blocked User",
 	)
 }
@@ -74,7 +75,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
+	cid := synctest.CanonicalID("business:alice-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Alice Smith"
@@ -126,7 +127,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 func TestRunStatusCommand_AuthRequiredOnlyJSON(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan-example-com")
+	cid := synctest.CanonicalID("personal:orphan-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewTestOrphanUser
 	})
@@ -179,7 +180,7 @@ func TestRunStatusCommand_InvalidDriveSelectorReturnsMatchError(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:ready-example-com")
+	cid := synctest.CanonicalID("personal:ready-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Ready User"
@@ -262,7 +263,7 @@ func TestDriveList_JSONSurfacesConfiguredAuthRequirement(t *testing.T) {
 func TestDriveList_JSONSurfacesOrphanedMissingLogin(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:orphan-example-com")
+	cid := synctest.CanonicalID("personal:orphan-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Orphan User"
 	})
@@ -333,7 +334,7 @@ func TestSharedList_TextSurfacesUnconfiguredAuthRequirement(t *testing.T) {
 
 	cid := setupUnconfiguredInvalidSavedLoginCID(
 		t,
-		driveid.MustCanonicalID("personal:blocked-example-com"),
+		synctest.CanonicalID("personal:blocked-example-com"),
 		"Blocked Personal User",
 	)
 
@@ -353,7 +354,7 @@ func TestSharedList_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *t
 
 	cid := setupUnconfiguredInvalidSavedLoginCID(
 		t,
-		driveid.MustCanonicalID("personal:blocked-example-com"),
+		synctest.CanonicalID("personal:blocked-example-com"),
 		"Blocked Personal User",
 	)
 

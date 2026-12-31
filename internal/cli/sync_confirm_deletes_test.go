@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // confirmTestHeld is the held set the confirmation tests record.
@@ -95,7 +96,7 @@ func probeTestWatchOwner(t *testing.T) *controlSocketClient {
 func TestConfirmDeletesToRunningWatch_ShowsTheHeldSetAndConfirmsNothing(t *testing.T) {
 	setTestDriveHome(t)
 	startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch}, refuseControlMutation(t))
-	cid := driveid.MustCanonicalID("personal:confirm-example-com")
+	cid := synctest.CanonicalID("personal:confirm-example-com")
 	drive := seedHeldDeletesForDrive(t, cid, confirmTestHeld())
 	set := syncdomain.ConfirmationOf(confirmTestHeld())
 
@@ -120,7 +121,7 @@ func TestWriteHeldSets_AControlCharacterInANameIsPrintedAsItsEscape(t *testing.T
 	cc := &CLIContext{OutputWriter: &out}
 	held := []syncdomain.HeldDelete{{Path: "Docs/a\n\x1b[2Jb.txt", Side: syncdomain.DeleteSafetySideRemote}}
 	require.NoError(t, writeHeldSets(cc, []drivesHeldSet{{
-		drive: &config.ResolvedDrive{CanonicalID: driveid.MustCanonicalID("personal:confirm-example-com")}, held: held,
+		drive: &config.ResolvedDrive{CanonicalID: synctest.CanonicalID("personal:confirm-example-com")}, held: held,
 	}}))
 
 	assert.Contains(t, out.String(), `  Docs/a\n\x1b[2Jb.txt (delete on OneDrive)`+"\n")
@@ -135,7 +136,7 @@ func TestConfirmDeletesToRunningWatch_SendsTheNamedSetToTheWatch(t *testing.T) {
 	recorder := &confirmRecorder{}
 	startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch},
 		recorder.handler(t, http.StatusOK, synccontrol.MutationResponse{Status: synccontrol.StatusDeletesConfirmed}))
-	cid := driveid.MustCanonicalID("personal:confirm-example-com")
+	cid := synctest.CanonicalID("personal:confirm-example-com")
 	drive := seedHeldDeletesForDrive(t, cid, confirmTestHeld())
 	set := syncdomain.ConfirmationOf(confirmTestHeld())
 
@@ -158,7 +159,7 @@ func TestConfirmDeletesToRunningWatch_RefusesASetThatChanged(t *testing.T) {
 	t.Run("changed before it was sent", func(t *testing.T) {
 		setTestDriveHome(t)
 		startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch}, refuseControlMutation(t))
-		cid := driveid.MustCanonicalID("personal:confirm-example-com")
+		cid := synctest.CanonicalID("personal:confirm-example-com")
 		drive := seedHeldDeletesForDrive(t, cid, confirmTestHeld())
 		shown := syncdomain.ConfirmationOf(confirmTestHeld()[:1])
 
@@ -181,7 +182,7 @@ func TestConfirmDeletesToRunningWatch_RefusesASetThatChanged(t *testing.T) {
 				Code:    synccontrol.ErrorHeldDeletesChanged,
 				Message: "the held deletes changed since they were shown: 2 were shown, 3 are held now",
 			}))
-		cid := driveid.MustCanonicalID("personal:confirm-example-com")
+		cid := synctest.CanonicalID("personal:confirm-example-com")
 		drive := seedHeldDeletesForDrive(t, cid, confirmTestHeld())
 		set := syncdomain.ConfirmationOf(confirmTestHeld())
 

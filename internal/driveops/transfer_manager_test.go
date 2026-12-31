@@ -1057,7 +1057,7 @@ func TestTransferManager_AcceptedTransformWarnsOnlyOnPersonalDrives(t *testing.T
 				},
 			}
 
-			tm := NewTransferManager(dl, &tmMockUploader{}, nil, logger, WithAccount(driveid.MustCanonicalID(tt.account)))
+			tm := NewTransferManager(dl, &tmMockUploader{}, nil, logger, WithAccount(synctest.CanonicalID(tt.account)))
 			targetPath := filepath.Join(t.TempDir(), "file.txt")
 
 			result, err := tm.DownloadToFile(t.Context(), driveid.New(tt.driveID), "item1", targetPath, DownloadOpts{
@@ -1322,7 +1322,7 @@ func TestTransferManager_Upload_AnswerWithoutDriveTypeIsJudgedByTheAccount(t *te
 
 	upload := func(account, driveID string) error {
 		tm := NewTransferManager(&tmMockDownloader{}, ul, nil, slog.New(slog.DiscardHandler),
-			WithAccount(driveid.MustCanonicalID(account)))
+			WithAccount(synctest.CanonicalID(account)))
 		_, err := tm.UploadFile(t.Context(), driveid.New(driveID), "parent1", "report.docx", localPath, UploadOpts{})
 
 		return err

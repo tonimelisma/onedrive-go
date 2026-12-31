@@ -70,10 +70,10 @@ func TestCanonicalID_IsShared(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"shared is shared", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), true},
-		{"personal is not shared", MustCanonicalID("personal:user-example-com"), false},
-		{"business is not shared", MustCanonicalID("business:alice-contoso-com"), false},
-		{"sharepoint is not shared", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
+		{"shared is shared", mustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), true},
+		{"personal is not shared", mustCanonicalID("personal:user-example-com"), false},
+		{"business is not shared", mustCanonicalID("business:alice-contoso-com"), false},
+		{"sharepoint is not shared", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
 	}
 
 	for _, tt := range tests {
@@ -89,9 +89,9 @@ func TestCanonicalID_IsPersonal(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"personal", MustCanonicalID("personal:user-example-com"), true},
-		{"business", MustCanonicalID("business:alice-contoso-com"), false},
-		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
+		{"personal", mustCanonicalID("personal:user-example-com"), true},
+		{"business", mustCanonicalID("business:alice-contoso-com"), false},
+		{"sharepoint", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
 	}
 
 	for _, tt := range tests {
@@ -107,9 +107,9 @@ func TestCanonicalID_IsBusiness(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"business", MustCanonicalID("business:alice-contoso-com"), true},
-		{"personal", MustCanonicalID("personal:user-example-com"), false},
-		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
+		{"business", mustCanonicalID("business:alice-contoso-com"), true},
+		{"personal", mustCanonicalID("personal:user-example-com"), false},
+		{"sharepoint", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
 	}
 
 	for _, tt := range tests {
@@ -125,10 +125,10 @@ func TestCanonicalID_SourceDriveID(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"shared returns source drive ID", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), "b!TG9yZW0"},
-		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
-		{"sharepoint returns empty", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), ""},
+		{"shared returns source drive ID", mustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), "b!TG9yZW0"},
+		{"personal returns empty", mustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", mustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns empty", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), ""},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -145,10 +145,10 @@ func TestCanonicalID_SourceItemID(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"shared returns source item ID", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), "01ABCDEF"},
-		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
-		{"sharepoint returns empty", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), ""},
+		{"shared returns source item ID", mustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), "01ABCDEF"},
+		{"personal returns empty", mustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", mustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns empty", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), ""},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -162,7 +162,7 @@ func TestCanonicalID_SourceItemID(t *testing.T) {
 // Validates: R-3.2.4
 func TestCanonicalID_SharedTextRoundTrip(t *testing.T) {
 	raw := "shared:me-outlook-com:b!TG9yZW0:01ABCDEF"
-	original := MustCanonicalID(raw)
+	original := mustCanonicalID(raw)
 
 	data, err := original.MarshalText()
 	require.NoError(t, err)
@@ -179,8 +179,8 @@ func TestCanonicalID_SharedTextRoundTrip(t *testing.T) {
 func TestCanonicalID_SharedFieldIsolation(t *testing.T) {
 	// Verify that shared fields (sourceDriveID, sourceItemID) don't leak
 	// into SharePoint fields (site, library) and vice versa.
-	shared := MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF")
-	sp := MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs")
+	shared := mustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF")
+	sp := mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs")
 
 	// Shared type must not expose site/library.
 	assert.Empty(t, shared.Site())

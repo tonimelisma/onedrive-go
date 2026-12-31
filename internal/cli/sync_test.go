@@ -17,12 +17,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // --- runOnceResultError ---
@@ -68,7 +68,7 @@ func TestRunOnceResultError_DriveFailures(t *testing.T) {
 			reports: []*multisync.MountReport{
 				{
 					Identity: testStandaloneMountIdentity(
-						driveid.MustCanonicalID("personal:reset-example-com"),
+						synctest.CanonicalID("personal:reset-example-com"),
 					),
 					Err: &syncstore.StateStoreIncompatibleError{
 						Reason: syncstore.StateStoreIncompatibleReasonIncompatibleSchema,
@@ -104,7 +104,7 @@ func TestRunOnceResultError_DriveFailures(t *testing.T) {
 				tt.reports[i].SelectionIndex = i
 				if tt.reports[i].Identity.MountID == "" {
 					tt.reports[i].Identity = testStandaloneMountIdentity(
-						driveid.MustCanonicalID(fmt.Sprintf("personal:drive-%d-example-com", i)))
+						synctest.CanonicalID(fmt.Sprintf("personal:drive-%d-example-com", i)))
 				}
 				result.Startup.Results = append(result.Startup.Results, multisync.MountStartupResult{
 					SelectionIndex: i,
