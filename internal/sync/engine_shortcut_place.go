@@ -158,7 +158,7 @@ func (s *placementScan) judge(deleted, held []syncdomain.HeldDelete) {
 }
 
 // deletedHere is the shared folders whose folder the user deleted, as deletes on
-// OneDrive of their shortcuts, which the delete-safety hold is to judge, and how
+// OneDrive of their shortcuts, which the delete-safety hold is to judge whatever the sync's direction, and how
 // many shared folders had a folder here.
 func (s *shortcutRoots) deletedHere(
 	ctx context.Context, scan placementScan,
@@ -179,7 +179,7 @@ func (s *shortcutRoots) deletedHere(
 		if p.folderHere(i) != syncshortcut.FolderGone || p.excluded(record.LocalPath) {
 			continue
 		}
-		if step, _ := record.NextPlaceStep(syncshortcut.FolderGone, nil); step == syncshortcut.PlaceStepRemoveShortcut && step.AllowedIn(p.mode) {
+		if step, _ := record.NextPlaceStep(syncshortcut.FolderGone, nil); step == syncshortcut.PlaceStepRemoveShortcut {
 			deleted = append(deleted, syncdomain.HeldDelete{
 				Path: record.LocalPath, Side: syncdomain.DeleteSafetySideRemote,
 				ItemType: syncdomain.ItemTypeFolder, ItemID: record.BindingItemID,
@@ -598,23 +598,29 @@ func (p *placement) makeFolder(ctx context.Context, i int, place syncshortcut.Pl
 // waitsForSyncFolder is what a folder waits for that is to be made in the sync folder,
 // empty when nothing. Nothing is made in one that shows nothing while its deletes wait
 // for the user, by this client's own sync neither (syncdecide.Vanished): with something in
-// it, the next look would take it for one that is there, and the deletes would go.
+// it, the next look would take it for one that is there, and the deletes would go. The disk is
+// asked too, for what went since the look.
 func (p *placement) waitsForSyncFolder(ctx context.Context) (why string, err error) {
 	var vanished bool
 	if p.scan.planned {
-		held, err := p.store.ListHeldDeletes(ctx)
-		if err != nil {
-			return "", fmt.Errorf("sync: read the held deletes before a shared folder's folder is made: %w", err)
+		held, readErr := p.store.ListHeldDeletes(ctx)
+		if readErr != nil {
+			return "", fmt.Errorf("sync: read the held deletes before a shared folder's folder is made: %w", readErr)
 		}
 		vanished = slices.ContainsFunc(held, func(d syncdomain.HeldDelete) bool {
 			return d.Side == syncdomain.DeleteSafetySideRemote && d.Reason == syncdomain.DeleteSafetyReasonSideVanished
 		})
 	} else {
-		own, err := p.decided(ctx)
-		if err != nil {
-			return "", err
+		own, decideErr := p.decided(ctx)
+		if decideErr != nil {
+			return "", decideErr
 		}
 		vanished = own.vanishedHere
+	}
+	if !vanished {
+		if vanished, err = p.roots.isEmptied(ctx, p.syncTree, p.scan.gone); err != nil {
+			return "", err
+		}
 	}
 	if !vanished {
 		return "", nil

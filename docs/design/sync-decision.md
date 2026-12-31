@@ -673,9 +673,31 @@ restored without its contents, a wrong but complete answer of OneDrive
   what sync leaves alone on OneDrive, such as the vault, but for a shared folder's
   shortcut. OneDrive empty of files that were all changed here has nothing to
   delete, so nothing waits. Nothing is made on a side that shows nothing while they wait, a
-  shared folder's folder neither (`waitsForSyncFolder`): with one thing there it would not
-  show nothing any more, and the deletes would go
-  (`TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes`).
+  shared folder's folder neither (`waitsForSyncFolder`): on the bare folder below a disk that
+  is away it would be missing once the disk is back, as if the user had deleted it
+  (`TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes`). The disk is
+  asked too, right before such a folder is made (`protectedRootSet.isEmptied`), since
+  everything can have gone after the look.
+- **What sync made on such a side.** A download or an upload that was under way can still end just
+  after everything went. What it made does not count as something while it is unproven
+  (`Held.Unproven`), once something else that was there is gone (`reading.isEmpty`), so it
+  releases no delete. Here, what is made in the synced folder is unproven when nothing stood
+  there any more of what sync knew there (`isEmptied`, asked once it is made). OneDrive is not
+  asked: there all that sync made is unproven. It counts again from the first look that finds
+  the side not empty, on OneDrive one at a listing that began `ListingLag` after it was made
+  and so is not behind it (`judgeUnproven`), and stays unproven while the side is empty, so no
+  later look releases what one holds
+  (`TestDeleteSafety_WhatSyncMadeOnAnEmptiedSideReleasesNoDelete`,
+  `TestDeleteSafety_WhatSyncMadeBesideSomethingShowsThatTheSyncFolderIsThere`). One that is
+  gone from here while it is unproven was maybe made below a disk that was away. It counts as
+  never having been here and comes again (`takeOut`,
+  `TestDeleteSafety_WhatSyncMadeBelowADiskThatWasAwayComesAgain`). There are two prices: such an
+  item that the user does delete before the next look comes back once, and a question that is
+  not needed is asked when all that OneDrive had is deleted there on purpose before such a listing
+  has shown it beside what sync uploaded into the synced folder
+  (`TestDeleteSafety_WhatSyncMadeOnOneDriveCountsOnceAListingShowsIt`). Something new of the
+  user's counts: it shows that the side is there.
+- **A side that is away.**
   The side may only be away, so what is known of an item gone from it stays
   known until something is there again, also of an item no other side has
   (`isAway`, `TestModel_Seed730016364_ATemporaryNameOnADiskThatWasAwayIsStillKnown`).

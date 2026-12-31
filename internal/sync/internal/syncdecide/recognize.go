@@ -69,6 +69,8 @@ type Listing struct {
 	// AwayAt are the paths here at which items stand that cannot go up from there, whatever
 	// OneDrive has of them: another name that OneDrive refuses, say, or one that is ignored.
 	AwayAt map[Key]string
+	// SharedGone says that a shared folder's folder is gone from the synced folder.
+	SharedGone bool
 	// LinksUnfollowed says that the look here went by the links without following them.
 	LinksUnfollowed bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
@@ -101,6 +103,8 @@ type Known struct {
 	// entries were left out of each folder that is not, Root included.
 	Settled   int
 	SettledIn map[Key]int
+	// SettledUnproven counts those of Root that are unproven on each side (Held.Unproven).
+	SettledUnproven [sides]int
 	// Releasing says that sync is letting go of the tree here, or was when it last
 	// ran: what is missing here was let go, whoever removed it, and counts as
 	// never having been here, so that nothing follows from it on OneDrive. An
@@ -191,8 +195,7 @@ type Seen struct {
 	foreign map[slot]bool
 	// stays are the folders on a side that a shared folder keeps (Entry.Stays).
 	stays [sides]map[Key]bool
-	// empty says that a side showed nothing at all, and vanished that deletes
-	// are held because of it.
+	// empty says that nothing shows that a side is there (reading.isEmpty), and vanished that deletes are held because of it.
 	empty, vanished [sides]bool
 	// OutOfSight are the folders here, by their Ref, that stand in front of the one
 	// that was synced at their place. Nothing may be decided on a look that has any:
@@ -311,6 +314,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 		}
 		r.takeIn()
 	}
+	s.empty = [sides]bool{Here: here.isEmpty(), OneDrive: there.isEmpty()}
 	here.takeOut()
 	here.keepFolders()
 	there.dropMakes()
@@ -376,6 +380,27 @@ func (r *reading) order() error {
 func (r *reading) countsAsThere(n *node) bool {
 	return n.up == nil && !n.Reserved && n.Name != "lost+found" && (n.row == nil || n.row.Sides[r.side].Aside == "") &&
 		(r.side == Here || n.Shared || !n.LeftAlone)
+}
+
+// isEmpty reports whether nothing shows that the side is there. What sync made there itself does
+// not while it is unproven, once something else that was there is gone: that may have gone before.
+func (r *reading) isEmpty() bool {
+	lacks := r.SharedGone || slices.ContainsFunc(r.rows, func(x *row) bool {
+		held := &x.Sides[r.side]
+
+		return held.Presence == Gone && held.Place.Parent == Root && !held.Unproven && x.Sides[r.side.Other()].Presence == Has
+	})
+
+	settled := r.known.SettledIn[Root]
+	if lacks {
+		settled -= r.known.SettledUnproven[r.side]
+	}
+
+	return settled == 0 && !slices.ContainsFunc(r.nodes, func(n *node) bool {
+		isUnproven := n.row != nil && n.row.Sides[r.side].Unproven
+
+		return r.countsAsThere(n) && (!lacks || !isUnproven)
+	})
 }
 
 // match finds the item of every entry; an entry no item is known for becomes
@@ -595,7 +620,6 @@ func (r *reading) takeIn() {
 		r.takeInEntry(n.row, n.Entry, place)
 	}
 	r.takeInAbsences()
-	r.empty[r.side] = r.known.SettledIn[Root] == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
 }
 
 // takeInAbsences records what the look says of the items that it has no entry of at their places.
@@ -617,13 +641,17 @@ func (r *reading) takeInAbsences() {
 // first is forgotten, so nothing waits for it, and the other comes here. One that both sides had
 // and that the scan found (isAway) stays known: it is the user's own (SyncStore.HasOwnFolder),
 // also once it is back at a name that a shared folder is to get.
-// What is remembered in such a folder goes with it (isInNoFolder).
+// What is remembered in such a folder goes with it (isInNoFolder). So does one that is gone and was
+// unproven: sync made it when all else was gone, maybe on the bare folder below a disk that was
+// away, and back on the disk it is missing though nobody deleted it.
 func (r *reading) takeOut() {
 	for _, isOut := range []func(*row) bool{
 		func(x *row) bool {
+			held := &x.Sides[Here]
 			isForgotten := x.Sides[OneDrive].Presence == None && (x.Agreed == nil || !r.isAway(x))
 
-			return x.elsewhere(Here) && !x.later() && (isForgotten || r.isTakenOut(x))
+			return held.Presence == Gone && held.Unproven ||
+				x.elsewhere(Here) && !x.later() && (isForgotten || r.isTakenOut(x))
 		},
 		r.isInNoFolder,
 	} {
@@ -779,6 +807,7 @@ func (x *row) settle(side Side, e *Entry, at Place, seen int64) {
 	case Make:
 		// The other side held the item just so when the step began.
 		held.Presence, held.Place, held.Version, held.Facts = Has, b.To, b.Version, b.Facts
+		held.Unproven = b.To.Parent == Root
 		if i.isFile() && side == OneDrive && !sameKnownContent(&b.Facts, &e.Facts) {
 			// Nothing proves that the content ever got there, so what is there
 			// has not replaced it.
