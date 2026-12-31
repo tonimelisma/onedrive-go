@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // watchRunner holds per-mount state for a running watch-mode engine. All
@@ -270,7 +271,7 @@ func (o *Orchestrator) handleWatchRunnerEvent(ctx context.Context, run *watchRun
 	if err := o.retireWatchRunner(ctx, run.runners, event.mountID); err != nil {
 		return err
 	}
-	if wr.mount != nil && wr.mount.kind() == MountKindStandalone {
+	if wr.mount.kind() == MountKindStandalone {
 		run.childWork.forget(event.mountID) // the pass below stops its shared folders
 	}
 
@@ -347,25 +348,26 @@ func (o *Orchestrator) reportUnfinishedFinalDrain(ctx context.Context, wr *watch
 var errFinalDrainKept = errors.New("the final sync has not finished cleanly")
 
 // handleFinalDrainWatchRunnerEvent finishes the removal of a shared folder
-// whose final drain ended, and returns why the removal is not finished.
+// whose final drain ended, and returns why the removal is not finished. A folder
+// whose shortcut came back meanwhile has nothing to finish: the drive is told
+// nothing, and the pass that follows syncs the folder again.
 func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	ctx context.Context,
 	run *watchRun,
 	wr *watchRunner,
 	event watchRunnerEvent,
 ) error {
-	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, run.childWork)
-	if err != nil {
-		return err
+	commands := run.childWork.latestFor(wr.mount.parentMountID).RunCommands
+	if !slices.ContainsFunc(commands, func(command syncshortcut.ShortcutChildRunCommand) bool {
+		return command.ChildMountID == event.mountID.String() && command.Mode == syncshortcut.ShortcutChildRunModeFinalDrain
+	}) {
+		o.logger.Debug("the drive no longer asks for the removal of this shared folder",
+			slog.String("mount_id", event.mountID.String()))
+		return nil
 	}
-	// Another shared folder's final drain ends in its own event: here it has
-	// no report, which reads as a failed one.
-	drained := slices.DeleteFunc(decisions.Mounts, func(mount *mountSpec) bool {
-		return mount.id != event.mountID
-	})
 	finalized, err := o.finalizeSuccessfulFinalDrainMounts(
 		ctx,
-		drained,
+		[]*mountSpec{wr.mount},
 		[]*MountReport{mountReport(wr.mount, event.report, event.err)},
 		watchParentAckers(run.runners),
 	)
