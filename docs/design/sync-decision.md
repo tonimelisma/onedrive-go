@@ -497,7 +497,12 @@ write or delete. It waits for one other item and side:
 2. for whoever has its name;
 3. a make for the other side to have the item at its final place;
 4. a file's delete for every file with the same content that is still to be made
-   or written there (R-2.17.11), but for one that is not at its place on the other side (Recognize 3);
+   or written there (R-2.17.11), but for one that is not at its place on the other side (Recognize 3).
+   One whose delete is held is not to be written there: that side lost it, and the other keeps its
+   copy until the user confirms that delete too. If the delete waited for it, a confirmation of
+   deletes on one side would wait for one of the other side, and each `--confirm-deletes`, which
+   confirms what was held before it, would free one and hold the other
+   (`TestRunOnce_AConfirmedDeleteDoesNotWaitForACopyWhoseDeleteIsHeld`);
 5. a folder's delete for everything in it;
 6. the delete on OneDrive of what both sides have, a folder that gave way, for
    the one here. What the first of the two leaves says where the other side has the
