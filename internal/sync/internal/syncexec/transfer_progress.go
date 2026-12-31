@@ -62,7 +62,7 @@ func (e *Executor) executeTransfer(
 	return outcome
 }
 
-// transferBytes is what tells the progress hook the bytes of action's
+// transferBytes is what tells the progress hook the bytes of work's
 // transfer, nil when nobody asked.
 func (e *Executor) transferBytes(work *StepWork) graph.ProgressFunc {
 	if e.progress == nil {

@@ -97,7 +97,7 @@ func (w *retryWork) startsToWaitAsStale(row *syncstore.RetryWorkRow) bool {
 	return true
 }
 
-// resolve deletes work's row after its action succeeded, and drops the
+// resolve deletes work's row after its step succeeded, and drops the
 // cached row whether or not the store had one.
 func (w *retryWork) resolve(
 	ctx context.Context, store *syncstore.SyncStore, work syncstore.RetryWork,
@@ -112,15 +112,15 @@ func (w *retryWork) resolve(
 	return row, found, nil
 }
 
-// prune deletes the rows of work no current action names, in the store and
+// prune deletes the rows of work no current step names, in the store and
 // then in the cache, and returns the paths no upload is going on with: those of
 // work sync gave up, and of an upload whose file has another path by now.
 // The caller ends their upload sessions. The store's answer
 // decides, not the cache: a one-shot run prunes before any plan installed it.
 func (w *retryWork) prune(ctx context.Context, store *syncstore.SyncStore, keep []syncstore.RetryWork) ([]string, error) {
-	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, keep)
+	pruned, err := store.PruneRetryWorkToPlan(ctx, keep)
 	if err != nil {
-		return nil, fmt.Errorf("prune retry_work to current actions: %w", err)
+		return nil, fmt.Errorf("prune retry_work to current steps: %w", err)
 	}
 	kept := make(map[syncdecide.Task]syncstore.RetryWorkRow, len(keep))
 	for _, key := range keep {

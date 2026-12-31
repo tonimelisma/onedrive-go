@@ -47,7 +47,7 @@ func TestEngineFlow_WhatAFailedTrialSaysOfItsScope(t *testing.T) {
 		{name: "412", err: answered(http.StatusPreconditionFailed), opens: true},
 		{
 			name:  "412 that shows the plan to be stale",
-			err:   fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, answered(http.StatusPreconditionFailed)),
+			err:   fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, answered(http.StatusPreconditionFailed)),
 			opens: true,
 		},
 		{name: "423", err: answered(http.StatusLocked), opens: true},
@@ -70,7 +70,7 @@ func TestEngineFlow_WhatAFailedTrialSaysOfItsScope(t *testing.T) {
 		{name: "a name known to be taken, so not asked for", err: &syncexec.RemoteNameTakenError{}},
 		{name: "a full disk", err: syscall.ENOSPC},
 		{name: "a file that cannot be read here", err: syscall.EIO},
-		{name: "a file that changed here", err: syncdomain.ErrActionPreconditionChanged},
+		{name: "a file that changed here", err: syncdomain.ErrStepPreconditionChanged},
 		{name: "an error of no known kind", err: errors.New("no known kind")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

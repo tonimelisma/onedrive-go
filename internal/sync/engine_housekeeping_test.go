@@ -705,7 +705,7 @@ func TestRunOnce_ALookRemovesThePartialsNoDownloadGoesOnFrom(t *testing.T) {
 // by then: nothing has to remember where a download left it.
 //
 // Validates: R-5.2.2
-func TestRunSteadyStateReplan_RemovesAPartialNothingGoesOnFrom(t *testing.T) {
+func TestRunWatchReplan_RemovesAPartialNothingGoesOnFrom(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngine(t, newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)).client(t))
@@ -713,7 +713,7 @@ func TestRunSteadyStateReplan_RemovesAPartialNothingGoesOnFrom(t *testing.T) {
 	rt := testEngineFlow(t, eng)
 	syncfixture.WriteLocalFile(t, syncRoot, filepath.Join("papers", testOwnedPartialName("film.mp4~v0123456789ab")), "half")
 
-	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+	applied, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 
 	require.NoError(t, err)
 	require.True(t, applied)

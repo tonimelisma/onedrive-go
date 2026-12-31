@@ -48,7 +48,7 @@ func followUpReadFailures() []followUpReadFailure {
 	}
 }
 
-// requireClassifiedAsTheRead checks that err, an action's failure whose
+// requireClassifiedAsTheRead checks that err, a step's failure whose
 // follow-up read failed with read.err, is that read's failure: not a stale
 // precondition, not the 409 or 412 the read followed, and classified by the
 // read's own answer.
@@ -58,7 +58,7 @@ func requireClassifiedAsTheRead(
 	t.Helper()
 
 	require.ErrorIs(t, err, read.err)
-	require.NotErrorIs(t, err, syncdomain.ErrActionPreconditionChanged, "a failed read proves nothing about the plan")
+	require.NotErrorIs(t, err, syncdomain.ErrStepPreconditionChanged, "a failed read proves nothing about the plan")
 	require.NotErrorIs(t, err, graph.ErrConflict)
 	require.NotErrorIs(t, err, graph.ErrPreconditionFailed)
 	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{

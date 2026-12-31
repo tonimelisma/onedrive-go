@@ -66,7 +66,7 @@ func (rt *engineFlow) nextWait() timedWait {
 		return nil
 	})
 	if !rt.hasPendingReplan() { // the plan to come decides held work again
-		sooner("held work", rt.sched.NextDue(), rt.releaseHeldFrontier)
+		sooner("held work", rt.sched.NextDue(), rt.releaseHeld)
 	}
 
 	return next

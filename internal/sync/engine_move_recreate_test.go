@@ -152,7 +152,7 @@ func TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemo
 // name or back under the one it had, on this computer or on OneDrive, with a
 // sync after each step or one sync for both. One sync finishes the moves: both
 // sides end with the tree the user left, each move is made once on the other
-// side rather than sent again, no action is planned from a source the folder's
+// side rather than sent again, no step is planned from a source the folder's
 // move took away, and no sync logs an error.
 func TestRunOnce_MoveIntoAFolderRecreatedAtAMovedFoldersPathConverges(t *testing.T) {
 	t.Parallel()
@@ -1382,7 +1382,7 @@ func TestRunOnce_FolderMovedOnOneDriveIntoNewFoldersWhereAFolderMovedDeeperLeftC
 
 // assertChainOfNewFoldersConverges syncs remote's tree, then on OneDrive moves
 // x to movedTo, makes folders x and x/sub at the path it left and moves f into
-// x/sub, and asserts that one sync finishes it with no action superseded,
+// x/sub, and asserts that one sync finishes it with no step superseded,
 // both sides holding want (assertOneSyncLeavesTree), and nothing moved on
 // OneDrive.
 func assertChainOfNewFoldersConverges(t *testing.T, remote *moveScenarioRemote, movedTo string, want map[string]string) {
@@ -1539,7 +1539,7 @@ func moveFIntoANewXHere(t *testing.T, syncRoot string) {
 // (TestRunOnce_MoveIntoAFolderMadeHereWhileOneDriveMakesTheRenamedPathConverges):
 // on OneDrive it deletes the file x2, makes the folder x2 and moves keep.txt,
 // which x held, into it, and x stays where OneDrive has it, holding f. One
-// sync finishes it with no action superseded: both sides hold the tree made
+// sync finishes it with no step superseded: both sides hold the tree made
 // here, x is still the item at x on OneDrive, and keep.txt and f are each
 // moved once there.
 func TestRunOnce_MoveIntoAFolderMadeHereAfterARenameOntoADeletedFileConverges(t *testing.T) {
@@ -2968,7 +2968,7 @@ type sentOnce struct {
 }
 
 // assertOneSyncSends syncs until a run leaves no work and asserts that one sync
-// did it with no action superseded, both sides holding sent.want, exactly
+// did it with no step superseded, both sides holding sent.want, exactly
 // sent.deletes, sent.moves and sent.creates sent to OneDrive, nothing uploaded,
 // no error logged, and a quiet next plan.
 func assertOneSyncSends(
@@ -3034,7 +3034,7 @@ type collisionHold struct {
 }
 
 // assertMovedPastTheFolderInTheWay asserts that one sync finishes hold's
-// scenario with no action superseded, both sides holding hold.want, exactly
+// scenario with no step superseded, both sides holding hold.want, exactly
 // hold.moves and hold.creates sent to OneDrive beside the delete of the folder
 // in the way, nothing uploaded, and a quiet next plan.
 func assertMovedPastTheFolderInTheWay(
@@ -3217,7 +3217,7 @@ type movedBackCase struct {
 // name or under the one it had, on this computer or on OneDrive, before one
 // sync. One sync finishes it: both sides end with the tree the user left, b.txt
 // where the user put it and still the item it was, nothing is uploaded or
-// downloaded again, and no sync logs an error. Made here, no action is
+// downloaded again, and no sync logs an error. Made here, no step is
 // superseded, and the Graph calls are the moves of x, f and b.txt and the two
 // new folders; a g moved onto x reaches OneDrive as the new x holding g.txt,
 // and g is deleted there.
@@ -3341,7 +3341,7 @@ func newSubfolderScenarioRemote(t *testing.T) *moveScenarioRemote {
 // sync did it, that OneDrive and this computer both hold exactly want, that
 // nothing was uploaded or deleted on OneDrive, that no
 // sync logged an error, and that the next plan is empty. It returns the
-// actions the sync superseded.
+// steps the sync superseded.
 func assertOneSyncLeavesTree(
 	t *testing.T, eng *testEngine, remote *moveScenarioRemote, syncRoot string, logs *syncfixture.SyncLockedBuffer,
 	want map[string]string,
@@ -3423,7 +3423,7 @@ func skipUnlessBirthTimesRecorded(t *testing.T, syncRoot, rel string) {
 }
 
 // runScenarioUntilDone syncs until a run leaves no work, at most
-// scenarioRunLimit runs, and returns the runs it made and the actions their
+// scenarioRunLimit runs, and returns the runs it made and the steps their
 // passes superseded. It fails the test when every run left some.
 func runScenarioUntilDone(t *testing.T, eng *testEngine) (runs, superseded int) {
 	t.Helper()

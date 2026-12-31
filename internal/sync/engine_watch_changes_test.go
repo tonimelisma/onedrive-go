@@ -101,8 +101,8 @@ func TestUnplannedChanges_WaitAsLongAsTheLastScanTook(t *testing.T) {
 
 // Validates: R-2.8.6, R-2.8.20
 //
-// Actions that keep finishing do not put off a plan that is due.
-func TestLoop_ADuePlanComesBeforeFinishedActions(t *testing.T) {
+// Steps that keep finishing do not put off a plan that is due.
+func TestLoop_ADuePlanComesBeforeFinishedSteps(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)

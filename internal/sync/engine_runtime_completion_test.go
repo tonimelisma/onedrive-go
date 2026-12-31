@@ -82,7 +82,7 @@ func TestEngineFlow_ProcessNormalDecision_FatalTerminatesWithFatalResultError(t 
 		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("auth.txt")), Path: "auth.txt"},
 	}))
 
-	require.EqualError(t, err, "sync: unauthorized action completion for auth.txt")
+	require.EqualError(t, err, "sync: unauthorized step completion for auth.txt")
 	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 	blockScopes, blockErr := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, blockErr)
@@ -292,10 +292,10 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoFailure(t *t
 	})
 	rt.sched.Running(current)
 
-	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrActionPreconditionChanged}))
+	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrStepPreconditionChanged}))
 	_, err := flow.applyCompletionForTest(t.Context(), &decision, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: current,
-		Err:      syncdomain.ErrActionPreconditionChanged,
+		Err:      syncdomain.ErrStepPreconditionChanged,
 		ErrMsg:   "source changed",
 	}))
 
@@ -360,7 +360,7 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			name: "local permission denial",
 			completion: *syncexec.CompletionForTest(&syncexec.Completion{
 				StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Path: "accessible/file.txt"},
-				Err:      fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, os.ErrPermission),
+				Err:      fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, os.ErrPermission),
 			}),
 		},
 		{
@@ -368,7 +368,7 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			completion: *syncexec.CompletionForTest(&syncexec.Completion{
 				StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(syncfixture.ItemAt("Shared/file.txt")), Path: "Shared/file.txt"},
 				HTTPStatus: http.StatusForbidden,
-				Err: fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged,
+				Err: fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged,
 					&graph.GraphError{StatusCode: http.StatusForbidden, Err: graph.ErrForbidden}),
 			}),
 		},
@@ -832,10 +832,10 @@ func TestEngineFlow_ProcessTrialDecision_SupersededDiscardsTheEmptyScope(t *test
 	})
 	rt.sched.Running(current)
 
-	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrActionPreconditionChanged}))
+	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrStepPreconditionChanged}))
 	ready, err := flow.applyCompletionForTest(t.Context(), &decision, syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork: trialForTest(current, trialScopeKey),
-		Err:      syncdomain.ErrActionPreconditionChanged,
+		Err:      syncdomain.ErrStepPreconditionChanged,
 		ErrMsg:   "source changed",
 	}))
 
@@ -933,7 +933,7 @@ func TestEngineFlow_ProcessTrialDecision_FatalTerminatesWithFatalResultError(t *
 		StepWork: &syncexec.StepWork{Trial: syncdomain.SKService(), Step: syncexec.UploadForTest(syncfixture.ItemAt("trial-auth.txt")), Path: "trial-auth.txt"},
 	}))
 
-	require.EqualError(t, err, "sync: unauthorized action completion for trial-auth.txt")
+	require.EqualError(t, err, "sync: unauthorized step completion for trial-auth.txt")
 	assert.Empty(t, ready)
 }
 
@@ -960,9 +960,9 @@ func TestEngineFlow_ProcessCompletion_RetryPersistenceFailureTerminatesAndMarksF
 
 	require.ErrorContains(t, err, "record retry_work")
 	assert.Empty(t, ready)
-	assert.Zero(t, flow.sched.RunningCount(), "control-state persistence failure must still finish the completed action bookkeeping")
+	assert.Zero(t, flow.sched.RunningCount(), "control-state persistence failure must still finish the completed step bookkeeping")
 	assert.Zero(t, flow.sched.RunningCount())
-	assert.Equal(t, 1, flow.sched.InFlight(), "the unresolved action must remain in the graph when the runtime fails closed")
+	assert.Equal(t, 1, flow.sched.InFlight(), "the unresolved step must remain in the graph when the runtime fails closed")
 }
 
 // A 403 whose permission check cannot read the persisted boundaries fails the
@@ -990,7 +990,7 @@ func TestEngineFlow_ProcessCompletion_BoundaryReadFailureFailsTheCompletion(t *t
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
 	assert.Empty(t, ready)
-	assert.Zero(t, flow.sched.RunningCount(), "the completed action's bookkeeping is finished")
+	assert.Zero(t, flow.sched.RunningCount(), "the completed step's bookkeeping is finished")
 }
 
 // A scope trial's 403 whose permission check cannot read the persisted
@@ -1020,7 +1020,7 @@ func TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion(t
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
 	assert.Empty(t, ready)
-	assert.Zero(t, flow.sched.RunningCount(), "the completed action's bookkeeping is finished")
+	assert.Zero(t, flow.sched.RunningCount(), "the completed step's bookkeeping is finished")
 }
 
 // Validates: R-2.10.66, R-2.14.1

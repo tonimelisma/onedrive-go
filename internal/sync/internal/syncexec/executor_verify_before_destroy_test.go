@@ -30,7 +30,7 @@ func TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale(t *testing.T) {
 	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), remoteFolderDelete().Work())
 
 	require.Error(t, outcome.Err)
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Contains(t, outcome.Err.Error(), "new.txt")
 	assert.Empty(t, deleted, "a folder holding content sync never saw must not be deleted recursively")
 }
@@ -71,7 +71,7 @@ func TestExecuteDownload_AnEqualFileSwappedInIsNotReplaced(t *testing.T) {
 		},
 	}).Work())
 
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	require.ErrorContains(t, outcome.Err, "changed since it was observed")
 	assert.FileExists(t, path)
 }
@@ -137,17 +137,17 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    RemoteDeleteForTest,
 		Path:    "a.txt",
 		ItemID:  "item-a",
 		DriveID: driveID,
 		Remote:  &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
-	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 
 	require.Error(t, outcome.Err)
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Empty(t, deleted, "a file that is back locally must not be deleted on OneDrive")
 
 	// The sync folder itself was replaced: absence proves nothing.
@@ -156,7 +156,7 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 	require.NoError(t, err)
 	identity.Inode++
 	cfg.syncRootIdentity = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, "")
-	outcome = NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	outcome = NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 	require.Error(t, outcome.Err)
 	require.ErrorIs(t, outcome.Err, syncdomain.ErrMountRootUnavailable)
 	assert.Empty(t, deleted)
@@ -170,14 +170,14 @@ func TestDeleteLocalFolder_OnlyIgnoredChildrenConverges(t *testing.T) {
 	setTestContentFilter(cfg, syncdomain.ContentFilterConfig{IgnoreDotfiles: true})
 	syncfixture.WriteExecTestFile(t, syncRoot, "X/.env", "secret\n")
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    LocalDeleteForTest,
 		Path:    "X",
 		ItemID:  "folder-x",
 		DriveID: driveid.New(synctest.TestDriveID),
 		Local:   &HereForTest{ItemType: syncdomain.ItemTypeFolder},
 	}
-	work := action.Work()
+	work := step.Work()
 	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), work)
 
 	require.NoError(t, outcome.Err)
@@ -250,7 +250,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 			}
 			cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			tc.local(t, syncRoot)
-			action := &StepForTest{
+			step := &StepForTest{
 				Does:       RemoteDeleteForTest,
 				Path:       tc.path,
 				ItemID:     "item-a",
@@ -260,7 +260,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 				Remote:     &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 			}
 
-			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+			outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 
 			require.NoError(t, outcome.Err)
 			assert.Equal(t, []string{"item-a"}, deleted)
@@ -313,7 +313,7 @@ func TestExecuteRemoteDelete_AChangedEntryInPlaceOfAFolderIsNoAbsence(t *testing
 		Remote:     &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}).Work())
 
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 }
 
 // Validates: R-2.8.10, R-2.17.6
@@ -341,7 +341,7 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	moved, err := tree.IdentityNoFollow("a.txt")
 	require.NoError(t, err)
 
-	action := &StepForTest{
+	step := &StepForTest{
 		Does:    RemoteDeleteForTest,
 		Path:    "a.txt",
 		ItemID:  "item-a",
@@ -357,15 +357,15 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "a.txt")))
 	syncfixture.WriteExecTestFile(t, syncRoot, "other.txt", "keeps the inode in use\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
-	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 	require.Error(t, outcome.Err)
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Empty(t, deleted, "an entry that is not the planned item is the file coming back")
 
 	again, err := tree.IdentityNoFollow("a.txt")
 	require.NoError(t, err)
-	action.ReplacedBy.LocalDevice, action.ReplacedBy.LocalInode, action.ReplacedBy.LocalBirthTime = again.Device, again.Inode, again.BirthTime
-	outcome = NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	step.ReplacedBy.LocalDevice, step.ReplacedBy.LocalInode, step.ReplacedBy.LocalBirthTime = again.Device, again.Inode, again.BirthTime
+	outcome = NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 	require.NoError(t, outcome.Err)
 	assert.Equal(t, []string{"item-a"}, deleted, "the planned item holds the path, so the replaced file goes")
 }
@@ -390,7 +390,7 @@ func TestExecuteRemoteDelete_AFileBackInPlaceOfAFolderIsSuperseded(t *testing.T)
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	at := filepath.Join(syncRoot, "a.txt")
 	require.NoError(t, os.Mkdir(at, 0o700))
-	action := &StepForTest{
+	step := &StepForTest{
 		Does: RemoteDeleteForTest, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
 		ReplacedBy: seenHere(t, syncRoot, "a.txt"),
 		Remote:     &ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
@@ -398,9 +398,9 @@ func TestExecuteRemoteDelete_AFileBackInPlaceOfAFolderIsSuperseded(t *testing.T)
 	require.NoError(t, os.Remove(at))
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
 
-	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	outcome := NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Empty(t, deleted)
 }
 
@@ -446,7 +446,7 @@ func TestExecuteRemoteDelete_AnEntryOfAnotherTypeNoLookSawIsSuperseded(t *testin
 	}).Work())
 
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 }
 
 // Validates: R-2.8.10, R-6.1.1
@@ -463,11 +463,11 @@ func TestExecuteRemoteDelete_WhereNothingIsNobodyAsksWhatStandsThere(t *testing.
 		DeleteItemFn: func(context.Context, driveid.ID, string) error { return nil },
 	}
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	action := StepForTest{
+	step := StepForTest{
 		Does: RemoteDeleteForTest, Path: "d/a", ItemID: "a",
 		Remote: &ThereForTest{ItemID: "a", ItemType: syncdomain.ItemTypeFile},
 	}
-	work := action.Work()
+	work := step.Work()
 	work.StandsAt = func(context.Context, string) (*Standing, error) {
 		return nil, errors.New("asked")
 	}
@@ -501,11 +501,11 @@ func TestExecuteRemoteDelete_WhatStoodThereMayMoveAsideMeanwhile(t *testing.T) {
 			}
 			cfg, root := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			syncfixture.WriteExecTestFile(t, root, "q", "a file now\n")
-			action := StepForTest{
+			step := StepForTest{
 				Does: RemoteDeleteForTest, Path: "q/a", ItemID: "a", ReplacedBy: seenHere(t, root, "q"),
 				Remote: &ThereForTest{ItemID: "a", ItemType: syncdomain.ItemTypeFile},
 			}
-			work := action.Work()
+			work := step.Work()
 			known := work.StandsAt
 			work.StandsAt = func(ctx context.Context, path string) (*Standing, error) {
 				assert.NoError(t, os.Rename(filepath.Join(root, "q"), filepath.Join(root, "q.conflict")))

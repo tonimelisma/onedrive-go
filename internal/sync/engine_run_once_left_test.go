@@ -25,7 +25,7 @@ import (
 // A 429 in the middle of a pass takes the rest of its work back for a trial
 // after the pass has ended (live, 2026-11-02: 442 of 6,000 deletes). The report
 // counts the planned work the pass neither completed nor failed, not only the
-// failed action, and a converged pass counts none.
+// failed step, and a converged pass counts none.
 func TestRunOnce_ReportCountsTheWorkAThrottleLeftForTheNextSync(t *testing.T) {
 	t.Parallel()
 
@@ -67,12 +67,12 @@ func TestRunOnce_ReportCountsTheWorkAThrottleLeftForTheNextSync(t *testing.T) {
 // Validates: R-6.6.28
 //
 // A live one-shot run counts every file it leaves unsynced once. A refusal
-// only the user can clear is a failed action that status lists under its
+// only the user can clear is a failed step that status lists under its
 // condition, so it is left as still not synced, and work waiting on the retry
-// curve is a planned action the run holds and leaves for the next sync;
+// curve is a planned step the run holds and leaves for the next sync;
 // their retry rows are the store's only retry work, because a live pass
-// prunes the rows to its plan's actions. A name OneDrive refuses has no plan
-// action at all: the run reads it from the snapshot `status` reads.
+// prunes the rows to its plan's steps. A name OneDrive refuses has no plan
+// step at all: the run reads it from the snapshot `status` reads.
 func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	t.Parallel()
 
@@ -109,7 +109,7 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, rows, 2, "the refusal and the held upload: %+v", rows)
 	assert.LessOrEqual(t, len(rows), report.LastPassFailed+report.LeftForNextSync,
-		"every retry row the store keeps is an action the report already counts")
+		"every retry row the store keeps is a step the report already counts")
 
 	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
@@ -118,10 +118,10 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 
 // Validates: R-6.6.28, R-2.10.33
 //
-// A live pass prunes the store's retry work to its plan's actions: a
+// A live pass prunes the store's retry work to its plan's steps: a
 // retrying, a blocked and an actionable row for paths the plan does not act
 // on are gone after the pass. So no retry row outlives a run without its
-// action counted as failed or left for the next sync.
+// step counted as failed or left for the next sync.
 func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	t.Parallel()
 
@@ -149,7 +149,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 
 	rows, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
-	assert.Empty(t, rows, "no plan action, no retry row")
+	assert.Empty(t, rows, "no plan step, no retry row")
 	assert.Empty(t, waitingForTest(t, eng), "and nothing that waits")
 	scopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)

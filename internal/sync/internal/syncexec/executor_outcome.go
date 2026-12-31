@@ -1,4 +1,4 @@
-// The outcomes the executor builds from an action's result: failures,
+// The outcomes the executor builds from a step's result: failures,
 // folder creates and moves.
 
 package syncexec
@@ -35,7 +35,7 @@ type Outcome struct {
 // "will retry" line), which also knows to hide superseded and retried
 // failures; a Warn here printed every failure a second time.
 func (e *Executor) failed(work *StepWork, err error, capability syncdomain.PermissionCapability) Outcome {
-	e.logger.Debug("action failed",
+	e.logger.Debug("step failed",
 		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
 		slog.Any("error", err),

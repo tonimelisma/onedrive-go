@@ -28,14 +28,14 @@ type Hooks struct {
 	// stops the operation there as a crash would.
 	CrashAt func(point string) error
 	// HashReader replaces the QuickXorHash of an open descriptor, which
-	// destructive actions verify the exact inode they then remove or
+	// destructive steps verify the exact inode they then remove or
 	// replace through.
 	HashReader func(ctx context.Context, r io.Reader) (string, error)
 	// StoreAccessTimeout, when positive, shortens the bound of every store
-	// access the executor runs detached from its action's context.
+	// access the executor runs detached from its step's context.
 	StoreAccessTimeout time.Duration
 	// OutcomeCommitTimeout, when positive, shortens the bound of a worker's
-	// detached commit of a completed action's outcome.
+	// detached commit of a completed step's outcome.
 	OutcomeCommitTimeout time.Duration
 }
 
@@ -80,9 +80,9 @@ func (e *Executor) FinishIntoPlaceholderForTest(
 }
 
 // ExecuteStepForTest runs one step on the calling goroutine, as a worker
-// does (safeExecuteAction).
+// does (safeRunStep).
 func (wp *WorkerPool) ExecuteStepForTest(ctx context.Context, work *StepWork) {
-	wp.safeExecuteAction(ctx, work)
+	wp.safeRunStep(ctx, work)
 }
 
 // CompletionForTest is the one way a test builds a completion by hand: it

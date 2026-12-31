@@ -139,7 +139,7 @@ func TestRunOnce_ARefusalOnlyTheUserCanClearIsLeftAsItsCondition(t *testing.T) {
 		assert.Equal(t, syncdomain.IssuePathTooLong, activities[0].ConditionType, run)
 		assert.False(t, activities[0].WillRetry, run)
 		assert.Equal(t, run == "the first refusal", activities[0].ConditionStarts, run)
-		assert.Equal(t, 1, report.Failed, "%s: every failed action is still counted as done work", run)
+		assert.Equal(t, 1, report.Failed, "%s: every failed step is still counted as done work", run)
 		assert.Equal(t, LeftWork{StillOpen: 1}, report.LeftWork(), run)
 
 		activities = nil
@@ -256,7 +256,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		decision   syncdomain.ResultDecision
-		action     syncexec.StepMakerForTest
+		step       syncexec.StepMakerForTest
 		httpStatus int
 		err        error
 		awaits     bool
@@ -288,14 +288,14 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 		{
 			name:       "a write denial the remote permission probe owns",
 			decision:   actionableDecision(syncdomain.IssueRemoteWriteDenied, syncdomain.ConditionRemoteWriteDenied),
-			action:     syncexec.UploadForTest,
+			step:       syncexec.UploadForTest,
 			httpStatus: http.StatusForbidden,
 			err:        &graph.GraphError{StatusCode: http.StatusForbidden, Message: "Access denied", Err: graph.ErrForbidden},
 		},
 		{
 			name:     "an upload OneDrive stored differently than it was sent",
 			decision: actionableDecision(syncdomain.IssueUploadVerification, syncdomain.ConditionUploadVerification),
-			action:   syncexec.UploadForTest,
+			step:     syncexec.UploadForTest,
 			err:      fmt.Errorf("upload: %w", driveops.ErrUploadVerificationFailed),
 		},
 		{
@@ -306,10 +306,10 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	} {
 		flow.resetResultStats()
 		activities = nil
-		if tc.action == nil {
-			tc.action = syncexec.DownloadForTest
+		if tc.step == nil {
+			tc.step = syncexec.DownloadForTest
 		}
-		completion := syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: tc.action(0), Path: "a.txt"}, HTTPStatus: tc.httpStatus, Err: tc.err})
+		completion := syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: tc.step(0), Path: "a.txt"}, HTTPStatus: tc.httpStatus, Err: tc.err})
 		require.Equal(t, tc.httpStatus == http.StatusForbidden, shouldHandleRemote403Permission(completion), tc.name)
 
 		eng.emitActivity(completion, &tc.decision, true)
@@ -326,7 +326,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	}
 }
 
-// actionableDecision is the decision for an action refused per item, recorded
+// actionableDecision is the decision for a step refused per item, recorded
 // as retry work with conditionType.
 func actionableDecision(conditionType syncdomain.IssueType, key syncdomain.ConditionKey) syncdomain.ResultDecision {
 	return syncdomain.ResultDecision{

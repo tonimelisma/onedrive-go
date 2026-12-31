@@ -72,7 +72,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) Outcome
 	asKnown := e.isAsKnown(work, source)
 	renamed, err := e.renameLocal(ctx, work, source, dest, into)
 	if err != nil {
-		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
+		if errors.Is(err, syncdomain.ErrStepPreconditionChanged) {
 			// The rename found the destination taken, or its folder another one:
 			// an entry took it, or a disk came or went, after the precondition
 			// checked it. That is kept, and the move is
@@ -148,7 +148,7 @@ func movedHere(work *StepWork, renamed os.FileInfo) Outcome {
 // no-replace flag or hard links, and a folder wherever it has the flag;
 // elsewhere the entry takes a check of newPath and then a plain rename. A
 // rename that finds newPath taken leaves the entry there, and its error
-// matches ErrActionPreconditionChanged as well as synctree.ErrTargetExists.
+// matches ErrStepPreconditionChanged as well as synctree.ErrTargetExists.
 // A rename that placed the entry but could not remove its old name
 // (synctree.ErrSourceNotRemoved) is a move that happened and is logged.
 //
@@ -189,9 +189,9 @@ func (e *Executor) renameLocal(
 		return renamed, nil
 	case errors.Is(err, synctree.ErrTargetExists):
 		return nil, fmt.Errorf("%w: local move destination %s was taken before the move: %w",
-			syncdomain.ErrActionPreconditionChanged, newPath, err)
+			syncdomain.ErrStepPreconditionChanged, newPath, err)
 	case errors.Is(err, synctree.ErrFolderReplaced):
-		return nil, fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, err)
+		return nil, fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, err)
 	case err != nil:
 		return nil, err //nolint:wrapcheck // synctree names both paths
 	case !spellingOnly:

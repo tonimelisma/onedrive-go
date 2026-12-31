@@ -90,7 +90,7 @@ func TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes(t *testing.T) {
 	assert.Less(t, remote.uploads, files)
 
 	// The work the pause holds is still in the store when the run ends, and
-	// each of its rows is an action the report already counts as failed or
+	// each of its rows is a step the report already counts as failed or
 	// left for the next sync (R-6.6.28).
 	unfinished := waitingForTest(t, eng)
 	assert.NotEmpty(t, unfinished, "the pause holds blocked work")

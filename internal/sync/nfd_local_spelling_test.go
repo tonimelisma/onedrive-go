@@ -301,17 +301,17 @@ func TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, syncfixture.NfdCafe+".txt", "back again\n")
 
-	action := &syncexec.StepForTest{
+	step := &syncexec.StepForTest{
 		Does:    syncexec.RemoteDeleteForTest,
 		Path:    stored,
 		ItemID:  "item-a",
 		DriveID: driveID,
 		Remote:  &syncexec.ThereForTest{ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
-	outcome := syncexec.NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
+	outcome := syncexec.NewExecution(cfg).ExecuteRemoteDelete(t.Context(), step.Work())
 
 	require.Error(t, outcome.Err)
-	require.ErrorIs(t, outcome.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, outcome.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.Empty(t, deleted, "a file that is back locally must not be deleted on OneDrive")
 }
 

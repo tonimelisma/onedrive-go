@@ -105,7 +105,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 		require.NoError(t, store.SaveScopes(t.Context(), []syncdomain.BlockScope{block}, waits))
 	}
 	prune := func(ctx context.Context, store *SyncStore) error {
-		_, err := store.PruneRetryWorkToCurrentActions(ctx, nil)
+		_, err := store.PruneRetryWorkToPlan(ctx, nil)
 		return err
 	}
 

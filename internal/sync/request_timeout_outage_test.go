@@ -474,7 +474,7 @@ const workerTestCommitBound = 20 * time.Millisecond
 
 // wedgedCommitCompletion runs a folder create whose request succeeds and
 // whose outcome commit finds the store's one connection taken until the
-// commit's bound has expired, and returns the action's completion.
+// commit's bound has expired, and returns the step's completion.
 func wedgedCommitCompletion(t *testing.T) syncexec.Completion {
 	t.Helper()
 
@@ -511,7 +511,7 @@ func wedgedCommitCompletion(t *testing.T) syncexec.Completion {
 	require.NotNil(t, conn, "the create ran and took the connection")
 	require.NoError(t, conn.Close())
 
-	return synctest.ReceiveWithin(t, pool.Completions(), "the completion of the action whose commit failed")
+	return synctest.ReceiveWithin(t, pool.Completions(), "the completion of the step whose commit failed")
 }
 
 // lastJoinedCause follows err as the sync console does to print a failure's
@@ -533,7 +533,7 @@ func lastJoinedCause(err error) error {
 	}
 }
 
-// A store that does not answer within the bound of a completed action's
+// A store that does not answer within the bound of a completed step's
 // commit is a store failure, the class any other failed commit has, also
 // once the run has ended: not a request that timed out, not the echo of a
 // stop, and no evidence of an outage of OneDrive however many commits it
@@ -641,9 +641,9 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 	assert.Zero(t, servicePathsInWindow(flow), "a store that stopped answering is no outage of OneDrive")
 }
 
-// A stopping run that receives an action whose outcome commit outlasted its
+// A stopping run that receives a step whose outcome commit outlasted its
 // bound records that failure as retry work on the stop's own bound, so the
-// next sync tries the action again and there is no loss to say. Only when the
+// next sync tries the step again and there is no loss to say. Only when the
 // store does not answer the stop's record either is the loss said, once, and
 // the stop ends with the store failure.
 //

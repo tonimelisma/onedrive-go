@@ -85,15 +85,15 @@ func newTestExecutorConfig(t *testing.T, items *syncfixture.ExecutorMockItemClie
 	return newTestExecutorConfigWith(t, items, dl, ul, nil)
 }
 
-// tryNewFile is one try to make action's file on OneDrive, as a worker runs it,
-// with what the earlier tries of action noted. The note this one leaves is
-// action's afterwards.
+// tryNewFile is one try to make step's file on OneDrive, as a worker runs it,
+// with what the earlier tries of step noted. The note this one leaves is
+// step's afterwards.
 func tryNewFile(
-	ctx context.Context, e *syncexec.Executor, action *syncexec.StepForTest, driveID driveid.ID, local string,
+	ctx context.Context, e *syncexec.Executor, step *syncexec.StepForTest, driveID driveid.ID, local string,
 ) (*driveops.UploadResult, error) {
-	work := action.Work()
+	work := step.Work()
 	result, err := e.UploadNewFileForTest(ctx, work, driveID, syncexec.GraphRootID, local)
-	action.Begun = work.Step.Before.Begun
+	step.Begun = work.Step.Before.Begun
 
 	return result, err
 }

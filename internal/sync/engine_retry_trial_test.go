@@ -103,7 +103,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 
 	again, err := rt.releaseDueHeldWork(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, again, "one action is tried at a time")
+	assert.Empty(t, again, "one step is tried at a time")
 	assert.True(t, rt.sched.NextDue().After(eng.nowFunc()), "and the next trial is not armed for now")
 }
 

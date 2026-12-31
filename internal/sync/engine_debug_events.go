@@ -53,7 +53,7 @@ const (
 	engineDebugEventPendingReplanSet                    syncdomain.EngineDebugEventType = "pending_replan_set"
 	engineDebugEventDispatchPausedForReplan             syncdomain.EngineDebugEventType = "dispatch_paused_for_replan"
 	engineDebugEventOldOutboxRetired                    syncdomain.EngineDebugEventType = "old_outbox_retired"
-	engineDebugEventWaitingForRunningActions            syncdomain.EngineDebugEventType = "waiting_for_running_actions"
+	engineDebugEventWaitingForRunningSteps              syncdomain.EngineDebugEventType = "waiting_for_running_steps"
 	engineDebugEventLocalTruthRefreshStarted            syncdomain.EngineDebugEventType = "local_truth_refresh_started"
 	engineDebugEventNewPlanInstalled                    syncdomain.EngineDebugEventType = "new_plan_installed"
 	engineDebugEventRemoteRefreshApplied                syncdomain.EngineDebugEventType = "remote_refresh_applied"

@@ -38,7 +38,7 @@ func engineKeptSeeds() []keptSeeds {
 			// 360174: a folder made again here in another case waited for
 			// the delete of the synced one, into which OneDrive had moved a
 			// file (TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive).
-			why:   "one action failed on every sync",
+			why:   "one step failed on every sync",
 			seeds: []uint64{360174, 360544},
 		},
 		{

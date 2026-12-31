@@ -12,7 +12,7 @@ import (
 )
 
 // Scheduler is one run's scheduling state, behind one API: the
-// actions of the installed plan that were taken up, which are queued and running,
+// steps of the installed plan that were taken up, which are queued and running,
 // the pace of each drive, the work held for a retry or a block scope, the
 // active block scopes and the windows that detect new ones.
 //
@@ -39,7 +39,7 @@ type Scheduler struct {
 	unanswered map[int64]struct{}
 	workers    int
 
-	// Held work (held.go): the actions held for a retry deadline or a
+	// Held work (held.go): the steps held for a retry deadline or a
 	// blocked scope, by retry-work key and by scope, in held order.
 	held          map[syncdecide.Task]*Held
 	heldByScope   map[syncdomain.ScopeKey][]syncdecide.Task
@@ -101,7 +101,7 @@ func (s *Scheduler) resetPlanState() {
 }
 
 // Install starts a new plan for poolSize workers: every per-plan structure starts
-// over (the tracked and queued actions, the held work), and the active scopes become
+// over (the tracked and queued steps, the held work), and the active scopes become
 // scopes. What is known of the drives outlives the plan: the pace of each, that a
 // trial has opened a scope, and the scope-detection windows. So do the step numbers
 // and the running steps, with the trials among them.
@@ -169,7 +169,7 @@ func (s *Scheduler) Complete(work *syncexec.StepWork) bool {
 	return ok
 }
 
-// InFlight is how many actions were taken up and have not ended: queued, with
+// InFlight is how many steps were taken up and have not ended: queued, with
 // a worker, or held.
 func (s *Scheduler) InFlight() int {
 	s.checkOwner()
@@ -214,7 +214,7 @@ func (s *Scheduler) Finished(work *syncexec.StepWork) bool {
 	return wasRunning
 }
 
-// RunningCount is how many actions are with a worker.
+// RunningCount is how many steps are with a worker.
 func (s *Scheduler) RunningCount() int {
 	return len(s.running)
 }
@@ -235,7 +235,7 @@ func (s *Scheduler) AnyRunning(match func(*syncexec.StepWork) bool) bool {
 	return false
 }
 
-// WorkersBusy reports whether every worker has an action. It is false until a
+// WorkersBusy reports whether every worker has a step. It is false until a
 // plan is installed, which is when the pool's size is known.
 func (s *Scheduler) WorkersBusy() bool {
 	return s.workers > 0 && len(s.running) >= s.workers

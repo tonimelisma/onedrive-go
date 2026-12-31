@@ -14,7 +14,7 @@ full-screen terminal interface, a tray icon somebody else writes.
 - R-7.1.1: The service shall sync the same with no viewer, one or several. Opening, closing, stalling or crashing a viewer shall never start, stop, slow or change a sync. [planned]
 - R-7.1.2: The service shall own the one live model of what it is doing, held in memory and rebuilt when it starts. A viewer shall keep no state of its own beyond what it needs to draw, and shall never read the state databases while a service is running. [planned]
 - R-7.1.3: Every viewer in another process shall reach the service through the control socket (R-2.9), with nothing available to the built-in viewers that a third-party one cannot use. The product ships no web interface and opens no network port. [planned]
-- R-7.1.4: The live model shall hold, per drive: its state (starting, checking for changes, syncing, up to date, paused, offline, waiting for sign-in, stopped) and since when; each running transfer with its path, direction, bytes done, total and start time; the queued uploads, downloads and other actions with their bytes; the current retry waits with their reason and next attempt; the held deletes; and the open conditions, in the words `status` uses. [planned]
+- R-7.1.4: The live model shall hold, per drive: its state (starting, checking for changes, syncing, up to date, paused, offline, waiting for sign-in, stopped) and since when; each running transfer with its path, direction, bytes done, total and start time; the queued uploads, downloads and other steps with their bytes; the current retry waits with their reason and next attempt; the held deletes; and the open conditions, in the words `status` uses. [planned]
 
 ## R-7.2 Live State over the Control Socket [planned]
 

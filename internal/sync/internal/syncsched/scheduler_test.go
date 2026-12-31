@@ -114,7 +114,7 @@ func TestScheduler_WhatRunsOnLeavesTheNewPlanItsRoom(t *testing.T) {
 }
 
 // Held work comes back in order: due retries soonest first, then held
-// order; a due trial takes the first action held under its scope; an opened
+// order; a due trial takes the first step held under its scope; an opened
 // scope gives out its held work in held order, as much as the drive's pace has room
 // for.
 //
@@ -213,7 +213,7 @@ func TestScheduler_WhatWaitsForAScope(t *testing.T) {
 }
 
 // While a scope's trial runs, its next one is due an interval after it started,
-// not at the deadline that has passed: one action is tried, not all that is
+// not at the deadline that has passed: one step is tried, not all that is
 // held. A trial that has ended leaves the scope its own deadline.
 //
 // Validates: R-2.10.5
@@ -245,10 +245,10 @@ func TestScheduler_ARunningTrialIsTheOnlyOneForAnInterval(t *testing.T) {
 	assert.Equal(t, now, s.TrialDueAt(&scope))
 }
 
-// An action taken up is in flight until it completes, once.
+// A step taken up is in flight until it completes, once.
 //
 // Validates: R-2.10.5
-func TestScheduler_AnActionIsInFlightUntilItCompletes(t *testing.T) {
+func TestScheduler_AStepIsInFlightUntilItCompletes(t *testing.T) {
 	t.Parallel()
 
 	s := newTestScheduler(t, time.Now())
@@ -261,11 +261,11 @@ func TestScheduler_AnActionIsInFlightUntilItCompletes(t *testing.T) {
 	assert.Zero(t, s.InFlight())
 }
 
-// The owner check runs on every scope accessor and every method on tracked actions, so
+// The owner check runs on every scope accessor and every method on tracked steps, so
 // a test can prove the scheduler is touched from the run's goroutine only.
 //
 // Validates: R-6.3.4
-func TestScheduler_OwnerCheckRunsOnScopesAndActions(t *testing.T) {
+func TestScheduler_OwnerCheckRunsOnScopesAndSteps(t *testing.T) {
 	t.Parallel()
 
 	s := newTestScheduler(t, time.Now())
@@ -307,7 +307,7 @@ func TestScheduler_NextDueIsTheSoonestRetryOrTrial(t *testing.T) {
 
 // Validates: R-2.10.5
 //
-// The trial is the held action tried the longest ago, one never tried before all others,
+// The trial is the held step tried the longest ago, one never tried before all others,
 // and in held order among equals. When it was tried goes with it to another scope and
 // another plan, and is what the store said if nothing tried it since.
 func TestScheduler_TheTrialIsTheStepTriedTheLongestAgo(t *testing.T) {

@@ -73,7 +73,7 @@ func TestRunOnce_AFolderGoneOnBothSidesStillNamesWhatWasInIt(t *testing.T) {
 					assert.NoError(t, os.Rename(away, filepath.Join(root, "w")))
 				}
 			}
-			eng.hooks.recordFrontier = func(*syncexec.StepWork) { comeBack() }
+			eng.hooks.recordDispatch = func(*syncexec.StepWork) { comeBack() }
 			deleteItem := client.DeleteItemIfMatchFn
 			client.DeleteItemIfMatchFn = func(ctx context.Context, drive driveid.ID, item, eTag string) error {
 				err := deleteItem(ctx, drive, item, eTag)

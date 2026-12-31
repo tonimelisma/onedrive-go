@@ -38,7 +38,7 @@ func uploadAnswers() map[string]error {
 		"500":    &graph.GraphError{StatusCode: http.StatusInternalServerError, Err: graph.ErrServerError},
 		"507":    &graph.GraphError{StatusCode: http.StatusInsufficientStorage, Err: graph.ErrServerError},
 		"400":    &graph.GraphError{StatusCode: http.StatusBadRequest, Err: graph.ErrBadRequest},
-		"stale":  fmt.Errorf("the file changed: %w", syncdomain.ErrActionPreconditionChanged),
+		"stale":  fmt.Errorf("the file changed: %w", syncdomain.ErrStepPreconditionChanged),
 	}
 }
 

@@ -62,10 +62,10 @@ func (rt *engineFlow) runDryRunCurrentPlan(
 	return rt.buildPlan(ctx, mode, opts, observation)
 }
 
-// runSteadyStateCurrentPlan plans on the local truth the replan just
+// runWatchCurrentPlan plans on the local truth the replan just
 // refreshed and the remote truth the observers committed before it: this pass
 // observed the local tree only, and seen is what it found there.
-func (rt *engineFlow) runSteadyStateCurrentPlan(
+func (rt *engineFlow) runWatchCurrentPlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 	seen localLook,
@@ -580,7 +580,7 @@ func (flow *engineFlow) buildRuntimePlan(
 		slog.Int("waiting", len(runtime.WaitingWork)),
 		slog.Int("held_deletes", len(runtime.Plan.HeldDeletes)),
 	)
-	// Said here, not where the plan starts: one with no actions never does.
+	// Said here, not where the plan starts: one with no steps never does.
 	flow.deps.progress(runtime.Progress)
 
 	return runtime, nil
@@ -592,7 +592,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPla
 	}
 	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, allRetryWorkOf(plan.Steps))
 	if err != nil {
-		return fmt.Errorf("sync: pruning retry_work to current actions: %w", err)
+		return fmt.Errorf("sync: pruning retry_work to current steps: %w", err)
 	}
 	for _, path := range prunedUploads {
 		flow.deps.logger.Debug("forgot the retry of an upload the plan no longer holds", slog.String("path", path))
@@ -607,7 +607,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *stepPla
 }
 
 // dropGivenUpUploadSessions ends the upload sessions of the uploads whose
-// retry rows the prune just deleted: no current action names them, so sync
+// retry rows the prune just deleted: no current step names them, so sync
 // gave them up (a conflict took the path, the file moved or was deleted), and
 // a session record kept for a resume would only hold the server session until
 // it expired (R-5.6.13). It runs after the prune's transaction, never under

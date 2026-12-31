@@ -161,7 +161,7 @@ func TestCancelCauses_AnswerToCanceledAndNameTheirCancel(t *testing.T) {
 		name  string
 		cause error
 	}{
-		{name: "action returned", cause: syncexec.ErrActionReturned},
+		{name: "step returned", cause: syncexec.ErrStepReturned},
 		{name: "worker pool stopped", cause: syncexec.ErrWorkerPoolStopped},
 		{name: "the run failed", cause: errRunFailed},
 	} {

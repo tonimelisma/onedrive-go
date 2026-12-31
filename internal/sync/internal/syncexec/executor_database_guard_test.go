@@ -93,10 +93,10 @@ func TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
 	// No app.db yet, but the application has a live WAL for it.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db-wal"), []byte("pages"), 0o600))
-	action := databaseDownload()
-	action.Local = nil
+	step := databaseDownload()
+	step.Local = nil
 
-	o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
+	o := NewExecution(cfg).ExecuteDownload(t.Context(), step.Work())
 
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, ErrDatabaseInUse)

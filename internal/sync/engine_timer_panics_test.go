@@ -56,7 +56,7 @@ func requireRunEndedByTheTimerPanic(t *testing.T, capture *synctest.LogCapture, 
 	assert.Equal(t, logged[0].Attrs["stack"], panicguard.Stack(err), "the run returns the error the boundary logged")
 }
 
-// assertNoFailureRecorded checks that the action the panic's cancel stopped
+// assertNoFailureRecorded checks that the step the panic's cancel stopped
 // was read as a shutdown: no retry work, no blocked scope.
 func assertNoFailureRecorded(t *testing.T, eng *Engine) {
 	t.Helper()
@@ -79,7 +79,7 @@ func assertNoFailureRecorded(t *testing.T, eng *Engine) {
 // recorded, and the next sync downloads the file.
 //
 //stress:repeat
-func TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing.T) {
+func TestRunOnce_ATimerPanicEndsTheRunAndTheStepInFlightIsAShutdown(t *testing.T) {
 	t.Parallel()
 
 	if !synctest.InChild(t) {
@@ -104,7 +104,7 @@ func TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing
 	mock.DownloadFn = downloadContent
 	report, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err, "a panic ends only the run it fired in")
-	assert.Equal(t, 1, report.Succeeded, "the next sync redoes the action the panic stopped")
+	assert.Equal(t, 1, report.Succeeded, "the next sync redoes the step the panic stopped")
 	assert.FileExists(t, filepath.Join(syncRoot, "remote.txt"))
 }
 
@@ -115,7 +115,7 @@ func TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing
 // drive on its backoff, and the download in flight is a shutdown.
 //
 //stress:repeat
-func TestRunWatch_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing.T) {
+func TestRunWatch_ATimerPanicEndsTheRunAndTheStepInFlightIsAShutdown(t *testing.T) {
 	t.Parallel()
 
 	if !synctest.InChild(t) {
@@ -169,7 +169,7 @@ func panicInACommandHelper(cancelCommand context.CancelCauseFunc, done chan<- st
 // the panic would leave the download as a failure kept for retry.
 //
 //stress:repeat
-func TestRunOnce_AHelperPanicOfTheCommandEndsTheActionInFlightAsAShutdown(t *testing.T) {
+func TestRunOnce_AHelperPanicOfTheCommandEndsTheStepInFlightAsAShutdown(t *testing.T) {
 	t.Parallel()
 
 	mock := newRunOnceBidirectionalMock(driveid.New(syncfixture.EngineTestDriveID))
@@ -202,7 +202,7 @@ func TestRunOnce_AHelperPanicOfTheCommandEndsTheActionInFlightAsAShutdown(t *tes
 	mock.DownloadFn = downloadContent
 	report, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, 1, report.Succeeded, "the next sync redoes the action the stop interrupted")
+	assert.Equal(t, 1, report.Succeeded, "the next sync redoes the step the stop interrupted")
 	assert.FileExists(t, filepath.Join(syncRoot, "remote.txt"))
 }
 

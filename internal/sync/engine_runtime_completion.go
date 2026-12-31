@@ -24,8 +24,8 @@ func (flow *engineFlow) failAfterControlStateError(r *syncexec.Completion, err e
 }
 
 // applyRuntimeCompletionStage is the runtime completion boundary: classify the
-// finished exact action, apply the resulting mutation/persistence decision, and
-// then release any due held work back into the ready frontier.
+// finished exact step, apply the resulting mutation/persistence decision, and
+// then release any due held work back into the batch of ready steps.
 func (flow *engineFlow) applyRuntimeCompletionStage(
 	ctx context.Context,
 	r *syncexec.Completion,
@@ -42,7 +42,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 	if r.Err != nil {
 		fields = append(fields, slog.Any("error", r.Err))
 	}
-	flow.deps.logger.Debug("action completed", fields...)
+	flow.deps.logger.Debug("step completed", fields...)
 	flow.deps.activity(r, &decision, flow.conditionStartsWith(&decision, r))
 
 	released, err := flow.applyCompletion(ctx, &decision, r)
@@ -50,7 +50,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 		return released, err
 	}
 
-	return flow.reduceReadyFrontierStage(ctx, released)
+	return flow.takeUpReadyStage(ctx, released)
 }
 
 // applyCompletion applies what became of a step, a scope's trial or not, and
@@ -69,11 +69,11 @@ func (flow *engineFlow) applyCompletion(
 			return nil, flow.failAfterControlStateError(r, err)
 		}
 	case errclass.ClassShutdown:
-		flow.endAction(r.StepWork, "shutdown action completion")
+		flow.endStep(r.StepWork, "shutdown step completion")
 		return nil, nil
 	case errclass.ClassFatal:
-		flow.recordError(decision, r) // while the action still has its step
-		flow.endAction(r.StepWork, "fatal action completion")
+		flow.recordError(decision, r) // before the step ends
+		flow.endStep(r.StepWork, "fatal step completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		return nil, fatalResultError(r)
 	case errclass.ClassInvalid:
@@ -81,7 +81,7 @@ func (flow *engineFlow) applyCompletion(
 			return nil, flow.failAfterControlStateError(r, err)
 		}
 		flow.sched.Finished(r.StepWork)
-		return nil, errors.New("classify action completion: invalid failure class")
+		return nil, errors.New("classify step completion: invalid failure class")
 	case errclass.ClassSuperseded:
 		if err := flow.applySupersededCompletion(ctx, r); err != nil {
 			return nil, flow.failAfterControlStateError(r, err)
@@ -99,7 +99,7 @@ func (flow *engineFlow) applyCompletion(
 			// know its folders. The next try, when its record says it is due,
 			// is the step that a new plan has for the item.
 			flow.sched.Release(r.Step.Task())
-			flow.endAction(r.StepWork, "failed step of an earlier plan")
+			flow.endStep(r.StepWork, "failed step of an earlier plan")
 			flow.markReplanNeeded()
 		}
 	}
@@ -133,7 +133,7 @@ func (flow *engineFlow) applySupersededCompletion(ctx context.Context, r *syncex
 		return err
 	}
 
-	flow.endAction(r.StepWork, "superseded action completion")
+	flow.endStep(r.StepWork, "superseded step completion")
 	flow.markReplanNeeded()
 
 	return nil
@@ -150,7 +150,7 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *synce
 		return fmt.Errorf("sync: forgetting remote item %s proven gone: %w", gone.ItemID, err)
 	}
 	flow.deps.logger.Debug("forgot a saved OneDrive item that OneDrive no longer has",
-		slog.Int64("action_id", r.ID), slog.String("path", r.Path), slog.String("item_id", gone.ItemID))
+		slog.Int64("step_id", r.ID), slog.String("path", r.Path), slog.String("item_id", gone.ItemID))
 
 	return nil
 }
@@ -168,7 +168,7 @@ func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *sy
 		return fmt.Errorf("sync: recording the changed content of %s: %w", changed.Path, err)
 	}
 	flow.deps.logger.Debug("a file holds other content than was known; the next scan reads it",
-		slog.Int64("action_id", r.ID), slog.String("path", changed.Path))
+		slog.Int64("step_id", r.ID), slog.String("path", changed.Path))
 
 	return nil
 }
@@ -186,24 +186,24 @@ func (flow *engineFlow) applyCompletionSuccess(
 		return err
 	}
 	flow.sched.ObserveSuccess()
-	flow.completeAction(r.StepWork, "successful action completion")
+	flow.completeStep(r.StepWork, "successful step completion")
 
 	return nil
 }
 
-// completeAction ends a step and tells the decision how it ended, which frees
+// completeStep ends a step and tells the decision how it ended, which frees
 // the steps that waited for it.
-func (flow *engineFlow) completeAction(work *syncexec.StepWork, reason string) {
+func (flow *engineFlow) completeStep(work *syncexec.StepWork, reason string) {
 	if !flow.sched.Complete(work) {
-		panic(fmt.Sprintf("sync: complete unknown action ID %d during %s", work.ID, reason))
+		panic(fmt.Sprintf("sync: complete unknown step ID %d during %s", work.ID, reason))
 	}
 	flow.steps.done(work)
 }
 
-// endAction ends a step that did not succeed and is not kept for a retry.
-func (flow *engineFlow) endAction(work *syncexec.StepWork, reason string) {
+// endStep ends a step that did not succeed and is not kept for a retry.
+func (flow *engineFlow) endStep(work *syncexec.StepWork, reason string) {
 	flow.sched.Finished(work)
-	flow.completeAction(work, reason)
+	flow.completeStep(work, reason)
 }
 
 // applyFailure closes the scope a failure is evidence for, when it completes
@@ -259,7 +259,7 @@ func (flow *engineFlow) scopeClosedBy(
 	}
 }
 
-// fatalCompletionError is the run-ending error for an action that failed
+// fatalCompletionError is the run-ending error for a step that failed
 // because sign-in is required. It is returned, never logged here: the CLI
 // renders it once as a sign-in message. Shutdown bookkeeping recognizes it so
 // that the same 401 on other in-flight transfers is not reported again.
@@ -270,10 +270,10 @@ type fatalCompletionError struct {
 
 func (e *fatalCompletionError) Error() string {
 	if e.err != nil {
-		return fmt.Sprintf("sync: unauthorized action completion for %s: %v", e.path, e.err)
+		return fmt.Sprintf("sync: unauthorized step completion for %s: %v", e.path, e.err)
 	}
 
-	return fmt.Sprintf("sync: unauthorized action completion for %s", e.path)
+	return fmt.Sprintf("sync: unauthorized step completion for %s", e.path)
 }
 
 func (e *fatalCompletionError) Unwrap() error {

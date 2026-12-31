@@ -226,15 +226,15 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, work *StepWork, local st
 	}
 
 	if err := e.removeVerifiedLocalFile(local, verify, syncdomain.CrashPointLocalDeleteDone); err != nil {
-		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) || errors.Is(err, synctree.ErrDetachRaced) {
-			// Debug: the returned precondition error supersedes the action
+		if errors.Is(err, syncdomain.ErrStepPreconditionChanged) || errors.Is(err, synctree.ErrDetachRaced) {
+			// Debug: the returned precondition error supersedes the step
 			// and the engine replans; nothing is asked of the user.
 			e.logger.Debug("local delete: file changed, keeping it and requiring replan",
 				slog.String("path", work.Path),
 				slog.Any("error", err),
 			)
-			if !errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
-				err = fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, err)
+			if !errors.Is(err, syncdomain.ErrStepPreconditionChanged) {
+				err = fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, err)
 			}
 			return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
 		}
@@ -257,7 +257,7 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, work *StepWork, local st
 
 // verifyLocalDeleteContent is S4, read through the descriptor that will be
 // removed: the file must be the one the look saw and hash to the content the
-// action names. Another file put there since is newer than the delete, also with
+// step names. Another file put there since is newer than the delete, also with
 // the same content: it may be the only one the user has left. Without a hash
 // nothing is proven, however well size and mtime agree, since an in-place edit
 // can keep both: the file is kept.
@@ -265,7 +265,7 @@ func (e *Executor) verifyLocalDeleteContent(ctx context.Context, work *StepWork,
 	expected := work.here().Facts.Hash
 	if expected == "" {
 		return fmt.Errorf("%w: local delete unverifiable for %s (no synced hash; size=%d mtime=%d)",
-			syncdomain.ErrActionPreconditionChanged, work.Path, info.Size(), info.ModTime().UnixNano())
+			syncdomain.ErrStepPreconditionChanged, work.Path, info.Size(), info.ModTime().UnixNano())
 	}
 
 	if other := work.otherFile(info); other != "" {
@@ -295,7 +295,7 @@ func (e *Executor) removeVerifiedLocalFile(rel string, verify synctree.VerifyFun
 }
 
 // ExecuteRemoteDelete removes an item from OneDrive after checking the planned
-// remote item still exists and matches the action preconditions.
+// remote item still exists and matches the step preconditions.
 func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outcome {
 	driveID := e.resolveDriveID(work)
 

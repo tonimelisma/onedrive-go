@@ -63,7 +63,7 @@ func (flow *engineFlow) endStopDrain() error {
 	lost := flow.lost
 	flow.lost = lostRecords{}
 	if lost.count == 0 {
-		flow.deps.logger.Debug("every running action's result was recorded before the stop", slog.String("run_id", flow.runID))
+		flow.deps.logger.Debug("every running step's result was recorded before the stop", slog.String("run_id", flow.runID))
 		return nil
 	}
 
@@ -93,8 +93,8 @@ func (flow *engineFlow) completeOutboxAsShutdown(outbox []*syncexec.StepWork) {
 
 func (flow *engineFlow) completeStepAsShutdown(work *syncexec.StepWork) {
 	flow.sched.Finished(work)
-	flow.completeAction(work, "shutdown")
-	flow.deps.logger.Debug("action not run: the sync is stopping", flow.actionLogFields(work)...)
+	flow.completeStep(work, "shutdown")
+	flow.deps.logger.Debug("step not run: the sync is stopping", flow.stepLogFields(work)...)
 }
 
 func (flow *engineFlow) logSuppressedShutdownCompletionError(
@@ -120,7 +120,7 @@ func (flow *engineFlow) logSuppressedShutdownCompletionError(
 	// (R-2.5.3).
 	var fatalErr *fatalCompletionError
 	if isCancellationEcho(err) || errors.As(err, &fatalErr) {
-		flow.deps.logger.Debug("suppressed action completion error during shutdown", fields...)
+		flow.deps.logger.Debug("suppressed step completion error during shutdown", fields...)
 		return
 	}
 

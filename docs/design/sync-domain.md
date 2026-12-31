@@ -139,9 +139,8 @@ each condition in `internal/cli/testdata/condition_texts.golden`
 is decided from the failure, not here (error-model.md), and what a scope is, by
 its kind (`DescribeScopeKey`).
 
-An action names its item's type (`Action.ItemType`), which is its step's. What
-the step was decided from stays in the step (sync-execution.md, Executor Live
-Preconditions): an action carries no facts of either side.
+What a step was decided from stays in the step (sync-execution.md, Executor Live
+Preconditions): a step carries no facts of either side.
 
 `hash_error` is what the scanner records for a panic in a hash worker and for
 a file it could not read to hash, and users see it as the condition of the
@@ -166,7 +165,7 @@ string only as a log attribute or in CLI output.
 
 ## Why It Exists
 
-Every other family needs `Action`, `ScopeKey` and `SyncedEntry`. Were the
+Every other family needs `ItemType`, `ScopeKey` and `SyncedEntry`. Were the
 vocabulary kept in one of them, the others would depend on that family for
 words alone. Apart, it makes the order a strict downward chain. Each family is a package, and the
 compiler and depguard enforce the chain. See the layering

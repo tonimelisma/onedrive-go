@@ -13,7 +13,7 @@ import (
 // an earlier pass failed and a later pass of the same run finished, or no
 // longer needed, is in none of them.
 type LeftWork struct {
-	// Failed is the last pass's failed actions the engine does not retry by
+	// Failed is the last pass's failed steps the engine does not retry by
 	// itself and does not count as awaiting the user (StillOpen).
 	Failed int
 	// WillRetry is the last pass's failures kept for retry plus the work

@@ -399,7 +399,7 @@ func (flow *engineFlow) buildPlan(
 		slog.String("run_id", flow.runID),
 		slog.Int("items", len(observation.items.known.Items)),
 		slog.Int("settled", observation.items.known.Settled),
-		slog.Int("actions", plan.Count()),
+		slog.Int("steps", plan.Count()),
 		countsLogGroup(forecast.counts),
 		slog.Int("held_deletes", len(plan.HeldDeletes)),
 		slog.Int("deferred_by_mode", plan.DeferredByMode.Total()),
@@ -426,7 +426,7 @@ func (flow *engineFlow) resumeRunning(steps *stepWork) (err error) {
 	for _, work := range flow.sched.RunningSteps() {
 		if !steps.Resume(&work.Step) {
 			flow.gate.Drop(work)
-			flow.deps.logger.Debug("ending a transfer that is no longer wanted", flow.actionLogFields(work)...)
+			flow.deps.logger.Debug("ending a transfer that is no longer wanted", flow.stepLogFields(work)...)
 			err = errTransfersEnding
 		}
 		work.TakenOver = true
@@ -688,8 +688,8 @@ func (s *stepWork) take() []*syncexec.StepWork {
 	}
 	for _, work := range works {
 		s.flow.sched.Track(work)
-		s.flow.deps.logger.Debug("action planned", append(append(s.flow.actionLogFields(work),
-			slog.Int64("item", int64(work.Step.Item))), plannedActionReasonFields(work)...)...)
+		s.flow.deps.logger.Debug("step planned", append(append(s.flow.stepLogFields(work),
+			slog.Int64("item", int64(work.Step.Item))), stepReasonFields(work)...)...)
 	}
 
 	return works
@@ -1001,8 +1001,8 @@ func (flow *engineFlow) forecastPlan(
 	if err := s.forecast(func(work *syncexec.StepWork) {
 		f.add(work, isListed(work))
 		if opts.DryRun {
-			flow.deps.logger.Debug("dry run: action planned, not run",
-				append(plannedActionLogFields(work), plannedActionReasonFields(work)...)...)
+			flow.deps.logger.Debug("dry run: step planned, not run",
+				append(plannedStepLogFields(work), stepReasonFields(work)...)...)
 		}
 	}); err != nil {
 		return nil, err

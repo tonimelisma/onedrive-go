@@ -10,7 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// runSteadyStateReplan is the single steady-state watch replan entry. The
+// runWatchReplan is the single watch replan entry. The
 // actionable set always comes from committed current truth plus durable held-work
 // state; what changed says only when to plan.
 //
@@ -20,11 +20,11 @@ import (
 //   - transfers that have to end first ask for the next plan when they have ended
 //   - once the engine depends on authoritative local snapshot or runtime state,
 //     failures are fatal to watch
-func (rt *engineFlow) runSteadyStateReplan(
+func (rt *engineFlow) runWatchReplan(
 	ctx context.Context,
 	p *runPipeline,
 ) (bool, error) {
-	rt.deps.logger.Debug("processing watch steady-state replan",
+	rt.deps.logger.Debug("processing watch replan",
 		slog.String("run_id", rt.runID),
 	)
 	rt.deps.perf.RecordWatchBatch(1)
@@ -36,38 +36,38 @@ func (rt *engineFlow) runSteadyStateReplan(
 	rt.loop.changes.scanned(rt.deps.since(observeStart), rt.deps.now())
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseLocalRefresh, observeStart, rt.totalWorkers())
 	if err != nil {
-		return rt.handleSteadyStateLocalRefreshError(ctx, err)
+		return rt.handleWatchLocalRefreshError(ctx, err)
 	}
 	rt.loop.changes.blind = 0
 	rt.deps.perf.RecordObserve(len(localResult.Rows), rt.deps.since(observeStart))
 
 	planStart := rt.deps.now()
-	runtime, err := rt.runSteadyStateCurrentPlan(ctx, p.mode, lookedAt(&localResult, gone))
+	runtime, err := rt.runWatchCurrentPlan(ctx, p.mode, lookedAt(&localResult, gone))
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhasePlanning, planStart, rt.totalWorkers())
 	if errors.Is(err, errTransfersEnding) {
 		return true, nil
 	}
 	if err != nil {
-		return false, rt.finishSteadyStateReplanStep(ctx, "build_current_plan", err)
+		return false, rt.finishWatchReplanStage(ctx, "build_current_plan", err)
 	}
 
 	installStart := rt.deps.now()
-	planned := runtime.Plan.Count() // the install takes the actions out of the plan
+	planned := runtime.Plan.Count() // the install takes the steps out of the plan
 	rt.noteInstalledPlan(runtime.Gaps)
 	dispatch, _, err := rt.startRuntimeStage(ctx, runtime)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseRuntimeInstall, installStart, rt.totalWorkers())
 	if err != nil {
-		return false, rt.finishSteadyStateReplanStep(ctx, "start_runtime", err)
+		return false, rt.finishWatchReplanStage(ctx, "start_runtime", err)
 	}
 	rt.replaceOutbox(dispatch)
 	// A plan whose steps ended without a worker has already settled.
 	if err := rt.finishSettledPlan(ctx); err != nil {
-		return false, rt.finishSteadyStateReplanStep(ctx, "finish_settled_plan", err)
+		return false, rt.finishWatchReplanStage(ctx, "finish_settled_plan", err)
 	}
 	rt.emitRuntimeDebugEvent(engineDebugEventNewPlanInstalled, "", len(dispatch), replanStart)
 	rt.deps.logger.Debug("watch replan complete",
 		slog.String("run_id", rt.runID),
-		slog.Int("actions", planned),
+		slog.Int("steps", planned),
 		slog.Int("queued", len(dispatch)),
 		slog.Int("held", rt.sched.HeldCount()),
 		slog.Duration("duration", rt.deps.since(replanStart)),
@@ -76,13 +76,13 @@ func (rt *engineFlow) runSteadyStateReplan(
 	return true, nil
 }
 
-func (rt *engineFlow) finishSteadyStateReplanStep(
+func (rt *engineFlow) finishWatchReplanStage(
 	ctx context.Context,
 	step string,
 	err error,
 ) error {
 	if isWatchShutdownError(ctx, err) {
-		rt.deps.logger.Debug("steady-state replan stopped by shutdown",
+		rt.deps.logger.Debug("watch replan stopped by shutdown",
 			slog.String("step", step),
 			slog.Any("error", err),
 		)
@@ -92,12 +92,12 @@ func (rt *engineFlow) finishSteadyStateReplanStep(
 	return fmt.Errorf("sync: watch replan %s: %w", step, err)
 }
 
-func (rt *engineFlow) handleSteadyStateLocalRefreshError(
+func (rt *engineFlow) handleWatchLocalRefreshError(
 	ctx context.Context,
 	err error,
 ) (bool, error) {
 	if isWatchShutdownError(ctx, err) {
-		rt.deps.logger.Debug("steady-state replan stopped by shutdown",
+		rt.deps.logger.Debug("watch replan stopped by shutdown",
 			slog.String("step", "local_refresh"), slog.Any("error", err))
 		return false, nil
 	}
@@ -118,5 +118,5 @@ func (rt *engineFlow) handleSteadyStateLocalRefreshError(
 		return false, nil
 	}
 
-	return false, rt.finishSteadyStateReplanStep(ctx, string(step), err)
+	return false, rt.finishWatchReplanStage(ctx, string(step), err)
 }

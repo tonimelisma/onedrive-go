@@ -358,7 +358,7 @@ error):
   `TestShutdownContext_HandlerPanicStopsTheRequestInFlight`,
   `TestRunSyncDaemon_WatchdogPanicStopsTheWorkInFlight`,
   `TestSession_UpdatePanicStopsTheRequestInFlight`; for a sync action,
-  `TestRunOnce_AHelperPanicOfTheCommandEndsTheActionInFlightAsAShutdown`:
+  `TestRunOnce_AHelperPanicOfTheCommandEndsTheStepInFlightAsAShutdown`:
   no failure and no retry work, and the next sync redoes it).
 - A command's one-shot helpers recover into their unit's existing result: a
   drive listing that panicked is that account's degraded notice
@@ -575,7 +575,7 @@ the console only with `--verbose`/`--debug`. What a person must see at default
 verbosity (activity, summaries, startup lines) is written by the command
 itself (`syncConsole`), not logged, so the split hides nothing they need. At
 default verbosity `consoleLogHandler` also drops the R-6.6.13 schema
-identifiers other than `path` (`run_id`, `action_id`, `step`,
+identifiers other than `path` (`run_id`, `step_id`, `step`,
 `condition_key`, `failure_class`, `log_owner`, `scope_key`,
 `trial_scope_key`, `drive_id`, `http_status`), plus the diagnostic
 `attempt_count`, `consecutive_errors` and `error_detail` (a raw error chain

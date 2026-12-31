@@ -22,13 +22,13 @@ func (rt *engineFlow) logPassStarting(pass int, mode syncdomain.SyncMode, opts R
 	)
 }
 
-// logPlanExecuted closes the run of a plan's actions. The caller of the run
-// reports err; the record only says the actions did not all run.
-func (rt *engineFlow) logPlanExecuted(report *Report, actions int, duration time.Duration, err error) {
+// logPlanExecuted closes the run of a plan's steps. The caller of the run
+// reports err; the record only says the steps did not all run.
+func (rt *engineFlow) logPlanExecuted(report *Report, steps int, duration time.Duration, err error) {
 	rt.deps.logger.Debug("plan executed",
 		slog.String("run_id", rt.runID),
 		slog.Bool("completed", err == nil),
-		slog.Int("actions", actions),
+		slog.Int("steps", steps),
 		slog.Int("succeeded", report.Succeeded),
 		slog.Int("failed", report.Failed),
 		slog.Int("superseded", report.Superseded),

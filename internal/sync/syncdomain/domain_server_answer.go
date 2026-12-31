@@ -3,7 +3,7 @@ package syncdomain
 // ServerAnswer is what a Graph failure means for the work around it: scope
 // detection, result classification and issue naming all read it, so a quota
 // answer or a refusal is recognized identically everywhere. The executor reads
-// it from the failure once, when it builds the action's completion
+// it from the failure once, when it builds the step's completion
 // (syncexec.NewCompletion), and the completion keeps it; this
 // package names the answers and imports no transport.
 type ServerAnswer int

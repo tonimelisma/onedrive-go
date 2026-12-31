@@ -313,7 +313,7 @@ func TestClassifyResult_LocalPersistenceAndScopeRouting(t *testing.T) {
 	}{
 		{
 			name: "precondition changed",
-			in:   syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrActionPreconditionChanged}),
+			in:   syncexec.CompletionForTest(&syncexec.Completion{Err: syncdomain.ErrStepPreconditionChanged}),
 			want: syncdomain.ResultDecision{
 				Class:        resultSuperseded,
 				ConditionKey: "",
@@ -359,7 +359,7 @@ func TestClassifyResult_StalePreconditionIsSupersededWhateverStatusItCarries(t *
 	t.Parallel()
 
 	staleAround := func(cause error) error {
-		return fmt.Errorf("%w: %w", syncdomain.ErrActionPreconditionChanged, cause)
+		return fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, cause)
 	}
 	testCases := []struct {
 		name string
@@ -396,7 +396,7 @@ func TestClassifyResult_StalePreconditionIsSupersededWhateverStatusItCarries(t *
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorIs(t, tc.err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, tc.err, syncdomain.ErrStepPreconditionChanged)
 			r := syncexec.CompletionForTest(&syncexec.Completion{
 				StepWork:   &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "stale.txt", DriveID: driveid.New("drive-classify-stale")},
 				Err:        tc.err,

@@ -21,21 +21,21 @@ The engine makes the decision and its actions (`engine_current_plan.go`,
 (sync-engine.md, "Carrying Out A Decision").
 
 The executor does **not** own retry policy, durable failure classification, or
-scope lifecycle. It performs one action and reports the concrete outcome.
+scope lifecycle. It performs one step and reports the concrete outcome.
 
 ## Ownership Contract
 
 - Owns: worker execution, the checks right before a side effect, and what each step left
 - Does Not Own: what to do and in which order, retry scheduling, scope activation policy, or store schema
-- Source of Truth: the step each action stands for plus the rooted capabilities injected into the executor
+- Source of Truth: the step of the item that each `StepWork` carries out plus the rooted capabilities injected into the executor
 - Allowed Side Effects: sync-root filesystem mutation, Graph transfer calls, and the record of each step
 - Store Access: the worker pool sees the store only as `StepRecords` (`step.go`): the note of a step before it runs, taking it back, and the record of what it left
-- Mutable Runtime Owner: workers own only action execution. The engine owns
+- Mutable Runtime Owner: workers own only step execution. The engine owns
   runtime quiescence, held-work timing, admission and the order of the work
   above the worker pool.
 - Graph Access: the executor declares the item calls it makes (`ItemClient`, `executor.go`: the child lookups and the conditional writes); the engine hands its wider `ItemClient` over (sync-engine.md, `engine_graph_seams.go`).
-- Cancel Causes: the worker pool declares its own (`ErrActionReturned`, `ErrWorkerPoolStopped`, `worker.go`) over `syncdomain.CancelCauseError`, so a request it interrupts still reads as canceled; the engine's tests name them, so they stay exported.
-- Error Boundary: Workers and executor helpers return concrete action outcomes and execution errors; the engine classifies those outcomes into retries, failures, scope transitions, and durable state changes.
+- Cancel Causes: the worker pool declares its own (`ErrStepReturned`, `ErrWorkerPoolStopped`, `worker.go`) over `syncdomain.CancelCauseError`, so a request it interrupts still reads as canceled; the engine's tests name them, so they stay exported.
+- Error Boundary: Workers and executor helpers return concrete step outcomes and execution errors; the engine classifies those outcomes into retries, failures, scope transitions, and durable state changes.
 
 ## Verified By
 
@@ -52,7 +52,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
 | A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent` |
 | Every step of an item is written down before it changes its side, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
-| A link that came since the look stops every mutating action beneath it, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
+| A link that came since the look stops every mutating step beneath it, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
 | What is deleted or renamed behind a followed link is so on OneDrive too, at the link's name, and nothing is deleted there because a link leads nowhere or elsewhere, or is not followed. | `TestRunOnce_AChangeBehindALinkReachesOneDrive`, `TestExecuteRemoteDelete_BehindAFollowedLink`, `TestRunOnce_ALinkThatLeadsNowhereDeletesNothingOnOneDrive`, `TestRunOnce_ALinkThatLeadsElsewhere`, `TestRunOnce_ALinkDeletedHereLeavesWhatItLedTo` |
 | Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
@@ -79,14 +79,14 @@ steps it runs are written down; an executor no pool runs has none. The engine bu
 `newEngine`, and a pool per pass (one-shot) or per watch session, passing its
 perf collector and its serialize test seam into the pool's inputs.
 
-Workers run actions concurrently up to the configured worker limit; the engine
-hands over an action once nothing it waits for is under way (sync-engine.md,
+Workers run steps concurrently up to the configured worker limit; the engine
+hands over a step once nothing it waits for is under way (sync-engine.md,
 "Carrying Out A Decision").
 The engine owns the worker pool lifecycle and completion drain. In watch mode,
 the worker dispatch channel is intentionally unbuffered so not-yet-started
-actions remain in the engine-owned outbox until a worker is ready to receive
+steps remain in the engine-owned outbox until a worker is ready to receive
 one. The worker completion channel remains separately buffered so workers can
-report completed actions without reintroducing a hidden dispatch backlog.
+report completed steps without reintroducing a hidden dispatch backlog.
 `WorkerPool.Stop` returns once every goroutine the pool started has ended, the
 one that logs the end and closes the completion channel included.
 When a replan signal is already ready, the watch loop consumes it before
@@ -123,7 +123,7 @@ Of each step (`StepWork`, `step.go`):
   want is ended while it is out, so it changes nothing any more; it ends as
   superseded and may take back the empty item it had made
   (`TestChangeGate_WhatIsEndedStaysOut`). All this belongs to one try of the step,
-  which the worker begins and ends (`executeAction`): the next try is ended for
+  which the worker begins and ends (`runStep`): the next try is ended for
   itself, and a read that an earlier one gave up on does not speak for it
   (`TestChangeGate_AnEndedTryStaysEnded`). A try whose note the store refused
   changes nothing more either (`TestExecutor_ARefusedNoteStaysRefused`). A stop of
@@ -132,7 +132,7 @@ Of each step (`StepWork`, `step.go`):
 - An operation finds folders on OneDrive by the IDs the step names
   (`StepWork.In` and `Into`), not by a synced state.
 - The worker records what a step left (`RecordStep`) before it reports the
-  action as done, so an end the engine learns of is always in the store.
+  step as done, so an end the engine learns of is always in the store.
 - What a step changed here is on the disk before that record. The sync tree sees
   to it: every operation of `synctree.Root` that changes a name flushes the folders
   it changed before it returns, so whoever writes the change down, the worker or
@@ -200,19 +200,19 @@ loss S4 exists to prevent, reached through the gap in S4's own precondition.
 
 The executor therefore deletes only on a hash that matches, and refuses when
 there is none. Size and mtime are no proof, since an edit can keep both, and a
-destructive action may not run on the absence of evidence. Each refusal is a superseded precondition, so the next look decides again, and a row that later hashes cleanly deletes normally.
+destructive step may not run on the absence of evidence. Each refusal is a superseded precondition, so the next look decides again, and a row that later hashes cleanly deletes normally.
 
 The intent of a create upload is the note of its step, written before the
 request; the new item is recorded as a pending create through `UploadOpts.OnCreated` before any
 content is sent (R-5.6.15). The hook also runs for an item a failure names
 (a large file's session request that failed after its create,
 `TestSessionUpload_FailedSessionRecordsTheItemTheCreateMade`), and it writes
-on a context detached from the action's, bounded by `OutcomeCommitTimeout`,
+on a context detached from the step's, bounded by `OutcomeCommitTimeout`,
 so a shutdown right after the create cannot drop the record
-(`TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled`). An
+(`TestUploadNewFile_CreatedItemIsRecordedWhenTheStepIsCanceled`). An
 attempt known to have created nothing clears the intent, and so does one
 that succeeded without the hook (a zero-byte file is the created item), on a
-context detached from the action's and bounded by `OutcomeCommitTimeout`, so
+context detached from the step's and bounded by `OutcomeCommitTimeout`, so
 a shutdown landing as it succeeded does not leave the intent of a synced file
 (`TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow`). When the cleanup
 after a failure reports the created item removed
@@ -393,7 +393,7 @@ refuses it) the rename checks the destination on its folder's descriptor and
 then renames, and so does a file on a filesystem that has neither the flag
 nor hard links. That check and rename is the one window left, which only
 something outside this program can fill: the decision chose the destination,
-the executor found it absent, and the engine lets no other action use that name
+the executor found it absent, and the engine lets no other step use that name
 meanwhile. A move whose link and unlink placed the entry but
 could not remove its old name (`synctree.ErrSourceNotRemoved`) happened, and
 the name left is logged (`TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened`).
@@ -443,7 +443,7 @@ success. The next
 runtime plan is rebuilt from current truth and durable retry/block state. If
 local observation fails before replacement runtime installation, retired work
 remains retired and the replan is rescheduled for a later
-steady-state replan. Idle replans that fail during local observation preserve
+watch replan. Idle replans that fail during local observation preserve
 the same replan through that scheduler instead of dropping
 the trigger.
 
@@ -475,7 +475,7 @@ well as for a file symlink: `findAsObserved` (Symlink Boundary Policy) finds
 the source, and its spelling on disk, as observation did. The transfer manager then reuses the executor-supplied
 callback before upload reads so a large file can abort if it changes
 mid-session. Expected source-hash mismatches are returned as
-`ErrActionPreconditionChanged`.
+`ErrStepPreconditionChanged`.
 
 For downloads, the executor validates the planned destination before transfer
 starts and supplies the same callback for the transfer manager to run
@@ -514,7 +514,7 @@ folder create, a move or an upload nothing waits for the item's path to be
 readable: the answer carries the item, and sync addresses everything on OneDrive
 by ID. A live `itemNotFound` result, changed item identity,
 drive, item type, eTag, hash, size, name, or parent folder where Graph supplies
-that fact is a stale precondition and maps to `ErrActionPreconditionChanged`.
+that fact is a stale precondition and maps to `ErrStepPreconditionChanged`.
 Folder eTags are the exception: OneDrive changes a folder's eTag whenever
 anything beneath it changes, so a folder's recorded eTag (often captured when
 it was created, before its children were uploaded) is not evidence the folder
@@ -524,7 +524,7 @@ move unsafe; a folder delete keeps the condition, so a child appearing after
 the preflight still stops the delete. If Graph returns 412 after the
 explicit preflight, the executor treats that as a post-preflight stale
 precondition with remote-write capability and does not report ordinary retry
-work for that exact old action. An item OneDrive names no eTag for is not
+work for that exact old step. An item OneDrive names no eTag for is not
 overwritten, deleted or, when it is a file, moved: nothing is sent, and the
 step is tried again later (`heldTo`,
 `TestExecutor_AnItemReadWithoutAnETagIsNotChangedOnOneDrive`). An overwrite
@@ -533,7 +533,7 @@ preflight eTag the same way (R-5.6.2): its 412, a create's 409 resolved as
 stale and an invalidated upload session are stale preconditions with
 remote-write capability (`UploadTransferError`; a changed upload source stays
 local-read). Their error keeps the Graph answer for the log, and the engine
-classifies a stale precondition before any status it carries, so the action is
+classifies a stale precondition before any status it carries, so the step is
 superseded and replanned in the same run
 (`TestRunOnce_AnOverwriteThatMeetsAnEditIsReplannedInTheSameRun`).
 
@@ -615,7 +615,7 @@ A download never replaces a SQLite database an application has open:
 `refuseLiveDatabaseTarget` returns `ErrDatabaseInUse` when the target has a
 non-empty `-wal` or `-journal` sibling, whether or not the target itself exists yet, both before the transfer and again in
 `ReadyToPublish`. It is the retryable per-file condition
-`local_database_open`, not a superseded action, because superseding would
+`local_database_open`, not a superseded step, because superseding would
 replan the same download at once. Only a sidecar that does not exist is "no
 sidecar", and one whose name is longer than the disk can hold cannot exist
 (`localpath.HasNoEntry`, `TestRunOnce_AFileWithTheLongestNameSyncsAsAnyOther`): one that cannot be checked (permission denied, I/O error) refuses the
@@ -688,7 +688,7 @@ only entry of the name's NFC form (an NFD-named folder, R-2.13.2,
 time and identity are then set and read at that spelling. Anything else at
 the name, a case variant, two entries of one NFC form, a file or a symbolic
 link, fails the create with `synctree.ErrTargetExists`, wrapped as
-`ErrActionPreconditionChanged`, so the action is superseded and the path is
+`ErrStepPreconditionChanged`, so the step is superseded and the path is
 planned again from what is there, and the entry is left untouched
 (`TestExecutor_CreateLocalFolder_CaseVariantOfAnotherFolderIsNotAdopted`,
 `TestExecutor_CreateLocalFolder_FileAtTheNameIsRefused`,
@@ -750,9 +750,9 @@ runners) answers ENOENT for the NFC spelling of an entry whose name on disk
 is NFD. Before R-2.13.2 an NFD-named local file was never uploaded: each pass
 superseded the upload as "upload source ... is missing" and reported success.
 
-The executor therefore turns the action's stored path into a rooted path
+The executor therefore turns the step's stored path into a rooted path
 spelled as on disk once, at the start of each local operation, and uses that
-path for every filesystem call of the action; outcomes, logs and messages
+path for every filesystem call of the step; outcomes, logs and messages
 keep the stored path. The resolution is `synctree.Root.Spelling` (see
 `system.md`):
 
@@ -869,11 +869,11 @@ mmap that does not update mtime, can still slip a change past it.
 No copy of the file is kept on this computer (R-6.4.9, ADR 0025): the way back
 is OneDrive's recycle bin, or the sharer's folder for a released shared folder.
 That makes the content check the whole protection, so it never rests on size
-and modification time: the action names the synced content by its hash (a
+and modification time: the step names the synced content by its hash (a
 released shared folder's file by the one OneDrive gave for that version when
-none was recorded here, `releaseAction`), and a file without one is kept and
+none was recorded here, `releaseStep`), and a file without one is kept and
 the delete superseded (`TestExecutor_LocalDelete_SizeAndTimeProveNothing`,
-`TestReleaseAction_AFileIsNamedByItsSyncedContent`). The crash
+`TestReleaseStep_AFileIsNamedByItsSyncedContent`). The crash
 point `delete.local_done` sits right after the unlink, before the outcome
 commits, and `delete.remote_done` right after a Graph DELETE succeeds
 (`docs/design/sync-engine.md`). A `.detach` sibling left by an interrupted run
@@ -930,7 +930,7 @@ Both versions are kept:
 The download makes a new file (`syncdecide.Make`) and expects nothing at
 the path. A file that appears there before the download runs, or before its final
 atomic rename, is a stale local-write precondition, and the executor returns
-`ErrActionPreconditionChanged` instead of overwriting it.
+`ErrStepPreconditionChanged` instead of overwriting it.
 
 The copy is the same file on disk as the synced one was, identity included. It is
 no rename of the item: the item stays OneDrive's, without a file here until the
@@ -957,9 +957,9 @@ mount context:
 
 - `ExecutorConfig.driveID`
 - `ExecutorConfig.remoteRootItemID`
-- `Action.DriveID`
+- `StepWork.DriveID`
 
-Scope classification uses the action completion's authoritative `DriveID`.
+Scope classification uses the step completion's authoritative `DriveID`.
 
 Direct shared-item CLI flows still keep explicit target-scoped behavior above
 sync through `driveops.SharedTargetClients(...)` and root-aware
@@ -972,10 +972,10 @@ The scope helpers (`syncsched/active_scopes.go`) are pure functions over the
 scheduler's slice of active block scopes; the scheduler (`syncsched`) is
 their one caller.
 
-Execution itself does not decide whether an action is blocked. The engine asks
-those helpers before dispatch and after action completions.
+Execution itself does not decide whether a step is blocked. The engine asks
+those helpers before dispatch and after step completions.
 
-Scope admission evaluates both the action's current path and, for moves, the
+Scope admission evaluates both the step's current path and, for moves, the
 source `OldPath`. A move whose source subtree is blocked stays blocked even if
 its destination path is outside the blocked subtree.
 
@@ -995,12 +995,12 @@ Which steps a link forbids is the decision's to say
 ([sync-decision.md](sync-decision.md#symbolic-links)): none of them reaches the executor, and
 `status` lists each as a change that waits (`TestRunOnce_AChangeOnOneDriveIsNotMadeBehindALink`).
 
-A link can still come between the look and the step. So every mutating local action asserts
+A link can still come between the look and the step. So every mutating local step asserts
 `validateNoSymlinkBoundary` before acting (in `validateLocalWritePath`, which also refuses a write
 into a shared folder's local folder, R-2.4.21: sync-shortcut.md). The check walks the target path one
 component at a time, and a link there is a stale plan: the next look sees it.
 
-Covered actions: download, local move (both endpoints), conflict copy, local
+Covered steps: download, local move (both endpoints), conflict copy, local
 folder create, and local delete. An item that is itself a link here is renamed and deleted as the
 link, by the folder it is in, and never what it leads to. It has to be the link that the look saw there: the
 one with the same text (`isLinkLookedAt`, `synctree.Root.LinkAt`), which says it of a link that leads nowhere
@@ -1070,21 +1070,21 @@ at the rooted descriptor, and that redundancy is intentional in exactly one
 direction. Download is the case that needs it: `ExecuteDownload` resolves an
 absolute path and hands it to `driveops`, which writes through the deliberately
 uncontained `localpath` helpers, so the executor is the only layer that can
-refuse it. For the remaining actions the executor check converts a
+refuse it. For the remaining steps the executor check converts a
 rooted-descriptor error into a stated policy with an actionable message and a
 durable classification.
 
 ## Logging
 
-Every action a worker runs leaves two Debug records, `action started` with its
-inputs (type, paths, item, sides planned from, size) and `action finished` with
+Every step a worker runs leaves two Debug records, `step started` with its
+inputs (type, paths, item, sides planned from, size) and `step finished` with
 its outcome (`succeeded`, `failed`, `superseded`, `canceled` or `panicked`),
 duration and bytes
 (`TestWorkerLogsStartAndOutcomeOfEveryKindOfStep`). An error is in the
-executor's own `action failed` record; the finish record carries it, with the
+executor's own `step failed` record; the finish record carries it, with the
 stage, only when the executor never saw it: the synced state could not be loaded or
 the outcome could not be committed
-(`TestWorkerLogsHowAnUnfinishedActionEnded`). Between the two, the executor logs
+(`TestWorkerLogsHowAnUnfinishedStepEnded`). Between the two, the executor logs
 each branch it takes and each change it makes to a local or remote item.
 
 ## Transfer Progress

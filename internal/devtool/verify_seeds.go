@@ -51,7 +51,7 @@ const (
 	seedsWatchCountEnv  = "ONEDRIVE_GO_WATCH_SEEDS"
 	seedsWatchStartEnv  = "ONEDRIVE_GO_WATCH_SEED_START"
 	// seedsDispatchOrderEnv pins the order the engine dispatches a ready
-	// frontier in, in place of a seed's own shuffle; a seed run under it
+	// batch in, in place of a seed's own shuffle; a seed run under it
 	// replays only with it.
 	seedsDispatchOrderEnv = "ONEDRIVE_GO_DISPATCH_ORDER"
 	// seedEnginePackage and seedDecidePackage are the packages of the

@@ -209,12 +209,12 @@ cursor and an empty synced state, which status shows as not synced yet
 `TestDriveStatusSnapshot_NeverSyncedClearsAfterTheFirstPass`).
 
 A delayed row carries `condition_type` when a condition only the user can
-clear refused the action at execution (R-2.10.71): OneDrive answered that the
+clear refused the step at execution (R-2.10.71): OneDrive answered that the
 path is too long, a local folder cannot be written, the file is too large. The
 engine records it from the actionable result decision, waits on the durable
 curve for every such row, and logs once, "Not syncing <path>: <reason>", when
 the row is first written: at WARN, or at INFO when `sync`'s own output reports
-the action in `status`'s words (sync-engine.md, A One-Shot Sync Reports What
+the step in `status`'s words (sync-engine.md, A One-Shot Sync Reports What
 It Left). Status reads these rows apart from the transient
 "Retrying" ones (`ActionableRetryWork` in the snapshot) and projects them into
 the same condition groups as `observation_issues`, so a folder OneDrive refused
@@ -359,7 +359,7 @@ replaces the stored issues of exactly those types.
 
 ### Steps
 
-An action carries out one step of an item, and the store records it twice
+The store records each step twice
 (`store_step.go`). `NoteStep` writes the step down before it runs, on the item
 (`l_begun`, `r_begun`), so that the next look tells its result from a change of
 the user, also when the process died in between
@@ -423,7 +423,7 @@ Supporting outcome mutations should stay separate by owner:
   (`engine_retry_work.go`, sync-engine.md)
 - the open scopes and what waits for them, in one transaction (`SaveScopes`)
 - the prune of both work tables to the current plan
-  (`PruneRetryWorkToCurrentActions`), which moves a row with its item
+  (`PruneRetryWorkToPlan`), which moves a row with its item
 
 The store owns the rows, while the engine owns the policy around them.
 Condition family, HTTP status, and error
@@ -744,7 +744,7 @@ keep a file unsynced: an issue counts when `status` lists it
 (`storedConditionListed`, the filter `ProjectStoredConditionGroups` applies)
 and its type leaves a file unsynced (`IssueTypeLeavesFileUnsynced`,
 sync-domain.md). Retry work is not read, because every retry row a live pass
-leaves belongs to an action of that pass's plan, which the run already counts
+leaves belongs to a step of that pass's plan, which the run already counts
 as failed or left; held deletes are a deliberate hold and are not read either.
 `DriveStatusSnapshot.InterruptedRemovalCount` counts the listed
 `local_interrupted_removal` issues the same way, for
@@ -832,7 +832,7 @@ Two store-owned helpers isolate DB lifecycle policy:
 
 Engine startup may use the diagnosis helper, but it must not call the
 destructive reset helper automatically. The explicit CLI reset command owns the
-delete-and-recreate action.
+delete-and-recreate step.
 
 ## Reading The Synced State
 

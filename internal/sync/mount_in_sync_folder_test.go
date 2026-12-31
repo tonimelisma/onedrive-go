@@ -152,7 +152,7 @@ func (d *diskDrive) open() {
 		return n, err
 	}
 	d.eng, d.root = newTestEngineInDirWith(d.t, d.t.Context(), client, d.dir, func(in *engineInputs) {
-		in.hooks.recordFrontier = func(*syncexec.StepWork) {
+		in.hooks.recordDispatch = func(*syncexec.StepWork) {
 			if d.beforeStep != nil {
 				d.beforeStep()
 			}

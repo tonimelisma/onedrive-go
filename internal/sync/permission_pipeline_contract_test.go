@@ -118,8 +118,8 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_SavesTheScopeAndWhatWaits
 
 // Validates: R-2.10.13, R-2.14.1
 //
-// A folder that turned unreadable after the scan refuses the action, and by
-// the next look it is readable again: the action waits for its retry, not for
+// A folder that turned unreadable after the scan refuses the step, and by
+// the next look it is readable again: the step waits for its retry, not for
 // a scope that no trial ends.
 func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 	t.Parallel()
@@ -156,7 +156,7 @@ func TestPermissionApply_AnUnreadableFolderLeavesTimedRetryWork(t *testing.T) {
 
 	require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a folder the test's own user may read and enter
 	assert.Equal(t, []syncdecide.Task{rows[0].Task},
-		flow.sched.DueRetries(time.Unix(0, rows[0].NextRetryAt)), "the action runs again when its retry is due")
+		flow.sched.DueRetries(time.Unix(0, rows[0].NextRetryAt)), "the step runs again when its retry is due")
 }
 
 // Validates: R-2.10.33, R-2.14.1

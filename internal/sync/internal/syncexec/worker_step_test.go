@@ -120,7 +120,7 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Renamed", "doc.txt"), []byte("upload content"), 0o600))
 
 	remote := &ThereForTest{ItemID: "folder-id", ItemType: syncdomain.ItemTypeFolder}
-	actions := []StepForTest{
+	steps := []StepForTest{
 		{
 			Does: LocalFolderForTest, Path: "New", DriveID: driveID, ItemID: "folder-id",
 			Remote: remote,
@@ -134,21 +134,21 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 		{Does: DownloadForTest, Path: "fail.txt", DriveID: driveID, ItemID: failing},
 	}
 	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
-	acts := newTestActions()
-	acts.Add(&actions[0], 0)
-	for i := range actions[1:] {
-		acts.Then(&actions[i+1], int64(i+1))
+	acts := newTestSteps()
+	acts.Add(&steps[0], 0)
+	for i := range steps[1:] {
+		acts.Then(&steps[i+1], int64(i+1))
 	}
 	pool := NewWorkerPool(WorkerPoolInputs{
 		Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Records: log,
 	})
 	results := runPoolWithDrain(t, t.Context(), pool, acts)
 
-	require.Len(t, results, len(actions), "each step is told of once")
+	require.Len(t, results, len(steps), "each step is told of once")
 	for i := range results {
 		assert.Equal(t, results[i].Path != "fail.txt", results[i].Success, results[i].Path)
 		assert.Equal(t, results[i].Success, results[i].Result != nil, "only a step that succeeded left something: %s", results[i].Path)
-		assert.Equal(t, actions[results[i].ID].Path, results[i].Path)
+		assert.Equal(t, steps[results[i].ID].Path, results[i].Path)
 	}
 	assert.FileExists(t, filepath.Join(syncRoot, "New", "file.txt"))
 	assert.Equal(t, "renamed-id", parentID, "the upload goes into the folder the step names")
@@ -186,12 +186,12 @@ func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
 		},
 	}
 	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
-	action := StepForTest{
+	step := StepForTest{
 		Does:    RemoteFolderForTest,
 		Path:    "Projects",
 		DriveID: driveid.New(syncfixture.TestDriveID),
 	}
-	work := action.Work()
+	work := step.Work()
 	pool := NewWorkerPool(WorkerPoolInputs{
 		Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: log,
 	})
@@ -221,16 +221,16 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 			require.NoError(t, os.Link(here, second))
 			info, err := os.Stat(here)
 			require.NoError(t, err)
-			action := StepForTest{Does: LocalMoveForTest, OldPath: "a.txt", Path: "b.txt"}
+			step := StepForTest{Does: LocalMoveForTest, OldPath: "a.txt", Path: "b.txt"}
 			if kind == syncdecide.Delete {
-				action = StepForTest{Does: LocalDeleteForTest, Path: "a.txt"}
+				step = StepForTest{Does: LocalDeleteForTest, Path: "a.txt"}
 			}
 			identity := syncfixture.EntryIdentity(t, here)
-			action.Local = &HereForTest{
+			step.Local = &HereForTest{
 				ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(content), Size: info.Size(), Mtime: info.ModTime().UnixNano(),
 				LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 			}
-			work := action.Work()
+			work := step.Work()
 			work.Step.Kind, work.SecondName = kind, "left.txt"
 			work.Step.Before.Place = syncdecide.Place{Name: "a.txt"}
 			work.Step.Before.Begun = &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "left.txt"}}
@@ -263,7 +263,7 @@ func TestWorkerPool_AChangeHereIsOnTheDiskBeforeItIsRecorded(t *testing.T) {
 	folder := func(at string) *HereForTest { return &HereForTest{At: at, ItemType: syncdomain.ItemTypeFolder} }
 	for _, c := range []struct {
 		name    string
-		action  StepForTest
+		step    StepForTest
 		folders []string
 	}{
 		{"make a folder", StepForTest{Does: LocalFolderForTest, Path: "to/new"}, []string{"to"}},
@@ -290,7 +290,7 @@ func TestWorkerPool_AChangeHereIsOnTheDiskBeforeItIsRecorded(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "from", "a.txt"), []byte(content), 0o600))
 			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
 			log.onRecord = func() { assert.ElementsMatch(t, c.folders, synced) }
-			work := c.action.Work()
+			work := c.step.Work()
 			pool := NewWorkerPool(WorkerPoolInputs{
 				Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: log,
 			})
@@ -498,8 +498,8 @@ func TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere(t *testing.T) {
 				},
 			})
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), []byte("content"), 0o600))
-			action := StepForTest{Does: UploadForTest, Path: "a.txt", DriveID: driveID}
-			work := action.Work()
+			step := StepForTest{Does: UploadForTest, Path: "a.txt", DriveID: driveID}
+			work := step.Work()
 			work.Step.Before.Begun = &syncdecide.Begun{
 				Kind: syncdecide.Make, To: work.Step.To, Version: 1, Facts: syncdecide.Facts{ID: tt.noted}, At: time.Now().UnixNano(),
 			}
@@ -551,12 +551,12 @@ func TestWorkerPool_AStepKeepsTheNoteOfASecondNameItCannotTakeAway(t *testing.T)
 			require.NoError(t, os.Link(path, second))
 			tt.changed(t, path, second)
 			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
-			action := StepForTest{
+			step := StepForTest{
 				Does: DownloadForTest, Path: "doc.txt", DriveID: driveid.New(syncfixture.TestDriveID), ItemID: "file-id",
 			}
-			work := action.Work()
+			work := step.Work()
 			work.SecondName = temporary
-			acts := newTestActions()
+			acts := newTestSteps()
 			acts.dispatchCh <- work
 			pool := NewWorkerPool(WorkerPoolInputs{
 				Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: log,
@@ -564,7 +564,7 @@ func TestWorkerPool_AStepKeepsTheNoteOfASecondNameItCannotTakeAway(t *testing.T)
 			results := runPoolWithDrain(t, t.Context(), pool, acts)
 
 			require.Len(t, results, 1)
-			require.ErrorIs(t, results[0].Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, results[0].Err, syncdomain.ErrStepPreconditionChanged)
 			assert.Empty(t, log.noted, "the note that knows the temporary name stands")
 		})
 	}

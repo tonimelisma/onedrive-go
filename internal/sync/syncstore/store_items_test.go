@@ -1032,7 +1032,7 @@ func TestStoreItems_ANoteOfAStepIntoAForgottenFolderIsRefused(t *testing.T) {
 	require.NotNil(t, d.item(7).Sides[syncdecide.OneDrive].Begun)
 
 	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}, Removed: []syncdecide.Key{6}}))
-	require.ErrorIs(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{ID: "made"}, 6)), syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{ID: "made"}, 6)), syncdomain.ErrStepPreconditionChanged)
 	assert.Nil(t, d.item(7).Sides[syncdecide.OneDrive].Begun)
 }
 
@@ -1424,7 +1424,7 @@ func TestStoreItems_ARetryRowFollowsItsItem(t *testing.T) {
 	fail(key(1, "a"))
 	fail(key(2, "b"))
 	fail(key(3, "c"))
-	pruned, err := d.PruneRetryWorkToCurrentActions(ctx, []RetryWork{key(1, "b"), key(3, "c")})
+	pruned, err := d.PruneRetryWorkToPlan(ctx, []RetryWork{key(1, "b"), key(3, "c")})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []RetryWork{key(1, "a"), key(2, "b")}, pruned)
 
@@ -1644,7 +1644,7 @@ func TestPruneRetryWork_TheFirstStepOfAKeyNamesTheRow(t *testing.T) {
 	_, err := store.RecordRetryWorkFailure(t.Context(), &RetryWorkFailure{Work: work("old", "a")}, func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 
-	_, err = store.PruneRetryWorkToCurrentActions(t.Context(), []RetryWork{work("aside", "a"), work("b", "aside")})
+	_, err = store.PruneRetryWorkToPlan(t.Context(), []RetryWork{work("aside", "a"), work("b", "aside")})
 	require.NoError(t, err)
 
 	rows, err := store.ListRetryWork(t.Context())

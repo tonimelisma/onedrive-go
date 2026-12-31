@@ -32,7 +32,7 @@ func (rt *engineFlow) runUntilSettled(
 }
 
 // runLoop owns steady-state watch execution. The same goroutine handles
-// observed replans, action completions, what waits for a time, reconcile
+// observed replans, step completions, what waits for a time, reconcile
 // completions, and outbox draining.
 func (rt *engineFlow) runLoop(
 	ctx context.Context,
@@ -92,7 +92,7 @@ const errRunFailed syncdomain.CancelCauseError = "sync: the run failed"
 
 // endAfter makes a step's failure the run's end, reporting whether the loop
 // goes on, to drain. Everything the run started is canceled, and what the
-// running actions came to is still recorded, as in a stop the caller asked
+// running steps came to is still recorded, as in a stop the caller asked
 // for. The run returns err once it has drained, unless err is only that stop
 // coming back: a cancel can land inside a step, whose own I/O then fails with
 // it. A failure of the drain itself ends the loop at once, so this cannot
@@ -104,7 +104,7 @@ func (rt *engineFlow) endAfter(ctx context.Context, err error) bool {
 	if !isWatchShutdownError(ctx, err) {
 		rt.loop.failed = err
 	}
-	rt.deps.logger.Debug("a failure ends the run; the actions still queued do not run",
+	rt.deps.logger.Debug("a failure ends the run; the steps still queued do not run",
 		slog.String("run_id", rt.runID),
 		slog.Int("queued", len(rt.outbox)),
 		slog.Int("running", rt.sched.RunningCount()),
@@ -190,7 +190,7 @@ func (rt *engineFlow) runPendingWatchReplan(
 	rt.advancePendingReplanDrainIdleTracking()
 	rt.takePendingReplan()
 
-	applied, err := rt.runSteadyStateReplan(ctx, p)
+	applied, err := rt.runWatchReplan(ctx, p)
 	if err != nil {
 		return true, err
 	}
@@ -231,10 +231,10 @@ func (rt *engineFlow) runLiveStep(
 
 	dispatchCh, next := rt.dispatchChannelForOutbox()
 	if next < 0 && len(rt.outbox) > 0 && rt.sched.RunningCount() == 0 && !rt.hasPendingReplan() {
-		// Every queued action is held back by its drive's pace, yet nothing
+		// Every queued step is held back by its drive's pace, yet nothing
 		// is in flight to finish and make room: the in-flight accounting is
 		// broken. Said loudly rather than waited on forever.
-		return false, fmt.Errorf("sync: dispatch stalled: %d queued actions, none admissible, nothing in flight", len(rt.outbox))
+		return false, fmt.Errorf("sync: dispatch stalled: %d queued steps, none admissible, nothing in flight", len(rt.outbox))
 	}
 	if did, err := rt.doOrWait(ctx); did || err != nil {
 		return false, err
@@ -308,9 +308,9 @@ func (rt *engineFlow) handleLocalScanSignal(
 	return false, rt.handleLocalScan(ctx, scan)
 }
 
-// finishSettledPlan does what waited for the installed plan's actions, once
+// finishSettledPlan does what waited for the installed plan's steps, once
 // they have all settled: a follow-up replan, what still waits, and the shared folders whose
-// places those actions made, moved or freed.
+// places those steps made, moved or freed.
 func (rt *engineFlow) finishSettledPlan(ctx context.Context) error {
 	rt.lookAgain()
 	if len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 || hasEnded(ctx) {
@@ -337,22 +337,22 @@ func (rt *engineFlow) handleWatchRemoteBatchSignal(
 	return false, rt.applyPoll(ctx, batch)
 }
 
-func (rt *engineFlow) appendReadyFrontier(ready []*syncexec.StepWork) {
+func (rt *engineFlow) appendReady(ready []*syncexec.StepWork) {
 	if rt.hasPendingReplan() {
-		rt.retireReadyFrontierForPendingReplan(ready)
+		rt.retireReadyForPendingReplan(ready)
 		return
 	}
 	rt.replaceOutbox(append(rt.currentOutbox(), ready...))
 }
 
-func (rt *engineFlow) releaseHeldFrontier(ctx context.Context) error {
+func (rt *engineFlow) releaseHeld(ctx context.Context) error {
 	released, err := rt.releaseDueHeldWork(ctx)
 	if err != nil {
 		rt.completeOutboxAsShutdown(released)
 		return err
 	}
 
-	rt.appendReadyFrontier(released)
+	rt.appendReady(released)
 
 	return nil
 }
@@ -411,7 +411,7 @@ func (rt *engineFlow) handleCompletion(
 		rt.completeOutboxAsShutdown(ready)
 		return err
 	}
-	rt.appendReadyFrontier(ready)
+	rt.appendReady(ready)
 
 	return rt.finishSettledPlan(ctx)
 }
@@ -428,7 +428,7 @@ func (rt *engineFlow) handleCompletionsClosed(
 	default:
 	}
 
-	return errors.New("sync: action completions channel closed unexpectedly")
+	return errors.New("sync: step completions channel closed unexpectedly")
 }
 
 // handleWatchObserverError ends the run when an observer ended while it goes on,
@@ -452,7 +452,7 @@ func (rt *engineFlow) observerExited(observerErr error) {
 }
 
 // logPassWait is the periodic progress line while a pass
-// waits for its last actions. It is verbose-level progress only when the
+// waits for its last steps. It is verbose-level progress only when the
 // counts moved since the previous tick; an unchanged tick goes to Debug so a
 // long transfer does not repeat the same line.
 func (rt *engineFlow) logPassWait(ctx context.Context) {

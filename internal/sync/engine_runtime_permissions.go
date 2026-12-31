@@ -88,7 +88,7 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 	case shouldHandleLocalPermission(r):
 		evidence := flow.perms.handleLocalPermission(ctx, r)
 		flow.deps.logger.Debug("judged a local permission failure",
-			slog.Int64("action_id", r.ID),
+			slog.Int64("step_id", r.ID),
 			slog.String("path", r.Path),
 			slog.String("condition_type", string(evidence.IssueType)),
 			slog.Bool("blocks_folder", evidence.Kind == permissionEvidenceBoundaryDenied),

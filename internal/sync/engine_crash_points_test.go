@@ -429,7 +429,7 @@ func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 	}
 }
 
-// A delete is the one action that destroys content, so a crash at either of
+// A delete is the one step that destroys content, so a crash at either of
 // its boundaries is checked beyond the shared invariants: the file deleted
 // on OneDrive is gone here and in OneDrive's recycle bin;
 // the file deleted locally is deleted on OneDrive exactly once and the

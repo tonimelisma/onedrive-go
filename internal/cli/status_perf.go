@@ -149,9 +149,9 @@ func printStatusPerfText(w io.Writer, indent string, ss *syncStateInfo) error {
 	}
 
 	snapshot := ss.Perf
-	actionCount := snapshot.ExecuteActionCount
-	if actionCount == 0 {
-		actionCount = snapshot.ActionableActionCount
+	stepCount := snapshot.ExecuteStepCount
+	if stepCount == 0 {
+		stepCount = snapshot.PlanStepCount
 	}
 
 	lines := []struct {
@@ -167,7 +167,7 @@ func printStatusPerfText(w io.Writer, indent string, ss *syncStateInfo) error {
 		)},
 		{label: "Transfers", value: formatDetailedPerfTransfers(snapshot)},
 		{label: "Phases", value: formatDetailedPerfPhases(snapshot)},
-		{label: "Activity", value: formatDetailedPerfActivity(snapshot, actionCount)},
+		{label: "Activity", value: formatDetailedPerfActivity(snapshot, stepCount)},
 	}
 	if hasDetailedPerfStaleWork(snapshot) {
 		lines = append(lines, struct {
@@ -233,10 +233,10 @@ func formatDetailedPerfPhases(snapshot *perf.Snapshot) string {
 	)
 }
 
-func formatDetailedPerfActivity(snapshot *perf.Snapshot, actionCount int) string {
+func formatDetailedPerfActivity(snapshot *perf.Snapshot, stepCount int) string {
 	return fmt.Sprintf(
-		"actions %d, watch batches %d, watch paths %d",
-		actionCount,
+		"steps %d, watch batches %d, watch paths %d",
+		stepCount,
 		snapshot.WatchBatchCount,
 		snapshot.WatchPathCount,
 	)
