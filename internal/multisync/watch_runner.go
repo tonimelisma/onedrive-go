@@ -76,7 +76,6 @@ type watchRunnerEvent struct {
 // runner is canceled, because the loop that canceled it may be waiting for done.
 func (o *Orchestrator) startWatchRunner(ctx context.Context, mount *mountSpec, run *watchRun) (*watchRunner, error) {
 	generation := o.nextWatchRunnerGeneration()
-	o.attachParentChildWorkSink(mount, run.childWork)
 	o.logger.Debug("starting watch runner",
 		slog.String("mount_id", mount.id.String()),
 		slog.Uint64("generation", generation),
@@ -86,30 +85,11 @@ func (o *Orchestrator) startWatchRunner(ctx context.Context, mount *mountSpec, r
 	endStep := o.heartbeat.beatFor("starting a drive", watchRunnerStartStepLimit)
 	defer endStep()
 	startingAt := o.clockNow()
-	if err := o.requireAccountInCatalog(mount); err != nil {
+	engine, err := o.newMountEngine(ctx, mount, run.childWork)
+	if err != nil {
 		return nil, err
 	}
-	session, err := o.cfg.Runtime.SyncSession(mount.syncSessionConfig())
-	if err != nil {
-		// The caller reports this against the drive, so the text names only
-		// what failed, not which drive.
-		return nil, fmt.Errorf("connect to OneDrive: %w", err)
-	}
 
-	mountCollector := o.registerMountPerfCollector(mount.id.String())
-	engine, engineErr := o.engineFactory(ctx, engineFactoryRequest{
-		Session:       session,
-		Mount:         mount,
-		Logger:        o.logger,
-		PerfCollector: mountCollector,
-	})
-	if engineErr != nil {
-		o.removeMountPerfCollector(mount.id.String())
-		return nil, engineErr
-	}
-
-	// The engine puts mountCollector, which rolls up to the owner aggregate
-	// and the command collector, on its own run context.
 	mountCtx, mountCancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 
@@ -395,34 +375,4 @@ func watchParentAckers(runners map[mountID]*watchRunner) map[mountID]shortcutChi
 		}
 	}
 	return ackers
-}
-
-// errAccountNotInCatalog is a runner start refused because the catalog no
-// longer holds the mount's account (OrchestratorConfig.AccountInCatalog).
-var errAccountNotInCatalog = errors.New("its account is no longer signed in; " +
-	"waiting for the configuration to reload")
-
-// requireAccountInCatalog refuses to start an engine for a mount whose
-// account the catalog no longer holds, and refuses on a catalog it cannot
-// read: starting is what the check guards, so an unknown answer starts
-// nothing. The start failure goes the way of every other (retried with the
-// drive's backoff), and the reload that follows a logout removes
-// the mount.
-func (o *Orchestrator) requireAccountInCatalog(mount *mountSpec) error {
-	if o.cfg.AccountInCatalog == nil {
-		return nil
-	}
-	account := mount.tokenOwnerCanonical
-	if account.IsZero() {
-		return nil
-	}
-	found, err := o.cfg.AccountInCatalog(account)
-	switch {
-	case err != nil:
-		return fmt.Errorf("check that the account %s is signed in: %w", account, err)
-	case !found:
-		return fmt.Errorf("account %s: %w", account, errAccountNotInCatalog)
-	default:
-		return nil
-	}
 }

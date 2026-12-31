@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -17,7 +18,10 @@ func testFinalDrainMount(t *testing.T, childID string, bindingID string) *mountS
 	t.Helper()
 
 	return &mountSpec{
-		mountSettings: mountSettings{id: mountID(childID), parentMountID: "parent"},
+		mountSettings: mountSettings{
+			id: mountID(childID), parentMountID: "parent", remoteDriveID: driveid.New("0000000000000002"),
+			tokenOwnerCanonical: driveid.MustCanonicalID("personal:owner-example-com"),
+		},
 		command: &syncshortcut.ShortcutChildRunCommand{
 			Mode:   syncshortcut.ShortcutChildRunModeFinalDrain,
 			AckRef: testShortcutChildAckRef(t, bindingID),

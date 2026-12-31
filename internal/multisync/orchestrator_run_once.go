@@ -10,7 +10,6 @@ import (
 
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -199,9 +198,9 @@ func processFailureRunOnceResult(err error) RunOnceResult {
 	}
 }
 
-// prepareRunOnceWork resolves sessions and builds engines for each selected
-// mount. Errors are captured as closures that return the error when the
-// MountRunner executes — no early abort for individual mount failures.
+// prepareRunOnceWork makes the engine of every selected mount that is not
+// paused. One that could not be made is that mount's startup result, and holds up
+// no other.
 func (o *Orchestrator) prepareRunOnceWork(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
@@ -225,37 +224,21 @@ func (o *Orchestrator) prepareRunOnceWork(
 			continue
 		}
 
-		o.attachParentChildWorkSink(mount, childWork)
-
-		session, err := o.cfg.Runtime.SyncSession(mount.syncSessionConfig())
+		w, err := o.buildEngineWork(ctx, mount, childWork, mode, opts)
+		startResults = append(startResults, mountStartupResultForMount(mount, err))
 		if err != nil {
-			err = fmt.Errorf("connect to OneDrive: %w", err)
-			o.logRunOnceStartFailure(mount, err)
-			startResults = append(startResults, mountStartupResultForMount(mount, err))
+			// Its startup result is what the user is told.
+			o.logger.Debug("drive did not start",
+				slog.String("mount_id", mount.id.String()),
+				slog.Any("error", err),
+			)
 			continue
 		}
-
-		w, engineErr := o.buildEngineWork(ctx, mount, session, mode, opts)
-		if engineErr != nil {
-			o.logRunOnceStartFailure(mount, engineErr)
-			startResults = append(startResults, mountStartupResultForMount(mount, engineErr))
-			continue
-		}
-		startResults = append(startResults, mountStartupResultForMount(mount, nil))
 		work = append(work, indexedMountWork{index: len(reports), work: w})
 		reports = append(reports, nil)
 	}
 
 	return work, summarizeStartupResults(startResults), reports
-}
-
-// logRunOnceStartFailure records a drive or shortcut the pass could not start.
-// Its startup result is what the user is told.
-func (o *Orchestrator) logRunOnceStartFailure(mount *mountSpec, err error) {
-	o.logger.Debug("drive did not start",
-		slog.String("mount_id", mount.id.String()),
-		slog.Any("error", err),
-	)
 }
 
 // pausedMountStartupResult is the start result of a paused mount.
@@ -278,25 +261,17 @@ func mountStartupResultForMount(mount *mountSpec, err error) MountStartupResult 
 	}
 }
 
-// buildEngineWork creates a mountWork item for a successfully-resolved mount.
-// If engine creation fails, the error is captured and reported at run time.
+// buildEngineWork is what a single run does with mount, on an engine it makes.
 func (o *Orchestrator) buildEngineWork(
 	ctx context.Context,
 	mount *mountSpec,
-	session *driveops.Session,
+	childWork *parentChildWorkSnapshots,
 	mode syncdomain.SyncMode,
 	opts syncengine.RunOptions,
 ) (mountWork, error) {
-	mountCollector := o.registerMountPerfCollector(mount.id.String())
-	engine, engineErr := o.engineFactory(ctx, engineFactoryRequest{
-		Session:       session,
-		Mount:         mount,
-		Logger:        o.logger,
-		PerfCollector: mountCollector,
-	})
-	if engineErr != nil {
-		o.removeMountPerfCollector(mount.id.String())
-		return mountWork{}, engineErr
+	engine, err := o.newMountEngine(ctx, mount, childWork)
+	if err != nil {
+		return mountWork{}, err
 	}
 
 	return mountWork{
@@ -308,8 +283,6 @@ func (o *Orchestrator) buildEngineWork(
 		},
 		mount:  mount,
 		engine: engine,
-		// The engine puts mountCollector, which rolls up to the owner
-		// aggregate and the command collector, on its own run context.
 		fn: func(c context.Context) (*syncengine.Report, error) {
 			if mount.isFinalDrainChild() {
 				return runFinalDrain(c, engine, opts)
