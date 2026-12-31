@@ -177,7 +177,10 @@ changed and nothing is undecided asks for none
 
 The decision is asked as well before a folder is made for a shared folder: none is made
 in a sync folder that shows nothing while the deletes on OneDrive wait for the user
-(R-6.2.5; [sync-decision.md](sync-decision.md), Deletes That Wait for the User). A
+(R-6.2.5; [sync-decision.md](sync-decision.md), Deletes That Wait for the User), nor in
+one from which all that sync knew there went since the look (`isEmptied`). The shortcuts of
+folders deleted here are passed to that hold whatever the sync's direction (`deletedHere`), as
+the drive's own items are; a download-only sync removes none. A
 placement that follows a plan reads what that plan held from the store; one after a
 listing, or a watch's own scan, leaves the folder to the next plan
 (`TestLoop_NoSharedFolderGetsAFolderInASyncFolderThatShowsNothing`).

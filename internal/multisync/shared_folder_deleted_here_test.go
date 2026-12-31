@@ -2,6 +2,7 @@ package multisync
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -106,57 +107,147 @@ func TestRunOnce_ASharedFolderDeletedHereAndChangedOnOneDrive(t *testing.T) {
 	}
 }
 
+// addGreenShortcut puts another folder of a friend's into the drive's root.
+func addGreenShortcut(c *friendsCloud) {
+	c.put(&friendsItem{id: "green", drive: redDrive, parent: friendsRoot(redDrive), name: "green", folder: true})
+	c.put(&friendsItem{drive: redDrive, parent: "green", name: "green.txt", content: "of-green"})
+	c.put(&friendsItem{id: "link-green", drive: ownDrive, parent: ownRoot, name: "Green", target: "green"})
+}
+
+// addNewFile puts a file of the user's own into the drive's root.
+func addNewFile(c *friendsCloud) {
+	c.put(&friendsItem{drive: ownDrive, parent: ownRoot, name: "new.txt", content: "new"})
+}
+
 // Everything in the sync folder is gone, as when its disk is away, and a shared folder is
-// to get a folder here in the same sync. Sync makes none in an empty sync folder whose
-// deletes wait for the user: with it there, the next look, or this one, would take the
-// sync folder for one that is there, and delete the rest on OneDrive.
+// to get a folder here in the same sync, whichever its direction. Sync makes none in an empty
+// sync folder whose deletes wait for the user: with it there, the next look, or this one, would
+// take the sync folder for one that is there, and delete the rest on OneDrive. Once the disk is
+// back, everything is in its place.
 //
 // Validates: R-6.2.5, R-2.4.8
 func TestRunOnce_NoSharedFolderGetsAFolderWhileAnEmptySyncFolderHoldsTheDeletes(t *testing.T) {
+	const (
+		green     = "Green/ Green/green.txt=of-green"
+		blue      = "Blue/ Blue/blue.txt=of-blue"
+		red       = "Red/ Red/red.txt=of-red"
+		docs      = "docs/ docs/a.txt=own"
+		withGreen = "Blue-> Green-> Red-> " + docs
+		newFile   = "new.txt=new"
+	)
 	for name, tc := range map[string]struct {
-		online          func(c *friendsCloud)
-		held            int
-		stays, here     string
-		confirmedOnline string
+		online           func(c *friendsCloud)
+		first            syncdomain.SyncMode
+		onlyShared       bool
+		held             int
+		stays            string
+		isBack           bool
+		lastOnline, here string
 	}{
 		"a new shortcut": {
-			online: func(c *friendsCloud) {
-				c.put(&friendsItem{id: "green", drive: redDrive, parent: friendsRoot(redDrive), name: "green", folder: true})
-				c.put(&friendsItem{drive: redDrive, parent: "green", name: "green.txt", content: "of-green"})
-				c.put(&friendsItem{id: "link-green", drive: ownDrive, parent: ownRoot, name: "Green", target: "green"})
-			},
-			held: 4, stays: "Blue-> Green-> Red-> docs/ docs/a.txt=own",
-			confirmedOnline: "Green->", here: "Green/ Green/green.txt=of-green",
+			online: addGreenShortcut, held: 4, stays: withGreen, lastOnline: "Green->", here: green,
 		},
 		"a renamed one": {
 			online: func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") },
-			held:   3, stays: "Blue-> Team-> docs/ docs/a.txt=own",
-			confirmedOnline: "Team->", here: "Team/ Team/red.txt=of-red",
+			held:   3, stays: "Blue-> Team-> " + docs, lastOnline: "Team->", here: "Team/ Team/red.txt=of-red",
+		},
+		"a new shortcut, download-only first": {
+			online: addGreenShortcut, first: syncdomain.SyncDownloadOnly, held: 4, stays: withGreen, lastOnline: "Green->", here: green,
+		},
+		"a new shortcut beside shared folders alone, download-only first": {
+			online: addGreenShortcut, first: syncdomain.SyncDownloadOnly, onlyShared: true,
+			held: 2, stays: "Blue-> Green-> Red->", lastOnline: "Green->", here: green,
+		},
+		"a new shortcut, and the disk is back": {
+			online: addGreenShortcut, held: 4, stays: withGreen, isBack: true,
+			lastOnline: withGreen, here: blue + " " + green + " " + red + " " + docs,
+		},
+		"a new file, and the disk is back": {
+			online: addNewFile, held: 4, stays: "Blue-> Red-> " + docs + " " + newFile, isBack: true,
+			lastOnline: "Blue-> Red-> " + docs + " " + newFile, here: blue + " " + red + " " + docs + " " + newFile,
+		},
+		"a new file and a new shortcut, and the disk is back": {
+			online: func(c *friendsCloud) { addGreenShortcut(c); addNewFile(c) }, held: 4, stays: withGreen + " " + newFile, isBack: true,
+			lastOnline: withGreen + " " + newFile, here: blue + " " + green + " " + red + " " + docs + " " + newFile,
+		},
+		"a new shortcut beside shared folders alone, and the disk is back": {
+			online: addGreenShortcut, onlyShared: true, held: 2, stays: "Blue-> Green-> Red->", isBack: true,
+			lastOnline: "Blue-> Green-> Red->", here: blue + " " + green + " " + red,
+		},
+		"a new shortcut, upload-only first": {
+			online: addGreenShortcut, first: syncdomain.SyncUploadOnly, held: 4, stays: withGreen, lastOnline: "Green->", here: green,
+		},
+		"a renamed one, and the disk is back": {
+			online: func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") },
+			held:   3, stays: "Blue-> Team-> " + docs, isBack: true,
+			lastOnline: "Blue-> Team-> " + docs, here: blue + " Team/ Team/red.txt=of-red " + docs,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSyncedSharedFolders(t)
-			for _, folder := range []string{"Red", "Blue", "docs"} {
-				require.NoError(t, os.RemoveAll(s.at(folder)))
+			folders := []string{"Red", "Blue", "docs"}
+			if tc.onlyShared {
+				require.NoError(t, os.RemoveAll(s.at("docs")))
+				s.sync()
+				folders = folders[:2]
+			}
+			away := t.TempDir()
+			for _, folder := range folders {
+				require.NoError(t, os.Rename(s.at(folder), filepath.Join(away, folder)))
 			}
 			s.cloud.edit(func() { tc.online(s.cloud) })
-			sync := func(opts syncengine.RunOptions) *syncengine.Report {
-				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, opts)
+			sync := func(mode syncdomain.SyncMode, opts syncengine.RunOptions) *syncengine.Report {
+				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), mode, opts)
 				require.NotEmpty(t, result.Reports)
 				require.NoError(t, result.Reports[0].Err)
 
 				return result.Reports[0].Report
 			}
-			for range 2 {
-				assert.Equal(t, tc.held, sync(syncengine.RunOptions{}).HeldRemoteDeletes)
+			for _, mode := range []syncdomain.SyncMode{tc.first, tc.first, syncdomain.SyncBidirectional, syncdomain.SyncBidirectional} {
+				assert.Equal(t, tc.held, sync(mode, syncengine.RunOptions{}).HeldRemoteDeletes)
 				assert.Equal(t, tc.stays, s.cloud.tree(ownRoot), "nothing goes on OneDrive")
 				assert.Empty(t, s.here())
 			}
 
-			sync(syncengine.RunOptions{ConfirmDeletes: true})
+			if tc.isBack {
+				for _, folder := range folders {
+					require.NoError(t, os.Rename(filepath.Join(away, folder), s.at(folder)))
+				}
+			} else {
+				sync(syncdomain.SyncBidirectional, syncengine.RunOptions{ConfirmDeletes: true})
+			}
 			s.sync()
-			assert.Equal(t, tc.confirmedOnline, s.cloud.tree(ownRoot), "once the user confirmed them")
+			s.sync()
+			assert.Equal(t, tc.lastOnline, s.cloud.tree(ownRoot), "once the user confirmed them, or the disk is back")
 			assert.Equal(t, tc.here, s.here())
+		})
+	}
+}
+
+// The one thing in the sync folder is renamed here to a name that OneDrive refuses, so it stands
+// at none that sync knows from both sides. The sync folder is not empty, and a new shared folder
+// gets its folder.
+//
+// Validates: R-2.4.8, R-6.2.5
+func TestRunOnce_ASharedFolderGetsAFolderBesideOneRenamedToARefusedName(t *testing.T) {
+	for _, mode := range []syncdomain.SyncMode{syncdomain.SyncBidirectional, syncdomain.SyncDownloadOnly} {
+		t.Run(mode.String(), func(t *testing.T) {
+			s := newSyncedSharedFolders(t)
+			for _, folder := range []string{"Red", "Blue"} {
+				require.NoError(t, os.RemoveAll(s.at(folder)))
+			}
+			s.sync()
+			s.sync()
+			s.move("docs", "con")
+			s.cloud.edit(func() { addGreenShortcut(s.cloud) })
+
+			for range 2 {
+				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), mode, syncengine.RunOptions{})
+				require.NotEmpty(t, result.Reports)
+				require.NoError(t, result.Reports[0].Err)
+			}
+			assert.Equal(t, "Green-> docs/ docs/a.txt=own", s.cloud.tree(ownRoot))
+			assert.Equal(t, "Green/ Green/green.txt=of-green con/ con/a.txt=own", s.here())
 		})
 	}
 }

@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"math"
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -31,9 +32,8 @@ type HeldDelete struct {
 
 // holdDeletes holds the deletes on a side when the other side vanished or too
 // many come from it at once, and those of a mount point whose folder is
-// missing here. What is held is left as it is on both sides. Nothing is made
-// on a side that vanished: with one item on it, the next look would not know
-// that it had.
+// missing here. What is held is left as it is on both sides, and no item is made
+// on a side that vanished.
 func (d *decider) holdDeletes() {
 	synced := d.known.Settled + d.policy.SharedFolders
 	for _, x := range d.rows {
@@ -67,6 +67,24 @@ func (d *decider) holdDeletes() {
 			}
 		}
 		d.holdShortcuts(shortcuts, reason)
+	}
+}
+
+// judgeUnproven has what sync made count from the next look on, this one having shown it. On an empty
+// side it stays unproven, or the next look would let go of the deletes this one holds, and on
+// OneDrive so does what was made too late for the listing not to be behind it.
+func (d *decider) judgeUnproven() {
+	if !d.empty[Here] {
+		d.UnprovenSince[Here] = math.MaxInt64
+	}
+	if !d.empty[OneDrive] {
+		d.UnprovenSince[OneDrive] = d.began
+	}
+	for _, x := range d.rows {
+		for side := range x.Sides {
+			held := &x.Sides[side]
+			held.Unproven = held.Unproven && held.Wrote >= d.UnprovenSince[side]
+		}
 	}
 }
 

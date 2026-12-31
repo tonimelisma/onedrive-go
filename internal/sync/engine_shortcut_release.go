@@ -127,7 +127,7 @@ func (e *Engine) putNamesBack(ctx context.Context) ([]syncstore.SetAside, error)
 		return cmp.Or(cmp.Compare(strings.Count(b.Path, "/"), strings.Count(a.Path, "/")), cmp.Compare(a.Path, b.Path))
 	})
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
-		Config: e.execCfg, Logger: e.logger, Records: &stepRecords{SyncStore: e.store},
+		Config: e.execCfg, Logger: e.logger, Records: &stepRecords{SyncStore: e.store, roots: e.protectedRoots, tree: e.syncTree},
 	})
 	for i := range aside {
 		if err = ctx.Err(); err != nil {

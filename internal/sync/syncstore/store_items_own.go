@@ -49,6 +49,29 @@ func (s *SyncStore) HasOwnAt(ctx context.Context, path string) (own bool, err er
 	return own, nil
 }
 
+// OwnInRoot passes stands the names of what both sides had in the synced folder, and has it here but
+// for what is unproven, until one stands. known is whether there was any.
+func (s *SyncStore) OwnInRoot(ctx context.Context, stands func(name string) bool) (known, stood bool, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT agreed_name FROM items
+		WHERE agreed = 1 AND agreed_parent = 0 AND l_presence = 1 AND l_unproven = 0 AND `+sqlStandsThere)
+	if err != nil {
+		return false, false, fmt.Errorf("syncstore: reading what is in the synced folder: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+	for !stood && rows.Next() {
+		name, err := scanOne[string](rows)
+		if err != nil {
+			return false, false, err
+		}
+		known, stood = true, stands(name)
+	}
+	if err := rows.Err(); err != nil {
+		return false, false, fmt.Errorf("syncstore: iterating what is in the synced folder: %w", err)
+	}
+
+	return known, stood, nil
+}
+
 // HasOwnFolder reports whether the folder that found names may be one of the drive's own.
 func (s *SyncStore) HasOwnFolder(ctx context.Context, found synctree.RootIdentity) (bool, error) {
 	folders, err := s.ownWithInode(ctx, syncdomain.ItemTypeFolder, found.Inode)
