@@ -72,30 +72,7 @@ func runE2EFullCompileCheck(
 	repoRoot string,
 	env []string,
 	stdout, stderr io.Writer,
-) (runErr error) {
-	artifactFile, err := os.CreateTemp(
-		os.TempDir(),
-		strings.TrimSuffix(fullE2ECompileArtifactName, ".test")+"-*.test",
-	)
-	if err != nil {
-		return fmt.Errorf("create full e2e compile artifact: %w", err)
-	}
-	artifactPath := artifactFile.Name()
-	if err := artifactFile.Close(); err != nil {
-		if removeErr := remove(artifactPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			return fmt.Errorf("close full e2e compile artifact: %w; cleanup error: %s", err, removeErr.Error())
-		}
-		return fmt.Errorf("close full e2e compile artifact: %w", err)
-	}
-	if err := remove(artifactPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove reserved full e2e compile artifact: %w", err)
-	}
-	defer func() {
-		if err := remove(artifactPath); err != nil && !errors.Is(err, os.ErrNotExist) && runErr == nil {
-			runErr = fmt.Errorf("remove full e2e compile artifact: %w", err)
-		}
-	}()
-
+) error {
 	if err := writeStatus(stdout, "==> go test -c -race -tags='e2e e2e_full' ./e2e\n"); err != nil {
 		return fmt.Errorf("write status: %w", err)
 	}
@@ -111,7 +88,7 @@ func runE2EFullCompileCheck(
 		"-race",
 		"-tags=e2e e2e_full",
 		"-o",
-		artifactPath,
+		os.DevNull,
 		"./e2e",
 	); err != nil {
 		return fmt.Errorf("full e2e compile: %w", err)
