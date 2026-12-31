@@ -21,10 +21,9 @@ func TestSocketIONotificationURLToWebsocketURL(t *testing.T) {
 func TestParseEngineOpenPacket(t *testing.T) {
 	t.Parallel()
 
-	open, ok, err := parseEngineOpenPacket(`0{"sid":"sid-1"}`)
+	ok, err := parseEngineOpenPacket(`0{"sid":"sid-1"}`)
 	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Equal(t, "sid-1", open.SID)
+	assert.True(t, ok)
 }
 
 func TestParseSocketIOEventName(t *testing.T) {

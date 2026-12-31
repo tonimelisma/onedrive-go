@@ -2,8 +2,6 @@ package syncstore
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -71,9 +69,6 @@ func contentDriveIDForDB(ctx context.Context, runner sqlTxRunner) (driveid.ID, e
 	if err := runner.QueryRowContext(ctx,
 		`SELECT content_drive_id FROM observation_state LIMIT 1`,
 	).Scan(&raw); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return driveid.ID{}, nil
-		}
 		return driveid.ID{}, fmt.Errorf("syncstore: reading content drive ID: %w", err)
 	}
 	if raw == "" {
@@ -84,9 +79,6 @@ func contentDriveIDForDB(ctx context.Context, runner sqlTxRunner) (driveid.ID, e
 }
 
 func ensureMatchingContentDriveID(expected, actual driveid.ID) error {
-	if expected.IsZero() || actual.IsZero() {
-		return nil
-	}
 	if expected == actual {
 		return nil
 	}
@@ -381,10 +373,8 @@ func (s *SyncStore) updateObservationState(
 
 // SyncedEntryCount counts synced (non-root) synced rows.
 func (s *SyncStore) SyncedEntryCount(ctx context.Context) (int, error) {
-	var count int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM synced WHERE item_type <> 'root'`,
-	).Scan(&count); err != nil {
+	count, err := readCount(ctx, s.db, sqlCountSyncedEntries)
+	if err != nil {
 		return 0, fmt.Errorf("syncstore: counting synced rows: %w", err)
 	}
 	return count, nil

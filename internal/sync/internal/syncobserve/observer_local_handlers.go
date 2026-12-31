@@ -50,7 +50,7 @@ func (o *LocalObserver) watchLoop(
 	ctx context.Context, clock syncdomain.SyncClock, tree *synctree.Root,
 	events <-chan fsnotify.Event, watchErrs <-chan error, retryDue <-chan struct{},
 ) error {
-	interval := o.EffectiveSafetyScanInterval()
+	interval := o.safetyScanInterval
 
 	ticker := clock.NewTicker(interval)
 	defer syncdomain.StopTicker(ticker)

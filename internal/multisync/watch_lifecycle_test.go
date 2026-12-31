@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,7 +32,6 @@ func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	syncRoot := cfg.StandaloneMounts[0].SyncRoot
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	events := make(chan WatchLifecycleEvent, 16)
@@ -97,7 +95,6 @@ func TestRunWatch_StartupFailureIsNotReady(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:neverready-example-com", "NeverReady")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	var phases []WatchLifecyclePhase

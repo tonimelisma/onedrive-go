@@ -764,7 +764,6 @@ func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
 	setupXDGIsolation(t, first.CanonicalID, second.CanonicalID)
 	cfgPath := writeTestConfig(t, first.CanonicalID, second.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, first, second)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	lockPath := cfg.ControlSocketPath + controlLockSuffix
 	orch := NewOrchestrator(cfg)

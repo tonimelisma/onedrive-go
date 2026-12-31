@@ -140,9 +140,6 @@ func (p *placement) wasSyncedAt(ctx context.Context, record *syncshortcut.Shortc
 // folder here is a shared folder's: a new one could be it, and a sync would upload it
 // as the user's own.
 func (s *shortcutRoots) unfound(ctx context.Context) error {
-	if s == nil || s.store == nil {
-		return nil
-	}
 	records, err := s.store.ListShortcutRoots(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: read whether every shared folder was found: %w", err)

@@ -158,20 +158,22 @@ func runAnnouncedSyncOnce(
 	ctx context.Context, cc *CLIContext, holder *config.Holder, drives []*config.ResolvedDrive,
 	opts syncCommandOptions, dryRun bool, logger *slog.Logger, controlSocketPath string,
 ) (err error) {
-	mounts := standaloneMountSelectionFromResolvedDrives(drives).Mounts
-	activity := startActivityLog(holder, logger, mounts, opts.Mode, false, dryRun)
+	cfg := syncOrchestratorConfig(ctx, cc, holder, drives, logger, controlSocketPath)
+	activity := startActivityLog(holder, logger, cfg.StandaloneMounts, opts.Mode, false, dryRun)
 	defer func() { activity.End(ctx, err) }()
 
 	console := newSyncConsole(cc, false)
-	console.Starting(mounts, opts.Mode, dryRun)
+	console.Starting(cfg.StandaloneMounts, opts.Mode, dryRun)
+	cfg.ActivityHook = activity.Hook(console.Activity)
+	cfg.ProgressHook = console.ProgressHook()
 
 	stopProgress := console.StartProgress(ctx, logger)
 	defer stopProgress()
-	result := runSyncOnce(ctx, cc, holder, drives, opts.Mode, syncengine.RunOptions{
+	result := runSyncOnce(ctx, cc, cfg, drives, opts.Mode, syncengine.RunOptions{
 		DryRun:         dryRun,
 		FullReconcile:  opts.FullReconcile,
 		ConfirmDeletes: opts.ConfirmDeletes,
-	}, logger, controlSocketPath, activity.Hook(console.Activity), console.ProgressHook())
+	})
 	stopProgress()
 
 	// The summary returns what each drive left unsynced, the numbers its
@@ -228,24 +230,12 @@ func runSyncWatch(
 }
 
 func runSyncOnce(
-	ctx context.Context,
-	cc *CLIContext,
-	holder *config.Holder,
-	drives []*config.ResolvedDrive,
-	mode syncdomain.SyncMode,
-	opts syncengine.RunOptions,
-	logger *slog.Logger,
-	controlSocketPath string,
-	activity func(multisync.MountActivity),
-	progress func(*multisync.MountProgress),
+	ctx context.Context, cc *CLIContext, cfg *multisync.OrchestratorConfig, drives []*config.ResolvedDrive,
+	mode syncdomain.SyncMode, opts syncengine.RunOptions,
 ) multisync.RunOnceResult {
 	if cc.seams.syncRunOnce != nil {
-		return cc.seams.syncRunOnce(ctx, holder, drives, mode, opts, logger, controlSocketPath)
+		return cc.seams.syncRunOnce(ctx, cfg.Holder, drives, mode, opts, cfg.Logger, cfg.ControlSocketPath)
 	}
-
-	cfg := syncOrchestratorConfig(ctx, cc, holder, drives, logger, controlSocketPath)
-	cfg.ActivityHook = activity
-	cfg.ProgressHook = progress
 
 	return multisync.NewOrchestrator(cfg).RunOnce(ctx, mode, opts)
 }

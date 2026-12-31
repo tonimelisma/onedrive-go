@@ -81,10 +81,7 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildDrainAck,
 ) error {
-	if ctx == nil {
-		return errors.New("sync: shortcut child drain ack context is required")
-	}
-	if s.store == nil || s.namespaceID == "" {
+	if s.namespaceID == "" {
 		return nil
 	}
 	marked, err := s.store.MarkShortcutChildFinalDrainReleasePending(ctx, ack)
@@ -115,10 +112,7 @@ func (s *shortcutRoots) acknowledgeChildArtifactCleanup(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
 ) error {
-	if ctx == nil {
-		return errors.New("sync: shortcut child artifact cleanup ack context is required")
-	}
-	if s.store == nil || s.namespaceID == "" {
+	if s.namespaceID == "" {
 		return nil
 	}
 	changed, err := s.store.AcknowledgeShortcutChildArtifactCleanup(ctx, ack)
@@ -152,9 +146,6 @@ func (s *shortcutRoots) acknowledgeChildArtifactCleanup(
 func (s *shortcutRoots) confirmUnreportedShortcuts(
 	ctx context.Context, topology *syncshortcut.ShortcutTopologyBatch, observed []syncdomain.ObservedItem,
 ) (undecided bool, err error) {
-	if s == nil || s.items == nil {
-		return false, nil
-	}
 	roots, err := s.store.ListShortcutRoots(ctx)
 	if err != nil {
 		return false, fmt.Errorf("sync: read shortcut roots to confirm omissions: %w", err)

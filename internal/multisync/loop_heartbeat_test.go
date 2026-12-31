@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	gosync "sync"
 	"testing"
@@ -236,7 +235,6 @@ func heartbeatWatch(t *testing.T, logger *slog.Logger, runWatch func(ctx context
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
 	clock := newTestClock()

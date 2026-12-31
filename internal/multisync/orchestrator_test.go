@@ -106,6 +106,7 @@ func testOrchestratorConfigWithPath(t *testing.T, cfgPath string, mounts ...Stan
 		Runtime:                provider,
 		DataDir:                t.TempDir(),
 		Logger:                 slog.Default(),
+		ControlSocketPath:      filepath.Join(synctest.ShortSocketDir(t), "control.sock"),
 	}
 }
 
@@ -2428,7 +2429,6 @@ func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:owner-lock-example-com", "OwnerLock")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	started := make(chan struct{})
@@ -2479,7 +2479,6 @@ func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 			setupXDGIsolation(t, rd.CanonicalID)
 
 			cfg := testOrchestratorConfig(t, rd)
-			cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 			cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 			releaseSocket := occupyControlSocket(t, cfg.ControlSocketPath)
 
@@ -2782,7 +2781,6 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 	setupXDGIsolation(t, rd.CanonicalID)
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	lifecycle := make(chan WatchLifecycleEvent, 16)
 	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) { lifecycle <- *event }
@@ -2828,7 +2826,6 @@ func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *
 	rd := testStandaloneMount(t, "personal:reset-close-example-com", "ResetClose")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -2848,7 +2845,6 @@ func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:control-example-com", "Control")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -2940,7 +2936,6 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 	rd := testStandaloneMount(t, "personal:confirm-example-com", "Confirm")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3013,7 +3008,6 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:control-exit-example-com", "ControlExit")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3056,7 +3050,6 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:oneshot-example-com", "OneShot")
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
 
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeOneShot, nil, nil)
@@ -3101,7 +3094,6 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 
 	cfgPath := writeTestConfig(t, rd1.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3147,7 +3139,6 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	orch := NewOrchestrator(cfg)
 
@@ -3214,7 +3205,6 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 	rd2 := testStandaloneMount(t, "personal:remove-example-com", "Remove")
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3259,7 +3249,6 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:pausetest-example-com", "PauseTest")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	reloaded := make(chan WatchLifecycleEvent, 1)
 	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
@@ -3314,7 +3303,6 @@ func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:invalidcfg-example-com", "InvalidCfg")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3365,7 +3353,6 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:reload-healthy-example-com", "ReloadHealthy")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	currentMount := cfg.StandaloneMounts[0]
 	reloadErr := errors.New("compile standalone mount config: token owner")
@@ -3432,7 +3419,6 @@ func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
