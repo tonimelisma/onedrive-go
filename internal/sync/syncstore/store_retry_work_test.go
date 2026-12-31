@@ -110,13 +110,6 @@ func TestRecordRetryWorkFailure_RejectsInvalidInput(t *testing.T) {
 	ctx := t.Context()
 
 	err := func() error {
-		_, recordErr := store.RecordRetryWorkFailure(ctx, nil, nil)
-		return recordErr
-	}()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "nil failure")
-
-	err = func() error {
 		_, recordErr := store.RecordRetryWorkFailure(ctx, &RetryWorkFailure{Work: testRetryWork("", "", "make on OneDrive")}, func(int) time.Duration { return time.Minute })
 		return recordErr
 	}()

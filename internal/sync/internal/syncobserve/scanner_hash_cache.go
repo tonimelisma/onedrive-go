@@ -78,9 +78,6 @@ func (r *hashCacheRecorder) addJob(ctx context.Context, job *hashJob, hash strin
 }
 
 func (r *hashCacheRecorder) add(ctx context.Context, entry syncdomain.LocalHashCacheEntry) {
-	if r.cache == nil {
-		return
-	}
 	r.mu.Lock()
 	r.batch = append(r.batch, entry)
 	var full []syncdomain.LocalHashCacheEntry

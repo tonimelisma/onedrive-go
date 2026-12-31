@@ -2,7 +2,6 @@ package multisync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -109,9 +108,6 @@ func (o *Orchestrator) prepareReload(
 
 	config.ClearExpiredPauses(ctx, o.cfg.Holder.Path(), newCfg, o.clockNow(), o.logger)
 
-	if o.cfg.ReloadStandaloneMounts == nil {
-		return nil, StandaloneMountSelection{}, nil, errors.New("standalone mount reload compiler is required")
-	}
 	selection, err := o.cfg.ReloadStandaloneMounts(newCfg)
 	if err != nil {
 		return nil, StandaloneMountSelection{}, nil, fmt.Errorf("compiling standalone mounts after reload: %w", err)

@@ -183,22 +183,12 @@ func countVisibleRemoteDrift(ctx context.Context, runner sqlTxRunner, filter syn
 // ReadDriveStatusSnapshot reads the raw per-mount authority snapshot from an
 // already-open sync store.
 func (s *SyncStore) ReadDriveStatusSnapshot(ctx context.Context) (DriveStatusSnapshot, error) {
-	if s == nil {
-		return DriveStatusSnapshot{}, errors.New("read drive status snapshot: nil store")
-	}
-
-	inspector := s.inspector()
-
-	return inspector.ReadDriveStatusSnapshot(ctx, syncdomain.ContentFilterConfig{})
+	return s.inspector().ReadDriveStatusSnapshot(ctx, syncdomain.ContentFilterConfig{})
 }
 
 // ReadDriveConditions reads what keeps the drive's items from syncing, without
 // the counts of a status snapshot.
 func (s *SyncStore) ReadDriveConditions(ctx context.Context) (DriveConditions, error) {
-	if s == nil {
-		return DriveConditions{}, errors.New("read drive conditions: nil store")
-	}
-
 	return s.inspector().readDriveConditions(ctx)
 }
 

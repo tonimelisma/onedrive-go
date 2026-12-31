@@ -71,9 +71,6 @@ func newLoopHeartbeat(now func() time.Time) *loopHeartbeat {
 // beat records progress outside any long step: the loop is at the top of an
 // iteration, so every step it declared before has ended.
 func (h *loopHeartbeat) beat() {
-	if h == nil {
-		return
-	}
 	now := h.now()
 	h.state.Store(&heartbeatState{last: now, deadline: now.Add(loopSilenceLimit)})
 }
@@ -86,9 +83,6 @@ func (h *loopHeartbeat) beat() {
 // the ordinary limit, so a long inner step never makes the outer one read as
 // overdue the moment it returns.
 func (h *loopHeartbeat) beatFor(step string, limit time.Duration) (end func()) {
-	if h == nil {
-		return func() {}
-	}
 	if limit < loopSilenceLimit {
 		limit = loopSilenceLimit
 	}
@@ -121,18 +115,12 @@ func (h *loopHeartbeat) endStep(entered *heartbeatState) {
 // finish records that the loop has returned. RunWatch calls it last, after
 // its drain, whose runner stops declare their own steps.
 func (h *loopHeartbeat) finish() {
-	if h == nil {
-		return
-	}
 	h.state.Store(&heartbeatState{last: h.now(), finished: true})
 }
 
 // alive reports whether the loop beat within its current deadline, the step
 // it is in, and how long it has been silent.
 func (h *loopHeartbeat) alive() (ok bool, step string, silent time.Duration) {
-	if h == nil {
-		return true, "", 0
-	}
 	state := h.state.Load()
 	if state == nil || state.finished {
 		return true, "", 0

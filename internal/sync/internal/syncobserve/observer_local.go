@@ -645,7 +645,7 @@ func (o *LocalObserver) requestRecoveryScan() {
 // armRecoveryScan starts the recovery-scan timer unless one is already
 // armed. Watch-loop goroutine only.
 func (o *LocalObserver) armRecoveryScan() {
-	if o.recoveryScanTimer != nil || o.recoveryScanDue == nil {
+	if o.recoveryScanTimer != nil {
 		return
 	}
 
@@ -818,10 +818,6 @@ const networkSafetyScanInterval = 2 * time.Minute
 // adaptToRootFilesystem warns once and shortens the safety-scan interval when
 // the sync root is on a network or FUSE filesystem.
 func (o *LocalObserver) adaptToRootFilesystem(syncRoot string) {
-	if o.filesystemKind == nil {
-		return
-	}
-
 	info, err := o.filesystemKind(syncRoot)
 	if err != nil {
 		o.logger.Debug("could not identify the sync folder's filesystem",
