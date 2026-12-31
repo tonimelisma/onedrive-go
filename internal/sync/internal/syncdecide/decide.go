@@ -335,8 +335,7 @@ func (d *decider) prune() {
 		}
 	}
 	for _, x := range d.rows {
-		isHere := x.Sides[Here].Presence == Has && !x.elsewhere(Here)
-		if !x.hidden() && (isHere || x.Sides[OneDrive].Presence == Has || x.lives || d.isOpen(x)) {
+		if !x.hidden() && (x.hasName(Here) || x.Sides[OneDrive].Presence == Has || x.lives || d.isOpen(x)) {
 			stay(x)
 		}
 	}

@@ -60,18 +60,19 @@ type Fate int
 
 // The fates.
 const (
-	Blocked  Fate = iota // it stays undone until what it waits for has changed
-	Withheld             // the run, or the hold of deletes, keeps it itself back, and says so
-	Later                // the next look or a retry can do it
-	Settled              // nothing is to be done: the folder stays for what sync leaves alone in it
+	Blocked     Fate = iota // it stays undone until what it waits for has changed
+	Unconfirmed             // a delete that waits for the user, which the run says itself
+	OtherSide               // it is on the side that the run does not change, which the run says too
+	Later                   // the next look or a retry can do it
+	Settled                 // nothing is to be done: the folder stays for what sync leaves alone in it
 )
 
-// Fate is that of l, which comes to end (Work.Causes). What is withheld itself is one thing,
-// and what waits for such a thing is another: that is blocked. So is what would be blocked in a
+// Fate is that of l, which comes to end (Work.Causes). What the run or the hold of deletes
+// keeps back itself is one thing, and what waits for such a thing is another: that is blocked. So is what would be blocked in a
 // run in both directions too.
 func (l *Left) Fate(end *Left) Fate {
 	if l.Reason == HeldBack {
-		return Withheld
+		return Unconfirmed
 	}
 	fate := Blocked
 	switch end.Reason { //nolint:exhaustive // the rest does not end by itself, in whatever direction the run goes
@@ -88,7 +89,7 @@ func (l *Left) Fate(end *Left) Fate {
 		return Blocked
 	}
 	if l.otherWay {
-		return Withheld
+		return OtherSide
 	}
 
 	return fate
@@ -216,7 +217,7 @@ func (x *row) isWritten(side Side) bool {
 }
 
 func (w *Work) stand(x *row, side Side) {
-	if x.Sides[side].Presence != Has || x.elsewhere(side) { // which has no name there now
+	if !x.hasName(side) {
 		return
 	}
 	for _, place := range x.standsAt(side) {
@@ -484,8 +485,9 @@ func (w *Work) weigh(at ItemSide) {
 	if at.Side == Here && x.leftAlone(OneDrive) {
 		return // it stays here as it is, since nothing comes here from where OneDrive has it
 	}
-	s := w.next(x, at.Side)
-	s.kind = cmp.Or(s.kind, x.kind(at.Side))
+	kind := x.kind(at.Side)
+	s := w.next(x, at.Side, kind)
+	s.kind = cmp.Or(s.kind, kind)
 	w.open[at] = s
 	if s.reason == Waits {
 		w.waiters[s.on] = append(w.waiters[s.on], at)
@@ -513,19 +515,19 @@ func waitFor(x *row, side Side) state {
 	return state{reason: Waits, on: ItemSide{Item: x.Key, Side: side}}
 }
 
-func (w *Work) next(x *row, side Side) state {
+func (w *Work) next(x *row, side Side, kind StepKind) state {
 	var s state
 	switch {
 	case x.held:
 		return state{reason: HeldBack}
 	case x.frozen(): // nothing is done with it, whatever else is in its way
 		return state{reason: x.whyUnseen(), on: ItemSide{Item: x.Key, Side: side}}
-	case !x.lives:
+	case kind == Delete:
 		s = w.nextDelete(x, side)
-	case x.isPlaced(side):
+	case kind == Write:
 		s = state{kind: Write}
 	default:
-		s = w.nextPlace(x, side)
+		s = w.nextPlace(x, side, kind)
 	}
 	if s.reason != "" {
 		return s
@@ -600,8 +602,8 @@ func (w *Work) nextDelete(x *row, side Side) state {
 // nextPlace makes x on the side or moves it to its place: once its folder is
 // there, the name is free, and, for a make, the other side holds it at its
 // final place.
-func (w *Work) nextPlace(x *row, side Side) state {
-	source, kind := &x.Sides[side.Other()], x.kind(side)
+func (w *Work) nextPlace(x *row, side Side, kind StepKind) state {
+	source := &x.Sides[side.Other()]
 	if w.linkIn(x, side, kind) != nil { // next says so: it waits for no name and no folder
 		return state{kind: x.whereItStays(side, kind)}
 	}
