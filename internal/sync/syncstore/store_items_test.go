@@ -1070,6 +1070,74 @@ func TestStoreItems_AStepTakesBothNamesOfAHalfMovedFileOutOfTheRecord(t *testing
 	}
 }
 
+// A look made while a file is written can see it renamed on the side it is written on. The write leaves it
+// there, and what is recorded of that side says so, not the name that the write began with.
+//
+// Validates: R-2.8.6
+func TestStoreItems_AWriteLeavesAFileWhereALookHasSeenItSince(t *testing.T) {
+	t.Parallel()
+	for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
+		d := newItemDrive(t, 1)
+		held := syncdecide.Held{
+			Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old"}, Version: 1, Facts: syncdecide.Facts{ID: "f", Hash: "h"},
+		}
+		item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile, Sides: [2]syncdecide.Held{held, held}}
+		step := &syncdecide.Step{
+			Kind: syncdecide.Write, Item: 7, Type: item.Type, Side: side, Before: held, Source: held, To: held.Place, Version: 2,
+		}
+		item.Sides[side].Place.Name = "renamed"
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+
+		written := syncdecide.Facts{ID: "f", Hash: "h2"}
+		require.NoError(t, d.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 2, At: 6, Facts: written}}))
+
+		require.Equal(t, "renamed", d.item(7).Sides[side].Place.Name)
+		var names []string
+		for _, row := range d.rowsHere() {
+			names = append(names, row.Path)
+		}
+		for _, row := range d.rowsThere() {
+			names = append(names, row.Path)
+		}
+		assert.Equal(t, []string{"renamed"}, names, "on side %d", side)
+	}
+}
+
+// A file that was set aside went from the side while it had its temporary name. Made there again, it is
+// where the step put it, and the name it had meanwhile is no longer its own.
+//
+// Validates: R-2.3.1
+func TestStoreItems_AFileMadeAgainHasNoTemporaryName(t *testing.T) {
+	t.Parallel()
+	for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
+		d := newItemDrive(t, 1)
+		held := syncdecide.Held{
+			Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f", Hash: "h"},
+		}
+		gone := held
+		gone.Presence, gone.Aside = syncdecide.Gone, ".swap-7-f"
+		item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile, Sides: [2]syncdecide.Held{held, held}}
+		item.Sides[side] = gone
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+		step := &syncdecide.Step{
+			Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: side, Before: gone, Source: held, To: held.Place, Version: 1,
+		}
+
+		require.NoError(t, d.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6, Facts: held.Facts}}))
+
+		made := d.item(7).Sides[side]
+		assert.Equal(t, step.To, made.On(), "on side %d", side)
+		names := make([]string, 0, 1)
+		for _, row := range d.rowsHere() {
+			names = append(names, row.Path)
+		}
+		for _, row := range d.rowsThere() {
+			names = append(names, row.Path)
+		}
+		assert.Equal(t, []string{"f"}, names, "on side %d", side)
+	}
+}
+
 // A row that cannot be read back is no file that is gone: the look ends with an
 // error that names what it read, and nothing is decided from the rest.
 //
