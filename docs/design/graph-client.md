@@ -615,8 +615,11 @@ way: the caller would receive a short list that looks complete, so a drive
 past the first page of `/me/drives` or `/sites/{id}/drives` would not exist
 as far as the rest of the program is concerned, a write grant on a second
 permissions page would go unseen, and a site past the first search page
-would vanish. Every listing's response type declares the continuation
-field, and every listing follows it (`TestDrives_FollowsNextLinkAcrossPages`,
+would vanish. One loop, `listPages`, reads the listings a caller takes whole
+(drives, a site's drives, item permissions, site and drive item searches), so
+none can leave its continuation out; a children listing, whose pages are handed
+on one at a time and can need a quirk retry, and delta enumeration have loops of
+their own (`TestDrives_FollowsNextLinkAcrossPages`,
 `TestSiteDrives_FollowsNextLinkAcrossPages`,
 `TestListItemPermissions_FollowsNextLinkAcrossPages`,
 `TestSearchSites_FollowsNextLinkAcrossPages`).

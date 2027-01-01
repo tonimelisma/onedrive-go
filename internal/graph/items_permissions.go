@@ -2,9 +2,9 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 
@@ -32,11 +32,6 @@ type permissionLink struct {
 type permissionIdentitySet struct {
 	User     *sharedUserFacet `json:"user,omitempty"`
 	SiteUser *sharedUserFacet `json:"siteUser,omitempty"`
-}
-
-type listPermissionsResponse struct {
-	Value    []Permission `json:"value"`
-	NextLink string       `json:"@odata.nextLink"`
 }
 
 // PermissionWriteAccess reports what the permissions payload proves about the
@@ -253,31 +248,9 @@ func (c *Client) ListItemPermissions(ctx context.Context, driveID driveid.ID, it
 		return nil, err
 	}
 
-	var permissions []Permission
-
-	pages := newAskedPages("listing item permissions", c.maxListPages)
-	for apiPath != "" {
-		if _, err := pages.ask(apiPath); err != nil {
-			return nil, err
-		}
-
-		lpr, err := c.fetchPermissionsPage(ctx, apiPath)
-		if err != nil {
-			return nil, err
-		}
-
-		permissions = append(permissions, lpr.Value...)
-
-		apiPath = ""
-		if lpr.NextLink != "" {
-			// Graph returns @odata.nextLink as an absolute URL, while c.do
-			// prepends the base URL, so the link must be made relative first;
-			// stripBaseURL also refuses a continuation off the Graph host.
-			apiPath, err = c.stripBaseURL(lpr.NextLink)
-			if err != nil {
-				return nil, err
-			}
-		}
+	permissions, _, err := listPages[Permission](ctx, c, apiPath, "listing item permissions", "permissions", math.MaxInt)
+	if err != nil {
+		return nil, err
 	}
 
 	c.logger.Debug("listed item permissions",
@@ -287,21 +260,6 @@ func (c *Client) ListItemPermissions(ctx context.Context, driveID driveid.ID, it
 	)
 
 	return permissions, nil
-}
-
-func (c *Client) fetchPermissionsPage(ctx context.Context, apiPath string) (*listPermissionsResponse, error) {
-	resp, err := c.do(ctx, http.MethodGet, apiPath, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var lpr listPermissionsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&lpr); err != nil {
-		return nil, fmt.Errorf("graph: decoding permissions response: %w", err)
-	}
-
-	return &lpr, nil
 }
 
 // ListRecycleBinItems returns all items in the drive's recycle bin.
