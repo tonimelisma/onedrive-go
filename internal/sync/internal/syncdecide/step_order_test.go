@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // shapeCases are the trees whose steps depend on each other in a way of their
@@ -303,13 +304,13 @@ func TestWork_LongNamesFit(t *testing.T) {
 	t.Parallel()
 
 	long := func(last string) string { // of 255 bytes, a two-byte character at the cut
-		return strings.Repeat("ä", (syncdomain.MaxLocalNameBytes-len(last)-1)/2) + "x"[:(syncdomain.MaxLocalNameBytes-len(last))%2] + last
+		return strings.Repeat("ä", (synctree.MaxNameBytes-len(last)-1)/2) + "x"[:(synctree.MaxNameBytes-len(last))%2] + last
 	}
 	one, two := long("1.txt"), long("22.txt")
 	names := func(p *play) {
 		for _, s := range p.w.sides {
 			for entry := range s.tree() {
-				require.LessOrEqual(t, len(entry), syncdomain.MaxLocalNameBytes)
+				require.LessOrEqual(t, len(entry), synctree.MaxNameBytes)
 				require.Equal(t, strings.ToValidUTF8(entry, ""), entry)
 			}
 		}

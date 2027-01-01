@@ -2172,14 +2172,14 @@ func TestDownloadPartialName_FitsLocalNameLimit(t *testing.T) {
 
 	long := strings.Repeat("w", 246) + ".txt" // 250 bytes: valid locally
 	partial := downloadPartialName(long, "", DownloadOpts{})
-	assert.LessOrEqual(t, len(partial), maxLocalNameBytes)
+	assert.LessOrEqual(t, len(partial), synctree.MaxNameBytes)
 	assert.True(t, synctree.IsOwnedTransferArtifactName(partial))
 	assert.Equal(t, partial, downloadPartialName(long, "", DownloadOpts{}), "deterministic, so a resume finds the same partial")
 	assert.NotEqual(t, partial, downloadPartialName(strings.Repeat("w", 246)+".TXT", "", DownloadOpts{}), "different names never share a partial")
 
 	japanese := strings.Repeat("日本", 42) // 252 bytes of multi-byte runes
 	partial = downloadPartialName(japanese, "", DownloadOpts{})
-	assert.LessOrEqual(t, len(partial), maxLocalNameBytes)
+	assert.LessOrEqual(t, len(partial), synctree.MaxNameBytes)
 	assert.True(t, utf8.ValidString(partial), "truncation keeps whole runes")
 
 	assert.Equal(t, ".onedrive-go-get.report.pdf.partial", downloadPartialName("report.pdf", "", DownloadOpts{ForCommand: true}),

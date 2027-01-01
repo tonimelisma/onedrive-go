@@ -264,7 +264,7 @@ func (e *Executor) freeNameBeside(path string) (string, error) {
 	}
 	for n := 1; ; n++ {
 		mark := ".swap-" + strconv.Itoa(n) + ext
-		free := filepath.Join(dir, syncdomain.TruncateUTF8(strings.TrimSuffix(name, ext), syncdomain.MaxLocalNameBytes-len(mark))+mark)
+		free := filepath.Join(dir, syncdomain.TruncateUTF8(strings.TrimSuffix(name, ext), synctree.MaxNameBytes-len(mark))+mark)
 		_, err := e.syncTree.Lstat(free)
 		if errors.Is(err, os.ErrNotExist) {
 			return free, nil

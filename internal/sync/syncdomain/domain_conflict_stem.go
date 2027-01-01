@@ -6,11 +6,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-)
 
-// MaxLocalNameBytes is what every disk takes: Linux filesystems hold 255 bytes, APFS 255 characters,
-// which are never fewer bytes.
-const MaxLocalNameBytes = 255
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
+)
 
 // minConflictStemBytes is how much of the original stem a conflict copy keeps
 // when the extension alone would fill the name, so the copy still says what
@@ -26,7 +24,7 @@ const ConflictMark = ".conflict-"
 
 // ConflictName is the name of the ordinal-th conflict copy made in a second,
 // "file.conflict-20260101-120000-2.txt" for ordinal 2 of file and .txt. The
-// whole name stays within MaxLocalNameBytes: the stem is trimmed to the room
+// whole name stays within synctree.MaxNameBytes: the stem is trimmed to the room
 // the mark, the ordinal and the extension leave, and so is an extension too
 // long to leave any. A cut extension ends in no space and no period, which
 // OneDrive refuses at the end of a name.
@@ -35,11 +33,11 @@ func ConflictName(stem, ext string, now time.Time, ordinal int) string {
 	if ordinal > 1 {
 		mark += "-" + strconv.Itoa(ordinal)
 	}
-	if room := MaxLocalNameBytes - len(mark) - minConflictStemBytes; len(ext) > room {
+	if room := synctree.MaxNameBytes - len(mark) - minConflictStemBytes; len(ext) > room {
 		ext = strings.TrimRight(TruncateUTF8(ext, room), " .")
 	}
 
-	return TruncateUTF8(stem, MaxLocalNameBytes-len(mark)-len(ext)) + mark + ext
+	return TruncateUTF8(stem, synctree.MaxNameBytes-len(mark)-len(ext)) + mark + ext
 }
 
 // TruncateUTF8 cuts s to at most n bytes at a UTF-8 sequence boundary and

@@ -16,6 +16,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 func fakeCopyFinishes(fake *fakeGraphDrive) func(context.Context, *CLIContext, *graph.Client, string) (string, error) {
@@ -287,7 +288,7 @@ func TestAsideNameFor_FitsTheNameLimit(t *testing.T) {
 
 	long := strings.Repeat("é", 200) // 400 bytes
 	name := asideNameFor(long, time.Unix(1, 0))
-	assert.LessOrEqual(t, len(name), maxAsideNameBytes)
+	assert.LessOrEqual(t, len(name), synctree.MaxNameBytes)
 	assert.True(t, strings.HasPrefix(name, asideNamePrefix))
 	assert.True(t, strings.HasSuffix(name, "é"), "trimmed on a rune boundary")
 
