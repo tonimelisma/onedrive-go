@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -170,12 +171,5 @@ func printSharedItemsSection(w io.Writer, items []sharedDiscoveryTarget) error {
 }
 
 func sharedOwnerLabel(item *sharedDiscoveryTarget) string {
-	if item.SharedByEmail != "" {
-		return item.SharedByEmail
-	}
-	if item.SharedByName != "" {
-		return item.SharedByName
-	}
-
-	return sharedOwnerUnavailableRetryLaterText
+	return cmp.Or(item.SharedByEmail, item.SharedByName, sharedOwnerUnavailableRetryLaterText)
 }
