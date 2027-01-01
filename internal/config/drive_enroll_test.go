@@ -74,11 +74,7 @@ func newEnrollFixture(t *testing.T, withFiles bool) enrollFixture {
 		require.NoError(t, UpdateCatalogForDataDir(t.Context(), f.dataDir, func(catalog *Catalog) error {
 			for _, raw := range []string{enrollTestOwnedDrive, enrollTestSharedOwner, enrollTestLoginAccount} {
 				cid := synctest.CanonicalID(raw)
-				catalog.UpsertAccount(&CatalogAccount{
-					CanonicalID: cid.String(),
-					Email:       emailForTest(cid),
-					OrgName:     enrollTestOrgName,
-				})
+				catalog.Accounts[cid] = CatalogAccount{Email: emailForTest(cid), OrgName: enrollTestOrgName}
 			}
 			return nil
 		}))
@@ -334,7 +330,7 @@ func TestAddDrive_RerunCompletesEachPartialState(t *testing.T) {
 			request: func(f enrollFixture) AddDriveRequest { return f.request(enrollTestOwnedDrive) },
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
-				enrollThenForget(t, req, func(catalog *Catalog) { catalog.DeleteDrive(req.Drive) })
+				enrollThenForget(t, req, func(catalog *Catalog) { delete(catalog.Drives, req.Drive) })
 			},
 			wantCompleted: true,
 		},
@@ -373,7 +369,7 @@ func TestAddDrive_RerunCompletesEachPartialState(t *testing.T) {
 			request: enrollFixture.loginRequest,
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
-				enrollThenForget(t, req, func(catalog *Catalog) { catalog.DeleteAccount(req.Drive) })
+				enrollThenForget(t, req, func(catalog *Catalog) { delete(catalog.Accounts, req.Drive) })
 			},
 			wantCompleted: true,
 		},
@@ -745,7 +741,7 @@ func markSignInRequired(t *testing.T, f enrollFixture, account driveid.Canonical
 	require.NoError(t, UpdateCatalogForDataDir(t.Context(), f.dataDir, func(catalog *Catalog) error {
 		record, _ := catalog.AccountByCanonicalID(account)
 		record.AuthRequirementReason = authstate.ReasonSyncAuthRejected
-		catalog.UpsertAccount(&record)
+		catalog.Accounts[account] = record
 		return nil
 	}))
 }
@@ -819,8 +815,6 @@ func TestAddDrive_LoginRecordsAccountAndPrimaryDrive(t *testing.T) {
 	require.True(t, found)
 	assert.Equal(t, emailForTest(req.Drive), account.Email)
 	assert.Equal(t, driveid.New(enrollTestPrimaryID).String(), drive.RemoteDriveID)
-	assert.Equal(t, req.Drive.String(), account.CanonicalID, "a record read knows its key")
-	assert.Equal(t, req.Drive.String(), drive.CanonicalID)
 
 	// What a record's key or another record says is not in the file again.
 	data, err := localpath.ReadFile(f.catalogPath)
@@ -874,7 +868,7 @@ func TestAddDrive_RecordsTheDrivesOwner(t *testing.T) {
 
 			catalog, err := LoadCatalogForDataDir(f.dataDir)
 			require.NoError(t, err)
-			assert.Contains(t, catalog.Drives, req.Drive.String())
+			assert.Contains(t, catalog.Drives, req.Drive)
 			assert.Equal(t, tc.wantOwner, catalog.OwnerOf(req.Drive).String())
 		})
 	}

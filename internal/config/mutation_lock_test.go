@@ -205,14 +205,8 @@ func TestUpdateCatalog_CrossProcessUpdatesAreNotLost(t *testing.T) {
 	t.Parallel()
 
 	dataDir := t.TempDir()
-	holderAccount := CatalogAccount{
-		CanonicalID: "personal:holder-example-com",
-		Email:       "holder@example.com",
-	}
-	waiterAccount := CatalogAccount{
-		CanonicalID: "personal:waiter-example-com",
-		Email:       "waiter@example.com",
-	}
+	holder := synctest.CanonicalID("personal:holder-example-com")
+	waiter := synctest.CanonicalID("personal:waiter-example-com")
 
 	// The test plays the other process: it holds the lock and has read the
 	// catalog, halfway through its own read-modify-write.
@@ -239,7 +233,7 @@ func TestUpdateCatalog_CrossProcessUpdatesAreNotLost(t *testing.T) {
 	updater.Go(func() {
 		defer close(updateReturned)
 		updateErr = locker.updateCatalog(t.Context(), dataDir, func(catalog *Catalog) error {
-			catalog.UpsertAccount(&waiterAccount)
+			catalog.Accounts[waiter] = CatalogAccount{Email: "waiter@example.com"}
 			return nil
 		})
 	})
@@ -254,7 +248,7 @@ func TestUpdateCatalog_CrossProcessUpdatesAreNotLost(t *testing.T) {
 	case <-updateReturned:
 	}
 
-	holderView.UpsertAccount(&holderAccount)
+	holderView.Accounts[holder] = CatalogAccount{Email: "holder@example.com"}
 	require.NoError(t, saveCatalogForDataDir(dataDir, holderView))
 	releaseHolder()
 	resumeWaiter()
@@ -263,8 +257,8 @@ func TestUpdateCatalog_CrossProcessUpdatesAreNotLost(t *testing.T) {
 
 	final, err := LoadCatalogForDataDir(dataDir)
 	require.NoError(t, err)
-	assert.Contains(t, final.Accounts, holderAccount.CanonicalID, "the holder's update was lost")
-	assert.Contains(t, final.Accounts, waiterAccount.CanonicalID, "the waiting update was lost")
+	assert.Contains(t, final.Accounts, holder, "the holder's update was lost")
+	assert.Contains(t, final.Accounts, waiter, "the waiting update was lost")
 }
 
 // A filesystem that cannot flock (flock answers ENOLCK, EOPNOTSUPP or ENOSYS

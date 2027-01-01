@@ -101,11 +101,13 @@ func TestCarry_NamesEveryAccountOfTheBundleByItsID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, catalog.Accounts, 2, "an account without a user ID is left out")
 	assert.Equal(t, "planted.one@example.test", catalog.AccountEmail(synctest.CanonicalID(personal)))
-	assert.Equal(t, "00a1b2c3d4e5f607", catalog.Drives[personal].RemoteDriveID)
-	assert.Equal(t, "planted-user-2", catalog.Accounts[business].UserID)
+	assert.Equal(t, "00a1b2c3d4e5f607", catalog.Drives[synctest.CanonicalID(personal)].RemoteDriveID)
+	assert.Equal(t, "planted-user-2", catalog.Accounts[synctest.CanonicalID(business)].UserID)
 	shared := "shared:" + businessID + ":b!other:01ITEM"
-	assert.ElementsMatch(t, []string{personal, business, shared}, catalog.SortedDriveKeys())
-	assert.Equal(t, "b!other", catalog.Drives[shared].RemoteDriveID)
+	assert.ElementsMatch(t, []driveid.CanonicalID{
+		synctest.CanonicalID(personal), synctest.CanonicalID(business), synctest.CanonicalID(shared),
+	}, catalog.SortedDriveKeys())
+	assert.Equal(t, "b!other", catalog.Drives[synctest.CanonicalID(shared)].RemoteDriveID)
 
 	cfg, err := config.LoadOrDefault(filepath.Join(j.dir, "config.toml"), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
@@ -156,7 +158,7 @@ func TestCarry_KeepsADriveIDOnlyTheAccountHas(t *testing.T) {
 
 	carried, err := config.LoadCatalogForDataDir(j.dir)
 	require.NoError(t, err)
-	assert.Equal(t, "00a1b2c3d4e5f607", carried.Drives["personal:"+idForTest(t, "personal", "planted-user-1")].RemoteDriveID)
+	assert.Equal(t, "00a1b2c3d4e5f607", carried.Drives[synctest.CanonicalID("personal:"+idForTest(t, "personal", "planted-user-1"))].RemoteDriveID)
 }
 
 // Validates: R-6.10.27

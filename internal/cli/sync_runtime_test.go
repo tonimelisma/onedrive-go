@@ -184,9 +184,7 @@ func TestStandaloneMountSelectionFromResolvedDrives_TokenOwnerFailureIsMountLoca
 	sharedCID := synctest.CanonicalID("shared:missing-example-com:remote-drive:remote-root")
 	// A catalog edited by hand so that the decoder refuses it (an account
 	// whose key is no account ID): the token owner cannot be read.
-	catalog := config.DefaultCatalog()
-	catalog.UpsertAccount(&config.CatalogAccount{CanonicalID: "not-a-canonical-id"})
-	writeCatalogFileForTest(t, catalog)
+	writeCatalogFileForTest(t, `{"schema_version": 2, "accounts": {"not-a-canonical-id": {"email": ""}}, "drives": {}}`)
 
 	drive := &config.ResolvedDrive{
 		CanonicalID:      sharedCID,

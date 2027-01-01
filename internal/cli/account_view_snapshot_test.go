@@ -192,9 +192,7 @@ func TestAccountViewSnapshot_Load_RejectsConfiguredDriveMissingCatalogEntry(t *t
 func TestAccountViewSnapshot_Load_NamesTheCatalogWhenItIsRefused(t *testing.T) {
 	setTestDriveHome(t)
 
-	catalog := config.DefaultCatalog()
-	catalog.UpsertAccount(&config.CatalogAccount{CanonicalID: "not-a-canonical-id"})
-	writeCatalogFileForTest(t, catalog)
+	writeCatalogFileForTest(t, `{"schema_version": 2, "accounts": {"not-a-canonical-id": {"email": ""}}, "drives": {}}`)
 
 	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),

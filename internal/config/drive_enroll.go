@@ -382,9 +382,8 @@ func plannedCatalogBytes(path string, before, after *Catalog) ([]byte, error) {
 
 func cloneCatalog(catalog *Catalog) *Catalog {
 	return &Catalog{
-		SchemaVersion: catalog.SchemaVersion,
-		Accounts:      maps.Clone(catalog.Accounts),
-		Drives:        maps.Clone(catalog.Drives),
+		Accounts: maps.Clone(catalog.Accounts),
+		Drives:   maps.Clone(catalog.Drives),
 	}
 }
 

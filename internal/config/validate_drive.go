@@ -26,7 +26,7 @@ func validateDrives(cfg *Config) []error {
 	var errs []error
 	var folders []syncFolder
 
-	for _, cid := range sortedDriveIDs(cfg) {
+	for _, cid := range sortedIDs(cfg.Drives) {
 		drive, id := cfg.Drives[cid], cid.String()
 		errs = append(errs, validateDriveFilterConfig(id, drive.DriveFilterConfig)...)
 		errs = append(errs, validatePausedUntil(id, drive.PausedUntil)...)
@@ -206,10 +206,10 @@ func managedFolders() []managedFolder {
 	}
 }
 
-// sortedDriveIDs returns the config's drive IDs in canonical ID order, so a
-// check over several drives reports them in the same order on every run.
-func sortedDriveIDs(cfg *Config) []driveid.CanonicalID {
-	return slices.SortedFunc(maps.Keys(cfg.Drives), func(a, b driveid.CanonicalID) int {
+// sortedIDs returns the IDs records are under in canonical ID order, so a walk
+// over several drives or accounts takes them in the same order on every run.
+func sortedIDs[V any](records map[driveid.CanonicalID]V) []driveid.CanonicalID {
+	return slices.SortedFunc(maps.Keys(records), func(a, b driveid.CanonicalID) int {
 		return strings.Compare(a.String(), b.String())
 	})
 }

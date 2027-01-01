@@ -108,7 +108,7 @@ func writeIsolatedSharedRootWriterConfig(
 	}
 
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *config.Catalog) error {
-		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: root.canonicalID})
+		catalog.Drives[synctest.CanonicalID(root.canonicalID)] = config.CatalogDrive{}
 		return nil
 	}))
 

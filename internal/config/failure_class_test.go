@@ -201,7 +201,7 @@ func TestACatalogThatWasReadAndRefusedIsInvalid(t *testing.T) {
 func TestACatalogWithoutADrivesAccountIsInvalid(t *testing.T) {
 	home := setConfigTestHome(t)
 	catalog := DefaultCatalog()
-	catalog.UpsertDrive(&CatalogDrive{CanonicalID: "personal:user-example-com"})
+	catalog.Drives[synctest.CanonicalID("personal:user-example-com")] = CatalogDrive{}
 	require.NoError(t, saveCatalogForDataDir(DefaultDataDir(), catalog))
 
 	_, _, err := LoadValidatedState(filepath.Join(home, "config.toml"), testConfigLogger())
