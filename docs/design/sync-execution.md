@@ -978,8 +978,9 @@ ordinary sync execution.
 ## Scope Helpers
 
 The scope helpers (`syncsched/active_scopes.go`) are pure functions over the
-scheduler's slice of active block scopes; the scheduler (`syncsched`) is
-their one caller.
+scheduler's active block scopes; the scheduler (`syncsched`) is their one
+caller. It alone holds and changes that list, and whoever asks for it gets a
+copy (`TestScheduler_AScopeIsReplacedAndEndedByItsKey`).
 
 Execution itself does not decide whether a step is blocked. The engine asks
 those helpers before dispatch and after step completions.

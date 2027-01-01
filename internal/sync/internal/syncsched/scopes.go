@@ -34,20 +34,20 @@ func (s *Scheduler) NewGeneration() uint64 {
 func (s *Scheduler) PutScope(block *syncdomain.ActiveScope) {
 	s.checkOwner()
 
-	previous, _ := lookupScope(s.active, blockKey(block))
-	s.active = upsertScope(s.active, block)
-	if block != nil && previous != *block {
+	at := s.scopeAt(block.Key)
+	if at < 0 {
+		at = len(s.active)
+		s.active = append(s.active, syncdomain.ActiveScope{})
+	}
+	if s.active[at] != *block {
+		s.active[at] = *block
 		s.logScope(block)
 	}
 }
 
-// blockKey is block's key, zero for no block.
-func blockKey(block *syncdomain.ActiveScope) syncdomain.ScopeKey {
-	if block == nil {
-		return syncdomain.ScopeKey{}
-	}
-
-	return block.Key
+// scopeAt is where the active scope with key is, negative when there is none.
+func (s *Scheduler) scopeAt(key syncdomain.ScopeKey) int {
+	return slices.IndexFunc(s.active, func(scope syncdomain.ActiveScope) bool { return scope.Key == key })
 }
 
 // logScope records an active block scope as it now stands.
@@ -65,35 +65,39 @@ func (s *Scheduler) logScope(scope *syncdomain.ActiveScope) {
 func (s *Scheduler) DropScope(key syncdomain.ScopeKey) {
 	s.checkOwner()
 
-	if hasScope(s.active, key) {
-		s.logger.Debug("block scope ended",
-			slog.String("scope_key", key.String()), slog.Int("held", len(s.heldByScope[key])))
+	at := s.scopeAt(key)
+	if at < 0 {
+		return
 	}
-	s.active = removeScope(s.active, key)
+	s.logger.Debug("block scope ended",
+		slog.String("scope_key", key.String()), slog.Int("held", len(s.heldByScope[key])))
+	s.active = slices.Delete(s.active, at, at+1)
 }
 
-// Scope is the active scope with key, if any.
+// Scope is a copy of the active scope with key, if any.
 func (s *Scheduler) Scope(key syncdomain.ScopeKey) (syncdomain.ActiveScope, bool) {
 	s.checkOwner()
 
-	return lookupScope(s.active, key)
+	at := s.scopeAt(key)
+	if at < 0 {
+		return syncdomain.ActiveScope{}, false
+	}
+
+	return s.active[at], true
 }
 
-// hasScope reports whether a scope with key is active.
+// HasScope reports whether a scope with key is active.
 func (s *Scheduler) HasScope(key syncdomain.ScopeKey) bool {
 	s.checkOwner()
 
-	return hasScope(s.active, key)
+	return s.scopeAt(key) >= 0
 }
 
 // Scopes is a copy of the active scopes.
 func (s *Scheduler) Scopes() []syncdomain.ActiveScope {
 	s.checkOwner()
 
-	blocks := make([]syncdomain.ActiveScope, len(s.active))
-	copy(blocks, s.active)
-
-	return blocks
+	return slices.Clone(s.active)
 }
 
 // BlockingScope is the active scope work waits for now; zero when none blocks it
