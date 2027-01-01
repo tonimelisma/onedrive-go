@@ -882,9 +882,21 @@ is renamed over its target, `synctree.VerifyRegularFile` checks the target
 through one descriptor and then proves the name still holds that inode,
 unwritten since (`TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`,
 `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`). Known limit: a save
-that lands between that proof and the rename, microseconds later, is replaced;
-a rename that both replaces and checks does not exist. The replaced version is
-in OneDrive's version history.
+that lands between that proof and the rename, microseconds later, is replaced, as
+a rename that both replaces and checks does not exist. The version the download was
+to replace is in OneDrive's version history; that save is not.
+
+Exchanging the two names and checking what came out would not close that window
+safely: until the check ends, the save would exist only under the partial file's name,
+which a crash leaves to be removed as a leftover.
+
+A download to a name that was free takes it with the no-replace rename
+(`synctree.Root.RenameNoReplace`; `syncDownloadTarget.Rename`), so a file that the user
+moves there after the last check stays and the download is superseded
+(`TestExecutor_Download_AFileThatTakesTheFreeNameAfterTheLastCheckIsKept`). A
+filesystem that refuses the system's flag gets a hard link, which fails on a taken name
+too. One that has neither (FAT32, exFAT) gets a check of the name and a plain rename
+right after it, and only what arrives between those two can still be replaced.
 
 Both download-target checks hash the existing file and compare it with
 the hash of the version the step was decided from (R-2.2.5); without
