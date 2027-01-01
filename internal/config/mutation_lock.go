@@ -135,36 +135,46 @@ func (l configLocker) withMutationLock(ctx context.Context, path string, createD
 	return fn()
 }
 
-// acquire polls a non-blocking exclusive flock on fd every pollInterval until
-// it is granted or timeout has been waited out. A blocking flock would hang
-// every config change, and the daemon's reload, behind a stopped or stuck
-// holder for as long as that holder lives. A filesystem that cannot flock at
-// all answers errFlockUnsupported at once, and the caller takes the lock file
-// instead; nothing runs unlocked.
-// A context that has ended stops the
-// wait at once, and stops it before the first attempt too: a canceled
-// command makes no change it would then report as failed.
+// acquire takes the exclusive flock on fd within the bounded wait. A filesystem that
+// cannot flock at all answers errFlockUnsupported at once, and the caller takes the
+// lock file instead; nothing runs unlocked.
 func (l configLocker) acquire(ctx context.Context, fd int, dir string) error {
-	maxWaits := int(l.timeout / l.pollInterval)
-	for waits := 0; ; waits++ {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("lock %s: %w", dir, ctxErr)
-		}
+	return l.waitFor(ctx, dir, func() (bool, error) {
 		locked, err := filelock.TryLock(l.flock, fd)
 		switch {
 		case filelock.IsUnsupported(err):
-			return fmt.Errorf("lock %s: %w (%w)", dir, errFlockUnsupported, err)
+			return false, fmt.Errorf("lock %s: %w (%w)", dir, errFlockUnsupported, err)
 		case err != nil:
-			return fmt.Errorf("locking %s: %w", dir, err)
-		case locked:
-			return nil
-		case waits >= maxWaits:
-			return fmt.Errorf("%s is %w: it stayed locked for %s; let the other onedrive-go command finish, then try again",
-				dir, ErrConfigLocked, l.timeout)
+			return false, fmt.Errorf("locking %s: %w", dir, err)
 		}
 
-		if sleepErr := l.sleep(ctx, l.pollInterval); sleepErr != nil {
-			return fmt.Errorf("lock %s: %w", dir, sleepErr)
+		return locked, nil
+	}, func() error {
+		return fmt.Errorf("%s is %w: it stayed locked for %s; let the other onedrive-go command finish, then try again",
+			dir, ErrConfigLocked, l.timeout)
+	})
+}
+
+// waitFor calls take, which takes the lock of what when it is free, every pollInterval
+// until it has it or timeout has been waited out, and then answers held. A lock that
+// blocks would hang every config change, and the daemon's reload, behind a stopped or
+// stuck holder for as long as that holder lives. A context that has ended stops the
+// wait at once, and stops it before the first attempt too: a canceled
+// command makes no change it would then report as failed.
+func (l configLocker) waitFor(ctx context.Context, what string, take func() (bool, error), held func() error) error {
+	maxWaits := int(l.timeout / l.pollInterval)
+	for waits := 0; ; waits++ {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("lock %s: %w", what, err)
+		}
+		if taken, err := take(); err != nil || taken {
+			return err
+		}
+		if waits >= maxWaits {
+			return held()
+		}
+		if err := l.sleep(ctx, l.pollInterval); err != nil {
+			return fmt.Errorf("lock %s: %w", what, err)
 		}
 	}
 }
