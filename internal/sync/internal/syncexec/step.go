@@ -266,7 +266,7 @@ func (e *Executor) takeSecondNameAway(ctx context.Context, work *StepWork) (outc
 	}
 	finished, err := e.finishHalfMove(ctx, work)
 	if err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite), true
+		return e.failed(work, err), true
 	}
 	if finished {
 		// Taking the name away changed the file's change time, which nothing has

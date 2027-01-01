@@ -79,17 +79,16 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 	// The entry is removed by its spelling on disk (R-2.13.2).
 	local := e.syncTree.Spelling(work.Path)
 	if boundary, ok, err := e.SymlinkBoundaryForPath(local); err != nil {
-		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, normalizeSyncTreePathError(err))
 	} else if ok {
 		// The item is that link, or a link came there since the look.
 		isLookedAt, err := e.isLinkLookedAt(work, boundary)
 		if err != nil {
-			return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+			return e.failed(work, err)
 		}
 		if !isLookedAt || boundary != slashpath.Clean(filepath.ToSlash(local)) {
 			return e.failed(
 				work, stalePreconditionError("won't delete %s: %s is a symbolic link that sync did not look at", work.Path, boundary),
-				syncdomain.PermissionCapabilityLocalWrite,
 			)
 		}
 
@@ -97,23 +96,20 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 	}
 
 	if err := e.validateOutsideSharedFolders(local, "delete"); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, err)
 	}
 
 	info, err := e.syncTree.Stat(local)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return e.failed(
-				work, stalePreconditionError("local delete source %s is already absent", work.Path),
-				syncdomain.PermissionCapabilityLocalWrite,
-			)
+			return e.failed(work, stalePreconditionError("local delete source %s is already absent", work.Path))
 		}
 
-		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, normalizeSyncTreePathError(err))
 	}
 
 	if info.IsDir() != (work.Step.Type == syncdomain.ItemTypeFolder) { // another entry has the place
-		return e.failed(work, stalePreconditionError("local delete source %s changed type", local), syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, stalePreconditionError("local delete source %s changed type", local))
 	}
 	if info.IsDir() {
 		work.KeptAsOf = syncdomain.StoredTimeNano(info.ModTime())
@@ -126,10 +122,7 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, work *StepWork) Outco
 
 func (e *Executor) DeleteLocalSymlink(work *StepWork, relPath string) Outcome {
 	if err := e.syncTree.Remove(relPath); err != nil {
-		return e.failed(
-			work, fmt.Errorf("removing symlink %s: %w", work.Path, normalizeSyncTreePathError(err)),
-			syncdomain.PermissionCapabilityUnknown,
-		)
+		return e.failed(work, fmt.Errorf("removing symlink %s: %w", work.Path, normalizeSyncTreePathError(err)))
 	}
 
 	e.logger.Debug("deleted local symlink", slog.String("path", work.Path))
@@ -144,12 +137,12 @@ func (e *Executor) DeleteLocalSymlink(work *StepWork, relPath string) Outcome {
 func (e *Executor) DeleteLocalFolder(ctx context.Context, work *StepWork, relPath string) Outcome {
 	preconditionErr := e.validateLocalDeleteFolderPrecondition(work, relPath)
 	if preconditionErr != nil {
-		return e.failed(work, preconditionErr, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, preconditionErr)
 	}
 
 	entries, err := e.syncTree.ReadDir(relPath)
 	if err != nil {
-		return e.failed(work, fmt.Errorf("reading dir %s: %w", work.Path, err), syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, fmt.Errorf("reading dir %s: %w", work.Path, err))
 	}
 
 	if len(entries) > 0 {
@@ -190,7 +183,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, work *StepWork, relPat
 				slog.Int("blockers", len(blockers)),
 				slog.String("named", NamedWithMore(len(blockers), blockers[:min(len(blockers), loggedBlockersLimit)])),
 			)
-			return e.failed(work, folderNotEmptyError(blockers), syncdomain.PermissionCapabilityUnknown)
+			return e.failed(work, folderNotEmptyError(blockers))
 		}
 	}
 
@@ -201,7 +194,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, work *StepWork, relPat
 			// The leftover junk is why the folder is not empty; say so.
 			removeErr = fmt.Errorf("%w (after failing to remove junk inside it: %w)", removeErr, disposableErr)
 		}
-		return e.failed(work, removeErr, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, removeErr)
 	}
 
 	e.logger.Debug("deleted local folder", slog.String("path", work.Path))
@@ -236,18 +229,12 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, work *StepWork, local st
 			if !errors.Is(err, syncdomain.ErrStepPreconditionChanged) {
 				err = fmt.Errorf("%w: %w", syncdomain.ErrStepPreconditionChanged, err)
 			}
-			return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+			return e.failed(work, err)
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			return e.failed(
-				work, stalePreconditionError("local delete source %s is already absent", work.Path),
-				syncdomain.PermissionCapabilityLocalWrite,
-			)
+			return e.failed(work, stalePreconditionError("local delete source %s is already absent", work.Path))
 		}
-		return e.failed(
-			work, fmt.Errorf("removing %s: %w", work.Path, normalizeSyncTreePathError(err)),
-			syncdomain.PermissionCapabilityUnknown,
-		)
+		return e.failed(work, fmt.Errorf("removing %s: %w", work.Path, normalizeSyncTreePathError(err)))
 	}
 
 	e.logger.Debug("deleted local file", slog.String("path", work.Path))
@@ -301,46 +288,37 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, work *StepWork) Outc
 
 	live, err := e.stillThere(ctx, driveID, work, "remote delete")
 	if err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failed(work, err)
 	}
 	if childErr := e.validateRemoteFolderIsEmpty(ctx, driveID, work); childErr != nil {
-		return e.failed(work, childErr, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failed(work, childErr)
 	}
 
 	eTag, err := heldTo(live, work.ItemID(), "remote delete")
 	if err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, err)
 	}
 
 	// Last, since every request above takes time in which the item can come back
 	// here. OneDrive's side is held to the eTag read above.
 	if err = e.validateRemoteDeleteLocalAbsence(ctx, work); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, err)
 	}
 
 	err = e.items.DeleteItemIfMatch(ctx, driveID, work.ItemID(), eTag)
 	if err != nil {
 		if errors.Is(err, graph.ErrNotFound) {
-			return e.failed(
-				work, stalePreconditionError("remote delete item %s disappeared", work.ItemID()),
-				syncdomain.PermissionCapabilityRemoteWrite,
-			)
+			return e.failed(work, stalePreconditionError("remote delete item %s disappeared", work.ItemID()))
 		}
 		if errors.Is(err, graph.ErrPreconditionFailed) {
-			return e.failed(
-				work, stalePreconditionError("remote delete item %s changed before mutation", work.ItemID()),
-				syncdomain.PermissionCapabilityRemoteWrite,
-			)
+			return e.failed(work, stalePreconditionError("remote delete item %s changed before mutation", work.ItemID()))
 		}
 
-		return e.failed(
-			work, fmt.Errorf("deleting remote %s: %w", work.Path, err),
-			inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityUnknown, syncdomain.PermissionCapabilityRemoteWrite),
-		)
+		return e.failed(work, fmt.Errorf("deleting remote %s: %w", work.Path, err))
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointRemoteDeleteDone); crashErr != nil {
-		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr)
 	}
 
 	e.logger.Debug("deleted remote item", slog.String("path", work.Path), slog.String("item_id", work.ItemID()))

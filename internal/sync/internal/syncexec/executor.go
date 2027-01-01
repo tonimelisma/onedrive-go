@@ -233,28 +233,25 @@ func (e *Executor) createLocalFolder(work *StepWork) Outcome {
 	// second, NFC-named parent beside it.
 	folder := e.syncTree.SpellingOfParent(work.Path)
 	if err := e.validateLocalWritePath(folder, "create folder"); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, err)
 	}
 	if _, err := e.validateFolderPutInto(work, folder); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, err)
 	}
 
 	folder, err := e.syncTree.MkdirExact(folder)
 	if errors.Is(err, synctree.ErrTargetExists) {
 		return e.failed(work, fmt.Errorf("%w: local folder %s is held by an entry the plan did not see: %w",
-			syncdomain.ErrStepPreconditionChanged, work.Path, err), syncdomain.PermissionCapabilityLocalWrite)
+			syncdomain.ErrStepPreconditionChanged, work.Path, err))
 	}
 	if err != nil {
-		return e.failed(
-			work, fmt.Errorf("creating local folder %s: %w", work.Path, normalizeSyncTreePathError(err)),
-			syncdomain.PermissionCapabilityLocalWrite,
-		)
+		return e.failed(work, fmt.Errorf("creating local folder %s: %w", work.Path, normalizeSyncTreePathError(err)))
 	}
 
 	// A disk can have come or gone just before the folder was made: then it is not the
 	// item's, and stays behind with nothing in it.
 	if _, err := e.validateFolderPutInto(work, folder); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, err)
 	}
 
 	// The remote folder's time, when one is known, as a download sets a file's.
@@ -326,7 +323,7 @@ func (e *Executor) adoptExistingRemoteFolder(
 func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) Outcome {
 	parentID, err := work.newParentID()
 	if err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, err)
 	}
 
 	driveID := e.resolveDriveID(work)
@@ -337,13 +334,10 @@ func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) Outco
 		item, err = e.adoptExistingRemoteFolder(ctx, driveID, parentID, name, err)
 	}
 	if gone := remoteParentGone(err, "folder create", parentID); gone != nil {
-		return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failed(work, gone)
 	}
 	if err != nil {
-		return e.failed(
-			work, fmt.Errorf("creating remote folder %s: %w", work.Path, err),
-			inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityUnknown, syncdomain.PermissionCapabilityRemoteWrite),
-		)
+		return e.failed(work, fmt.Errorf("creating remote folder %s: %w", work.Path, err))
 	}
 
 	e.logger.Debug("created remote folder",

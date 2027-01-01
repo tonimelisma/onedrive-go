@@ -62,7 +62,7 @@ scope lifecycle. It performs one step and reports the concrete outcome.
 | A crash after the file at a move's destination was deleted and before the move recovers: the next look finishes the move with no delete on OneDrive, no conflict copy and no upload (R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
 | Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_IntoAFolderThatIsGone`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
 | On a byte-exact filesystem every local operation addresses an existing entry by its spelling on disk: an NFD-named file uploads in one pass, a remote edit replaces it in place, a remote delete, rename or move removes or moves it, a conflict copy preserves it, an NFD-named folder receives remote additions inside itself and is deleted, a remote delete is superseded when the NFD-named file is back, and the permission probe reports the stored boundary (R-2.13.2). | `TestRunOnce_LocalNFDNamedFileUploadsInOnePass`, `TestRunOnce_RemoteEditReplacesTheNFDNamedLocalFile`, `TestRunOnce_RemoteDeleteRemovesTheNFDNamedLocalFile`, `TestRunOnce_RemoteMoveMovesTheNFDNamedLocalFile`, `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_NFDNamedLocalFolderReceivesAdditionsAndIsDeleted`, `TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded`, `TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder` |
-| Workers preserve executor failure capability on completions and record live-precondition superseded counters by local-vs-remote source. | `TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability`, `TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapability` |
+| Workers count the steps a live check superseded, and no failure among them. | `TestWorkerPool_SendResultCountsAStepALiveCheckSuperseded` |
 | A worker records what a step left on a context detached from the pool's cancellation and bounded by `OutcomeCommitTimeout`, so a shutdown landing between the transfer and its commit still records the finished work, and after the cancel it still hands the engine every completion its channel has room for, so the stopping run's drain records that result too; one it has no room for is dropped and said at Debug. | `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor`, `TestWorkerPool_ACompletionDroppedAfterTheStopIsLogged` |
 | Watch-mode replan keeps old-runtime work out of dispatch once it is no longer current and keeps the wish for a plan across recoverable local-observation failure. | `TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanLocalObservationFailureAsksForALaterPlan`, `TestLoop_IdleReplanLocalObservationFailureAsksForALaterPlan` |
 
@@ -181,15 +181,9 @@ its name, and a look at it after the flush would record the save as the download
 also one that kept the size and set the time back
 (`TestRunOnce_ASaveOverADownloadJustPutInPlaceIsUploaded`).
 
-Executor live-precondition rejections carry
-their failure capability through `Completion`, so the worker boundary can
-record local-vs-remote live-precondition superseded counters without parsing
-logs or paths. The worker metric boundary does not infer live-precondition
-source from the kind of step; ambiguous outcomes must be fixed at the executor
-boundary instead of guessed during result reporting. Delete-side stale
-preconditions follow that same rule: local delete missing/hash-mismatch races
-carry local-write capability, and remote delete not-found-after-preflight races
-carry remote-write capability.
+The workers count every step a live check of the executor superseded in one
+counter. Which side had changed, and how, is in the step's error, which the log
+has at Debug.
 
 Local delete verifies before it destroys, and the verification has to hold
 when the synced state carries no hash. The scanner records an empty hash when
@@ -523,16 +517,15 @@ preflight eTag to Graph as an `If-Match` condition, except for a folder move, wh
 move unsafe; a folder delete keeps the condition, so a child appearing after
 the preflight still stops the delete. If Graph returns 412 after the
 explicit preflight, the executor treats that as a post-preflight stale
-precondition with remote-write capability and does not report ordinary retry
+precondition and does not report ordinary retry
 work for that exact old step. An item OneDrive names no eTag for is not
 overwritten, deleted or, when it is a file, moved: nothing is sent, and the
 step is tried again later (`heldTo`,
 `TestExecutor_AnItemReadWithoutAnETagIsNotChangedOnOneDrive`). An overwrite
 upload is conditional on the
 preflight eTag the same way (R-5.6.2): its 412, a create's 409 resolved as
-stale and an invalidated upload session are stale preconditions with
-remote-write capability (`UploadTransferError`; a changed upload source stays
-local-read). Their error keeps the Graph answer for the log, and the engine
+stale and an invalidated upload session are stale preconditions
+(`UploadTransferError`). Their error keeps the Graph answer for the log, and the engine
 classifies a stale precondition before any status it carries, so the step is
 superseded and replanned in the same run
 (`TestRunOnce_AnOverwriteThatMeetsAnEditIsReplannedInTheSameRun`).

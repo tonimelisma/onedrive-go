@@ -299,9 +299,6 @@ func (wp *WorkerPool) logStepFinished(
 		if outcome.SizeKnown {
 			attrs = append(attrs, slog.Int64("bytes", outcome.Size))
 		}
-		if outcome.Capability != syncdomain.PermissionCapabilityUnknown {
-			attrs = append(attrs, slog.String("failure_capability", string(outcome.Capability)))
-		}
 	}
 	if status := ExtractHTTPStatus(result.err); status != 0 {
 		attrs = append(attrs, slog.Int("http_status", status))
@@ -504,7 +501,9 @@ func (wp *WorkerPool) Completions() <-chan Completion {
 func (wp *WorkerPool) sendResult(ctx context.Context, work *StepWork, outcome *Outcome, stepErr error) {
 	r := NewCompletion(work, outcome, stepErr)
 	r.RunEnded = syncdomain.RunEnded(ctx, r.Err)
-	wp.recordLivePreconditionSuperseded(&r, outcome)
+	if outcome != nil && errors.Is(r.Err, syncdomain.ErrStepPreconditionChanged) {
+		wp.perfCollector.RecordSuperseded(perf.SupersededSourceLivePrecondition, 1)
+	}
 
 	select {
 	case wp.completions <- r:
@@ -519,20 +518,6 @@ func (wp *WorkerPool) sendResult(ctx context.Context, work *StepWork, outcome *O
 			slog.Int64("step_id", r.ID),
 			slog.String("path", r.Path),
 		)
-	}
-}
-
-func (wp *WorkerPool) recordLivePreconditionSuperseded(r *Completion, outcome *Outcome) {
-	if outcome == nil || r == nil || !errors.Is(r.Err, syncdomain.ErrStepPreconditionChanged) {
-		return
-	}
-
-	switch r.FailureCapability {
-	case syncdomain.PermissionCapabilityLocalRead, syncdomain.PermissionCapabilityLocalWrite:
-		wp.perfCollector.RecordSuperseded(perf.SupersededSourceLiveLocalPrecondition, 1)
-	case syncdomain.PermissionCapabilityRemoteRead, syncdomain.PermissionCapabilityRemoteWrite:
-		wp.perfCollector.RecordSuperseded(perf.SupersededSourceLiveRemotePrecondition, 1)
-	case syncdomain.PermissionCapabilityUnknown:
 	}
 }
 
