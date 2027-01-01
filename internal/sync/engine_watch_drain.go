@@ -67,7 +67,7 @@ func (rt *engineFlow) takeDrainStep(
 	ctx context.Context,
 	p *runPipeline,
 ) (over bool) {
-	// Draining phase: no new work admission remains live. Only action
+	// Draining phase: no new work admission remains live. Only step
 	// completions and terminal observer exit/error handling may run.
 	if p.completions == nil && rt.resources.activeObservers == 0 {
 		return true

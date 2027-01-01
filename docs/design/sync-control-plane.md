@@ -610,7 +610,7 @@ waits are bounded:
 
 The arithmetic. A canceled engine's remaining waits are its detached store
 writes: the commit of work that finished as the cancel landed, the record of
-a created item, clearing a succeeded action's retry work, the findings
+a created item, clearing a succeeded step's retry work, the findings
 observed before the shutdown (sync-engine.md, Detached store writes), and
 the records of the completions its drain receives. All of them, a worker's
 included, run on the run's store context (`syncexec.WithStoreContext`), which

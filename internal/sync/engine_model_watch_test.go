@@ -25,7 +25,7 @@ import (
 // The watch model: the engine model's batches synced by a running watch
 // instead of one-shot passes. Each batch's random edits are made, a watch
 // starts over them, and while it runs a second wave arrives (a new local file
-// the watcher sees, and a write to a OneDrive file while actions are in
+// the watcher sees, and a write to a OneDrive file while steps are in
 // flight). The batch ends when the watch alone has converged: the two trees
 // equal and unchanged over modelWatchStableTicks. The watch then stops and
 // the batch takes every check the one-shot model takes, the invariant library
@@ -398,7 +398,7 @@ func (r *modelRun) awaitDispatch() {
 // inFlightEdits is the second wave, made while the watch runs: a new file at
 // the top of the sync folder, a name nothing else uses, for the watcher to
 // see, and a write to a OneDrive file, when one is still there, while the
-// watch's actions are in flight.
+// watch's steps are in flight.
 func (r *modelRun) inFlightEdits(label string) []syncfixture.ModelEdit {
 	var edits []syncfixture.ModelEdit
 

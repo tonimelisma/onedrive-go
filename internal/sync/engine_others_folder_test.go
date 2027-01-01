@@ -52,7 +52,7 @@ func TestEngine_NoPlanMakesAFolderWhereAnotherSharedFoldersIs(t *testing.T) {
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+	applied, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
 	require.True(t, applied)
 	assert.Empty(t, rt.currentOutbox(), "a watch")

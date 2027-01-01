@@ -464,7 +464,7 @@ func TestRunOnce_NothingIsPlannedThatALinkForbids(t *testing.T) {
 			dir, filter, tried := t.TempDir(), syncdomain.ContentFilterConfig{FollowSymlinks: true}, map[string]int{}
 			adjust := func(in *engineInputs) {
 				in.ContentFilter = filter
-				in.hooks.recordFrontier = func(work *syncexec.StepWork) {
+				in.hooks.recordDispatch = func(work *syncexec.StepWork) {
 					tried[fmt.Sprint(work.Step.Kind, " on side ", work.Step.Side, ": ", work.OldPath, " ", work.Path)]++
 				}
 			}

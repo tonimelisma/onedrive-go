@@ -409,8 +409,8 @@ const deltaPageRetryAfterLimit = 2 * time.Minute
 // fetchDeltaPageWithRetry fetches one delta page, retrying a transient server
 // answer (a 5xx or a 429 with no long Retry-After, a dropped connection) a few
 // times before the error surfaces. The sync client set dispatches once by
-// design, since the engine owns retries for actions; a page of the change
-// list is observation, not an action, and one 504 on page 2 of 32 must
+// design, since the engine owns retries for steps; a page of the change
+// list is observation, not a step, and one 504 on page 2 of 32 must
 // not fail a whole one-shot run (R-2.15.5).
 func (o *RemoteObserver) fetchDeltaPageWithRetry(ctx context.Context, token string, page int) (*graph.DeltaPage, error) {
 	policy := retry.DeltaPagePolicy()

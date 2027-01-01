@@ -325,7 +325,7 @@ const chaosReplayRuns = 20
 //
 // A chaos seed replays its run, not only its draws: twenty runs of each seed
 // the chaos tests use meet the same faults in every stream and dispatch the
-// same actions in the same order, and wait the same virtual time to the
+// same steps in the same order, and wait the same virtual time to the
 // nanosecond. It holds because a one-shot run waits in
 // virtual time and every random draw of the run, the retry jitter included,
 // comes from a source the seed fixes. The first entry two runs differ in
@@ -367,7 +367,7 @@ func TestModel_ChaosSameSeedReplaysIdentically(t *testing.T) {
 				// Every wait of the run is drawn the same, so the run waits
 				// the same virtual time to the nanosecond.
 				assert.Equal(t, waited[0], waited[i], "seed %d: run %d waited another time than run 1", seed, i+1)
-				if !assert.Equal(t, transcripts[0], transcripts[i], "seed %d: run %d dispatched other actions than run 1", seed, i+1) {
+				if !assert.Equal(t, transcripts[0], transcripts[i], "seed %d: run %d dispatched other steps than run 1", seed, i+1) {
 					return
 				}
 			}

@@ -25,7 +25,7 @@ type failureSummaryEntry struct {
 // member has it and no store holds it.
 const noConditionSummaryGroup = "transient_failure"
 
-// recordError counts a failed try and keeps it as the action's open failure
+// recordError counts a failed try and keeps it as the step's open failure
 // until a later try goes through (leftSteps), preserves the raw error for the
 // final Report, and records a failure kept as retry work for the end-of-pass
 // summary (logFailureSummary).

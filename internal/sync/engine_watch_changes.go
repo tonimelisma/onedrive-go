@@ -117,7 +117,7 @@ func (rt *engineFlow) changesDue() time.Time {
 }
 
 // planChanges asks for the plan for what changed. The next step makes it, or the
-// first one that finds no action running.
+// first one that finds no step running.
 func (rt *engineFlow) planChanges() {
 	rt.deps.logger.Debug("changes noticed, asking for a new plan",
 		slog.Duration("since_first", rt.deps.since(rt.loop.changes.first)),

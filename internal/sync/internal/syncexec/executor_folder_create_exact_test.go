@@ -63,7 +63,7 @@ func TestExecutor_CreateLocalFolder_CaseVariantOfAnotherFolderIsNotAdopted(t *te
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 	assert.Equal(t, []string{"x2"}, syncfixture.LocalNames(t, syncRoot))
 	after, err := os.Stat(userFolder)
@@ -129,7 +129,7 @@ func TestExecutor_CreateLocalFolder_FileAtTheNameIsRefused(t *testing.T) {
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "x2", "keep")
 	assert.Equal(t, []string{"x2"}, syncfixture.LocalNames(t, syncRoot))
 }
@@ -153,7 +153,7 @@ func TestExecutor_CreateLocalFolder_ANormalizationTwinOnAByteExactVolumeIsRefuse
 	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 	assert.Equal(t, []string{nfd}, syncfixture.LocalNames(t, syncRoot))
 }
@@ -190,7 +190,7 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 	}).Work())
 
 	require.Error(t, o.Err)
-	require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	assert.False(t, fetched, "nothing is fetched for a name another file holds")
 	requireExecFileContent(t, syncRoot, existing, "keep")
 	assert.Equal(t, []string{existing}, syncfixture.LocalNames(t, syncRoot))

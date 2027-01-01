@@ -271,7 +271,7 @@ func newDownloadDeltaMock(driveID driveid.ID, item *graph.Item, token string, co
 }
 
 // setupWatchEngine gives eng a new run whose loop the test drives, and returns the channel its
-// actions are dispatched on.
+// steps are dispatched on.
 func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncexec.StepWork {
 	t.Helper()
 
@@ -649,11 +649,11 @@ func plannedUploads(t *testing.T, flow *engineFlow, names ...string) *runtimePla
 	open := func() *stepWork {
 		return newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	}
-	var actions []*syncexec.StepWork
-	require.NoError(t, open().forecast(func(work *syncexec.StepWork) { actions = append(actions, work) }))
-	require.Len(t, actions, len(names))
+	var steps []*syncexec.StepWork
+	require.NoError(t, open().forecast(func(work *syncexec.StepWork) { steps = append(steps, work) }))
+	require.Len(t, steps, len(names))
 
-	return &runtimePlan{Plan: &stepPlan{Steps: actions}, Report: &Report{}, Steps: open()}
+	return &runtimePlan{Plan: &stepPlan{Steps: steps}, Report: &Report{}, Steps: open()}
 }
 
 // deletesNeverHeld is how many deletes a sync carries out without asking,

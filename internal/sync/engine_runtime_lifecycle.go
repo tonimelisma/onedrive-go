@@ -165,7 +165,7 @@ func (flow *engineFlow) logBlockScopeActivated(
 		slog.Duration("trial_interval", interval),
 	}
 	if wasActive {
-		flow.deps.logger.Debug("block scope active — actions blocked", fields...)
+		flow.deps.logger.Debug("block scope active — steps blocked", fields...)
 		return
 	}
 
@@ -234,7 +234,7 @@ func (flow *engineFlow) drainDueHeldWorkNow(ctx context.Context) []*syncexec.Ste
 	}
 
 	for _, ta := range ready {
-		flow.deps.logger.Debug("held action is due", flow.actionLogFields(ta)...)
+		flow.deps.logger.Debug("held step is due", flow.stepLogFields(ta)...)
 	}
 
 	return flow.admitReady(ctx, ready)

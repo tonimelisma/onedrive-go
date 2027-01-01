@@ -220,9 +220,9 @@ func (w *StepWork) expected() *syncdecide.Begun {
 }
 
 // executeStep runs a step and records what it left.
-func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *StepWork) actionResult {
+func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *StepWork) stepResult {
 	if work.Clash != nil {
-		return actionResult{err: work.Clash, stage: "begin the step"}
+		return stepResult{err: work.Clash, stage: "begin the step"}
 	}
 	work.Result, work.Kept, work.earlier, work.nameLeft = nil, false, work.begunMake(), nil
 	outcome, ended := exec.takeSecondNameAway(ctx, work)
@@ -230,16 +230,16 @@ func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *Ste
 		// A move writes its note once its checks have passed.
 		if work.Step.Kind != syncdecide.Move && work.Step.Kind != syncdecide.SetAside {
 			if err := exec.note(ctx, work, work.expected()); err != nil {
-				return actionResult{err: err, stage: "write the step down"}
+				return stepResult{err: err, stage: "write the step down"}
 			}
 		}
 		outcome = dispatchStep(ctx, exec, work)
 	}
 	if outcome.Err != nil {
-		return actionResult{outcome: &outcome, err: outcome.Err}
+		return stepResult{outcome: &outcome, err: outcome.Err}
 	}
 	if err := exec.comeIn(ctx, work); err != nil { // an upload can end without sending its last byte
-		return actionResult{err: err, stage: "record the finished step"}
+		return stepResult{err: err, stage: "record the finished step"}
 	}
 	result := work.result(&outcome.Facts, syncdomain.StoredTimeNano(exec.nowFunc()))
 	result.NameLeft = work.nameLeft
@@ -251,10 +251,10 @@ func (wp *WorkerPool) executeStep(ctx context.Context, exec *Executor, work *Ste
 	}); err != nil {
 		work.Result = nil
 
-		return actionResult{err: err, stage: "record the finished step"}
+		return stepResult{err: err, stage: "record the finished step"}
 	}
 
-	return actionResult{outcome: &outcome}
+	return stepResult{outcome: &outcome}
 }
 
 // takeSecondNameAway comes before the step's own note: until that name is gone,

@@ -35,7 +35,7 @@ func PoolWorkerCount(requested int, serialize bool) int {
 // WorkerPool spawns goroutines that pull steps from the dispatch
 // channel, execute them, persist success outcomes, and send completions back
 // to the engine.
-// Workers never complete an action; the engine owns all completion
+// Workers never complete a step; the engine owns all completion
 // decisions (R-6.8.9).
 type WorkerPool struct {
 	cfg           *ExecutorConfig
@@ -43,8 +43,8 @@ type WorkerPool struct {
 	logger        *slog.Logger
 	perfCollector *perf.Collector
 
-	// completions reports per-action outcomes back to the engine. The engine
-	// reads from this channel, classifies completions, and completes the action.
+	// completions reports per-step outcomes back to the engine. The engine
+	// reads from this channel, classifies completions, and completes the step.
 	// Failed items are persisted through the engine-owned retry/block-scope
 	// authorities; observation-owned issues are written by observation passes.
 	completions chan Completion
@@ -67,7 +67,7 @@ type WorkerPool struct {
 type WorkerPoolInputs struct {
 	// Config is the executor configuration every worker's executor shares.
 	Config *ExecutorConfig
-	// Dispatch provides actions ready for execution. Workers exit only when
+	// Dispatch provides steps ready for execution. Workers exit only when
 	// the owning context is canceled or the channel is closed.
 	Dispatch <-chan *StepWork
 	Logger   *slog.Logger
@@ -167,8 +167,8 @@ func (wp *WorkerPool) Stop() {
 }
 
 // worker is the main loop for a single goroutine. It reads from dispatchCh
-// until the context is canceled or all actions are complete. Its panic
-// boundary is safeExecuteAction, around each action; the loop itself only
+// until the context is canceled or all steps are complete. Its panic
+// boundary is safeRunStep, around each step; the loop itself only
 // receives.
 func (wp *WorkerPool) worker(ctx context.Context) {
 	defer wp.wg.Done()
@@ -185,16 +185,16 @@ func (wp *WorkerPool) worker(ctx context.Context) {
 				continue
 			}
 
-			wp.safeExecuteAction(ctx, work)
+			wp.safeRunStep(ctx, work)
 		}
 	}
 }
 
-// safeExecuteAction runs one action between its start and finish records and
-// reports it to the engine, with panic recovery so a single action panic
+// safeRunStep runs one step between its start and finish records and
+// reports it to the engine, with panic recovery so a single step panic
 // doesn't crash the entire program. The engine receives the panic as a failed
 // Completion and decides how to handle it.
-func (wp *WorkerPool) safeExecuteAction(ctx context.Context, work *StepWork) {
+func (wp *WorkerPool) safeRunStep(ctx context.Context, work *StepWork) {
 	started := wp.clock.Now()
 	defer func() {
 		if r := recover(); r != nil {
@@ -202,39 +202,39 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, work *StepWork) {
 			// answer "where" is unwound by the time anyone reads the failed
 			// completion, and the recovered value names only "what".
 			panicErr := panicguard.Recovered(wp.logger, "while syncing "+work.Path, r,
-				slog.Int64("action_id", work.ID))
-			wp.logActionFinished(ctx, work, started, &actionResult{err: panicErr})
+				slog.Int64("step_id", work.ID))
+			wp.logStepFinished(ctx, work, started, &stepResult{err: panicErr})
 			wp.sendResult(ctx, work, nil, panicErr)
 		}
 	}()
 
-	wp.logActionStarted(ctx, work)
-	result := wp.executeAction(ctx, work)
-	wp.logActionFinished(ctx, work, started, &result)
+	wp.logStepStarted(ctx, work)
+	result := wp.runStep(ctx, work)
+	wp.logStepFinished(ctx, work, started, &result)
 	wp.sendResult(ctx, work, result.outcome, result.err)
 }
 
-// actionResult is how one action ended: the executor's outcome, or, for an
-// action the executor did not finish and record, a nil outcome with the error
+// stepResult is how one step ended: the executor's outcome, or, for a
+// step the executor did not finish and record, a nil outcome with the error
 // and the stage that stopped it.
-type actionResult struct {
+type stepResult struct {
 	outcome *Outcome
 	err     error
 	stage   string
 }
 
-// executeAction runs a step under a context that ends when it returns, which
+// runStep runs a step under a context that ends when it returns, which
 // stops what the step started under it.
-func (wp *WorkerPool) executeAction(ctx context.Context, work *StepWork) actionResult {
-	actionCtx, cancel := context.WithCancelCause(ctx)
-	defer cancel(ErrActionReturned)
+func (wp *WorkerPool) runStep(ctx context.Context, work *StepWork) stepResult {
+	stepCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(ErrStepReturned)
 	exec := NewExecution(wp.cfg)
 	exec.try = wp.cfg.gate.begin(work, cancel)
-	defer wp.cfg.gate.end(exec.try, ErrActionReturned)
+	defer wp.cfg.gate.end(exec.try, ErrStepReturned)
 
-	result := wp.executeStep(actionCtx, exec, work)
-	if result.err != nil && errors.Is(context.Cause(actionCtx), errNoLongerWanted) {
-		result.err = fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, errNoLongerWanted.Error())
+	result := wp.executeStep(stepCtx, exec, work)
+	if result.err != nil && errors.Is(context.Cause(stepCtx), errNoLongerWanted) {
+		result.err = fmt.Errorf("%w: %s", syncdomain.ErrStepPreconditionChanged, errNoLongerWanted.Error())
 		result.outcome = nil
 	}
 
@@ -243,14 +243,14 @@ func (wp *WorkerPool) executeAction(ctx context.Context, work *StepWork) actionR
 
 // RunStep runs and records one step without a worker, for who has no plan to run.
 func (wp *WorkerPool) RunStep(ctx context.Context, work *StepWork) error {
-	return wp.executeAction(ctx, work).err
+	return wp.runStep(ctx, work).err
 }
 
-// logActionStarted records an action as a worker takes it: what it is asked
+// logStepStarted records a step as a worker takes it: what it is asked
 // to do and which sides the plan saw it on.
-func (wp *WorkerPool) logActionStarted(ctx context.Context, work *StepWork) {
+func (wp *WorkerPool) logStepStarted(ctx context.Context, work *StepWork) {
 	attrs := []slog.Attr{
-		slog.Int64("action_id", work.ID),
+		slog.Int64("step_id", work.ID),
 		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
 	}
@@ -269,7 +269,7 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, work *StepWork) {
 		attrs = append(attrs, slog.String("trial_scope", work.Trial.String()))
 	}
 
-	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action started", attrs...)
+	wp.logger.LogAttrs(ctx, slog.LevelDebug, "step started", attrs...)
 }
 
 // plannedSides names the sides that hold the item as the look saw it.
@@ -285,17 +285,17 @@ func plannedSides(work *StepWork) string {
 	return strings.Join(sides, "+")
 }
 
-// logActionFinished records how an action ended. Its error is here only when
+// logStepFinished records how a step ended. Its error is here only when
 // the executor did not report it: the executor's own failures are logged with
 // their error by failed, and a panic with its stack.
-func (wp *WorkerPool) logActionFinished(
-	ctx context.Context, work *StepWork, started time.Time, result *actionResult,
+func (wp *WorkerPool) logStepFinished(
+	ctx context.Context, work *StepWork, started time.Time, result *stepResult,
 ) {
 	attrs := []slog.Attr{
-		slog.Int64("action_id", work.ID),
+		slog.Int64("step_id", work.ID),
 		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
-		slog.String("outcome", actionOutcomeName(ctx, result)),
+		slog.String("outcome", stepOutcomeName(ctx, result)),
 		slog.Duration("duration", wp.clock.Now().Sub(started)),
 	}
 	if outcome := result.outcome; outcome != nil {
@@ -314,17 +314,17 @@ func (wp *WorkerPool) logActionFinished(
 		attrs = append(attrs, slog.String("stage", result.stage), slog.Any("error", result.err))
 	}
 
-	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action finished", attrs...)
+	wp.logger.LogAttrs(ctx, slog.LevelDebug, "step finished", attrs...)
 }
 
-// actionOutcomeName is the word the finish record gives an action's end.
-func actionOutcomeName(ctx context.Context, result *actionResult) string {
+// stepOutcomeName is the word the finish record gives a step's end.
+func stepOutcomeName(ctx context.Context, result *stepResult) string {
 	switch {
 	case result.err == nil && result.outcome != nil && result.outcome.Err == nil:
 		return "succeeded"
 	case errors.Is(result.err, panicguard.ErrPanic):
 		return "panicked"
-	case errors.Is(result.err, syncdomain.ErrActionPreconditionChanged):
+	case errors.Is(result.err, syncdomain.ErrStepPreconditionChanged):
 		return "superseded"
 	case syncdomain.RunEnded(ctx, result.err):
 		return "canceled"
@@ -480,15 +480,15 @@ func operationOf(step *syncdecide.Step) operation {
 	return nil
 }
 
-// Completions returns a read-only channel of per-action completions. The
+// Completions returns a read-only channel of per-step completions. The
 // engine reads from this channel, classifies each completion, and
-// completes its action. Failed items become retry_work, block scopes, or other
+// completes its step. Failed items become retry_work, block scopes, or other
 // engine-owned durable control state for held release and scope lifecycle.
 func (wp *WorkerPool) Completions() <-chan Completion {
 	return wp.completions
 }
 
-// sendResult reports a per-action outcome to the completions channel. Populates
+// sendResult reports a per-step outcome to the completions channel. Populates
 // the Completion from the step and any error. When outcome is
 // non-nil, uses its Success/Error fields; otherwise treats as failure with
 // the provided error. ctx is the context the workers were started under,
@@ -502,8 +502,8 @@ func (wp *WorkerPool) Completions() <-chan Completion {
 // read it, and says the drop at Debug. One select of both would pick at random
 // once the context has ended, and drop completions the stopping run's drain
 // still reads.
-func (wp *WorkerPool) sendResult(ctx context.Context, work *StepWork, outcome *Outcome, actionErr error) {
-	r := NewCompletion(work, outcome, actionErr)
+func (wp *WorkerPool) sendResult(ctx context.Context, work *StepWork, outcome *Outcome, stepErr error) {
+	r := NewCompletion(work, outcome, stepErr)
 	r.RunEnded = syncdomain.RunEnded(ctx, r.Err)
 	wp.recordLivePreconditionSuperseded(&r, outcome)
 
@@ -517,14 +517,14 @@ func (wp *WorkerPool) sendResult(ctx context.Context, work *StepWork, outcome *O
 	case wp.completions <- r:
 	case <-ctx.Done():
 		wp.logger.Debug("worker: completion dropped after the run ended; the next sync checks it again",
-			slog.Int64("action_id", r.ID),
+			slog.Int64("step_id", r.ID),
 			slog.String("path", r.Path),
 		)
 	}
 }
 
 func (wp *WorkerPool) recordLivePreconditionSuperseded(r *Completion, outcome *Outcome) {
-	if outcome == nil || r == nil || !errors.Is(r.Err, syncdomain.ErrActionPreconditionChanged) {
+	if outcome == nil || r == nil || !errors.Is(r.Err, syncdomain.ErrStepPreconditionChanged) {
 		return
 	}
 
@@ -551,11 +551,11 @@ func (wp *WorkerPool) closeCompletions() {
 	})
 }
 
-// The causes of the worker contexts' cancels. Neither reaches an action while
-// its run goes on: ErrActionReturned lands after the action returned, and
-// ErrWorkerPoolStopped ends the context the workers were started under, so an
-// action it interrupts completes with RunEnded set, as a shutdown.
+// The causes of the worker contexts' cancels. Neither reaches a step while
+// its run goes on: ErrStepReturned lands after the step returned, and
+// ErrWorkerPoolStopped ends the context the workers were started under, so a
+// step it interrupts completes with RunEnded set, as a shutdown.
 const (
-	ErrActionReturned    syncdomain.CancelCauseError = "syncexec: action returned"
+	ErrStepReturned      syncdomain.CancelCauseError = "syncexec: step returned"
 	ErrWorkerPoolStopped syncdomain.CancelCauseError = "syncexec: worker pool stopped"
 )

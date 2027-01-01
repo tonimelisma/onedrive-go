@@ -352,7 +352,7 @@ func TestWatchRuntime_ARenamedSharedFolderIsNotMadeAsTheDrivesOwn(t *testing.T) 
 			in := filepath.Join(syncRoot, parent)
 			require.NoError(t, os.Rename(filepath.Join(in, "Team"), filepath.Join(in, "Crew")))
 
-			applied, err := rt.runSteadyStateReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
+			applied, err := rt.runWatchReplan(t.Context(), &runPipeline{mode: syncdomain.SyncBidirectional})
 
 			require.NoError(t, err)
 			assert.True(t, applied)

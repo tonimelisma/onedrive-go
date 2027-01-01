@@ -33,8 +33,8 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 		})
 	}
 
-	// Shutdown is a fact about the run, never the shape of an error: only an
-	// action whose run had ended is a shutdown, and then only for the
+	// Shutdown is a fact about the run, never the shape of an error: only a
+	// step whose run had ended is a shutdown, and then only for the
 	// cancellation's own error. A separate failure that landed during the stop
 	// is classified like any other, and so is a store access that outlasted
 	// its own bound: its deadline is the engine's limit on its database, which
@@ -81,10 +81,10 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 		})
 	}
 
-	// No cancel the engine makes reaches an action while its run goes on: the
-	// per-action cancel lands after the action returned, and the pool and pass
+	// No cancel the engine makes reaches a step while its run goes on: the
+	// per-step cancel lands after the step returned, and the pool and pass
 	// cancels end the worker's run. A cancel that arrives anyway came from
-	// below the engine without a reason it names, so the action is tried again
+	// below the engine without a reason it names, so the step is tried again
 	// rather than dropped (and the engine says so, isLiveRunCancel).
 	if isLiveRunCancel(r) {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
@@ -99,7 +99,7 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	// not a failure to retry. Classified by that status first, a stale 409
 	// would be held as actionable retry work and a stale 412 as
 	// transient_conflict, instead of being replanned at once.
-	if errors.Is(r.Err, syncdomain.ErrActionPreconditionChanged) {
+	if errors.Is(r.Err, syncdomain.ErrStepPreconditionChanged) {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
 			Class:       resultSuperseded,
 			Persistence: syncdomain.PersistNone,
@@ -113,7 +113,7 @@ func classifyResult(r *syncexec.Completion) syncdomain.ResultDecision {
 	return classifyLocalResult(r)
 }
 
-// isLiveRunCancel reports an action canceled while its run went on: something
+// isLiveRunCancel reports a step canceled while its run went on: something
 // narrower than the run canceled it.
 func isLiveRunCancel(r *syncexec.Completion) bool {
 	return !r.RunEnded && errors.Is(r.Err, context.Canceled)
@@ -232,7 +232,7 @@ func withRuntimeSummary(decision *syncdomain.ResultDecision) syncdomain.ResultDe
 	return *decision
 }
 
-// deriveScopeKey maps an action completion to its typed scope key. Delegates to
+// deriveScopeKey maps a step completion to its typed scope key. Delegates to
 // ScopesProvenBy, the single source of truth for server answer -> scope
 // key. Returns the zero-value ScopeKey for answers that are not scope
 // evidence.

@@ -10,7 +10,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Held is one action waiting for a retry deadline or a blocked scope.
+// Held is one step waiting for a retry deadline or a blocked scope.
 type Held struct {
 	Work      *syncexec.StepWork
 	Reason    HeldReason
@@ -19,7 +19,7 @@ type Held struct {
 	HeldOrder uint64
 }
 
-// HeldReason is why an action is held.
+// HeldReason is why a step is held.
 type HeldReason string
 
 const (
@@ -48,7 +48,7 @@ func (s *Scheduler) Hold(work *syncexec.StepWork, reason HeldReason, scope syncd
 		s.heldByScope[scope] = append(s.heldByScope[scope], key)
 	}
 	s.waits(work, scope)
-	s.logHeld("holding action", work, s.held[key])
+	s.logHeld("holding step", work, s.held[key])
 }
 
 // HoldFailed holds work that has just failed under scope, and reports whether it did: not
@@ -65,7 +65,7 @@ func (s *Scheduler) HoldFailed(work *syncexec.StepWork, scope syncdomain.ScopeKe
 }
 
 // heldLogLimit is how many holds and releases of one plan are logged each. An
-// outage can hold every action of a very large plan, whose records alone
+// outage can hold every step of a very large plan, whose records alone
 // would push everything else out of the log.
 const heldLogLimit = 1000
 
@@ -82,7 +82,7 @@ func (s *Scheduler) logHeld(message string, work *syncexec.StepWork, held *Held)
 	}
 
 	attrs := []any{
-		slog.Int64("action_id", work.ID),
+		slog.Int64("step_id", work.ID),
 		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
 		slog.String("reason", string(held.Reason)),
@@ -96,7 +96,7 @@ func (s *Scheduler) logHeld(message string, work *syncexec.StepWork, held *Held)
 	s.logger.Debug(message, attrs...)
 }
 
-// Release takes the action held under key out of the held work and returns
+// Release takes the step held under key out of the held work and returns
 // it; nil when nothing is held under key.
 func (s *Scheduler) Release(key syncdecide.Task) *syncexec.StepWork {
 	held, ok := s.held[key]
@@ -120,7 +120,7 @@ func (s *Scheduler) Release(key syncdecide.Task) *syncexec.StepWork {
 		}
 	}
 
-	s.logHeld("released held action", held.Work, held)
+	s.logHeld("released held step", held.Work, held)
 
 	return held.Work
 }
@@ -135,12 +135,12 @@ func (s *Scheduler) HeldWork(key syncdecide.Task) (Held, bool) {
 	return *held, true
 }
 
-// HeldCount is how many actions are held.
+// HeldCount is how many steps are held.
 func (s *Scheduler) HeldCount() int {
 	return len(s.held)
 }
 
-// HeldUnderScope is how many actions are held under scope.
+// HeldUnderScope is how many steps are held under scope.
 func (s *Scheduler) HeldUnderScope(scope syncdomain.ScopeKey) int {
 	return len(s.heldByScope[scope])
 }
@@ -225,9 +225,9 @@ func (s *Scheduler) DueRetries(now time.Time) []syncdecide.Task {
 }
 
 // DueTrials is, for each active scope whose trial is due at now (soonest
-// first, then by key), the action its trial runs: of those held under it the one
+// first, then by key), the step its trial runs: of those held under it the one
 // tried the longest ago, the first held among equal ones and those never tried. So
-// an action whose tries say nothing about the scope is not its trial again before
+// a step whose tries say nothing about the scope is not its trial again before
 // the others.
 func (s *Scheduler) DueTrials(now time.Time) []syncdecide.Task {
 	activeScopes := s.Scopes()

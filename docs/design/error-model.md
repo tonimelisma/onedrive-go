@@ -39,7 +39,7 @@ These projections intentionally answer different questions:
 | --- | --- | --- |
 | `success` | The operation completed and durable/runtime state should advance normally. | Commit success, clear stale durable rows. |
 | `shutdown` | Work stopped because the caller canceled or the process is shutting down. | Stop cleanly; do not invent durable retry or actionable rows just because the process is exiting. |
-| `superseded` | The exact runtime action was valid when planned but is obsolete under current execution preconditions or newer truth. | Retire that exact action and its old dependents without success semantics, count one more try in vain in its retry row, and replan in watch mode. |
+| `superseded` | The exact runtime step was valid when planned but is obsolete under current execution preconditions or newer truth. | Retire that exact step and its old dependents without success semantics, count one more try in vain in its retry row, and replan in watch mode. |
 | `retryable transient` | A specific item failed for a condition expected to clear without human action. | Persist `retry_work` with the next retry time. |
 | `scope-blocking transient` | A wider transient condition makes a whole scope unsafe to keep dispatching. | Persist `block_scopes` plus `waiting_work`. |
 | `actionable` | Automatic retry is not appropriate; the user must fix content, permissions, or configuration. | Persist the appropriate durable authority for the owning boundary: observation may write `observation_issues`; execution persists `retry_work`, `block_scopes`, or account-auth state and waits for observation to prove durable current-truth issues. |
@@ -52,7 +52,7 @@ Each boundary owns exactly one translation step:
 - `graph`: normalize wire/auth/API failures into `GraphError` plus sentinels
 - `config`: normalize parse, validation, and discovery outcomes into fatal load
   errors or lenient warnings
-- `sync`: normalize action completions, observer sentinels, and permission
+- `sync`: normalize step completions, observer sentinels, and permission
   checks into `ResultDecision`, retry scheduling, scope decisions, and durable
   authority writes
 - `cli`: map fatal/actionable/transient outcomes into exit behavior and
@@ -70,7 +70,7 @@ entry points:
   stored condition, read from that table
 - `internal/config/failure_class.go`: mark failures only the configuration can fix
 - `internal/sync/internal/syncexec/executor_preconditions.go`: translate stale live local/remote
-  side-effect checks into `ErrActionPreconditionChanged`
+  side-effect checks into `ErrStepPreconditionChanged`
 - `internal/driveops/local_errors.go`: the one errno-to-domain table for local
   filesystem failures (`ClassifyLocalError`), consumed by the sync classifier
   and CLI presentation
@@ -81,7 +81,7 @@ entry points:
   throttle, transient conflict, range error — recorded on each completion
   when it is built (`syncexec.Completion.ServerAnswer`) and read by scope
   detection, result classification and issue naming alike
-- `internal/sync/engine_result_classify.go`: classify each action completion
+- `internal/sync/engine_result_classify.go`: classify each step completion
 - `internal/cli/failure_class.go`: map a command's final error to its exit
   status, straight from the sentinels and types it carries
 
@@ -96,7 +96,7 @@ The target durable projection is intentionally small:
   not upsert observation rows directly
 - `success` -> synced-state/remote-state commit plus explicit durable cleanup where
   required
-- `superseded` -> one more try in vain in the action's `retry_work` row, and no
+- `superseded` -> one more try in vain in the step's `retry_work` row, and no
   block row; the row is due at once, so the next plan decides from current truth,
   until the third try, from which on it waits with a growing delay
 - `shutdown` and `fatal` -> returned to the caller unless a higher boundary
@@ -127,23 +127,23 @@ Permission recovery follows the same ownership split:
 - Errors cross one classification boundary before being wrapped with local
   context.
 - The boundary that understands the invariant owns the classification.
-- `ErrActionPreconditionChanged` is the sync executor/worker signal for
-  "this exact action is obsolete." Executor live
+- `ErrStepPreconditionChanged` is the sync executor/worker signal for
+  "this exact step is obsolete." Executor live
   preconditions return it; the engine maps it to
   `superseded`, not ordinary retry, before it reads any server answer the
   same error chain carries (a create's 409, an overwrite's 412), so the status
-  never turns a stale action into retry work. Transient failures while trying
+  never turns a stale step into retry work. Transient failures while trying
   to read live precondition truth are not wrapped with this sentinel. Graph
   conditional mutation mismatches surface first as
   `graph.ErrPreconditionFailed` from HTTP 412; the executor translates that
-  boundary-specific fact into `ErrActionPreconditionChanged` when it proves a
-  post-preflight stale action.
+  boundary-specific fact into `ErrStepPreconditionChanged` when it proves a
+  post-preflight stale step.
 - A read that follows an answer and fails is that read's failure, classified
   by its own answer, never joined to the answer it followed: the listing that
   resolves a create's 409 (a file or a folder) and the lookup of an upload
   whose final fragment may have committed (`driveops`, whose unknown-outcome
   error names the answer in its text only). Joined, a 409 or 412 hid the
-  read's outage or throttle behind its status and made sync read the action as
+  read's outage or throttle behind its status and made sync read the step as
   stale.
 - Retry/backoff consumes the classified result; it does not classify on its
   own.

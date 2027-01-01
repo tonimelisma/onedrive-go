@@ -279,14 +279,14 @@ func TestRuntimeCapture_FullDetailManifestIncludesDriveSnapshots(t *testing.T) {
 }
 
 // Validates: R-6.6.14
-func TestSnapshotAttrs_UsesActionableActionField(t *testing.T) {
+func TestSnapshotAttrs_UsesPlanStepField(t *testing.T) {
 	t.Parallel()
 
 	attrs := snapshotAttrs(&Snapshot{
-		CommandBytes:          512,
-		PlanRunCount:          1,
-		ActionableActionCount: 4,
-		PlanTimeMS:            25,
+		CommandBytes:  512,
+		PlanRunCount:  1,
+		PlanStepCount: 4,
+		PlanTimeMS:    25,
 	})
 
 	attrMap := make(map[string]any, len(attrs))
@@ -296,7 +296,7 @@ func TestSnapshotAttrs_UsesActionableActionField(t *testing.T) {
 
 	assert.Equal(t, int64(512), attrMap["command_bytes"])
 	assert.Equal(t, int64(1), attrMap["plan_run_count"])
-	assert.Equal(t, int64(4), attrMap["actionable_action_count"])
+	assert.Equal(t, int64(4), attrMap["plan_step_count"])
 	assert.Equal(t, int64(25), attrMap["plan_time_ms"])
 }
 

@@ -392,7 +392,7 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	require.NoError(t, err)
 
 	rt := testEngineFlow(t, eng)
-	applied, err := rt.runSteadyStateReplan(ctx, &runPipeline{
+	applied, err := rt.runWatchReplan(ctx, &runPipeline{
 		mode: syncdomain.SyncBidirectional,
 	})
 	require.NoError(t, err)
@@ -471,7 +471,7 @@ func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
 
-	// Create a local file. Download-only still observes it, but upload actions
+	// Create a local file. Download-only still observes it, but upload steps
 	// remain suppressed by mode admission.
 	syncfixture.WriteLocalFile(t, syncRoot, "local-only.txt", "should-be-ignored")
 

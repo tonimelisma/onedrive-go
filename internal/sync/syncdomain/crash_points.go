@@ -34,7 +34,7 @@ const (
 	// CrashPointCommitObservation: an observation window is written but its
 	// transaction is not committed.
 	CrashPointCommitObservation = "store.commit_observation"
-	// CrashPointCommitOutcome: an action's outcome is written but its
+	// CrashPointCommitOutcome: a step's outcome is written but its
 	// transaction is not committed.
 	CrashPointCommitOutcome = "store.commit_outcome"
 )

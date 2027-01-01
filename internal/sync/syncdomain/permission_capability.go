@@ -1,6 +1,6 @@
 package syncdomain
 
-// PermissionCapability identifies the concrete access capability an action
+// PermissionCapability identifies the concrete access capability a step
 // requires or a failed executor step attempted.
 type PermissionCapability string
 

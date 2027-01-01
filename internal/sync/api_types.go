@@ -32,7 +32,7 @@ type (
 		Debounce     time.Duration // local/remote observation debounce window before replanning (0 -> 5s)
 	}
 	// Report is what one RunOnce did, over all its passes (withPass). The
-	// counts of work done add up over the passes: the action counts by type,
+	// counts of work done add up over the passes: the step counts by type,
 	// Succeeded, Failed, Superseded and Errors. The rest is the state the
 	// last pass ended in: DeferredByMode, the held deletes, LeftForNextSync,
 	// LastPassFailed, LastPassKeptForRetry, LastPassAwaitingUser, the counts
@@ -60,12 +60,12 @@ type (
 		HeldLocalDeletes  int
 		HeldRemoteDeletes int
 		// LeftForNextSync is the items with work the last pass neither
-		// completed nor failed (actions a throttle scope took back and holds
+		// completed nor failed (steps a throttle scope took back and holds
 		// for a trial after the pass ended, or parked retry work), plus one
 		// when the last look left something open (lookGaps). The
 		// summary counts it with the retryable failures as "will be retried".
 		LeftForNextSync int
-		// Superseded counts actions the pass gave up on because the truth
+		// Superseded counts steps the pass gave up on because the truth
 		// they were planned against changed under them (an ETag refused by
 		// a 412, an item gone from where the plan put it); each is replanned
 		// by the next pass, which a one-shot run makes itself (R-2.1.7).
@@ -73,8 +73,8 @@ type (
 		// UnsyncedIssues is how many observation issues of a type that leaves
 		// a file unsynced the store holds after a live run, read from the
 		// snapshot `status` reads (R-6.6.28). They are the work left that no
-		// action counts: every retry row a live pass leaves belongs to an
-		// action of that pass's plan, which the pass counts as failed or left.
+		// step counts: every retry row a live pass leaves belongs to a
+		// step of that pass's plan, which the pass counts as failed or left.
 		// A dry run leaves it zero: it attempted nothing.
 		UnsyncedIssues int
 		// SharedFoldersHeldUp is how many of the drive's shared folders are kept from
@@ -106,10 +106,10 @@ type (
 		KeptNotRemoved    KeptEntries
 
 		Succeeded int
-		// Failed is every failed action of every pass. What the run left is
+		// Failed is every failed step of every pass. What the run left is
 		// counted from the last pass instead (LastPassFailed).
 		Failed int
-		// LastPassFailed is the actions whose last try in the run's last pass failed,
+		// LastPassFailed is the steps whose last try in the run's last pass failed,
 		// LastPassKeptForRetry the part of them the engine keeps as retry work
 		// it runs again by itself (a transient failure, or one a scope holds
 		// until its trial), and LastPassAwaitingUser the part a condition only

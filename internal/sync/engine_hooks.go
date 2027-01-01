@@ -32,16 +32,16 @@ type engineHooks struct {
 	// scheduler and watch timers carry.
 	// A test proves the run touches them from its own goroutine alone.
 	ownerCheckFactory func() func()
-	// dispatchOrder reorders every ready frontier before it is dispatched.
+	// dispatchOrder reorders every batch of ready steps before it is dispatched.
 	// Tests run scenarios forward, reversed or in a seeded shuffle
 	// so a bug that depends on dispatch order cannot pass by timing; nil
 	// keeps the order the steps were taken in.
 	dispatchOrder func([]*syncexec.StepWork) []*syncexec.StepWork
-	// recordFrontier is told, in order, every action a frontier dispatches,
-	// after dispatchOrder: one-action frontiers included, so a model's kept
-	// log shows every pass. It receives a copy of each action, so it records
+	// recordDispatch is told, in order, every step a batch dispatches,
+	// after dispatchOrder: one-step batches included, so a model's kept
+	// log shows every pass. It receives a copy of each step, so it records
 	// but cannot reorder or change what runs; nil records nothing.
-	recordFrontier func(work *syncexec.StepWork)
+	recordDispatch func(work *syncexec.StepWork)
 	// serializeWorkers runs one worker instead of the pool, so with a
 	// dispatch order execution is deterministic.
 	serializeWorkers bool
@@ -98,16 +98,16 @@ type engineHooks struct {
 	adaptSyncTree func(*synctree.Root) *synctree.Root
 }
 
-// recordDispatched tells the recordFrontier hook, when a test set one, that
-// the frontier hands work to the workers.
+// recordDispatched tells the recordDispatch hook, when a test set one, that
+// the batch hands work to the workers.
 func (h *engineHooks) recordDispatched(work *syncexec.StepWork) {
-	if h.recordFrontier == nil {
+	if h.recordDispatch == nil {
 		return
 	}
 
 	// A copy, so the record cannot change or reorder what runs.
 	record := *work
-	h.recordFrontier(&record)
+	h.recordDispatch(&record)
 }
 
 // runClock is the clock a run reads: the engine's real clock unless a test

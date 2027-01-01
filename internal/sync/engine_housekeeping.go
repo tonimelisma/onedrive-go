@@ -122,7 +122,7 @@ const protectedRootRefreshRecoveredMessage = "shared-folder list refreshed again
 // succeeds; the cleanup it guards is skipped for the pass, not run stale.
 //
 // A refresh that failed because ctx is done is a shutdown, not a failure: a
-// watch bootstrap whose actions were canceled still reaches housekeeping, and
+// watch bootstrap whose steps were canceled still reaches housekeeping, and
 // a clean stop warns about nothing (R-6.6.21). It skips the cleanup at Debug
 // and leaves the streak as it was, so a real failure later still warns once.
 func (h *housekeeper) refreshRoots(ctx context.Context) bool {

@@ -103,7 +103,7 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			}).Work())
 
 			require.Error(t, o.Err)
-			require.ErrorIs(t, o.Err, syncdomain.ErrActionPreconditionChanged)
+			require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 			require.ErrorIs(t, o.Err, synctree.ErrTargetExists)
 			entry.requireAtSource(t, syncRoot)
 			if entry.itemType == syncdomain.ItemTypeFile {
@@ -227,7 +227,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 // Validates: R-6.3.6, R-6.4.8
 //
 // The hash that checks the file a download is about to replace stops when the
-// action's context ends instead of reading the whole file: with the context ended, the check fails with the context's error,
+// step's context ends instead of reading the whole file: with the context ended, the check fails with the context's error,
 // even for a file that is still the version the plan saw.
 func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()

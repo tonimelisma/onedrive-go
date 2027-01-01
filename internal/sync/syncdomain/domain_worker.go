@@ -3,8 +3,8 @@ package syncdomain
 import "time"
 
 // OutcomeCommitTimeout bounds every store access the engine runs detached
-// from shutdown: the commit of a completed action's outcome, the record of a
-// created item, clearing a succeeded action's retry work, the findings
+// from shutdown: the commit of a completed step's outcome, the record of a
+// created item, clearing a succeeded step's retry work, the findings
 // observed before the shutdown, the invariant checks, and the records of the
 // completions a stopping run drains, which share one such bound for the whole
 // drain, measured from the cancel (engineFlow.stopDrainBound). One transaction is

@@ -54,7 +54,7 @@ import (
 // scenario test (engine_move_scenario_test.go), because adding operations
 // renumbers what a seed does.
 //
-// A seed replays exactly: the engine dispatches each ready frontier in
+// A seed replays exactly: the engine dispatches each batch of ready steps in
 // an order shuffled by the seed on one worker, and the fake OneDrive shuffles
 // its delta pages by the seed, so the order-dependent bugs a pool of workers
 // hit only by timing are explored deliberately and reproduced on rerun.
@@ -109,7 +109,7 @@ func TestRunOnce_RandomizedBidirectionalEditsConverge(t *testing.T) {
 
 // Validates: R-2.3.1
 //
-// The same seed twice gives the same actions in the same order and the same
+// The same seed twice gives the same steps in the same order and the same
 // trees: a failing seed is a reproducible bug, not a flake.
 func TestModel_SameSeedReplaysIdentically(t *testing.T) {
 	syncfixture.SkipInShort(t)
@@ -231,7 +231,7 @@ type modelRun struct {
 	// it over. concurrentMu guards it too.
 	concurrentlyReplaced map[string]string
 
-	// transcript is every dispatched action and every converged tree, in
+	// transcript is every dispatched step and every converged tree, in
 	// order, with conflict-copy timestamps masked: two runs of one seed must
 	// produce the same transcript.
 	transcriptMu stdsync.Mutex
@@ -409,7 +409,7 @@ func (r *modelRun) adoptEngine(eng *testEngine) {
 	// parallel hash workers are such goroutines.
 	eng.checkWorkers = 1
 	eng.hooks.dispatchOrder = order
-	eng.hooks.recordFrontier = r.recordFrontierStep
+	eng.hooks.recordDispatch = r.recordDispatchStep
 }
 
 // armCrash installs a capture at a crash point the seed picks, half the time
@@ -476,11 +476,11 @@ func (r *modelRun) recordf(format string, args ...any) {
 	r.transcript = append(r.transcript, line)
 }
 
-// recordFrontierStep keeps every action a pass dispatches in the
+// recordDispatchStep keeps every step a pass dispatches in the
 // transcript, so a failing seed's kept log shows each pass, one with a single
-// action included.
-func (r *modelRun) recordFrontierStep(action *syncexec.StepWork) {
-	r.recordf("%s %s <- %s", &action.Step, action.Path, action.OldPath)
+// step included.
+func (r *modelRun) recordDispatchStep(step *syncexec.StepWork) {
+	r.recordf("%s %s <- %s", &step.Step, step.Path, step.OldPath)
 	select {
 	case r.dispatched <- struct{}{}:
 	default:

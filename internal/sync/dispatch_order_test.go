@@ -19,28 +19,28 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 )
 
-// Dispatch-order control for tests. The engine's ready frontier
+// Dispatch-order control for tests. The engine's batch of ready steps
 // normally leaves in the order the steps were taken and runs on a pool of workers, so
-// a bug that depends on which ready action runs first could pass by timing.
+// a bug that depends on which ready step runs first could pass by timing.
 // A test can pin the order -- forward, reversed or a seeded shuffle -- and
 // serialize the workers so the order is also the execution order.
 
-// dispatchOrderForward sorts a frontier by action ID, which is plan order:
+// dispatchOrderForward sorts a batch by step ID, which is plan order:
 // the canonical order the other two permute.
-func dispatchOrderForward(frontier []*syncexec.StepWork) []*syncexec.StepWork {
-	slices.SortStableFunc(frontier, func(a, b *syncexec.StepWork) int {
+func dispatchOrderForward(batch []*syncexec.StepWork) []*syncexec.StepWork {
+	slices.SortStableFunc(batch, func(a, b *syncexec.StepWork) int {
 		return compareInt64(a.ID, b.ID)
 	})
 
-	return frontier
+	return batch
 }
 
-// dispatchOrderCanonical sorts a frontier by what its actions do (step,
-// path, old path), then by action ID. A seeded shuffle permutes this order,
+// dispatchOrderCanonical sorts a batch by what its steps do (step,
+// path, old path), then by step ID. A seeded shuffle permutes this order,
 // not the order the steps were taken in, which is not part of a decision's
 // contract.
-func dispatchOrderCanonical(frontier []*syncexec.StepWork) []*syncexec.StepWork {
-	slices.SortStableFunc(frontier, func(a, b *syncexec.StepWork) int {
+func dispatchOrderCanonical(batch []*syncexec.StepWork) []*syncexec.StepWork {
+	slices.SortStableFunc(batch, func(a, b *syncexec.StepWork) int {
 		return cmp.Or(
 			cmp.Compare(a.Step.String(), b.Step.String()),
 			cmp.Compare(a.Path, b.Path),
@@ -49,29 +49,29 @@ func dispatchOrderCanonical(frontier []*syncexec.StepWork) []*syncexec.StepWork 
 		)
 	})
 
-	return frontier
+	return batch
 }
 
-func dispatchOrderReverse(frontier []*syncexec.StepWork) []*syncexec.StepWork {
-	dispatchOrderForward(frontier)
-	slices.Reverse(frontier)
+func dispatchOrderReverse(batch []*syncexec.StepWork) []*syncexec.StepWork {
+	dispatchOrderForward(batch)
+	slices.Reverse(batch)
 
-	return frontier
+	return batch
 }
 
-// dispatchOrderShuffle permutes each frontier with one seeded generator, so
+// dispatchOrderShuffle permutes each batch with one seeded generator, so
 // the same seed reproduces the same order run after run.
 func dispatchOrderShuffle(seed uint64) func([]*syncexec.StepWork) []*syncexec.StepWork {
 	var mu stdsync.Mutex
 	rng := rand.New(rand.NewPCG(seed, seed^0x5851f42d4c957f2d)) //nolint:gosec // deterministic test RNG
 
-	return func(frontier []*syncexec.StepWork) []*syncexec.StepWork {
-		dispatchOrderCanonical(frontier)
+	return func(batch []*syncexec.StepWork) []*syncexec.StepWork {
+		dispatchOrderCanonical(batch)
 		mu.Lock()
 		defer mu.Unlock()
-		rng.Shuffle(len(frontier), func(i, j int) { frontier[i], frontier[j] = frontier[j], frontier[i] })
+		rng.Shuffle(len(batch), func(i, j int) { batch[i], batch[j] = batch[j], batch[i] })
 
-		return frontier
+		return batch
 	}
 }
 
@@ -185,7 +185,7 @@ func testsField(m *testing.M) *[]testing.InternalTest {
 
 // runOnceScenarios is every TestRunOnce_ scenario except the model test,
 // which has its own determinism check. TestReverseDispatch_RunOnceScenariosPass
-// runs each once with the frontier reversed on one worker, and
+// runs each once with the batch reversed on one worker, and
 // TestCaseInsensitiveVolume_RunOnceScenariosPass once on an emulated volume.
 func runOnceScenarios() []testing.InternalTest {
 	var scenarios []testing.InternalTest

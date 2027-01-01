@@ -288,10 +288,10 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventBootstrapQuiesced
-	}), "bootstrap must not quiesce while the due trial action is still running")
+	}), "bootstrap must not quiesce while the due trial step is still running")
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
-	}), "observers must not start before the due trial action drains")
+	}), "observers must not start before the due trial step drains")
 
 	close(allowUpload)
 
@@ -594,7 +594,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 }
 
 // Validates: R-2.10.5
-func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
+func TestPhase0_ABlockScopeFailureKeepsItsStepAlone(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -659,7 +659,7 @@ func TestPhase0_AFullCheckAsksForAPlanInsteadOfDispatching(t *testing.T) {
 
 	select {
 	case ta := <-ready:
-		require.Failf(t, "reconciliation dispatched directly", "unexpected action %s", ta.Path)
+		require.Failf(t, "reconciliation dispatched directly", "unexpected step %s", ta.Path)
 	default:
 	}
 

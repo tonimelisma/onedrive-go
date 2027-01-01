@@ -44,7 +44,7 @@ type engineFlow struct {
 	outbox []*syncexec.StepWork
 
 	// One goroutine owns all the run state below (engine_runtime_owners.go).
-	// sched is the run's scheduling state (syncsched): the actions taken up,
+	// sched is the run's scheduling state (syncsched): the steps taken up,
 	// the queued and running sets, the paces, the held work and the
 	// active block scopes. dispatchCh is the loop's channel to the workers.
 	sched      *syncsched.Scheduler

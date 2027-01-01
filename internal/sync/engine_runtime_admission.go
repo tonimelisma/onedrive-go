@@ -31,7 +31,7 @@ func (flow *engineFlow) admitReady(ctx context.Context, ready []*syncexec.StepWo
 		default:
 			flow.sched.Queued(work)
 			dispatch = append(dispatch, work)
-			flow.deps.logger.Debug("action admitted", flow.actionLogFields(work)...)
+			flow.deps.logger.Debug("step admitted", flow.stepLogFields(work)...)
 		}
 	}
 
