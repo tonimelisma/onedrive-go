@@ -1028,6 +1028,23 @@ func TestSyncConsole_SummaryCountsDeletedFoldersAsFolders(t *testing.T) {
 	}
 }
 
+// A dry run says of each kind what would be done, in the words of what was.
+//
+// Validates: R-6.6.19
+func TestActivityTally_PartsSaysEachKindAsDoneOrPlanned(t *testing.T) {
+	t.Parallel()
+
+	tally := &activityTally{counts: map[syncengine.ActivityKind]int{
+		syncengine.ActivityDownload: 1, syncengine.ActivityUpload: 2, syncengine.ActivityLocalDelete: 1, syncengine.ActivityRemoteDelete: 1,
+		syncengine.ActivityLocalMove: 1, syncengine.ActivityRemoteMove: 1, syncengine.ActivityFolderCreate: 1, syncengine.ActivityConflictCopy: 1,
+	}}
+
+	assert.Equal(t, "downloaded 1 file, uploaded 2 files, deleted 1 file locally, deleted 1 file on OneDrive, moved 1 item, "+
+		"moved 1 item on OneDrive, created 1 folder, kept both versions of 1 conflicting file", strings.Join(tally.parts(false), ", "))
+	assert.Equal(t, "download 1 file, upload 2 files, delete 1 file locally, delete 1 file on OneDrive, move 1 item, "+
+		"move 1 item on OneDrive, create 1 folder, keep both versions of 1 conflicting file", strings.Join(tally.parts(true), ", "))
+}
+
 // A dry run's summary counts what the run listed: a move on OneDrive is
 // counted as one there, in words and under --json, not as a local move.
 //
