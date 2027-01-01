@@ -15,20 +15,16 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
+// shortcutChildArtifactCleanup is a removed shared folder whose drive asks for
+// what it left here to go.
 type shortcutChildArtifactCleanup struct {
-	mountID     string
-	namespaceID string
+	mountID string
+	// parentID is the drive the shared folder was synced in, whose account it
+	// is reached with.
+	parentID    mountID
 	ackRef      syncshortcut.ShortcutChildAckRef
 	displayName string
 	// remoteDriveID is the drive that holds the shared folder.
-	remoteDriveID driveid.ID
-}
-
-type shortcutChildArtifactScope struct {
-	mountID string
-	// parentID and remoteDriveID are the drive the shared folder was synced
-	// in, whose account it is reached with, and the drive that holds it.
-	parentID      mountID
 	remoteDriveID driveid.ID
 }
 
@@ -79,7 +75,7 @@ func shortcutChildArtifactCleanups(
 		}
 		cleanups = append(cleanups, shortcutChildArtifactCleanup{
 			mountID:       request.ChildMountID,
-			namespaceID:   parentID.String(),
+			parentID:      parentID,
 			ackRef:        request.AckRef,
 			displayName:   request.DisplayName,
 			remoteDriveID: driveid.New(request.RemoteDriveID),
@@ -101,66 +97,42 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 	parentAckers map[mountID]shortcutChildAckHandle,
 ) error {
 	var errs []error
-	purged := make([]shortcutChildArtifactCleanup, 0, len(cleanups))
-	for _, cleanup := range cleanups {
-		scope := shortcutChildArtifactScope{
-			mountID: cleanup.mountID, parentID: mountID(cleanup.namespaceID), remoteDriveID: cleanup.remoteDriveID,
-		}
+	for i := range cleanups {
+		cleanup := &cleanups[i]
 		o.debugArtifactCleanup("cleaning up a removed shortcut", cleanup)
-		if err := o.artifactCleanup.purge(ctx, scope); err != nil {
+		acker := parentAckers[cleanup.parentID]
+		ack := syncshortcut.ShortcutChildArtifactCleanupAck{Ref: cleanup.ackRef}
+		if err := o.artifactCleanup.purge(ctx, cleanup); err != nil {
 			o.debugArtifactCleanup("a removed shortcut was not cleaned up; the next pass tries again", cleanup,
 				slog.Any("error", err))
 			errs = append(errs, fmt.Errorf("removed shortcut %s: %w", cleanup.displayName, err))
 			// The drive's record has the reason for status. A stop is none.
-			if acker := parentAckers[mountID(cleanup.namespaceID)]; acker != nil && ctx.Err() == nil {
-				if ackErr := acker.AcknowledgeChildArtifactCleanup(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
-					Ref: cleanup.ackRef, Failure: err.Error(),
-				}); ackErr != nil {
-					errs = append(errs, fmt.Errorf("record why removed shortcut %s is not cleaned up: %w", cleanup.displayName, ackErr))
-				}
+			if acker == nil || ctx.Err() != nil {
+				continue
 			}
+			ack.Failure = err.Error()
+		} else if acker == nil {
+			errs = append(errs, fmt.Errorf("removed shortcut %s is cleaned up, but its drive %s is not running to record it",
+				cleanup.displayName, cleanup.parentID))
 			continue
 		}
-		purged = append(purged, cleanup)
+		if err := acker.AcknowledgeChildArtifactCleanup(ctx, ack); err != nil {
+			errs = append(errs, fmt.Errorf("record how the cleanup of removed shortcut %s went: %w", cleanup.displayName, err))
+			continue
+		}
+		o.debugArtifactCleanup("the drive recorded how the cleanup of its removed shortcut went", cleanup,
+			slog.Bool("cleaned", ack.Failure == ""))
 	}
-	errs = append(errs, o.acknowledgeShortcutChildArtifactCleanups(ctx, purged, parentAckers))
 
 	return errors.Join(errs...)
 }
 
 // debugArtifactCleanup records a step of one removed shortcut's cleanup.
-func (o *Orchestrator) debugArtifactCleanup(message string, cleanup shortcutChildArtifactCleanup, attrs ...any) {
+func (o *Orchestrator) debugArtifactCleanup(message string, cleanup *shortcutChildArtifactCleanup, attrs ...any) {
 	o.logger.Debug(message, append([]any{
 		slog.String("mount_id", cleanup.mountID),
-		slog.String("parent_mount_id", cleanup.namespaceID),
+		slog.String("parent_mount_id", cleanup.parentID.String()),
 	}, attrs...)...)
-}
-
-func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
-	ctx context.Context,
-	cleanups []shortcutChildArtifactCleanup,
-	parentAckers map[mountID]shortcutChildAckHandle,
-) error {
-	var errs []error
-	for _, cleanup := range cleanups {
-		parentID := mountID(cleanup.namespaceID)
-		acker := parentAckers[parentID]
-		if acker == nil {
-			errs = append(errs, fmt.Errorf(
-				"acknowledge parent cleanup: parent mount %s is unavailable for child artifact cleanup acknowledgement", parentID))
-			continue
-		}
-		if err := acker.AcknowledgeChildArtifactCleanup(ctx, syncshortcut.ShortcutChildArtifactCleanupAck{
-			Ref: cleanup.ackRef,
-		}); err != nil {
-			o.debugArtifactCleanup("the drive did not record that its removed shortcut is cleaned up", cleanup,
-				slog.Any("error", err))
-			errs = append(errs, fmt.Errorf("acknowledge child artifact cleanup for mount %s: %w", cleanup.mountID, err))
-			continue
-		}
-		o.debugArtifactCleanup("the drive recorded that its removed shortcut is cleaned up", cleanup)
-	}
-	return errors.Join(errs...)
 }
 
 // purge deletes a retired shortcut child's state DB family and unfinished
@@ -184,9 +156,9 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 // its folder lock is not this store's.
 func (e shortcutChildArtifactCleanupExecutor) purge(
 	ctx context.Context,
-	scope shortcutChildArtifactScope,
+	cleanup *shortcutChildArtifactCleanup,
 ) (err error) {
-	childMountID := scope.mountID
+	childMountID := cleanup.mountID
 	if ctx.Err() != nil {
 		return fmt.Errorf("purge shortcut child artifacts: %w", ctx.Err())
 	}
@@ -206,7 +178,7 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 	}()
 
 	if createErr := syncengine.RemoveUnfinishedCreates(ctx, statePath, func() (*driveops.Session, error) {
-		return e.connect(scope.parentID, scope.remoteDriveID)
+		return e.connect(cleanup.parentID, cleanup.remoteDriveID)
 	}, e.logger); createErr != nil {
 		return fmt.Errorf("clean up its unfinished uploads: %w", createErr)
 	}
