@@ -259,12 +259,13 @@ func (s *SyncStore) ReplaceShortcutRoot(
 // filter excludes has no run command, and a child's filter hides what the
 // parent's hides below the shortcut. The caller owns the filter (it is
 // configuration, not stored state); an empty one would publish work the user
-// excluded.
+// excluded. toMake is the shared folders whose folder a preview would make, by record ID.
 func (s *SyncStore) ShortcutChildWorkSnapshot(
 	ctx context.Context,
 	namespaceID string,
 	parentSyncRoot string,
 	parentContentFilter syncdomain.ContentFilterConfig,
+	toMake map[string]bool,
 ) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 	if s == nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
@@ -274,7 +275,7 @@ func (s *SyncStore) ShortcutChildWorkSnapshot(
 		return syncshortcut.ShortcutChildWorkSnapshot{}, err
 	}
 	return syncshortcut.ShortcutChildWorkSnapshotFromRootsWithParentRoot(
-		namespaceID, parentSyncRoot, parentContentFilter, records,
+		namespaceID, parentSyncRoot, parentContentFilter, records, toMake,
 	), nil
 }
 

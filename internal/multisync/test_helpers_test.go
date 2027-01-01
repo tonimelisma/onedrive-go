@@ -54,7 +54,7 @@ func testShortcutChildAckRef(t *testing.T, bindingItemID string) syncshortcut.Sh
 		State: syncshortcut.ShortcutRootStateActive,
 	}}))
 
-	snapshot, err := store.ShortcutChildWorkSnapshot(ctx, namespaceID, t.TempDir(), syncdomain.ContentFilterConfig{})
+	snapshot, err := store.ShortcutChildWorkSnapshot(ctx, namespaceID, t.TempDir(), syncdomain.ContentFilterConfig{}, nil)
 	require.NoError(t, err)
 	require.Len(t, snapshot.RunCommands, 1)
 	require.False(t, snapshot.RunCommands[0].AckRef.IsZero())

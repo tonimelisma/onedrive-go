@@ -49,7 +49,11 @@ func (s *shortcutRoots) publishChildWork(ctx context.Context) (syncshortcut.Shor
 }
 
 func (s *shortcutRoots) readChildWork(ctx context.Context) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter)
+	var toMake map[string]bool
+	if s.preview != nil {
+		toMake = s.preview.toMake
+	}
+	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter, toMake)
 	if err != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read shortcut child work: %w", err)
 	}

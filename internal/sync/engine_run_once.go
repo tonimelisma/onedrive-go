@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -234,16 +235,57 @@ func (e *Engine) runOnceDryRun(
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 	start time.Time,
-) (*Report, error) {
+) (_ *Report, err error) {
+	done, err := rt.lookOnCopy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		// The copy's close runs its checkpoint detached under its own bound, so a
+		// canceled ctx does not skip it.
+		err = errors.Join(err, done(ctx))
+	}()
 	runtime, err := rt.runDryRunCurrentPlan(ctx, mode, opts)
 	if err != nil {
 		return nil, err
 	}
 
 	rt.tellPlan(runtime.Plan)
+	if opts.ReleaseLocalTree {
+		err = e.previewRelease(ctx, rt, runtime)
+	} else {
+		err = rt.previewUnsynced(ctx, runtime.Report)
+	}
+	if err != nil {
+		return nil, err
+	}
 	runtime.Report.count(rt.results.did)
 
 	return e.completeDryRunReport(start, runtime.Report), nil
+}
+
+// previewUnsynced adds to the report of a dry run what no step says, and a dry run records
+// nowhere that status reads: each change that waits, in the words of status, and how much else
+// cannot sync as it is.
+func (rt *engineFlow) previewUnsynced(ctx context.Context, report *Report) error {
+	conditions, err := rt.deps.store.ReadDriveConditions(ctx)
+	if err != nil {
+		return fmt.Errorf("sync: reading the issues that a preview found: %w", err)
+	}
+	n := conditions.UnsyncedIssueCount()
+	for i := range conditions.ObservationIssues {
+		if issue := &conditions.ObservationIssues[i]; issue.IssueType == syncdomain.IssueChangeWaits {
+			report.NotPreviewed = append(report.NotPreviewed, NotPreviewed{Path: issue.Path, Why: issue.WaitsFor})
+			n--
+		}
+	}
+	if n > 0 {
+		report.NotPreviewed = append(report.NotPreviewed, NotPreviewed{
+			Why: fmt.Sprintf("%d of its files or folders cannot sync as they are. After a sync, status says which and why.", n),
+		})
+	}
+
+	return nil
 }
 
 // count adds to a report what was done, by kind.

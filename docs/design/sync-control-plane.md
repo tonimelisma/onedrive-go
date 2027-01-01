@@ -970,7 +970,9 @@ an `Orchestrator`, and chooses between `RunOnce` and `RunWatch`.
   is refused (`errHeldSetWithoutWatch`): a one-shot run confirms the
   recorded set
 - `--dry-run` binds, probes, and unlinks the control socket like any one-shot
-  sync owner; it only changes plan execution and commit semantics
+  sync owner; it only changes plan execution and commit semantics. The shared folders of
+  a drive run after it as in a sync, as dry runs, and nothing is acknowledged, purged or
+  cleaned up after them (`runChildrenForParent`)
 - first SIGINT/SIGTERM cancels the shared watch contexts and lets each mount's
   engine seal new admission and follow its normal shutdown path
 - second signal forces exit

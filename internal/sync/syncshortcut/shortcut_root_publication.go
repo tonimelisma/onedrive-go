@@ -1,6 +1,7 @@
 package syncshortcut
 
 import (
+	"cmp"
 	"path"
 	"path/filepath"
 
@@ -9,11 +10,15 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
+// ShortcutChildWorkSnapshotFromRootsWithParentRoot is the child work that roots declare.
+// toMake is the shared folders, by record ID, whose folder here a sync would make and a
+// preview does not: their run command has no folder identity.
 func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 	namespaceID string,
 	parentSyncRoot string,
 	parentContentFilter syncdomain.ContentFilterConfig,
 	roots []ShortcutRootRecord,
+	toMake map[string]bool,
 ) ShortcutChildWorkSnapshot {
 	snapshot := ShortcutChildWorkSnapshot{
 		RunCommands: make([]ShortcutChildRunCommand, 0, len(roots)),
@@ -34,7 +39,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 			})
 			continue
 		}
-		if metadata.runMode == "" || root.LocalRootIdentity == nil || SyncedBy(roots, i) != nil {
+		if metadata.runMode == "" || root.LocalRootIdentity == nil && !toMake[root.ID()] || SyncedBy(roots, i) != nil {
 			continue
 		}
 		if ShortcutRootExcludedByContentFilter(parentContentFilter, root.LocalPath) {
@@ -42,7 +47,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 		}
 		child := ShortcutChildRunCommand{
 			ChildMountID: config.ChildMountID(namespaceID, root.ID()),
-			DisplayName:  path.Base(root.LocalPath),
+			DisplayName:  path.Base(cmp.Or(root.NamedPath(), root.LocalPath)),
 			Engine: ShortcutChildEngineSpec{
 				DriveRoot:         parentSyncRoot,
 				LocalRoot:         shortcutLocalRoot(parentSyncRoot, root.LocalPath),

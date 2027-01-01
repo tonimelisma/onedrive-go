@@ -277,7 +277,7 @@ func TestSyncStore_RemoteUpsertRestoresCleanupPendingRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
-	snapshot, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(), syncdomain.ContentFilterConfig{})
+	snapshot, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(), syncdomain.ContentFilterConfig{}, nil)
 	require.NoError(t, err)
 	assert.Empty(t, snapshot.RunCommands, "it has no folder here before the next placement makes one")
 	assert.Empty(t, snapshot.CleanupCommands)
@@ -309,14 +309,14 @@ func TestSyncStore_ShortcutChildWorkSnapshotFollowsTheParentsFilter(t *testing.T
 	}}))
 
 	filter := syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared/Docs/Private"}, IgnoredPaths: []string{"Shared/Docs/*.tmp"}}
-	partly, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(), filter)
+	partly, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(), filter, nil)
 	require.NoError(t, err)
 	require.Len(t, partly.RunCommands, 1)
 	filter.Below = "Shared/Docs"
 	assert.Equal(t, filter, partly.RunCommands[0].Engine.ContentFilter)
 
 	excluded, err := store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, t.TempDir(),
-		syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared"}})
+		syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shared"}}, nil)
 	require.NoError(t, err)
 	assert.Empty(t, excluded.RunCommands, "an excluded shortcut has no child run")
 	assert.Empty(t, excluded.CleanupCommands)

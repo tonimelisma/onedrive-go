@@ -73,7 +73,7 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report, tell func
 		return fmt.Errorf("sync: recording the release of the local tree: %w", err)
 	}
 	if !unreachable {
-		survey, surveyErr := e.surveyReleaseTree(ctx)
+		survey, surveyErr := e.surveyReleaseTree(ctx, e.store)
 		if surveyErr != nil {
 			return surveyErr
 		}
@@ -93,7 +93,7 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report, tell func
 	e.logger.Debug("released the local copy of a removed shared folder",
 		slog.Int("released", released), slog.Bool("shared_folder_unreadable", unreachable))
 
-	survey, err := e.surveyReleaseTree(ctx)
+	survey, err := e.surveyReleaseTree(ctx, e.store)
 	if err != nil {
 		return err
 	}
@@ -109,6 +109,74 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report, tell func
 	}
 
 	return e.recordReleaseKept(ctx, report, survey, issues, unreachable)
+}
+
+// previewRelease tells, in the dry run rt of a final drain that planned runtime, what the
+// release after it would delete here, or adds to the report why it is not said: a survey
+// tells it only of a tree that needs nothing uploaded first.
+func (e *Engine) previewRelease(ctx context.Context, rt *engineFlow, runtime *runtimePlan) error {
+	store := rt.deps.store
+	conditions, err := store.ReadDriveConditions(ctx)
+	if err != nil {
+		return fmt.Errorf("sync: reading the issues that a release would find: %w", err)
+	}
+	issues, err := store.ListObservationIssues(ctx)
+	if err != nil {
+		return fmt.Errorf("sync: reading issues before previewing the release of the local tree: %w", err)
+	}
+	unreachable := sharedFolderUnreadable(issues)
+	leave := func(why string) {
+		runtime.Report.NotPreviewed = append(runtime.Report.NotPreviewed, NotPreviewed{Why: "The shared folder was removed; " + why})
+	}
+	if !unreachable && runtime.Plan.Count() > 0 {
+		leave("its local copy is deleted once its last changes have synced.")
+		return nil
+	}
+
+	after := *runtime.Report // as the sync's would be
+	after.DryRun = false
+	after.UnsyncedIssues, after.InterruptedRemovals = conditions.UnsyncedIssueCount(), conditions.InterruptedRemovalCount()
+	mayRun := releaseMayRun(after.LocalTreeHolds(), unreachable)
+	if mayRun {
+		survey, surveyErr := e.surveyReleaseTree(ctx, store)
+		if surveyErr != nil {
+			return surveyErr
+		}
+		if unreachable {
+			after.UnsyncedIssues = 0
+		}
+		after.keep(&survey, unreachable)
+		if unreachable || !survey.holdsAnything() {
+			if err := e.tellRelease(ctx, rt, survey.names()); err != nil {
+				return err
+			}
+		}
+	}
+	if holds := after.LocalTreeHolds(); holds.Any() {
+		leave("its local copy stays: " + strings.Join(holds.Reasons(), "; ") + ".")
+	}
+
+	return nil
+}
+
+// tellRelease tells of each synced entry that a release would delete here: all but what
+// kept accounts for.
+func (e *Engine) tellRelease(ctx context.Context, rt *engineFlow, kept releaseSurveyNames) error {
+	rows, err := rt.deps.store.Synced(ctx)
+	if err != nil {
+		return fmt.Errorf("sync: reading the synced state before previewing the release of the local tree: %w", err)
+	}
+	sortDeepestFirst(rows)
+	for i := range rows {
+		if kept.accountsFor(rows[i].Path) || !e.releaseEntryRemains(rows[i].Path) {
+			continue
+		}
+		activity := newActivity(releaseStep(&rows[i], nil))
+		activity.Planned = true
+		rt.tell(activity)
+	}
+
+	return nil
 }
 
 // putNamesBack gives what has a temporary name here the one the user knows, or a conflict
@@ -324,15 +392,17 @@ func (s *releaseSurvey) addUnmatched(filter syncdomain.ContentFilter, storedPath
 // entry the local delete rule would not remove, and every folder it walks,
 // the sync folder and each synced folder, that cannot be written to. A synced
 // file counts as removable while its stat facts match the synced state
-// (releaseFileLooksUnchanged); its content is verified by the delete itself.
-func (e *Engine) surveyReleaseTree(ctx context.Context) (releaseSurvey, error) {
+// (releaseFileLooksUnchanged); its content is verified by the delete itself. store has the
+// synced state: the engine's own, or a preview's copy.
+func (e *Engine) surveyReleaseTree(ctx context.Context, store *syncstore.SyncStore) (releaseSurvey, error) {
 	walk := releaseSurveyWalk{
 		engine: e,
+		store:  store,
 		exec:   syncexec.NewExecution(e.execCfg),
 		filter: syncdomain.NewContentFilter(e.contentFilter),
 		aside:  map[string]bool{},
 	}
-	aside, err := e.store.SetAsideHere(ctx)
+	aside, err := store.SetAsideHere(ctx)
 	if err != nil {
 		return releaseSurvey{}, fmt.Errorf("sync: reading what has a temporary name before releasing the local tree: %w", err)
 	}
@@ -348,6 +418,7 @@ func (e *Engine) surveyReleaseTree(ctx context.Context) (releaseSurvey, error) {
 
 type releaseSurveyWalk struct {
 	engine *Engine
+	store  *syncstore.SyncStore
 	exec   *syncexec.Executor
 	filter syncdomain.ContentFilter
 	survey releaseSurvey
@@ -369,7 +440,7 @@ func (w *releaseSurveyWalk) dir(ctx context.Context, stored, onDisk string) erro
 		w.survey.notWritable = append(w.survey.notWritable, stored)
 		return nil
 	}
-	inFolder, err := w.engine.store.SyncedIn(ctx, stored)
+	inFolder, err := w.store.SyncedIn(ctx, stored)
 	if err != nil {
 		return fmt.Errorf("sync: reading what is synced in %s before releasing the local tree: %w", displayReleasePath(stored), err)
 	}
@@ -838,14 +909,9 @@ func (e *Engine) recordReleaseKept(
 		slog.Bool("shared_folder_unreadable", sharedFolderUnreachable),
 	)
 	kept := slices.Concat(survey.notOnOneDrive, survey.notWritable, survey.notRemoved)
-	report.KeptNotOnOneDrive = newKeptEntries(survey.notOnOneDrive)
-	report.KeptNotWritable = newKeptEntries(survey.notWritable)
-	report.KeptNotRemoved = newKeptEntries(survey.notRemoved)
+	report.keep(&survey, sharedFolderUnreachable)
 	if sharedFolderUnreachable {
-		report.KeptNotUploaded = newKeptEntries(survey.unsynced)
 		kept = append(kept, survey.unsynced...)
-	} else {
-		report.LeftForNextSync += len(survey.unsynced)
 	}
 
 	otherIssue := make(map[string]bool, len(issues))
@@ -873,6 +939,18 @@ func (e *Engine) recordReleaseKept(
 	}
 
 	return e.forgetSharedFolderReadFailure(ctx, report)
+}
+
+// keep adds to the report what a release keeps of the tree.
+func (r *Report) keep(survey *releaseSurvey, sharedFolderUnreachable bool) {
+	r.KeptNotOnOneDrive = newKeptEntries(survey.notOnOneDrive)
+	r.KeptNotWritable = newKeptEntries(survey.notWritable)
+	r.KeptNotRemoved = newKeptEntries(survey.notRemoved)
+	if sharedFolderUnreachable {
+		r.KeptNotUploaded = newKeptEntries(survey.unsynced)
+	} else {
+		r.LeftForNextSync += len(survey.unsynced)
+	}
 }
 
 // releaseLocalState is what the scan saw of an entry, as a local delete checks
