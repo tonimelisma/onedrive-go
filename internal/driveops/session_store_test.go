@@ -588,12 +588,12 @@ func TestSessionStore_RemoveIfStale_ReportsAnEntryItCannotStat(t *testing.T) {
 	require.NoError(t, err)
 
 	errUnreadable := errors.New("injected stat failure")
-	removed, err := store.removeIfStale(root, infoFailingEntry{name: "unreadable.json", err: errUnreadable}, time.Now())
+	removed, err := store.removeIfStale(root, infoFailingEntry{name: "unreadable.json", err: errUnreadable})
 	require.ErrorIs(t, err, errUnreadable)
 	assert.Contains(t, err.Error(), "unreadable.json")
 	assert.False(t, removed)
 
-	removed, err = store.removeIfStale(root, infoFailingEntry{name: "vanished.json", err: os.ErrNotExist}, time.Now())
+	removed, err = store.removeIfStale(root, infoFailingEntry{name: "vanished.json", err: os.ErrNotExist})
 	require.NoError(t, err, "a vanished session file is not a failure")
 	assert.False(t, removed)
 }
