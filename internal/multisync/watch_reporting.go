@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
@@ -267,14 +268,9 @@ func (o *Orchestrator) recordRunnerFailure(id mountID, startedAt time.Time, err 
 // runnerRestartDelay doubles from runnerRestartBaseDelay per consecutive
 // failure, capped at runnerRestartMaxDelay.
 func runnerRestartDelay(consecutiveFailures int) time.Duration {
-	delay := runnerRestartBaseDelay
-	for i := 1; i < consecutiveFailures; i++ {
-		delay *= 2
-		if delay >= runnerRestartMaxDelay {
-			return runnerRestartMaxDelay
-		}
-	}
-	return delay
+	restart := retry.Policy{Base: runnerRestartBaseDelay, Max: runnerRestartMaxDelay, Multiplier: 2}
+
+	return restart.Delay(consecutiveFailures-1, nil)
 }
 
 // runnerRestartPending reports whether id is still waiting out its backoff.

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -56,10 +55,8 @@ type RetryTransport struct {
 	// transport uses its own private notices.
 	Notices *Notices
 
-	// throttleMu guards throttledUntil, the local transport-scoped throttle
-	// deadline used when no shared gate is injected.
-	throttleMu     sync.Mutex
-	throttledUntil time.Time
+	// ownGate backs ThrottleGate when the caller injected none.
+	ownGate ThrottleGate
 
 	// localNotices backs Notices when the caller injected none.
 	localNotices Notices
@@ -257,6 +254,16 @@ func (rt *RetryTransport) notices() *Notices {
 	}
 
 	return &rt.localNotices
+}
+
+// gate holds the deadline the transport's requests wait for: the injected one,
+// or its own.
+func (rt *RetryTransport) gate() *ThrottleGate {
+	if rt.ThrottleGate != nil {
+		return rt.ThrottleGate
+	}
+
+	return &rt.ownGate
 }
 
 func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, try tries, sleepFn SleepFunc) (bool, error) {
@@ -488,7 +495,7 @@ func (rt *RetryTransport) announceLongWait(status int, wait time.Duration) {
 // *ThrottledError.
 func (rt *RetryTransport) waitForThrottle(req *http.Request, sleepFn SleepFunc, waited time.Time) error {
 	for {
-		throttledUntil := rt.throttleDeadline()
+		throttledUntil := rt.gate().Deadline()
 		delay := time.Until(throttledUntil)
 		if delay <= 0 || !throttledUntil.After(waited) {
 			return nil
@@ -537,17 +544,7 @@ func (rt *RetryTransport) recordThrottle(resp *http.Response) {
 		return
 	}
 
-	deadline := now.Add(wait)
-	if rt.ThrottleGate != nil {
-		rt.ThrottleGate.SetDeadline(deadline)
-		return
-	}
-
-	rt.throttleMu.Lock()
-	defer rt.throttleMu.Unlock()
-	if deadline.After(rt.throttledUntil) {
-		rt.throttledUntil = deadline
-	}
+	rt.gate().SetDeadline(now.Add(wait))
 }
 
 // RequestLogTarget is the name a log record gives req: the target
@@ -632,17 +629,4 @@ func isRetryable(code int) bool {
 		const statusBandwidthExceeded = 509
 		return code == statusBandwidthExceeded
 	}
-}
-
-// throttleDeadline is the deadline the transport's requests wait for: the
-// injected gate's, or its own when no gate is injected.
-func (rt *RetryTransport) throttleDeadline() time.Time {
-	if rt.ThrottleGate != nil {
-		return rt.ThrottleGate.Deadline()
-	}
-
-	rt.throttleMu.Lock()
-	defer rt.throttleMu.Unlock()
-
-	return rt.throttledUntil
 }
