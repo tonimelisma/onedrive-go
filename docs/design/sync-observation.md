@@ -60,16 +60,15 @@ ended (R-6.8.29; `TestFullDelta_RetriesATimedOutPageUpToItsPolicy`,
 
 ## Observer Time Is Engine Clock Time
 
-`LocalObserver` and `RemoteObserver` hold the engine's `SyncClock` rather than
-separate sleep, tick, and timer function fields. So does the Socket.IO wake
+`LocalObserver` and `RemoteObserver` hold the engine's `SyncClock`, their one
+source of time, sleeps, ticks and timers. So does the Socket.IO wake
 source: its endpoint refresh deadline, the refresh timer, and its reconnect
 backoff sleeps all read one clock (`SocketIOWakeSourceOptions.Clock`). Separate
 now and sleep hooks with the refresh timer on wall time would make the refresh
 test wait on a real 400 ms timer and fail on a loaded host
 (`TestSocketIOWakeSource_RefreshesEndpointBeforeExpiry` advances a manual
-clock). Observer fields are also
-unexported: the type is unexported, so exported fields on it conveyed nothing
-except that the type had once been public.
+clock). No code outside the package sets a field of an observer: what it works
+with is given at construction.
 
 ## Ownership Contract
 
@@ -162,8 +161,8 @@ Important properties:
   `FullRefreshAfterFolderDeleteDelay`; deferred so a burst of folder deletions
   shares one enumeration and refreshes stay that far apart). Delta reports a
   deleted folder alone (R-2.17.2), and that also hides an item moved into the
-  folder in the same window: its row stayed at the old path as a ghost and its
-  synced local copy was never deleted. The folder can have been made in that window
+  folder in the same window: without the refresh its row would stay at the old
+  path and its synced local copy would never be deleted. The folder can have been made in that window
   too, so that nothing was ever seen of it, and its report need not say that it is a
   folder (`TypeUnknown`): a Personal drive's says so, a work drive's was not looked at
   (graph-api-quirks.md, "A Deletion Need Not Say What Was Deleted"). So the question is what is known to be a file:
@@ -245,7 +244,7 @@ Important properties:
 
 ### Drive-root and mount-root observation
 
-The engine now has two remote observation shapes:
+The engine has two remote observation shapes:
 
 - drive-root observation for ordinary drives
 - mount-root observation for runtimes scoped below the remote drive root
@@ -510,10 +509,10 @@ persisted issue set
 (`TestLoop_ASnapshotWhoseLastFindingClearedMarksDirty`). A scan's
 change list (the new and changed entries, which the case-collision check
 reads) is counted against the synced state, so during a backlog every safety scan
-would re-report every change the installed plan already covers; marking the runtime dirty for them retired the
-admitted plan at every safety scan, and with a replan slower than the safety
-interval starved dispatch entirely (R-2.8.21, the 2026-11-01 livelock on
-11,000 entries).
+re-reports every change the installed plan already covers. Marking the runtime
+dirty for them would retire the admitted plan at every safety scan, and with a
+replan slower than the safety interval nothing would ever be dispatched
+(R-2.8.21).
 
 An event of the sync folder itself arms the recovery scan (R-2.8.13) and is no
 mark. A move ends that folder's watch, and only a scan of the watching observer
@@ -1036,9 +1035,8 @@ batch: `invalid_filename`, `path_too_long`, `file_too_large`,
 `local_unsyncable_replacement`, `local_mount_boundary`
 and `local_interrupted_removal`. Every full scan re-reports a finding whose cause
 is still there, so the scan that no longer reports one has proven it gone and
-clears it; a type left out keeps its condition after its cause is gone.
-`local_interrupted_removal` was left out until 2026-11-11, so the report of a
-leftover `.detach` file outlived the file for good. The list is checked
+clears it; a type left out would keep its condition for good after its cause is
+gone, as the report of a leftover `.detach` file would outlive the file. The list is checked
 against the scanner's source
 (`TestLocalObservationManagedIssueTypes_ManageEveryTypeALocalScanReports`):
 every `IssueType` constant named in a production file that builds a
@@ -1057,8 +1055,7 @@ Only a regular file is ever set aside by a removal, so only a regular file
 under a `.onedrive-go.*.detach` name is reported as `local_interrupted_removal`.
 A folder, FIFO or other entry with such a name is the user's own: the content
 filter excludes it like every entry with that name (it is neither synced nor
-walked), and nothing is reported. Until 2026-11-11 such a folder was reported
-as a set-aside file.
+walked), and nothing is reported.
 
 In watch mode every full scan goes to the engine with its finding set
 (`SendScan`), the empty set included, because the

@@ -29,7 +29,7 @@ place. Each record holds:
 
 A record is of one shortcut and one shared folder (`ShortcutRootRecord.ID`), and the
 sync data of the shared folder is named by both. A shortcut that leads to another
-shared folder now has a record for each.
+shared folder has a record for each.
 
 A folder is known by its inode and creation time, on any filesystem
 (`synctree.SameFolder`): a restart can give the disk another device number, and

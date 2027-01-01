@@ -378,8 +378,9 @@ func (fw *fsnotifyWrapper) Errors() <-chan error          { return fw.errs }
 // LocalObserver observes the local filesystem: full scans that return every
 // row, and a watch that says when there is something new to scan for. It compares
 // entries against the synced state only to skip re-reading unchanged
-// content. Stateless — syncRoot is a parameter of FullScan, allowing reuse
-// across passes.
+// content. It runs one full scan at a time. Beside what it was built with it
+// holds what the running scan met, what earlier scans have logged, and the state
+// of the running watch: its watcher, and what it has reported or given up.
 type LocalObserver struct {
 	synced SyncedState
 	logger *slog.Logger
@@ -496,8 +497,8 @@ type SyncedState interface {
 type LocalObserverInputs struct {
 	Synced SyncedState
 	Logger *slog.Logger
-	// CheckWorkers is the number of parallel hash goroutines of FullScan
-	// (0 → default 4).
+	// CheckWorkers is the number of parallel hash goroutines of FullScan;
+	// anything below one is one.
 	CheckWorkers int
 	// Clock is the observer's time capability; nil is the real clock.
 	Clock syncdomain.SyncClock

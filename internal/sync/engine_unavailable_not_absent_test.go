@@ -361,8 +361,8 @@ func requireNoIssueOfType(t *testing.T, eng *testEngine, path string, issueType 
 
 // A synced file replaced by a symlink is unavailable truth and reported; once
 // an ordinary file is back at the path, the report clears and the file syncs
-// again. Found live on 2026-11-04: the stale report blocked the restored
-// file's uploads for good.
+// again. A report that outlived its cause would block the restored file's uploads
+// for good.
 //
 // Validates: R-6.2.14
 func TestRunOnce_ReplacedSyncedFileSyncsAgainOnceRestored(t *testing.T) {

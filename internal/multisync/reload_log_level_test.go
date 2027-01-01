@@ -20,8 +20,7 @@ import (
 //
 // A config reload hands the file's log_level to the caller's setter, so a
 // level changed in config.toml reaches the log file of a running watch
-// without a restart (on 2026-11-02 a debug level set for a diagnosis took
-// effect only at the next restart).
+// without a restart.
 //
 //stress:repeat
 func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {

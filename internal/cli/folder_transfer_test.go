@@ -185,7 +185,7 @@ func TestRunPut_FolderReportsEveryFileAsTextAndJSON(t *testing.T) {
 // each file that holds a name by one read of that name, never by a listing of
 // its folder, so a second upload of n files in f folders costs n + f reads
 // and no listing. Each file is overwritten by ID and printed under the same
-// path as before.
+// path as at the first upload.
 //
 // Validates: R-1.3.1, R-1.3.4, R-1.3.8
 func TestRunPut_FolderUploadedAgainListsNoFolder(t *testing.T) {

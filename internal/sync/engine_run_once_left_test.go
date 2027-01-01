@@ -23,7 +23,7 @@ import (
 // Validates: R-6.6.19, R-6.8.24
 //
 // A 429 in the middle of a pass takes the rest of its work back for a trial
-// after the pass has ended (live, 2026-11-02: 442 of 6,000 deletes). The report
+// after the pass has ended. The report
 // counts the planned work the pass neither completed nor failed, not only the
 // failed step, and a converged pass counts none.
 func TestRunOnce_ReportCountsTheWorkAThrottleLeftForTheNextSync(t *testing.T) {

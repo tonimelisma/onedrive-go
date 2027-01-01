@@ -180,10 +180,9 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 }
 
 // A goroutine reports its exit after stop can count it stopped, and stop
-// still waits for that report: the observers' exit event once ran after
-// done closed, so the watch returned while a goroutine it had counted
-// stopped was still emitting, and a test that reset its debug hook on return
-// raced it. Inside the report the goroutine is already returned (stop names
+// still waits for that report. An exit event emitted after done closed would let
+// the watch return while a goroutine it had counted stopped was still emitting,
+// and a test that resets its debug hook on return would race it. Inside the report the goroutine is already returned (stop names
 // it no more) and not yet done (stop still waits for it).
 //
 // Validates: R-6.3.4

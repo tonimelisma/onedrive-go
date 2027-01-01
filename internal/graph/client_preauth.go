@@ -267,12 +267,12 @@ const maxRedirects = 10
 // closingRedirects returns a copy of client that closes a redirect's body
 // unread before it follows the redirect. net/http reads up to 2 KB of that
 // body first, to reuse the connection, where no bound of the client reaches:
-// a redirect whose body stopped after its headers held the request for as
-// long as the server stayed quiet. Over HTTP/2 the close resets only that
+// a redirect whose body stops after its headers would hold the request for as
+// long as the server stays quiet. Over HTTP/2 the close resets only that
 // answer's stream. The closed body is replaced by an empty one, which is what
 // net/http then reads and closes: a second close of an HTTP/2 body would
 // return its buffered bytes to the connection's receive window again.
-// client's redirect policy decides as before, and a redirect it keeps
+// client's own redirect policy still decides, and a redirect it keeps
 // (http.ErrUseLastResponse) comes back with its body open, through the stall
 // window like every answer.
 func (c *Client) closingRedirects(client *http.Client) *http.Client {

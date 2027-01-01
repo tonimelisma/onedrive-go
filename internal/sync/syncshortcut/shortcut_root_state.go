@@ -36,7 +36,7 @@ const (
 // ShortcutRootRecord is what the parent engine knows of one shortcut to one
 // shared folder: where the shortcut is on OneDrive, where the shared folder's
 // folder is here, and the place both last agreed on. A shortcut that leads to
-// another shared folder now has a record for each, the first one removed.
+// another shared folder has a record for each, the earlier one removed.
 type ShortcutRootRecord struct {
 	NamespaceID    string
 	BindingItemID  string

@@ -139,7 +139,7 @@ func TestPerfTx_AStopLeavesTheEndOfTheTransactionToItsOwner(t *testing.T) {
 
 // A stop interrupts a write that runs. SQLite rolls the transaction back by itself then,
 // so the store's rollback finds none, which is no failure; the connection and the
-// statements the store keeps work as before.
+// statements the store keeps go on working.
 //
 // Validates: R-2.8.3
 func TestPerfTx_AStopInterruptsAWrite(t *testing.T) {

@@ -15,7 +15,7 @@ import (
 // side has it any more. Both can have it with nothing agreed: OneDrive renamed it while
 // it was being transferred for the first time. The
 // `synced` view tells less: it leaves out an item that OneDrive deleted and the drive
-// keeps here, which is the user's own as before.
+// keeps here, which stays the user's own.
 const (
 	sqlIsOwn = `(agreed = 1 AND l_presence <> 0 AND (l_presence = 1 OR r_presence = 1)
 		OR l_presence = 1 AND (r_presence = 1 OR r_begun IS NOT NULL))`

@@ -21,14 +21,11 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// Live incident, 2026-11-01: a run whose watch replan took
-// ten minutes had its 166-step plan retired by the first safety scan after
-// it was installed, replanned for another ten minutes, had the 466-step
-// plan retired by the next safety scan, and so on: nothing was ever
-// dispatched while `status` said "Up to date". The safety scan had changed no
-// local_state row; its snapshot batch carried `dirty` because the scan's
-// events are counted against the synced state, which includes every change the
-// plan already covered.
+// A safety scan's events are counted against the synced state, so they include
+// every change the installed plan already covers. A scan that changes no
+// local_state row must not ask for a plan because of them: where a replan takes
+// longer than the safety interval, each plan would be retired by the next scan
+// and nothing would ever be dispatched.
 //
 // Validates: R-2.8.21
 //
@@ -99,9 +96,8 @@ func TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	snapshot := synctest.ReceiveWithin(t, scans, "safety scan snapshot")
 	require.NoError(t, rt.handleLocalScan(ctx, snapshot))
 
-	// Before the fix the snapshot carried a dirty hint, the debounce flushed
-	// it, and the ready replan retired the admitted upload for a plan that
-	// could only come out identical.
+	// A plan asked for here would retire the admitted upload for a plan that
+	// can only come out identical.
 	if planAskedForTest(rt) {
 		rt.planChanges()
 	}

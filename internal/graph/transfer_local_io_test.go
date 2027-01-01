@@ -134,8 +134,8 @@ func TestUploadChunk_AStuckLocalReadIsAbandonedWhileItIsStillBlocked(t *testing.
 // Validates: R-6.8.20
 //
 // With the record of abandoned calls full, a transfer whose local read
-// hangs does not abandon it: it waits for the read, as it did before
-// anything could be abandoned, and returns only once the read has.
+// hangs does not abandon it: it waits for the read and returns only
+// once the read has.
 func TestUploadChunk_AFullRecordOfAbandonedCallsMakesTheTransferWait(t *testing.T) {
 	srv := newDrainingUploadServer(t)
 

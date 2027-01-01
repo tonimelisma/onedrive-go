@@ -28,7 +28,7 @@ const (
 // records. Work refused by a condition only the user can clear
 // (ClassActionable: OneDrive refused the name or path, a local folder is not
 // writable, the file is too large) does not succeed by being tried sooner,
-// so it waits on the durable curve whatever the condition (soak of 2026-11-02).
+// so it waits on the durable curve whatever the condition.
 // The reconcile curve's jitter is drawn from jitter, the run's clock.
 func retryDelayForDecision(decision *syncdomain.ResultDecision, jitter retry.JitterSource) func(int) time.Duration {
 	if decision == nil {

@@ -10,8 +10,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// Live incident, 2026-11-01: 300 edited files waited an hour for a plan while
-// `status` said "Up to date", because only remote drift counted.
+// Local edits that wait for a plan count as remote ones do: with remote drift
+// alone, `status` would say "Up to date" while they wait.
 //
 // Validates: R-2.10.50
 func TestFinalizeStatusDriveState_LocalDriftIsNotUpToDate(t *testing.T) {

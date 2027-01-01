@@ -130,9 +130,10 @@ type Held struct {
 	Aside string
 	Facts Facts
 	Begun *Begun
-	// Wrote is when sync last changed the item on this side, zero once
-	// OneDrive itself reported a later change. A listing that began before then
-	// is no evidence about it.
+	// Wrote is when sync last changed the item on this side, as far as it knows: when
+	// the step ended, or, of a step whose result was lost, when a look showed what it
+	// did. Zero when sync never did. A listing that began no later than that can be
+	// behind it, so what it shows otherwise is asked about (reading.question).
 	Wrote int64
 	// Unproven says that sync made the item in the synced folder itself, and that nothing proves that
 	// anything else was there then: it does not show that the side is there (reading.isEmpty). Here

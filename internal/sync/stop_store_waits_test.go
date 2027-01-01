@@ -53,7 +53,7 @@ func TestLoop_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError(t *testing.T) {
 }
 
 // A scan that reaches the watch after its stop, with a store that answers, is
-// committed as before.
+// committed like any other.
 //
 // Validates: R-6.3.9, R-2.8.3
 //

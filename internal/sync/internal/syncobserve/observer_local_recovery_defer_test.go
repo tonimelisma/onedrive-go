@@ -14,10 +14,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// Live incident, 2026-11-01: the watch runtime's loop sat inside a ten-minute
-// replan and took no scan meanwhile, and six full scans of 11,000 entries ran
-// that delivered nothing. A scan whose result cannot be handed over is
-// deferred, not run.
+// While the watch runtime's loop makes a plan it takes no scan, and a full scan
+// run meanwhile would deliver nothing. A scan whose result cannot be handed over
+// is deferred, not run.
 //
 // Validates: R-2.8.21
 //

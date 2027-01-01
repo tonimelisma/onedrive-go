@@ -424,7 +424,7 @@ func installManualClock(eng *Engine, clock *syncfixture.ManualClock) {
 }
 
 // errManualClockSkipsScopeWait is what the manual-clock harness answers a
-// one-shot scope wait with: no wait, no extra pass, as before the wait existed.
+// one-shot scope wait with: no wait, no extra pass.
 var errManualClockSkipsScopeWait = errors.New("manual clock: scope wait skipped")
 
 // installManualClockForTestEngine is the testEngine-aware form: it also

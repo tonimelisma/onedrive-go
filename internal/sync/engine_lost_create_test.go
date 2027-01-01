@@ -16,12 +16,12 @@ import (
 
 // Validates: R-5.6.15
 //
-// Live, 2026-11-01: the watch client was killed with uploads in flight.
-// OneDrive created one file's empty item two seconds after the kill, so the
-// record of it was never written, and the next pass planned a create
-// conflict: the user's file was renamed to a conflict copy and the empty
-// item downloaded in its place. The intent recorded before the request is
-// what the recovered engine recognizes the empty item by.
+// A client can be killed with uploads in flight, and OneDrive creates a file's
+// empty item seconds after the kill, so no record of it is ever written. Taken
+// for somebody's, the item would be a create conflict: the user's file renamed
+// to a conflict copy and the empty item downloaded in its place. The intent
+// recorded before the request is what the recovered engine recognizes the empty
+// item by.
 func TestRunOnce_EmptyItemACrashLeftUnrecordedIsFinishedNotConflicted(t *testing.T) {
 	t.Parallel()
 

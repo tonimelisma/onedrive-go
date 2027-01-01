@@ -84,7 +84,7 @@ runtime package that implements it.
 | A reload the watch owner cannot apply is answered with `reload_failed` instead of `reloaded`, and the running drives keep their previous settings. Another sync owning the socket is one process-level startup failure, not one per drive, and its message names the way out rather than the socket path. | `TestOrchestrator_Reload_InvalidConfig`, `TestRunOnce_ControlSocketInUseIsReportedOnceForAllDrives` |
 | Control-socket reload applies add/remove/pause/expired-pause/filter diffs to the live runner set without bouncing unaffected mounts. | `TestOrchestrator_Reload_AddDrive`, `TestOrchestrator_Reload_RemoveMount`, `TestOrchestrator_Reload_PausedMount`, `TestOrchestrator_Reload_TimedPauseExpiry`, `TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount` |
 | A reload hands the config's `log_level` to `OrchestratorConfig.ApplyLogLevel`; the CLI's setter moves the log file handler's `slog.LevelVar` in place, so a level changed in `config.toml` reaches the file without a restart, and an unknown value keeps the level with one warning per value (R-2.8.1). A reload builds everything that can fail before it changes the running sync, so a rejected config leaves the level too. A watch that stops with an error logs it at Error before the terminal line (R-6.6.35). | `TestOrchestrator_Reload_AppliesTheConfigLogLevel`, `TestOrchestrator_Reload_ARejectedConfigLeavesTheLogLevelAlone`, `TestApplyFileLogLevel_MovesTheFileLevelAndWarnsOnceForAnUnknownValue` |
-| A timed pause ends on its own (R-2.8.12): the `RunWatch` loop arms `watchPauseExpiryWake` for the earliest `paused_until` among the configured drives (`nextPauseExpiryDelay`, from `config.Drive.PauseExpiry`, one second of slack for the second-precision timestamp), again before every wait of the loop for as long as the pause is in force, so a `status` command or a tick between the pause's end and the wake does not drop it, and, when it fires, runs the ordinary reload, which clears the expired pause and starts the drive. Without the wake, only a `resume` or an unrelated reload would notice the expiry; a one-minute pause was still holding three minutes later on 2026-11-02. A reload that could not read the config leaves the pause, and the wake asks again a minute later (`pauseExpiryRetry`). The reload's expiry clock is the orchestrator's `now`, so the test drives it. | `TestRunWatch_TimedPauseExpiresWithoutAReload`, `TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt`, `TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried`, `TestNextPauseExpiryDelay_OnlyATimedPauseArmsTheWake`, `TestDrivePauseExpiry_OnlyATimedPauseHasAnEnd` |
+| A timed pause ends on its own (R-2.8.12): the `RunWatch` loop arms `watchPauseExpiryWake` for the earliest `paused_until` among the configured drives (`nextPauseExpiryDelay`, from `config.Drive.PauseExpiry`, one second of slack for the second-precision timestamp), again before every wait of the loop for as long as the pause is in force, so a `status` command or a tick between the pause's end and the wake does not drop it, and, when it fires, runs the ordinary reload, which clears the expired pause and starts the drive. Without the wake, only a `resume` or an unrelated reload would notice the expiry, and the pause would hold on past its end. A reload that could not read the config leaves the pause, and the wake asks again a minute later (`pauseExpiryRetry`). The reload's expiry clock is the orchestrator's `now`, so the test drives it. | `TestRunWatch_TimedPauseExpiresWithoutAReload`, `TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt`, `TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried`, `TestNextPauseExpiryDelay_OnlyATimedPauseArmsTheWake`, `TestDrivePauseExpiry_OnlyATimedPauseHasAnEnd` |
 | Parent engines own shortcut-root state, the shortcuts' and folders' places, protected-root derivation, and durable cleanup retry state before multisync sees child work. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestSyncStore_OnlyADeleteRemovesAShortcutFromTheRecord`, `TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable`, `TestSyncedBy`, `TestEngine_AFinishedFinalSyncRemovesTheEmptiedFolder`, `TestEngine_AReleaseIsFinishedNextTimeAndFreesTheName`, `TestEngine_AFolderThatCannotBeRemovedIsSaidOnceAndTriedAgain`, `TestRunOnce_AShortcutFollowsItsFolderRenamedHere`, `TestEngine_ASharedFolderDeletedHereLosesItsShortcutOnly` |
 | Multisync owns runtime-only shortcut child admission from exact parent snapshots: one-shot stores the exact publication and starts that parent's children only after that parent's safe point, while watch initial startup starts parent runners only and admits children from what its live parents last published. A publication only stores and wakes, so the loop, which publishes when it acknowledges, never waits for itself. | `TestReceiveParentChildWorkSnapshot_StoresSnapshotInMemory`, `TestReceiveParentChildWorkSnapshot_EmptySnapshotClearsCachedChildren`, `TestRunOnce_PublishesParentChildWorkSnapshotBeforeStartingChildren`, `TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint`, `TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents`, `TestRunOnce_UsesFinalParentSnapshotInsteadOfIntermediateSkip`, `TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren`, `TestRunWatch_ReconcilesChildRunnersFromLiveParentSnapshot`, `TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild`, `TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot`, `TestParentChildWorkSnapshotCache_ChangesWakeOnceAndNeverWait`, `TestRunWatch_CleansUpManyRemovedSharedFoldersInOnePass` |
 | Multisync executes parent-declared final-drain and artifact-cleanup work without becoming the parent lifecycle owner; cleanup paths use explicit orchestrator `DataDir`, and runtime work compilation keeps shortcut child commands scoped to the declaring parent. Final-drain one-shot option rewriting may force bidirectional full reconcile, but it must preserve caller options such as dry-run. | `TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSuccess`, `TestBuildEngineWork_FinalDrainChildPreservesDryRunOption`, `TestRunOnce_AFailedLastSyncKeepsTheSharedFoldersPath`, `TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile`, `TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestRunOnce_WithoutADataDirectoryStartsNoDrive`, `TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailure`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAutomaticChildren`, `TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBesideChild`, `TestBuildRuntimeWork_ParentBlockedSnapshotHasNoChildWork`, `TestClassifyShortcutChildDrainResultsOnlyCleanIsAckable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
@@ -579,11 +579,11 @@ reloads and parent changes never surface "context canceled".
 Every runner gets a generation from a counter the RunWatch goroutine owns
 (`startWatchRunner`), and every event it sends carries it. An event
 whose generation is not that of the runner now under its mount ID came from
-a runner the orchestrator already stopped or replaced, and is ignored: before
-the generation, a reload that replaced a failed runner under the same ID
-applied the old runner's queued failure to the new one and waited for the new
-one to exit, and a normal shortcut child's failure was taken for the result
-of the final drain that replaced it. A runner's sends give up once the runner is
+a runner the orchestrator already stopped or replaced, and is ignored. By the
+mount ID alone, the queued failure of a runner that a reload replaced would be
+applied to the new one, which the loop would then wait to exit, and a normal
+shortcut child's failure would be taken for the result of the final drain that
+replaced it. A runner's sends give up once the runner is
 canceled, so a canceled runner never holds its `done` open on a full event
 channel while the loop waits for it.
 
@@ -676,11 +676,13 @@ command exits 1 (R-6.3.10,
 `RunOnce` and `RunWatch` both bind the configured Unix control socket before
 starting engine work. Ownership is an exclusive, non-blocking `flock` on
 `<socket>.lock` (`owner_lock.go`), taken before anything touches the socket
-file and held for the owner's lifetime. It replaced "a live socket means an
-owner": two syncs starting together both failed to dial a stale socket, both
-removed it, and one deleted the other's live socket, so two owners synced the
-same drives. With the lock held, a socket file already at the path is
-a crash leftover and is replaced; the old dial check stays only as a guard.
+file and held for the owner's lifetime. A socket that answers is no such proof
+of an owner: two syncs starting together would both fail to dial a stale
+socket and both remove it, one of them the other's live socket, and two owners
+would sync the same drives. With the lock held, a socket file already at the
+path is a crash leftover and is replaced. It is dialed first all the same
+(`controlSocketLive`), as a guard against an owner whose lock file was deleted
+while it ran.
 On close the socket is removed first, then the lock file (while still
 locked), then the lock. A contender that opened the lock file just before
 that unlink locks an orphan inode, so after locking the descriptor's inode is
@@ -691,10 +693,10 @@ compared with the path's and a mismatch retries
 
 Only the owner closes the server, after its drives have stopped: `RunOnce`
 and `RunWatch` defer the close so it runs after their runners are done, and
-nothing closes it when the context is canceled. A goroutine that did, at the
-first signal, released the lock while the drives were still draining into
-their stores, so `drive reset-sync-state` or a second sync could start
-against a store still being written (`TestRunWatch_OwnerLockHeldUntilRunnersDrain`).
+nothing closes it when the context is canceled. Closing it at the first signal
+would release the lock while the drives are still draining into their stores,
+and `drive reset-sync-state` or a second sync could start against a store still
+being written (`TestRunWatch_OwnerLockHeldUntilRunnersDrain`).
 During the drain the socket stays up; a command the loop no longer takes is
 answered `busy`.
 
@@ -845,8 +847,8 @@ inode every 5 s, and reloads a new version once two consecutive checks agree,
 so a poll between an in-place save's truncate and write is not reloaded), and
 SIGHUP (the systemd unit's `ExecReload=`). File and
 signal triggers coalesce into one pending reload; a failed one is only
-logged, since no client is waiting for an answer. Before the file trigger,
-hand edits to `config.toml` were silently ignored until the watch restarted
+logged, since no client is waiting for an answer. The file trigger is what
+applies a hand edit of `config.toml` by itself, without a restart or a signal
 (R-4.4.3).
 
 Every reload does four things in order:

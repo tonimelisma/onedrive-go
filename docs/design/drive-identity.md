@@ -155,8 +155,8 @@ saying the listing is incomplete, in the form `status` uses for an account
 whose live details did not arrive, in text and `--json` mode alike and under
 `--quiet`, which keeps them as it keeps warnings, list what did answer, and
 exit 0. When no matching site could be listed, `drive search` says so instead
-of "No SharePoint sites found". With every source answering the output is as
-before, with `sites_unlisted` `[]` and no `site_search_error`. A stop
+of "No SharePoint sites found". With every source answering there is no note,
+`sites_unlisted` is `[]` and there is no `site_search_error`. A stop
 (Ctrl-C, SIGTERM) during discovery is not a source that did not answer: the
 site loops stop asking, nothing is named or printed, and the command ends with
 the cancellation, which exits 130. The Debug and Warn log lines stay at their
