@@ -117,7 +117,7 @@ type DriveConditions struct {
 	WaitingWork         []WaitingWork
 	// HeldDeletes are the deletes the delete-safety hold keeps until the
 	// user runs `sync --confirm-deletes`.
-	HeldDeletes []HeldDeleteRow
+	HeldDeletes []syncdomain.HeldDelete
 }
 
 // ReadDriveStatusSnapshot opens a read-only inspector for one per-mount status
@@ -155,29 +155,20 @@ func ReadSyncedItems(
 // countVisibleRemoteDrift counts the remote drift rows of the paths the
 // filter syncs (LookOptions.Filter leaves the same ones out of a decision).
 func countVisibleRemoteDrift(ctx context.Context, runner sqlTxRunner, filter syncdomain.ContentFilterConfig) (int, error) {
-	rows, err := runner.QueryContext(ctx, sqlListRemoteDriftItems)
-	if err != nil {
-		return 0, fmt.Errorf("query remote drift rows: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
 	visibility := syncdomain.NewContentFilter(filter)
 	count := 0
-	for rows.Next() {
+	err := forEachRow(ctx, runner, "the remote drift", sqlListRemoteDriftItems, nil, func(rows *sql.Rows) error {
 		var path string
 		var itemType syncdomain.ItemType
-		if err := rows.Scan(&path, &itemType); err != nil {
-			return 0, fmt.Errorf("scan remote drift row: %w", err)
-		}
+		err := scanRow(rows, &path, &itemType)
 		if visibility.Visible(path, itemType) {
 			count++
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("iterate remote drift rows: %w", err)
-	}
 
-	return count, nil
+		return err
+	})
+
+	return count, err
 }
 
 // ReadDriveStatusSnapshot reads the raw per-mount authority snapshot from an
@@ -439,17 +430,17 @@ func (i *storeInspector) readDriveConditionsTx(ctx context.Context, runner sqlTx
 	if err != nil {
 		return DriveConditions{}, fmt.Errorf("read drive status waiting_work: %w", err)
 	}
-	conditions.HeldDeletes, err = QueryHeldDeleteRowsWithRunner(ctx, runner)
+	conditions.HeldDeletes, err = queryHeldDeletes(ctx, runner)
 	if err != nil {
 		return DriveConditions{}, fmt.Errorf("read drive status held deletes: %w", err)
 	}
-	conditions.RetryingWork, err = queryRetryingRetryWorkRowsWithRunner(ctx, runner)
+	conditions.RetryingWork, err = queryRetryWork(ctx, runner, sqlListRetryWorkRetrying)
 	if err != nil {
 		return DriveConditions{}, fmt.Errorf("read drive status retrying retry_work: %w", err)
 	}
 	// The count is the rows just listed, which status names.
 	conditions.RetryingItems = len(conditions.RetryingWork)
-	conditions.ActionableRetryWork, err = queryActionableRetryWorkRowsWithRunner(ctx, runner)
+	conditions.ActionableRetryWork, err = queryRetryWork(ctx, runner, sqlListRetryWorkActionable)
 	if err != nil {
 		return DriveConditions{}, fmt.Errorf("read drive status actionable retry_work: %w", err)
 	}

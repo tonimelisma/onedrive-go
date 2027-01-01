@@ -262,15 +262,15 @@ func (l *lookReader) settle(ctx context.Context) error {
 	if _, err := l.tx.ExecContext(ctx, sqlFindSettled); err != nil {
 		return fmt.Errorf("syncstore: finding what is settled: %w", err)
 	}
-	hidden, err := collectRows(ctx, l.tx, `SELECT key, path, item_type FROM settled WHERE key <> 0`, nil,
+	hidden, err := collectRows(ctx, l.tx, "what is settled", `SELECT key, path, item_type FROM settled WHERE key <> 0`, nil,
 		func(rows *sql.Rows) (syncdecide.Key, error) {
 			var (
 				key      syncdecide.Key
 				path     string
 				itemType syncdomain.ItemType
 			)
-			if err := rows.Scan(&key, &path, &itemType); err != nil {
-				return 0, fmt.Errorf("syncstore: reading a settled item: %w", err)
+			if err := scanRow(rows, &key, &path, &itemType); err != nil {
+				return 0, err
 			}
 			if l.isHidden(syncdecide.Here, path, itemType) || l.isHidden(syncdecide.OneDrive, path, itemType) {
 				return key, nil
@@ -327,7 +327,7 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 	}); err != nil {
 		return err
 	}
-	if err := forEachRow(ctx, l.tx, `SELECT `+sqlRemoteTreeColumns+fromThere, nil, func(rows *sql.Rows) error {
+	if err := forEachRow(ctx, l.tx, "the items on OneDrive", `SELECT `+sqlRemoteTreeColumns+fromThere, nil, func(rows *sql.Rows) error {
 		entry, err := scanRemoteEntry(rows)
 		*there = append(*there, entry)
 
@@ -348,14 +348,12 @@ func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) {
 		hash, etag  sql.NullString
 		size, mtime sql.NullInt64
 	)
-	if err := rows.Scan(&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone); err != nil {
-		return e, fmt.Errorf("syncstore: reading a remote item: %w", err)
-	}
+	err := scanRow(rows, &e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag, &e.LeftAlone)
 	e.Facts = syncdecide.Facts{
 		ID: e.Ref, Hash: hash.String, ETag: etag.String, Size: size.Int64, SizeUnknown: !size.Valid, ModTime: mtime.Int64,
 	}
 
-	return e, nil
+	return e, err
 }
 
 func parentPath(path string) string {
@@ -640,15 +638,13 @@ func (l *lookReader) syncedAt(x *syncdecide.Item) (path string) {
 func (l *lookReader) keepFolders(ctx context.Context) error {
 	l.known.Kept = map[syncdecide.Key]int64{}
 
-	return forEachRow(ctx, l.tx, `SELECT item, mtime FROM kept_local_folders`, nil, func(rows *sql.Rows) error {
+	return forEachRow(ctx, l.tx, "the folders kept here", `SELECT item, mtime FROM kept_local_folders`, nil, func(rows *sql.Rows) error {
 		var key syncdecide.Key
 		var mtime int64
-		if err := rows.Scan(&key, &mtime); err != nil {
-			return fmt.Errorf("syncstore: reading a folder kept here: %w", err)
-		}
+		err := scanRow(rows, &key, &mtime)
 		l.known.Kept[key] = mtime
 
-		return nil
+		return err
 	})
 }
 
@@ -716,14 +712,12 @@ func (l *lookReader) count(ctx context.Context) error {
 		in syncdecide.Key
 		n  int
 	}
-	counts, err := collectRows(ctx, l.tx, `SELECT parent, COUNT(*)`+leftOut+
+	counts, err := collectRows(ctx, l.tx, "how many are settled in each folder", `SELECT parent, COUNT(*)`+leftOut+
 		` AND (parent = 0 OR parent IN (SELECT key FROM around)) GROUP BY parent`, nil,
 		func(rows *sql.Rows) (c count, err error) {
-			if err = rows.Scan(&c.in, &c.n); err != nil {
-				return c, fmt.Errorf("syncstore: reading a count: %w", err)
-			}
+			err = scanRow(rows, &c.in, &c.n)
 
-			return c, nil
+			return c, err
 		})
 	if err != nil {
 		return err

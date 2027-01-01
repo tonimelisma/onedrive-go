@@ -2,6 +2,7 @@ package syncstore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"time"
@@ -47,26 +48,21 @@ func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, on
 // committed at or after since. Read-only: the decision calls it on every
 // plan, dry runs included.
 func (s *SyncStore) RecentUnconfirmedDeletes(ctx context.Context, since time.Time) (map[syncdomain.DeleteSafetySide]int, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT side, COUNT(*) FROM delete_ledger WHERE committed_at >= ? GROUP BY side`, syncdomain.StoredTimeNano(since))
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: counting recent deletes: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
 	counts := map[syncdomain.DeleteSafetySide]int{}
-	for rows.Next() {
-		var (
-			side  string
-			count int
-		)
-		if err := rows.Scan(&side, &count); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning recent deletes: %w", err)
-		}
-		counts[syncdomain.DeleteSafetySide(side)] = count
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating recent deletes: %w", err)
+	err := forEachRow(ctx, s.db, "the recent deletes",
+		`SELECT side, COUNT(*) FROM delete_ledger WHERE committed_at >= ? GROUP BY side`, []any{syncdomain.StoredTimeNano(since)},
+		func(rows *sql.Rows) error {
+			var (
+				side  syncdomain.DeleteSafetySide
+				count int
+			)
+			err := scanRow(rows, &side, &count)
+			counts[side] = count
+
+			return err
+		})
+	if err != nil {
+		return nil, err
 	}
 
 	return counts, nil

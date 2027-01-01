@@ -10,7 +10,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
@@ -46,7 +45,7 @@ func readDrivesHeldSets(ctx context.Context, cc *CLIContext, drives []*config.Re
 		if err != nil {
 			return nil, fmt.Errorf("read the held deletes of %s: %w", drive.CanonicalID, err)
 		}
-		held := syncstore.HeldDeletesFromRows(snapshot.HeldDeletes)
+		held := snapshot.HeldDeletes
 		cc.Logger.Debug("read the drive's held deletes",
 			slog.String("drive", drive.CanonicalID.String()), slog.Int("count", len(held)))
 		if len(held) == 0 {

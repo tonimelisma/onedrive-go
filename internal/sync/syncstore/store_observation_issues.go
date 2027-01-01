@@ -73,15 +73,9 @@ func queryObservationIssueRowsWithRunner(
 	ctx context.Context,
 	runner sqlTxRunner,
 ) ([]syncdomain.ObservationIssueRow, error) {
-	rows, err := runner.QueryContext(ctx,
+	return collectRows(ctx, runner, "observation_issues",
 		`SELECT `+sqlSelectObservationIssueCols+` FROM observation_issues
-		ORDER BY path`)
-	if err != nil {
-		return nil, fmt.Errorf("query observation issues: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	return scanObservationIssueRows(rows)
+		ORDER BY path`, nil, scanObservationIssueRow)
 }
 
 func (s *SyncStore) ListObservationIssues(ctx context.Context) ([]syncdomain.ObservationIssueRow, error) {
@@ -91,10 +85,6 @@ func (s *SyncStore) ListObservationIssues(ctx context.Context) ([]syncdomain.Obs
 	}
 
 	return issues, nil
-}
-
-type observationIssueScanner interface {
-	Scan(dest ...any) error
 }
 
 func (s *SyncStore) upsertObservationIssuesTx(
@@ -166,45 +156,21 @@ func deleteObservationIssuesTx(ctx context.Context, tx sqlTxRunner, paths []stri
 	return nil
 }
 
-func scanObservationIssueRow(
-	scanner observationIssueScanner,
-	row *syncdomain.ObservationIssueRow,
-) error {
+func scanObservationIssueRow(rows *sql.Rows) (syncdomain.ObservationIssueRow, error) {
+	var row syncdomain.ObservationIssueRow
 	var issueType, scopeKey string
-	if err := scanner.Scan(
-		&row.Path,
-		&issueType,
-		&scopeKey,
-		&row.WaitsFor,
-	); err != nil {
-		return fmt.Errorf("syncstore: scanning observation issue row: %w", err)
+	if err := scanRow(rows, &row.Path, &issueType, &scopeKey, &row.WaitsFor); err != nil {
+		return row, err
 	}
 
 	// An unknown issue type fails the read rather than reaching truth
 	// availability, where no verdict for it exists (ParseIssueType).
 	parsed, err := syncdomain.ParseIssueType(issueType)
 	if err != nil {
-		return fmt.Errorf("syncstore: scanning observation issue row %s: %w", row.Path, err)
+		return row, fmt.Errorf("scanning the row of %s: %w", row.Path, err)
 	}
-
 	row.IssueType = parsed
 	row.ScopeKey = syncdomain.ParseScopeKey(scopeKey)
-	return nil
-}
 
-func scanObservationIssueRows(rows *sql.Rows) ([]syncdomain.ObservationIssueRow, error) {
-	var result []syncdomain.ObservationIssueRow
-
-	for rows.Next() {
-		var row syncdomain.ObservationIssueRow
-		if err := scanObservationIssueRow(rows, &row); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning observation issue row: %w", err)
-		}
-		result = append(result, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating observation issue rows: %w", err)
-	}
-
-	return result, nil
+	return row, nil
 }

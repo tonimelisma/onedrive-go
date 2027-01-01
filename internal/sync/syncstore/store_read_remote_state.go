@@ -39,17 +39,16 @@ func (s *SyncStore) GetRemoteStateByPath(ctx context.Context, path string) (*syn
 	for name := range strings.SplitSeq(path, "/") {
 		var inside []string
 		for _, folder := range found {
-			err := forEachRow(ctx, s.db, `SELECT item_id, name FROM remote_tree WHERE parent_id = ? ORDER BY item_id`, []any{folder},
+			err := forEachRow(ctx, s.db, "the names on OneDrive",
+				`SELECT item_id, name FROM remote_tree WHERE parent_id = ? ORDER BY item_id`, []any{folder},
 				func(rows *sql.Rows) error {
 					var itemID, called string
-					if err := rows.Scan(&itemID, &called); err != nil {
-						return fmt.Errorf("syncstore: reading a name on OneDrive: %w", err)
-					}
+					err := scanRow(rows, &itemID, &called)
 					if namekey.Of(called) == namekey.Of(name) {
 						inside = append(inside, itemID)
 					}
 
-					return nil
+					return err
 				})
 			if err != nil {
 				return nil, false, err

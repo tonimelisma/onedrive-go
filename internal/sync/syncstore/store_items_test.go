@@ -298,7 +298,7 @@ func (d *itemDrive) answer(read syncdecide.Read) (found *syncdecide.Entry) {
 		return folder
 	}
 	d.inTx(func(tx sqlTxRunner) error {
-		entries, err := collectRows(d.t.Context(), tx, `SELECT `+sqlRemoteTreeColumns+` FROM remote_tree r
+		entries, err := collectRows(d.t.Context(), tx, "the remote tree", `SELECT `+sqlRemoteTreeColumns+` FROM remote_tree r
 			WHERE r.item_id = ? OR ? = '' AND r.parent_id = ? AND r.name = ?`, []any{read.Ref, read.Ref, read.Parent, read.Name}, scanRemoteEntry)
 		if len(entries) > 0 {
 			found = &entries[0]
