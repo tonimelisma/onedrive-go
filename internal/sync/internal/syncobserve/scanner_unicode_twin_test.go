@@ -1,8 +1,10 @@
 package syncobserve
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -226,8 +228,7 @@ func scanRowSizes(result *ScanResult) map[string]int64 {
 // A second folder beside a synced folder whose name differs only in Unicode
 // form is a collision: the synced folder (the inode the synced state recorded)
 // keeps its row and its content, and nothing below the twin gets a row or an
-// event, so its files never upload into the synced folder. The twin sorts
-// first, so its rows are dropped once the synced folder is reached.
+// event, so its files never upload into the synced folder, though the twin sorts first.
 func TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision(t *testing.T) {
 	t.Parallel()
 
@@ -249,13 +250,13 @@ func TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision(t *testing.T) 
 	assert.Equal(t, sameUnicodeFormCollisionDetail, result.Skipped[0].Detail)
 }
 
-// Validates: R-2.13.2
+// Validates: R-2.13.2, R-2.4.12
 //
 // When the synced state records no inode for the synced folder, nothing says
-// which of two folder twins holds the synced content: the collision is
-// reported, and neither folder's content is dropped, so none of the synced
-// files can read as deleted.
-func TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeKeepEveryRow(t *testing.T) {
+// which of two folder twins holds the synced content: nothing is read in either,
+// and the collision is a read boundary, so none of the synced files can read as
+// deleted and nothing of either folder uploads.
+func TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeAreOutOfSight(t *testing.T) {
 	t.Parallel()
 
 	syncRoot, synced := syncedFolderTwinScanRoot(t, false)
@@ -263,8 +264,12 @@ func TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeKeepEveryRow(t *testin
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
-	assert.Contains(t, scanRowSizes(&result), syncfixture.NfcCafe+"/kept.txt")
-	assert.Contains(t, collisionPaths(&result), syncfixture.NfcCafe)
+	assert.Empty(t, result.Changed)
+	assert.Equal(t, []string{syncfixture.NfcCafe}, slices.Collect(maps.Keys(scanRowSizes(&result))))
+	assert.Equal(t, []syncdomain.SkippedItem{{
+		Path: syncfixture.NfcCafe, Reason: syncdomain.IssueCaseCollision,
+		Detail: sameUnicodeFormCollisionDetail, BlocksReadBoundary: true,
+	}}, result.Skipped)
 }
 
 // Validates: R-2.13.2

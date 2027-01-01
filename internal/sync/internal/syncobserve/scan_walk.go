@@ -82,7 +82,7 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 	if err := o.countWatchedEntries(scan, len(entries)); err != nil {
 		return err
 	}
-	for _, entry := range entries {
+	for _, entry := range o.withoutTwins(scan, in, entries) {
 		if ctx.Err() != nil {
 			return fmt.Errorf("walk folder %s: %w", in.dbRelPath, ctx.Err())
 		}
