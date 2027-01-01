@@ -3,11 +3,9 @@ package graph
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -26,15 +24,9 @@ func (c *Client) ResolveShareURL(ctx context.Context, rawURL string) (*Item, err
 		)
 	}
 
-	resp, err := c.do(ctx, http.MethodGet, "/shares/"+shareToken+"/driveItem", nil)
+	dir, err := getJSON[driveItemResponse](ctx, c, "/shares/"+shareToken+"/driveItem", "item")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var dir driveItemResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dir); err != nil {
-		return nil, fmt.Errorf("graph: decoding item response: %w", err)
 	}
 
 	item := dir.toItem(c.logger)

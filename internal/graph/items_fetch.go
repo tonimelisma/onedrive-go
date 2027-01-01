@@ -16,18 +16,72 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 )
 
-// fetchItem fetches a single drive item from the given API path and decodes it.
-// Shared by GetItem (ID-based) and GetItemByPath (path-based) to avoid duplication.
-func (c *Client) fetchItem(ctx context.Context, apiPath string) (*Item, error) {
+// getJSON is what a GET of apiPath answers, decoded; what names the answer in
+// the error of one that is no such JSON.
+func getJSON[T any](ctx context.Context, c *Client, apiPath, what string) (answer T, err error) {
 	resp, err := c.do(ctx, http.MethodGet, apiPath, nil)
 	if err != nil {
-		return nil, err
+		return answer, err
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	var dir driveItemResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dir); err != nil {
-		return nil, fmt.Errorf("graph: decoding item response: %w", err)
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		return answer, fmt.Errorf("graph: decoding %s response: %w", what, err)
+	}
+
+	return answer, nil
+}
+
+// listPage is one page of a listing. Graph returns the next link as an
+// absolute URL.
+type listPage[T any] struct {
+	Value    []T    `json:"value"`
+	NextLink string `json:"@odata.nextLink"`
+}
+
+// listPages reads the listing at apiPath page by page, until its pages run out
+// or it holds limit entries, and says whether there are more pages. It follows
+// every next link, because a listing cut short would look complete: what is
+// past it would not exist for the rest of the program. Its pages are counted by
+// askedPages; listing names it there, and what names its answer (getJSON).
+func listPages[T any](
+	ctx context.Context, c *Client, apiPath, listing, what string, limit int,
+) (values []T, more bool, err error) {
+	pages := newAskedPages(listing, c.maxListPages)
+	for apiPath != "" && len(values) < limit {
+		if _, err := pages.ask(apiPath); err != nil {
+			return nil, false, err
+		}
+		page, err := getJSON[listPage[T]](ctx, c, apiPath, what)
+		if err != nil {
+			return nil, false, err
+		}
+		values = append(values, page.Value...)
+
+		if apiPath, err = c.nextPagePath(page.NextLink); err != nil {
+			return nil, false, err
+		}
+	}
+
+	return values, apiPath != "", nil
+}
+
+// nextPagePath is the path a page's next link asks for (stripBaseURL), "" for
+// the last page, which has none.
+func (c *Client) nextPagePath(nextLink string) (string, error) {
+	if nextLink == "" {
+		return "", nil
+	}
+
+	return c.stripBaseURL(nextLink)
+}
+
+// fetchItem fetches a single drive item from the given API path and decodes it.
+// Shared by GetItem (ID-based) and GetItemByPath (path-based) to avoid duplication.
+func (c *Client) fetchItem(ctx context.Context, apiPath string) (*Item, error) {
+	dir, err := getJSON[driveItemResponse](ctx, c, apiPath, "item")
+	if err != nil {
+		return nil, err
 	}
 
 	item := dir.toItem(c.logger)
@@ -927,7 +981,7 @@ func (c *Client) listChildrenPage(ctx context.Context, path string, page int) ([
 		}
 		defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-		var lcr listChildrenResponse
+		var lcr listPage[driveItemResponse]
 		if decErr := json.NewDecoder(resp.Body).Decode(&lcr); decErr != nil {
 			return childrenPage{}, fmt.Errorf("graph: decoding children response: %w", decErr)
 		}
@@ -943,17 +997,9 @@ func (c *Client) listChildrenPage(ctx context.Context, path string, page int) ([
 			slog.Bool("has_next_link", lcr.NextLink != ""),
 		)
 
-		var nextPath string
-		if lcr.NextLink != "" {
-			var stripErr error
+		nextPath, err := c.nextPagePath(lcr.NextLink)
 
-			nextPath, stripErr = c.stripBaseURL(lcr.NextLink)
-			if stripErr != nil {
-				return childrenPage{}, stripErr
-			}
-		}
-
-		return childrenPage{items: items, nextPath: nextPath}, nil
+		return childrenPage{items: items, nextPath: nextPath}, err
 	}
 
 	if !isExactRootChildrenCollectionPath(path) {

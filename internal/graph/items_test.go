@@ -2649,7 +2649,7 @@ func TestEvaluateWriteAccess_WithoutAccountEmail(t *testing.T) {
 }
 
 func TestEvaluateWriteAccess_IgnoresOwnerPermissionForDifferentUser(t *testing.T) {
-	var resp listPermissionsResponse
+	var resp listPage[Permission]
 	require.NoError(t, json.Unmarshal([]byte(`{
 		"value": [
 			{

@@ -2,11 +2,9 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 )
 
@@ -15,67 +13,28 @@ import (
 // Uses GET /sites?search={query}&$top={limit}&$select=id,displayName,name,webUrl.
 // Graph treats $top as a page size and may continue with @odata.nextLink, so
 // the walk follows the continuation until limit sites are in hand or the
-// pages run out. A next link back to a page already asked for fails the
-// search (askedPages) instead of gathering that page's sites again. Personal
-// accounts have no SharePoint — the caller should only call this for
-// business accounts.
+// pages run out (listPages). Personal accounts have no SharePoint — the caller
+// should only call this for business accounts.
 func (c *Client) SearchSites(ctx context.Context, query string, limit int) ([]Site, error) {
 	c.logger.Info("searching SharePoint sites", slog.String("query", query), slog.Int("limit", limit))
 
 	path := fmt.Sprintf("/sites?search=%s&$top=%d&$select=id,displayName,name,webUrl", url.QueryEscape(query), limit)
 
-	sites := make([]Site, 0)
-
-	pages := newAskedPages("site search", c.maxListPages)
-	for path != "" && len(sites) < limit {
-		if _, err := pages.ask(path); err != nil {
-			return nil, err
-		}
-
-		slr, err := c.fetchSitesPage(ctx, path)
-		if err != nil {
-			return nil, err
-		}
-
-		for _, sr := range slr.Value {
-			sites = append(sites, sr.toSite())
-		}
-
-		path = ""
-		if slr.NextLink != "" {
-			// Graph returns @odata.nextLink as an absolute URL, while c.do
-			// prepends the base URL, so the link must be made relative first;
-			// stripBaseURL also refuses a continuation off the Graph host.
-			path, err = c.stripBaseURL(slr.NextLink)
-			if err != nil {
-				return nil, err
-			}
-		}
+	found, more, err := listPages[siteResponse](ctx, c, path, "site search", "sites", limit)
+	if err != nil {
+		return nil, err
 	}
 
-	truncated := path != "" || len(sites) > limit
-	if len(sites) > limit {
-		sites = sites[:limit]
+	truncated := more || len(found) > limit
+	found = found[:min(len(found), limit)]
+	sites := make([]Site, 0, len(found))
+	for i := range found {
+		sites = append(sites, found[i].toSite())
 	}
 
 	c.logger.Info("found SharePoint sites", slog.Int("count", len(sites)), slog.Bool("truncated", truncated))
 
 	return sites, nil
-}
-
-func (c *Client) fetchSitesPage(ctx context.Context, path string) (*sitesListResponse, error) {
-	resp, err := c.do(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var slr sitesListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&slr); err != nil {
-		return nil, fmt.Errorf("graph: decoding sites response: %w", err)
-	}
-
-	return &slr, nil
 }
 
 // SitesAtName reads the sites whose URL name is name directly under one of
@@ -116,19 +75,13 @@ func (c *Client) SitesAtName(ctx context.Context, name string) ([]Site, error) {
 // openSite reads the site at address, an address below /sites/. It is not
 // found when there is none or the account may not open it.
 func (c *Client) openSite(ctx context.Context, address string) (site Site, found bool, err error) {
-	resp, err := c.do(ctx, http.MethodGet, "/sites/"+address+"?$select=id,displayName,name,webUrl", nil)
+	sr, err := getJSON[siteResponse](ctx, c, "/sites/"+address+"?$select=id,displayName,name,webUrl", "site")
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrForbidden) {
 		c.logger.Debug("no SharePoint site the account can open", slog.String("address", address), slog.Any("error", err))
 		return Site{}, false, nil
 	}
 	if err != nil {
 		return Site{}, false, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var sr siteResponse
-	if err := json.NewDecoder(resp.Body).Decode(&sr); err != nil {
-		return Site{}, false, fmt.Errorf("graph: decoding site response: %w", err)
 	}
 
 	return sr.toSite(), true, nil

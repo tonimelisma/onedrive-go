@@ -198,11 +198,6 @@ type sharedUserFacet struct {
 	Email       string `json:"email"`
 }
 
-type listChildrenResponse struct {
-	Value    []driveItemResponse `json:"value"`
-	NextLink string              `json:"@odata.nextLink"`
-}
-
 type createFolderRequest struct {
 	Name             string      `json:"name"`
 	Folder           folderFacet `json:"folder"`

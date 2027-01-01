@@ -2,10 +2,9 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
+	"math"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
@@ -14,15 +13,9 @@ import (
 func (c *Client) Me(ctx context.Context) (*User, error) {
 	c.logger.Debug("fetching authenticated user profile")
 
-	resp, err := c.do(ctx, http.MethodGet, "/me", nil)
+	ur, err := getJSON[userResponse](ctx, c, "/me", "user")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var ur userResponse
-	if err := json.NewDecoder(resp.Body).Decode(&ur); err != nil {
-		return nil, fmt.Errorf("graph: decoding user response: %w", err)
 	}
 
 	user := ur.toUser()
@@ -69,59 +62,19 @@ func (c *Client) drivesList(ctx context.Context) ([]Drive, error) {
 	return drives, nil
 }
 
-// fetchAllDrives follows @odata.nextLink to the end of a drive listing, its
-// pages counted by askedPages.
-//
-// Dropping the continuation here would be invisible rather than loud: the
-// caller would receive a short list that looks complete, so a drive would
-// simply not exist as far as the rest of the program is concerned.
+// fetchAllDrives reads a whole drive listing.
 func (c *Client) fetchAllDrives(ctx context.Context, apiPath string, subject string) ([]Drive, error) {
-	var drives []Drive
-
-	pages := newAskedPages("listing "+subject, c.maxListPages)
-	for apiPath != "" {
-		if _, err := pages.ask(apiPath); err != nil {
-			return nil, err
-		}
-
-		dlr, err := c.fetchDrivesPage(ctx, apiPath, subject)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range dlr.Value {
-			drives = append(drives, dlr.Value[i].toDrive())
-		}
-
-		apiPath = ""
-		if dlr.NextLink != "" {
-			// Graph returns @odata.nextLink as an absolute URL, while c.do
-			// prepends the base URL, so the link must be made relative first.
-			apiPath, err = c.stripBaseURL(dlr.NextLink)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	return drives, nil
-}
-
-func (c *Client) fetchDrivesPage(
-	ctx context.Context, apiPath string, subject string,
-) (*drivesListResponse, error) {
-	resp, err := c.do(ctx, http.MethodGet, apiPath, nil)
+	listed, _, err := listPages[driveResponse](ctx, c, apiPath, "listing "+subject, subject, math.MaxInt)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	var dlr drivesListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dlr); err != nil {
-		return nil, fmt.Errorf("graph: decoding %s response: %w", subject, err)
+	var drives []Drive
+	for i := range listed {
+		drives = append(drives, listed[i].toDrive())
 	}
 
-	return &dlr, nil
+	return drives, nil
 }
 
 // normalizeDrives applies Graph discovery quirks after a successful /me/drives
@@ -189,15 +142,9 @@ func replacePersonalDrives(drives []Drive, primary Drive) []Drive {
 func (c *Client) PrimaryDrive(ctx context.Context) (*Drive, error) {
 	c.logger.Debug("fetching primary drive")
 
-	resp, err := c.do(ctx, http.MethodGet, "/me/drive", nil)
+	dr, err := getJSON[driveResponse](ctx, c, "/me/drive", "primary drive")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var dr driveResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dr); err != nil {
-		return nil, fmt.Errorf("graph: decoding primary drive response: %w", err)
 	}
 
 	drive := dr.toDrive()
@@ -222,15 +169,9 @@ func (c *Client) Drive(ctx context.Context, driveID driveid.ID) (*Drive, error) 
 		return nil, err
 	}
 
-	resp, err := c.do(ctx, http.MethodGet, path, nil)
+	dr, err := getJSON[driveResponse](ctx, c, path, "drive")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var dr driveResponse
-	if err := json.NewDecoder(resp.Body).Decode(&dr); err != nil {
-		return nil, fmt.Errorf("graph: decoding drive response: %w", err)
 	}
 
 	drive := dr.toDrive()
@@ -252,15 +193,9 @@ func (c *Client) Drive(ctx context.Context, driveID driveid.ID) (*Drive, error) 
 func (c *Client) Organization(ctx context.Context) (*Organization, error) {
 	c.logger.Debug("fetching user organization")
 
-	resp, err := c.do(ctx, http.MethodGet, "/me/organization", nil)
+	orgResp, err := getJSON[orgResponse](ctx, c, "/me/organization", "organization")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var orgResp orgResponse
-	if err := json.NewDecoder(resp.Body).Decode(&orgResp); err != nil {
-		return nil, fmt.Errorf("graph: decoding organization response: %w", err)
 	}
 
 	org := &Organization{}
