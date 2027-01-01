@@ -69,7 +69,7 @@ func (s *SyncStore) KeepSharedFolders(ctx context.Context) error {
 		return fmt.Errorf("syncstore: forget how far the drive was observed: %w", err)
 	}
 
-	return s.writeSharedFolders(nil)
+	return s.writeSharedFolders([]syncshortcut.ShortcutRootRecord{})
 }
 
 // readSharedFolders reads the record at path. It is there and is as it was written, or
@@ -135,11 +135,7 @@ func decodeSharedFolders(data []byte) ([]syncshortcut.ShortcutRootRecord, error)
 // encodeSharedFolders is records as the file has them. Records that would not be read
 // back as they are, such as one with a path that is not UTF-8, are refused.
 func encodeSharedFolders(records []syncshortcut.ShortcutRootRecord) ([]byte, error) {
-	written := make([]syncshortcut.ShortcutRootRecord, 0, len(records))
-	for i := range records {
-		written = append(written, syncshortcut.NormalizeShortcutRootRecord(&records[i]))
-	}
-	folders, err := json.Marshal(written)
+	folders, err := json.Marshal(records)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: encode the shared folders: %w", err)
 	}
@@ -151,7 +147,7 @@ func encodeSharedFolders(records []syncshortcut.ShortcutRootRecord) ([]byte, err
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: read the record of the shared folders back: %w", err)
 	}
-	if !slices.EqualFunc(written, read, func(a, b syncshortcut.ShortcutRootRecord) bool {
+	if !slices.EqualFunc(records, read, func(a, b syncshortcut.ShortcutRootRecord) bool {
 		return syncshortcut.ShortcutRootRecordsEqual(&a, &b)
 	}) {
 		return nil, errors.New("syncstore: encode the record of the shared folders: it would be read back as another")
@@ -316,7 +312,7 @@ func (s *SyncStore) changeShortcutRoots(
 	states := make(map[string]int)
 	was := make([]syncshortcut.ShortcutRootRecord, len(records))
 	for i := range records {
-		states[string(syncshortcut.NormalizeShortcutRootRecord(&records[i]).State)]++
+		states[string(records[i].State)]++
 		for j := range before {
 			if before[j].ID() != records[i].ID() {
 				continue
