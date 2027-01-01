@@ -2,8 +2,10 @@ package syncexec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"testing"
 	"time"
 
@@ -101,4 +103,44 @@ func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 
 	require.NotNil(t, work.Step.Before.Begun, "the intent stays for a create that may still land")
 	assert.Empty(t, work.Step.Before.Begun.Facts.ID)
+}
+
+// Validates: R-5.6.15
+//
+// The step may change nothing more once OneDrive has answered its create: the note
+// it needed again after a look could not be written. An empty file of its own may be
+// under the name, and nobody looked whose it is, so the intent stays; without it
+// the next 409 would read the file as someone else's.
+func TestUploadNewFile_AStepThatEndsKeepsTheIntentOfACreateThatMayHaveLanded(t *testing.T) {
+	t.Parallel()
+
+	refused := &graph.GraphError{StatusCode: http.StatusConflict, Code: "nameAlreadyExists", Err: graph.ErrConflict}
+	for name, tc := range map[string]struct {
+		intended time.Time
+		answer   error
+	}{
+		"an earlier create was lost, and this one meets a file": {intended: time.Now(), answer: refused},
+		"this one's answer was lost":                            {answer: graph.ErrCreateOutcomeUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var e *Executor
+			ul := &syncfixture.CreatingTestUploader{Create: func(context.Context, graph.CreatedFunc) (*graph.Item, error) {
+				e.gate.end(e.try, errors.New("the disk of the store is full"))
+				return nil, tc.answer
+			}}
+			_, logger := syncfixture.NewDebugLogBuffer()
+			e, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
+			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
+			work := (&StepForTest{Does: UploadForTest, Path: "doc.txt", Begun: NotedCreateForTest(tc.intended)}).Work()
+			e.gate = NewChangeGate()
+			e.try = e.gate.begin(work, func(error) {})
+
+			_, err := e.UploadNewFileForTest(t.Context(), work, driveid.New(syncfixture.TestDriveID), "folder", local)
+
+			require.ErrorIs(t, err, tc.answer)
+			assert.NotNil(t, work.Step.Before.Begun)
+		})
+	}
 }
