@@ -343,7 +343,9 @@ func (e *Executor) uploadOpts(ctx context.Context, work *StepWork) driveops.Uplo
 func (e *Executor) uploadNewFile(
 	ctx context.Context, work *StepWork, driveID driveid.ID, parentID, localPath string,
 ) (*driveops.UploadResult, error) {
-	priorIntent := work.lostCreate(e.nowFunc())
+	// mayHaveLeft is whether an earlier attempt, or this one, can have left an empty
+	// file under the name whose ID never came.
+	mayHaveLeft := work.lostCreate(e.nowFunc())
 	opts := e.uploadOpts(ctx, work)
 	created := false
 	opts.OnCreated = e.recordPendingCreate(ctx, work, parentID, &created)
@@ -351,20 +353,16 @@ func (e *Executor) uploadNewFile(
 	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(work.Path), localPath, opts)
 	inErr := e.comeIn(ctx, work)
 	err = cmp.Or(err, inErr)
-	keepIntent := false
-	// A 409 is judged by resolveCreateConflict, which says whether the file
-	// holding the name is this client's; any other failure says nothing of it.
-	conflictJudged := errors.Is(err, graph.ErrConflict)
 	switch {
-	case inErr != nil: // the step ends here
 	case errors.Is(err, graph.ErrCreateOutcomeUnknown):
 		// Before the conflict case: a create that was answered 2xx and whose
 		// item could then not be read is unknown whatever status the read got.
-		keepIntent = true
+		mayHaveLeft = true
 		e.logger.Debug("kept the pending create intent of a create whose outcome is unknown",
 			slog.String("path", work.Path), slog.Any("error", err))
+	case inErr != nil: // the step ends here
 	case errors.Is(err, graph.ErrConflict):
-		result, keepIntent, err = e.resolveCreateConflict(ctx, work, driveID, parentID, localPath, err, priorIntent)
+		result, mayHaveLeft, err = e.resolveCreateConflict(ctx, work, driveID, parentID, localPath, err, mayHaveLeft)
 	}
 	var createdErr *graph.CreatedItemError
 	switch {
@@ -376,7 +374,7 @@ func (e *Executor) uploadNewFile(
 		// A create that succeeded ends with the record of its step. One that was
 		// canceled may have been in flight: OneDrive can still make the item
 		// after the client stopped waiting, which is what the note is for.
-	case !created && !keepIntent && (conflictJudged || !priorIntent) && work.placeholder() == "":
+	case !created && !mayHaveLeft && work.placeholder() == "":
 		// An attempt that made nothing clears the intent, unless an earlier
 		// attempt's create may have left its empty file there: a refusal of
 		// this attempt (a 429 or another refusal short of a 409, or a request
