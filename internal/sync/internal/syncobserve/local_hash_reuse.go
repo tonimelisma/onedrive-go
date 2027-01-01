@@ -70,15 +70,3 @@ func recordedHashIsGood(info fs.FileInfo, recorded *syncdomain.LocalHashCacheEnt
 		hasIdentity && synctree.SameIdentity(identity, was) &&
 		!modifiedInRacilyCleanWindow(info.ModTime(), ctime, scanStartNano)
 }
-
-// sameSyncedIdentity reports whether info is the inode the synced state
-// recorded. A synced row without identity proves nothing.
-func sameSyncedIdentity(info fs.FileInfo, base *syncdomain.SyncedEntry) bool {
-	identity, hasIdentity := synctree.IdentityFromFileInfo(info)
-	baseIdentity, baseHasIdentity := base.FileIdentity()
-	if !hasIdentity || !baseHasIdentity {
-		return false
-	}
-
-	return synctree.SameIdentity(identity, baseIdentity)
-}

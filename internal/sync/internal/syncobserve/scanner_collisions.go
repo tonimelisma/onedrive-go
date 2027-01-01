@@ -1,5 +1,4 @@
-// Case and Unicode-form collision detection over one scan's entries
-// (R-2.12.1, R-2.13.2).
+// Collision detection over one scan's entries (R-2.12.1).
 
 package syncobserve
 
@@ -23,8 +22,8 @@ import (
 // rename or a delete, which the decision orders, not a collision. An
 // unchanged synced entry has no event and gets no finding, so it keeps
 // syncing while the new name beside it waits (R-2.12.2). Two on-disk entries
-// with one stored form (an NFC and an NFD twin) collide even when one of them
-// is synced (R-2.13.2).
+// with one stored form (an NFC and an NFD twin) are the walk's to judge
+// (withoutTwins).
 //
 // An entry below a colliding folder is removed and returned as well, under the
 // nearest such folder: it can't be uploaded to a folder that won't exist on
@@ -39,24 +38,23 @@ func DetectCaseCollisions(
 		changedPaths[changed[i].Path] = true
 	}
 
-	// colliding are the stored paths of the colliders. Two entries with one
-	// stored path are one of them, reported once.
+	// colliding are the stored paths of the colliders.
 	colliding := make(map[string]bool)
 	for i := range changed {
 		path := changed[i].Path
 		d := names[filepath.Dir(path)]
-		if d == nil || colliding[path] {
+		if d == nil {
 			continue
 		}
-		others, sameForm := d.rivals(filepath.Base(path))
-		if len(others) == 0 && !sameForm {
+		others := d.rivals(filepath.Base(path))
+		if len(others) == 0 {
 			continue
 		}
 		colliding[path] = true
 		collisions = append(collisions, syncdomain.SkippedItem{
 			Path:   path,
 			Reason: syncdomain.IssueCaseCollision,
-			Detail: nameCollisionDetail(path, others, sameForm, changedPaths),
+			Detail: nameCollisionDetail(path, others, changedPaths),
 		})
 	}
 	if len(colliding) == 0 {
@@ -87,11 +85,9 @@ func DetectCaseCollisions(
 	return clean, collisions
 }
 
-// nameCollisionDetail is the finding's detail for the entry stored at path,
-// whose rivals are spelled rivals on disk and whose stored form another entry
-// has when sameForm. A rival with no event of its own is a synced file the user
-// did not change.
-func nameCollisionDetail(path string, rivals []string, sameForm bool, changedPaths map[string]bool) string {
+// nameCollisionDetail is the finding's detail for the entry stored at path. A
+// rival with no event of its own is a synced file the user did not change.
+func nameCollisionDetail(path string, rivals []string, changedPaths map[string]bool) string {
 	dir, name := filepath.Dir(path), filepath.Base(path)
 	others := make([]string, 0, len(rivals))
 	rivalChanged := false
@@ -101,15 +97,6 @@ func nameCollisionDetail(path string, rivals []string, sameForm bool, changedPat
 		if changedPaths[filepath.Join(dir, stored)] {
 			rivalChanged = true
 		}
-	}
-
-	if sameForm {
-		detail := sameUnicodeFormCollisionDetail
-		if len(others) > 0 {
-			detail += "; it also conflicts with " + strings.Join(others, ", ")
-		}
-
-		return detail
 	}
 
 	prefix := "conflicts with synced file"

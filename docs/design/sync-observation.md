@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/tree_readings.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
+GOVERNS: internal/sync/internal/syncobserve/admission.go, internal/sync/internal/syncobserve/folder_descent.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_write.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/root_watch.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/full_scan.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/scan_walk.go, internal/sync/internal/syncobserve/scan_twins.go, internal/sync/internal/syncobserve/tree_readings.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go, internal/sync/internal/syncobserve/shared_folder_sighting.go
 
 Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
@@ -783,42 +783,43 @@ Built-in local observation policy remains:
   NFC twin), and supplementary-plane characters ignored (`a.txt` collides with
   `a😀.txt`; the issue detail names both files and says why). The full scan
   every replan runs groups by that key through one type,
-  `DirNames`, holding the names on disk, which also counts them by stored
-  form: two spellings with one stored form are one stored path and collide
-  even when OneDrive keeps them apart (U+212A KELVIN SIGN, stored as K, beside
-  K; `TestFullScan_StoredFormTwinsWithTwoKeysAreACollision`,
-  `TestFullScan_NewUnicodeFormFolderTwinsAreACollision`). Only an on-disk rival collides, so
+  `DirNames`, holding the names on disk. Only an on-disk rival collides, so
   a synced name that is gone (the old name of a case-only rename) is none,
   and an unchanged synced file beside a new collider keeps syncing while the
   new name waits (`TestDirNames_ProbeCorpus`,
   `TestLocalCollisions_ScanJudgesTheNamesOnDisk`,
   `TestFullScan_UnchangedSyncedSiblingKeepsSyncing`,
   `TestFullScan_ModifiedSyncedSiblingOfNewColliderBlocksBoth`,
-  `TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision`). A second file or folder beside a synced item whose name differs only
-  in Unicode form has the synced item's stored path: neither entry is chosen,
-  the path's row keeps describing the synced item (for a file the synced
-  inode, or the synced state's facts when neither file is it), the twin's hash
-  jobs are dropped, a folder twin's content gets no rows, and the
-  case-collision issue blocks the path until one of the two is gone. Of two
-  folders with one stored path, the inode the synced state recorded is the synced
-  folder and the other is the twin, whichever the walk reaches first; when
-  neither is that inode, nothing says which holds the synced content, so both
-  are walked and only the collision is reported, since dropping either
-  folder's rows could read synced files as deleted (unknown is not absent).
+  `TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision`,
+  `TestDetectCaseCollisions_FullCaseFoldingCollides`,
+  `TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles`).
+- two spellings with one stored form are one stored path and collide even when
+  OneDrive keeps them apart (U+212A KELVIN SIGN, stored as K, beside K;
+  `TestFullScan_StoredFormTwinsWithTwoKeysAreACollision`). The walk judges the entries
+  of a folder with one stored form together, before it goes into any of them
+  (`withoutTwins` in `scan_twins.go`): neither is chosen, the case-collision issue blocks the
+  path until all but one have a name of their own, and the walk goes over the synced
+  item alone, so the others leave no row, no hash job and nothing of what is in them.
+  The synced item is the inode the synced state recorded, or the only
+  folder where a folder is synced. When none is it, or nothing is synced there, the walk goes
+  over none of them: nothing says which holds the synced content, so the path's
+  row keeps the synced state's facts. The issue is a read boundary too when a folder is
+  left out, or a synced folder is none of them: what is synced below the path, or was
+  moved into that folder, does not read as deleted (unknown is not absent).
   Removing the twin is no
   delete of the stored path, which still names the synced item
   (`TestFullScan_UnicodeFormTwinOfSyncedFileIsACollision`,
   `TestFullScan_UnicodeFormFolderTwinOfSyncedFileIsACollision`,
   `TestFullScan_UnicodeFormFileTwinOfSyncedFolderIsACollision`,
   `TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision`,
-  `TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeKeepEveryRow`,
+  `TestFullScan_UnicodeFormFolderTwinsWithoutSyncedInodeAreOutOfSight`,
+  `TestFullScan_NewUnicodeFormFolderTwinsAreACollision`,
+  `TestRunOnce_ANewFolderAndFileOfOneStoredNameHoldUpNothing`,
+  `TestRunOnce_WhatMovedIntoATwinFolderIsNotDeleted`, `TestRandomTwins_DeleteNothing`,
   `TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing`,
   `TestRunOnce_UnicodeFormTwinOfSyncedFileUploadsNothing`,
   `TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing`,
-  `TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow`,
-  `TestDetectCaseCollisions_FullCaseFoldingCollides`,
-  `TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles`,
-  `TestDirNames_ProbeCorpus`)
+  `TestWatch_RemovingAUnicodeFormTwinKeepsTheSyncedFilesRow`)
 - a case collision needs both names on disk: a synced name the scan no
   longer finds is the old half of a case-only rename (or a local delete), not
   a collider; the decision orders the remote delete or move of the old name

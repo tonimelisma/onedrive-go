@@ -24,7 +24,6 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 	for _, tc := range []struct {
 		disk, name string
 		rival      bool
-		sameForm   bool
 	}{
 		{disk: "File.txt", name: "file.txt", rival: true},
 		{disk: "STRASSE.txt", name: "straße.txt", rival: true},
@@ -37,20 +36,18 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 	} {
 		d := newDirNames()
 		d.Add(tc.disk)
-		others, sameForm := d.rivals(tc.name)
+		others := d.rivals(tc.name)
 		assert.Equal(t, tc.rival, len(others) > 0, "%q against %q on disk", tc.name, tc.disk)
-		assert.Equal(t, tc.sameForm, sameForm, "%q against %q on disk", tc.name, tc.disk)
 	}
 
-	// The two Unicode forms of one name on disk together are twins of the
-	// stored name, and adding a spelling twice records it once.
+	// The two Unicode forms of one name are one stored path and no rivals of each
+	// other, and adding a spelling twice records it once.
 	twins := newDirNames()
 	twins.Add("café.txt")
 	twins.Add(norm.NFD.String("café.txt"))
 	twins.Add("café.txt")
-	others, sameForm := twins.rivals("café.txt")
-	assert.Empty(t, others)
-	assert.True(t, sameForm)
+	assert.Empty(t, twins.rivals("café.txt"))
+	assert.Equal(t, []string{"café.txt", norm.NFD.String("café.txt")}, twins.rivals("CAFÉ.txt"))
 }
 
 // Validates: R-2.13.2
@@ -74,6 +71,7 @@ func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"K.txt"}, collisionPaths(&result))
+	assert.Equal(t, sameUnicodeFormCollisionDetail, result.Skipped[0].Detail)
 	assert.Empty(t, result.Changed, "neither twin uploads")
 }
 
