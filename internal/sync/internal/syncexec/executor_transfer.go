@@ -28,18 +28,18 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 	// any escape; this check additionally refuses writing through a
 	// symlinked folder that stays inside the root.
 	if err := e.validateLocalWritePath(target, "download"); err != nil {
-		return e.failed(work, err, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, err)
 	}
 
 	driveID := e.resolveDriveID(work)
 
 	_, sourcePreconditionErr := e.stillThere(ctx, driveID, work, "download")
 	if sourcePreconditionErr != nil {
-		return e.failed(work, sourcePreconditionErr, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failed(work, sourcePreconditionErr)
 	}
 	targetPreconditionErr := e.validateDownloadTargetPrecondition(ctx, work, target)
 	if targetPreconditionErr != nil {
-		return e.failed(work, targetPreconditionErr, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failed(work, targetPreconditionErr)
 	}
 
 	var placed, renamed os.FileInfo
@@ -65,11 +65,11 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 	e.goOut()
 	result, err := e.transferMgr.DownloadToFile(ctx, driveID, work.ItemID(), target, opts)
 	if err != nil {
-		return e.failed(work, err, downloadTransferFailureCapability(err))
+		return e.failed(work, err)
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointDownloadRenamed); crashErr != nil {
-		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr)
 	}
 
 	return downloaded(placed, renamed, result)
@@ -160,23 +160,23 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 	// one-shot or watch.
 	live, freshnessErr := e.stillThere(ctx, driveID, work, "upload overwrite")
 	if freshnessErr != nil {
-		return e.failed(work, freshnessErr, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failed(work, freshnessErr)
 	}
 	source, sourceErr := e.uploadSource(work)
 	if sourceErr != nil {
-		return e.failed(work, sourceErr, syncdomain.PermissionCapabilityLocalRead)
+		return e.failed(work, sourceErr)
 	}
 
 	localPath, err := e.syncTree.Abs(source)
 	if err != nil {
-		return e.failed(work, normalizeSyncTreePathError(err), syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, normalizeSyncTreePathError(err))
 	}
 
 	var result *driveops.UploadResult
 	if work.Step.Kind == syncdecide.Write {
 		eTag, eTagErr := heldTo(live, work.ItemID(), "upload overwrite")
 		if eTagErr != nil {
-			return e.failed(work, eTagErr, syncdomain.PermissionCapabilityUnknown)
+			return e.failed(work, eTagErr)
 		}
 		// Conditional on the eTag the preflight just read: a remote edit made
 		// while a long upload runs answers 412 instead of being replaced
@@ -190,28 +190,28 @@ func (e *Executor) ExecuteUpload(ctx context.Context, work *StepWork) Outcome {
 		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, work.ItemID(), localPath, opts)
 		err = UploadTransferError(err)
 		if err != nil {
-			return e.failed(work, err, uploadTransferFailureCapability(err))
+			return e.failed(work, err)
 		}
 	} else {
 		parentID, parentErr := work.newParentID()
 		if parentErr != nil {
-			return e.failed(work, parentErr, syncdomain.PermissionCapabilityUnknown)
+			return e.failed(work, parentErr)
 		}
 
 		e.logger.Debug("upload creates a new remote item",
 			slog.String("path", work.Path), slog.String("parent_id", parentID))
 		result, err = e.uploadNewFile(work.creating(ctx), work, driveID, parentID, localPath)
 		if gone := remoteParentGone(err, "upload create", parentID); gone != nil {
-			return e.failed(work, gone, syncdomain.PermissionCapabilityRemoteRead)
+			return e.failed(work, gone)
 		}
 		err = UploadTransferError(err)
 		if err != nil {
-			return e.failed(work, err, uploadTransferFailureCapability(err))
+			return e.failed(work, err)
 		}
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointUploadRemoteDone); crashErr != nil {
-		return e.failed(work, crashErr, syncdomain.PermissionCapabilityUnknown)
+		return e.failed(work, crashErr)
 	}
 
 	return uploaded(result)
@@ -255,14 +255,6 @@ func (t syncDownloadTarget) PrepareParent(dir string) error {
 	return nil
 }
 
-func downloadTransferFailureCapability(err error) syncdomain.PermissionCapability {
-	if errors.Is(err, syncdomain.ErrStepPreconditionChanged) {
-		return syncdomain.PermissionCapabilityLocalWrite
-	}
-
-	return inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityLocalWrite, syncdomain.PermissionCapabilityRemoteRead)
-}
-
 // UploadTransferError turns the upload answers that mean "remote truth moved
 // on" (isRemoteTruthMovedOn) into a stale precondition, so the engine replans
 // from fresh truth instead of retrying the same request. A durable name
@@ -293,22 +285,6 @@ func isRemoteTruthMovedOn(err error) bool {
 	return errors.Is(err, driveops.ErrUploadSessionInvalidated) ||
 		errors.Is(err, graph.ErrPreconditionFailed) ||
 		errors.Is(err, graph.ErrConflict)
-}
-
-// uploadTransferFailureCapability names the side whose truth an upload
-// failure is about. A stale precondition OneDrive's answer proved is a
-// remote-write precondition, as a remote delete's or move's post-preflight
-// 412 is; one the source check proved (the file changed while it was read)
-// is a local-read one.
-func uploadTransferFailureCapability(err error) syncdomain.PermissionCapability {
-	switch {
-	case errors.Is(err, syncdomain.ErrStepPreconditionChanged) && isRemoteTruthMovedOn(err):
-		return syncdomain.PermissionCapabilityRemoteWrite
-	case errors.Is(err, syncdomain.ErrStepPreconditionChanged):
-		return syncdomain.PermissionCapabilityLocalRead
-	}
-
-	return inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityLocalRead, syncdomain.PermissionCapabilityRemoteWrite)
 }
 
 // uploaded is what an upload left on OneDrive.

@@ -413,19 +413,11 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 	t.Parallel()
 
 	testCases := []struct {
-		name              string
-		step              syncexec.StepMakerForTest
-		failureCapability syncdomain.PermissionCapability
+		name string
+		step syncexec.StepMakerForTest
 	}{
-		{
-			name: "local read denied",
-			step: syncexec.DownloadForTest,
-		},
-		{
-			name:              "local write denied",
-			step:              syncexec.UploadForTest,
-			failureCapability: syncdomain.PermissionCapabilityLocalWrite,
-		},
+		{name: "local write denied", step: syncexec.DownloadForTest},
+		{name: "local read denied", step: syncexec.UploadForTest},
 	}
 
 	for _, tc := range testCases {
@@ -439,10 +431,9 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 			require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "accessible"), 0o750))
 
 			r := syncexec.CompletionForTest(&syncexec.Completion{
-				StepWork:          &syncexec.StepWork{Step: tc.step(syncfixture.ItemAt("accessible/file.txt")), Path: "accessible/file.txt"},
-				FailureCapability: tc.failureCapability,
-				Err:               os.ErrPermission,
-				ErrMsg:            "permission denied",
+				StepWork: &syncexec.StepWork{Step: tc.step(syncfixture.ItemAt("accessible/file.txt")), Path: "accessible/file.txt"},
+				Err:      os.ErrPermission,
+				ErrMsg:   "permission denied",
 			})
 			decision := classifyResult(r)
 

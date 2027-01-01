@@ -32,10 +32,9 @@ type Completion struct {
 	// StepWork is the step that ended, the engine's again.
 	*StepWork
 
-	Success           bool
-	ErrMsg            string
-	HTTPStatus        int // the Graph answer's status, 0 if Err carries none
-	FailureCapability syncdomain.PermissionCapability
+	Success    bool
+	ErrMsg     string
+	HTTPStatus int // the Graph answer's status, 0 if Err carries none
 
 	// Size is the transferred file size for display, when the outcome knows it.
 	Size      int64
@@ -68,7 +67,6 @@ func NewCompletion(work *StepWork, outcome *Outcome, stepErr error) Completion {
 
 	if outcome != nil {
 		r.Success = outcome.Err == nil
-		r.FailureCapability = outcome.Capability
 		r.Size, r.SizeKnown = outcome.Size, outcome.SizeKnown
 		if outcome.Err != nil {
 			r.Err = outcome.Err

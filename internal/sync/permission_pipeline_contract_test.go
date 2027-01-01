@@ -49,10 +49,9 @@ func TestPermissionProbe_HandleLocalPermission_DoesNotPersistDurableState(t *tes
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "accessible"), 0o750))
 
 	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncexec.Completion{
-		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Path: "accessible/file.txt"},
-		Err:               os.ErrPermission,
-		ErrMsg:            "permission denied",
-		FailureCapability: syncdomain.PermissionCapabilityLocalRead,
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt("accessible/file.txt")), Path: "accessible/file.txt"},
+		Err:      os.ErrPermission,
+		ErrMsg:   "permission denied",
 	}))
 
 	require.NotEqual(t, permissionEvidenceNone, evidence.Kind)

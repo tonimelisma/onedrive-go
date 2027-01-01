@@ -2019,6 +2019,14 @@ Ownership splits by access kind:
   normal reconcile backoff; they are not promoted into `block_scopes` unless a
   later probe proves a subtree-wide boundary
 
+What a step was refused follows from the side that refused it, in one place
+(`deniedIssueType`): a step writes on its own side and reads the other, and a
+check that reads its own side counts as part of the write it comes before. So a
+folder here that refuses writes is one scope for the downloads, deletes, renames
+and folder creates in it alike
+(`TestDeniedIssueType_AStepWritesItsOwnSideAndReadsTheOther`,
+`TestRunOnce_WhatAnUnwritableFolderRefusesIsOneWaitingScope`).
+
 Work a step finds unreadable is the file's own failure, whether the file or
 a folder above it cannot be read: retry work with the condition
 `local_read_denied` and a retry of its own, never blocked under the folder, for
