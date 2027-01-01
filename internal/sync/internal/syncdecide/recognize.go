@@ -748,13 +748,14 @@ func (r *reading) isForgotten(x *row) bool {
 // isInNoFolder reports whether an item that the look here did not show was here at the last one,
 // in a folder that by now counts as one that this side never had. A place is one in a folder, so
 // nothing is known of that item either, and this side never had it: looked for in that folder once
-// it is made anew, it would be missing, and count as deleted by the user.
+// it is made anew, it would be missing, and count as deleted by the user. One that was away is not
+// looked for there but where the scan had found it, and is not there any more, nor is what was in it.
 func (r *reading) isInNoFolder(x *row) bool {
 	if x.was == nil || x.was.Sides[Here].Presence != Has {
 		return false
 	}
 	for range r.rows {
-		if r.of[x.Key] != nil || r.isAway(x) {
+		if r.of[x.Key] != nil || r.isAway(x) || x.was != nil && x.was.Sides[Here].Away.Path != "" {
 			return false
 		}
 		up := r.by[x.Sides[Here].On().Parent]

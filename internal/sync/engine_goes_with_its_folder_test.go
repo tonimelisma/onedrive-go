@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -349,6 +350,73 @@ func TestRunOnce_WhatIsOutOfReachInItsFolderOutlivesANewDeviceNumber(t *testing.
 
 				assert.Equal(t, there, d.remote.tree())
 				requireUnavailableIssue(t, d.eng, "x")
+			})
+		}
+	}
+}
+
+// The user deletes the folder of an item that is out of reach, and something new has the folder's name.
+// The item was seen where it cannot go up, so once nothing is there it was deleted. It does not come back
+// with the folder, which sync keeps for what may be in it.
+//
+// Validates: R-6.2.14
+func TestRunOnce_WhatIsDeletedOutOfReachDoesNotComeBackWithItsFolder(t *testing.T) {
+	t.Parallel()
+
+	for why, name := range namesOutOfReach() {
+		for _, moved := range []string{"in/y", "in"} {
+			t.Run(why+" "+moved, func(t *testing.T) {
+				t.Parallel()
+				folder := "x" + synctest.Emoji
+				d := newSavedByApp(t, false, map[string]string{"k": "k", folder + "/in/y": "y"})
+				d.rename(folder+"/"+moved, name)
+				require.NoError(t, os.RemoveAll(filepath.Join(d.root, folder)))
+				d.write("x", "new")
+				d.write(folder, "new too")
+				runScenarioPass(t, d.eng)
+				require.Equal(t, "y", d.remote.tree()[folder+"/in/y"])
+
+				require.NoError(t, os.RemoveAll(filepath.Join(d.root, name)))
+				require.NoError(t, os.Remove(filepath.Join(d.root, folder)))
+				runScenarioPassTwice(t, d.eng)
+
+				assert.NotContains(t, slices.Collect(maps.Values(d.remote.tree())), "y")
+				assert.Equal(t, d.remote.tree(), readTreeContents(t, d.root, true))
+			})
+		}
+	}
+}
+
+// OneDrive deletes an item that is out of reach here, itself or with the folder it is in there. It is
+// forgotten once the listing can't be behind what sync put there any more: what the user has here stays,
+// and the condition of the place ends.
+//
+// Validates: R-6.2.14
+func TestRunOnce_WhatOneDriveDeletesOutOfReachIsForgotten(t *testing.T) {
+	t.Parallel()
+
+	for why, name := range namesOutOfReach() {
+		for _, deleted := range []string{"q/y", "q"} {
+			t.Run(why+" "+deleted, func(t *testing.T) {
+				t.Parallel()
+				d := newSavedByApp(t, false, map[string]string{"k": "k", "p/k": "pk", "q/y": "of y"})
+				clock := syncfixture.NewManualClock(time.Now())
+				d.eng.hooks.clock = clock
+				d.rename("q/y", "p/"+name)
+				runScenarioPassTwice(t, d.eng)
+				requireUnavailableIssue(t, d.eng, "q/y")
+
+				d.remote.deleteAt(t, deleted)
+				clock.Advance(2 * syncstore.ListingLag)
+				runScenarioPassTwice(t, d.eng)
+
+				assert.FileExists(t, filepath.Join(d.root, "p", name))
+				assert.NotContains(t, d.remote.tree(), "q/y")
+				issues, err := d.eng.store.ListObservationIssues(t.Context())
+				require.NoError(t, err)
+				for i := range issues {
+					assert.NotEqual(t, "q/y", issues[i].Path)
+				}
 			})
 		}
 	}
