@@ -23,9 +23,9 @@ type twin struct {
 // path, only the synced item there, and none when nothing says which of them that is. They
 // are a local name collision in which neither is chosen (R-2.13.2): the finding blocks the
 // path until all but one are gone. When nothing says which is the synced item, the path's row
-// keeps the synced state's facts. A folder the walk does not go into makes the finding a read
-// boundary, as does a synced folder that none of them is: what is missing below the path or
-// elsewhere may be in there, and unknown is not absent.
+// keeps the synced state's facts, but for which file or folder that is. A folder the walk does
+// not go into makes the finding a read boundary, as does a synced folder that none of them is:
+// what is missing below the path or elsewhere may be in there, and unknown is not absent.
 //
 // It is asked before the walk goes into any of them, so nothing of a twin is ever recorded
 // but its name, which OneDrive takes for that of a variant beside it. What the rules
@@ -70,6 +70,7 @@ func (o *LocalObserver) withoutTwins(scan *fullScan, in *walkedFolder, entries [
 		scan.markPresent(dbRelPath)
 		if was != nil && synced < 0 {
 			row := syncedLocalStateRow(was)
+			row.LocalHasIdentity = false
 			scan.setRow(&row)
 		}
 		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{

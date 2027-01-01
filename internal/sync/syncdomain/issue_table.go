@@ -391,7 +391,8 @@ func issueTable(yield func(rank int, facts issueFacts) bool) {
 				Status: StatusText{
 					Title: "Synced item can no longer sync",
 					Reason: "A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive " +
-						"does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.",
+						"does not allow, an ignored location, a symbolic link or a special file), or has the place of one that was. " +
+						"Its OneDrive copy is kept.",
 					Action: "Rename or move it back. If you meant to remove it, delete it on OneDrive.",
 				},
 			},

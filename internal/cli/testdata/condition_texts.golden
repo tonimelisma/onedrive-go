@@ -200,13 +200,13 @@ in a shared folder: Local folder read-only
   Remount the filesystem read-write; syncing resumes automatically.
 == "local_unsyncable_replacement"
 drive: Synced item can no longer sync
-  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.
+  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file), or has the place of one that was. Its OneDrive copy is kept.
   Rename or move it back. If you meant to remove it, delete it on OneDrive.
 shared folder: Synced item can no longer sync
-  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.
+  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file), or has the place of one that was. Its OneDrive copy is kept.
   Rename or move it back. If you meant to remove it, delete it on OneDrive.
 in a shared folder: Synced item can no longer sync
-  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.
+  A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive does not allow, an ignored location, a symbolic link or a special file), or has the place of one that was. Its OneDrive copy is kept.
   Rename or move it back. If you meant to remove it, delete it on OneDrive.
 == "local_mount_boundary"
 drive: Another filesystem inside the sync folder

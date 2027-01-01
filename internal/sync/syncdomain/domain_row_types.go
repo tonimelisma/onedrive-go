@@ -15,7 +15,7 @@ type ObservationIssue struct {
 	DriveID   driveid.ID
 	IssueType IssueType
 	ScopeKey  ScopeKey
-	WaitsFor  string // of a change that waits (IssueChangeWaits)
+	WaitsFor  string // what a change is and waits for, of one that waits for another item
 }
 
 // ObservationFindingsBatch is one coherent observation-owned durable batch:
@@ -33,7 +33,7 @@ type ObservationIssueRow struct {
 	Path      string
 	IssueType IssueType
 	ScopeKey  ScopeKey
-	WaitsFor  string // of a change that waits (IssueChangeWaits)
+	WaitsFor  string // what a change is and waits for, of one that waits for another item
 }
 
 // ObservedItem is what OneDrive reported of one item. Its folder is known by
@@ -114,4 +114,18 @@ func localFileIdentity(device, inode uint64, birthTime int64, known, mountTop bo
 	}
 
 	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime, MountTop: mountTop, Link: link}, true
+}
+
+// FileFacts are the facts of the file that the row is of.
+func (r *LocalStateRow) FileFacts() synctree.FileFacts {
+	is, _ := r.FileIdentity()
+
+	return synctree.FileFacts{Identity: is, Hash: r.Hash, Size: r.Size, ModTime: r.Mtime}
+}
+
+// FileFacts are the facts of the file as it was synced here.
+func (b *SyncedEntry) FileFacts() synctree.FileFacts {
+	was, _ := b.FileIdentity()
+
+	return synctree.FileFacts{Identity: was, Hash: b.LocalHash, Size: b.LocalSize, ModTime: b.LocalMtime}
 }

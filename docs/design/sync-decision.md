@@ -102,7 +102,12 @@ out.
    found under a name that cannot go up, such as a backup, is known, and so is one that a scan
    met and that was saved anew before it was hashed. The entry at its name is the item then,
    wherever OneDrive has it (`TestRunOnce_AFileSavedBesideItsBackupIsTheFileWhereverOneDriveHasIt`,
-   `TestRunOnce_AFileSavedAsItIsHashedIsTheFileWhereverOneDriveHasIt`).
+   `TestRunOnce_AFileSavedAsItIsHashedIsTheFileWhereverOneDriveHasIt`). The scan asks that by the path
+   the item was synced at, so where the item had another place here by now, or the folder it was in
+   was renamed, it is asked here: a new folder at the name of one that the scan found elsewhere
+   (`Listing.AwayAt`) is that one only when it has all that was in it (`reading.hasAllOf`,
+   `TestRunOnce_ANewFolderInARenamedOneIsNotTheOneOutOfReach`,
+   `TestRunOnce_WhatWasMovedBeforeItsNameCannotGoUpIsNotDeleted`).
    Once OneDrive has an unseen item elsewhere, nothing says that the two are one, whatever
    stood at the name meanwhile, also something that sync does not take in, and the entry is a
    new item (`reading.isAnother`,

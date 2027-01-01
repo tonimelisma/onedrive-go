@@ -158,7 +158,8 @@ that are not automatic retry scheduling. Representative rows include:
 - local file read denied
 - hash/inspection failure
 - policy-disallowed content
-- a change that waits (`change_waits`, with what for in `waits_for`), which each decision writes anew
+- a change that waits (`change_waits`, with what for in `waits_for`), which each decision writes anew; the scan fills in
+  `waits_for` of an item that waits for another one that is out of reach
 
 Observation is the sole durable owner of the other rows of `observation_issues`. Worker-result
 handling may discover a condition that should later appear there, but execution

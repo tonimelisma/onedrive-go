@@ -535,7 +535,8 @@ func (r *reading) takeNew(n *node) {
 }
 
 // isItemAt reports whether the entry at an item's name is the item. Here a
-// file saved anew at its name is. On OneDrive, where an ID is proof, another
+// file saved anew at its name is, and so is a folder, but for one without all that was in the old
+// one when the scan found that elsewhere (Listing.AwayAt). On OneDrive, where an ID is proof, another
 // ID is another file unless it holds the same content. What sync was making is
 // there with the content meant for it, or on OneDrive with none yet. What was
 // put here after a look had seen the item deleted on OneDrive is newer than
@@ -555,13 +556,34 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 		return false
 	}
 	if !x.isFile() {
-		return true
+		return r.AwayAt[x.Key] == "" || r.hasAllOf(n, x)
 	}
 	if held.Presence == None {
 		return sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts)
 	}
 
 	return r.side == Here || sameKnownContent(&held.Facts, &n.Facts)
+}
+
+// hasAllOf reports whether a folder here has an entry for each item that was in the folder x, with
+// its name and kind, and so on down.
+func (r *reading) hasAllOf(n *node, x *row) bool {
+	inside := map[slot]*node{}
+	for _, in := range r.nodes {
+		if in.up == n {
+			inside[slotOf(Place{Name: in.Name})] = in
+		}
+	}
+
+	return !slices.ContainsFunc(r.rows, func(was *row) bool {
+		held := &was.Sides[Here]
+		if held.Presence != Has || held.Place.Parent != x.Key {
+			return false
+		}
+		in := inside[slotOf(Place{Name: held.Place.Name})]
+
+		return in == nil || in.Type != was.Type || !was.isFile() && !r.hasAllOf(in, was)
+	})
 }
 
 // isLeftAloneNow reports whether an entry at the item's name that sync leaves alone is the item.

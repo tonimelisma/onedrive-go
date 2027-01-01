@@ -273,3 +273,23 @@ func isFolder(dir *os.File, identity FileIdentity) (bool, error) {
 func (r *Root) PuttingInto(identity FileIdentity) *Root {
 	return &Root{dir: r.dir, ops: r.ops, into: identity}
 }
+
+// FileFacts are what is known of a file here that can tell whether it is another one.
+type FileFacts struct {
+	Identity FileIdentity
+	Hash     string
+	Size     int64
+	ModTime  int64
+}
+
+// Proves reports whether a file with the file number of the one that was is that one (R-2.17.1).
+// The birth time proves it when both know one; a number alone may have been used again, so the
+// content has to be the same too, or, unhashed, the size and the time.
+func (is FileFacts) Proves(was FileFacts) bool {
+	if IdentityProvesSameEntry(was.Identity, is.Identity) {
+		return true
+	}
+	hashed := was.Hash != "" && is.Hash != ""
+
+	return was.Size == is.Size && (hashed && was.Hash == is.Hash || !hashed && was.ModTime != 0 && was.ModTime == is.ModTime)
+}
