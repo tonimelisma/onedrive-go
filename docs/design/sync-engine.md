@@ -2023,8 +2023,9 @@ What a step was refused follows from the side that refused it, in one place
 (`deniedIssueType`): a step writes on its own side and reads the other, and a
 check that reads its own side counts as part of the write it comes before. So a
 folder here that refuses writes is one scope for the downloads, deletes, renames
-and folder creates in it alike
-(`TestDeniedIssueType_AStepWritesItsOwnSideAndReadsTheOther`,
+and folder creates in it alike, and for the moves out of it: a move is probed at
+the folder it puts the entry into and at the one it takes it from
+(`deniedFolderOf`; `TestDeniedIssueType_AStepWritesItsOwnSideAndReadsTheOther`,
 `TestRunOnce_WhatAnUnwritableFolderRefusesIsOneWaitingScope`).
 
 Work a step finds unreadable is the file's own failure, whether the file or

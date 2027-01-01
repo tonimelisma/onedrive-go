@@ -376,12 +376,17 @@ func TestRunOnce_LargeFileWhoseSessionRequestFailedFinishesIntoItsPlaceholder(t 
 	requireScenarioQuietPlan(t, eng)
 }
 
-// expireRetryWork models the retry backoff of a failed step running out.
+// expireRetryWork models the waits for another try running out: the retry backoff of
+// a failed step, and the time until a block scope's trial.
 func expireRetryWork(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET last_try_at = 1, wait = 0`)
-	require.NoError(t, err)
+	for _, waits := range []string{
+		`UPDATE retry_work SET last_try_at = 1, wait = 0`, `UPDATE block_scopes SET last_try_at = 1, wait = 0`,
+	} {
+		_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), waits)
+		require.NoError(t, err)
+	}
 }
 
 // Validates: R-2.12.1, R-2.12.2
