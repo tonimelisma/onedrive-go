@@ -83,32 +83,16 @@ func (l configLocker) withLockFile(ctx context.Context, dir string, fn func() er
 	return fn()
 }
 
-// takeLockFile creates path for this process, polling like acquire until it
-// can or the bounded wait is over.
+// takeLockFile creates path for this process within the bounded wait.
 func (l configLocker) takeLockFile(ctx context.Context, path string) error {
 	record, err := l.lockFileRecord()
 	if err != nil {
 		return err
 	}
-	maxWaits := int(l.timeout / l.pollInterval)
-	for waits := 0; ; waits++ {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("lock %s: %w", path, ctxErr)
-		}
-		created, createErr := createLockFile(path, record)
-		switch {
-		case createErr != nil:
-			return createErr
-		case created:
-			return nil
-		case waits >= maxWaits:
-			return l.lockFileHeldError(path)
-		}
 
-		if sleepErr := l.sleep(ctx, l.pollInterval); sleepErr != nil {
-			return fmt.Errorf("lock %s: %w", path, sleepErr)
-		}
-	}
+	return l.waitFor(ctx, path,
+		func() (bool, error) { return createLockFile(path, record) },
+		func() error { return l.lockFileHeldError(path) })
 }
 
 func (l configLocker) lockFileRecord() ([]byte, error) {
