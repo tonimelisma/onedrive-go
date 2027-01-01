@@ -251,6 +251,48 @@ func TestRunOnce_TheFolderAShortcutIsInIsNotSaidToBeMissingWhenItIsElsewhere(t *
 
 // Validates: R-2.4.22, R-2.4.23
 //
+// The folder box, with the kept folder in it, was at a name that can't go up, and comes back. OneDrive
+// has a new box by then, with the shared folder at docs in it. The kept one is the user's own as before.
+func TestRunOnce_AKeptOwnFolderThatComesBackInItsFolderStaysTheUsersOwn(t *testing.T) {
+	for name, away := range map[string]string{"a name that OneDrive refuses": "mi:ne", "a name that is ignored": "private"} {
+		t.Run(name, func(t *testing.T) {
+			s := newSharedFolders(t)
+			uploads := func() { s.syncOnce(syncdomain.SyncUploadOnly, syncengine.RunOptions{}) }
+			const inTheWay = "Another file or folder is at box/docs"
+			s.cloud.edit(func() {
+				s.cloud.remove(redLink)
+				s.cloud.put(&friendsItem{id: "box", drive: ownDrive, parent: ownRoot, name: "box", folder: true})
+				s.cloud.move(ownFolder, "box", "docs")
+			})
+			s.sync()
+			s.write("box/docs/new.txt", "own-new")
+			s.cloud.edit(func() {
+				s.cloud.remove("box")
+				s.cloud.put(&friendsItem{id: "new-box", drive: ownDrive, parent: ownRoot, name: "box", folder: true})
+				s.cloud.put(&friendsItem{id: "link-new", drive: ownDrive, parent: "new-box", name: "docs", target: "red"})
+			})
+			uploads()
+			uploads()
+			require.Contains(t, s.told("docs"), inTheWay)
+
+			s.move("box", away)
+			uploads()
+			s.move(away, "box")
+
+			for range 2 {
+				uploads()
+				assert.Contains(t, s.told("docs"), inTheWay)
+			}
+			s.sync()
+			assert.Contains(t, s.told("docs"), inTheWay)
+			assert.Contains(t, s.here(), "box/docs/new.txt=own-new")
+			assert.Equal(t, "red.txt=of-red", s.cloud.tree("red"))
+		})
+	}
+}
+
+// Validates: R-2.4.22, R-2.4.23
+//
 // The kept folder was at another name, or out of the sync folder, and comes back to docs
 // while the shared folder has no folder yet. It is the user's own as before.
 func TestRunOnce_AKeptOwnFolderThatComesBackToItsNameStaysTheUsersOwn(t *testing.T) {
