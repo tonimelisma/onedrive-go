@@ -26,7 +26,7 @@ const (
 type DeleteSafetyReason string
 
 const (
-	// DeleteSafetyReasonSideVanished: the opposite side has no entries.
+	// DeleteSafetyReasonSideVanished: nothing shows that the opposite side is there.
 	DeleteSafetyReasonSideVanished DeleteSafetyReason = "side_vanished"
 	// DeleteSafetyReasonTooMany: the proportional threshold was exceeded.
 	DeleteSafetyReasonTooMany DeleteSafetyReason = "too_many"
