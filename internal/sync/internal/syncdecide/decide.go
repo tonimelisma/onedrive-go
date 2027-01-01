@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Policy is what Decide goes by beside the facts.
@@ -120,7 +122,7 @@ func (d *decider) merge(x *row) {
 		return
 	}
 	x.want = Agreement{Place: x.mergedPlace(), Version: there.Version}
-	if x.moved(OneDrive) == moved && x.moved(Here) == moved && !samePlace(here.Place, there.Place) {
+	if x.moved(OneDrive) == syncdomain.PlaceMoved && x.moved(Here) == syncdomain.PlaceMoved && !samePlace(here.Place, there.Place) {
 		d.note(x.Key, RuleMovedApart)
 	}
 	if x.isFile() {
@@ -134,12 +136,11 @@ func (i *Item) mergedPlace() Place {
 	if here.Presence != Has || there.Presence != Has {
 		return i.only().Place
 	}
-	mine, theirs := i.moved(Here), i.moved(OneDrive)
-	if theirs == moved || mine == stayed || mine == respelled && theirs != stayed {
-		return there.Place
+	if i.moved(Here).WinsOverOneDrive(i.moved(OneDrive)) {
+		return here.Place
 	}
 
-	return here.Place
+	return there.Place
 }
 
 // only is what the one side that has the item, or last knew it, holds. The
@@ -153,7 +154,7 @@ func (i *Item) only() Agreement {
 		}
 		place, how := held.Place, i.moved(side)
 		if i.isFile() && other.Presence == None && other.Place.Name != "" &&
-			(how == stayed || how == respelled && slotOf(other.Place) != slotOf(place)) {
+			(how == syncdomain.PlaceStays || how == syncdomain.PlaceRespelled && slotOf(other.Place) != slotOf(place)) {
 			place = other.Place
 		}
 		if place.Name == "" { // it stands nowhere (givePlaces)
@@ -195,7 +196,7 @@ func (d *decider) mergeContent(x *row) {
 func (x *row) keptOverDelete(has Side) bool {
 	kept, lost := &x.Sides[has], &x.Sides[has.Other()]
 
-	return x.moved(has) == moved && slotOf(kept.Place) != slotOf(lost.Place) ||
+	return x.moved(has) == syncdomain.PlaceMoved && slotOf(kept.Place) != slotOf(lost.Place) ||
 		x.isFile() && kept.Version != lost.Version && kept.Version != x.agreed().Version
 }
 

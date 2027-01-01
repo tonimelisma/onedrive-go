@@ -54,10 +54,12 @@ folder that was moved into a folder just before a disk covered that.
 `NextPlaceStep` takes the three facts and what the scan just made says of the
 folder:
 
-- The place both should have is OneDrive's when that is not the agreed one, so
-  when both sides moved OneDrive's wins; else it is the folder's.
+- The place both should have is decided by the rule an item of the drive's own goes by
+  (`syncdomain.ChangeOfPlace`, `PlaceChange.WinsOverOneDrive`): OneDrive's, unless the user
+  did more here than OneDrive did there. So when both sides moved OneDrive's wins, and a new
+  spelling there yields to a move here.
 - The folder is unknown: nothing. It is gone, and OneDrive has the shortcut at the
-  agreed place: remove the shortcut. It is gone, and OneDrive moved or renamed the
+  agreed place, in whatever spelling: remove the shortcut. It is gone, and OneDrive moved or renamed the
   shortcut: that outlives the delete, as with an item of the drive's own, and the
   folder is made at the new place. There is none yet: make it at that place, which is
   the same case, with no place agreed. It is not at that place: move it. The
@@ -560,6 +562,7 @@ delete is asked for when the shortcut has the ID of the folder it leads to.
 | What stands in the way is said in every sync mode, and the sync that ends with it left work; a wait the user asked for is none (R-2.4.26, R-6.6.28). | `TestRunOnce_ATakenPlaceIsSaidInEveryMode`, `TestRunOnce_ANameTakenOnOneDriveIsSeenByADownloadOnlySync`, `TestRunOnce_ANameOneDriveRefusesIsSaidByADownloadOnlySync`, `TestRunOnce_AWaitTheUserAskedForLeavesNoWork` |
 | A folder deleted on OneDrive takes the shared folder in it along, however it is reported. | `TestRunOnce_AFolderDeletedOnOneDriveTakesTheSharedFolderInItAlong`, `TestRunOnce_AShortcutDeletedWithTheFolderItWentInto`, `TestRunOnce_AShortcutNoRequestByIDFindsStaysWhileItIsListed`, `TestRunOnce_ADeleteToldLastDoesNotRemoveAShortcutThatIsThere` |
 | A shared folder deleted here loses its shortcut only where OneDrive has that at the place both had. One renamed or moved there comes back with all that is in the shared folder, also into a folder deleted here or at a name that another shared folder leaves (R-2.4.8). | `TestNextPlaceStep`, `TestRunOnce_ASharedFolderDeletedHereAndChangedOnOneDrive` |
+| A new spelling of its name on OneDrive undoes nothing that the user did with the shared folder here (R-2.4.8, R-2.17.6). | `TestNextPlaceStep`, `TestSync_AnotherSpellingOnOneDriveUndoesNothingHere` |
 | A shortcut is read again before it is deleted and deleted with the eTag it then has, so one that has another place by then, or leads to another shared folder, stays, and the next look decides (R-2.4.8, R-2.4.19). | `TestRunOnce_AShortcutThatChangedByNowIsNotRemoved` |
 | A step that fails is said, and taken by the next sync. | `TestRunOnce_AStepHereThatFailsIsSaidAndTakenNextTime`, `TestRunOnce_ASharedFolderThatCannotBeMovedHereIsMovedNextTime`, `TestRunOnce_AShortcutOneDriveCannotRemoveIsRemovedNextTime`, `TestRunOnce_AShortcutUnderATemporaryNameGetsItsNameBack` |
 | Every state has its changes, its words and its run mode, and a change outside the table is refused. | `TestShortcutRootStates_EachHasItsChangesItsWordsAndItsRunMode`, `TestValidateShortcutRootChange_RefusesWhatTheTableDoesNotHave` |

@@ -108,22 +108,26 @@ func (s PlaceStep) AllowedIn(mode syncdomain.SyncMode) bool {
 }
 
 // NextPlaceStep is the one rule for where a shared folder goes: the next step
-// and the place both sides should have, OneDrive's when that is not the one last
-// agreed on, else the folder's. at is the folder's place when folder is
-// FolderThere, nil while OneDrive does not have the folder it is in. A folder that is
-// gone is one the user deleted, and its shortcut goes with it, only where OneDrive has
-// the shortcut at the agreed place: otherwise it is made at the new one.
+// and the place both sides should have, the folder's when the change here wins over
+// OneDrive's as it does for an item of the drive's own, else OneDrive's. at is the folder's
+// place when folder is FolderThere, nil while OneDrive does not have the folder it is in. A
+// folder that is gone is one the user deleted, and its shortcut goes with it, unless OneDrive
+// moved the shortcut: then it is made at the new place.
 func (r *ShortcutRootRecord) NextPlaceStep(folder FolderHere, at *Place) (PlaceStep, Place) {
-	target, moved := r.onlinePlace()
+	target, online := r.onlinePlace()
+	here := syncdomain.PlaceMoved // into a folder OneDrive does not have
+	if at != nil {
+		here = at.changeFrom(r.Agreed)
+	}
 	// A folder under a temporary name is to move whatever OneDrive did.
-	goesOnline := moved || r.folderSetAside()
+	goesOnline := r.folderSetAside() || !here.WinsOverOneDrive(online)
 	if folder == FolderThere && !goesOnline && at != nil {
 		target = *at
 	}
 	switch {
 	case folder == FolderUnknown, target.Name == "":
 		return PlaceStepNone, target
-	case folder == FolderGone && !moved:
+	case folder == FolderGone && online != syncdomain.PlaceMoved:
 		return PlaceStepRemoveShortcut, target
 	case folder == FolderNotMade, folder == FolderGone:
 		return PlaceStepMakeFolder, target
@@ -138,15 +142,20 @@ func (r *ShortcutRootRecord) NextPlaceStep(folder FolderHere, at *Place) (PlaceS
 	}
 }
 
-// onlinePlace is the shortcut's place, and whether OneDrive moved it since both
+// changeFrom is what was done to the place agreed for it to be p.
+func (p Place) changeFrom(agreed Place) syncdomain.PlaceChange {
+	return syncdomain.ChangeOfPlace(p.ParentItemID == agreed.ParentItemID, p.Name, agreed.Name)
+}
+
+// onlinePlace is the shortcut's place, and what OneDrive did to it since both
 // sides last agreed. A temporary name is no place: it reads as the agreed one,
 // for the folder here too (folderSetAside).
-func (r *ShortcutRootRecord) onlinePlace() (place Place, moved bool) {
+func (r *ShortcutRootRecord) onlinePlace() (Place, syncdomain.PlaceChange) {
 	if isTemporaryName(r.Online.Name, r.BindingItemID) {
-		return r.Agreed, false
+		return r.Agreed, syncdomain.PlaceStays
 	}
 
-	return r.Online, r.Online != r.Agreed
+	return r.Online, r.Online.changeFrom(r.Agreed)
 }
 
 // SetAside reports whether the folder here or the shortcut has a temporary name.
@@ -161,9 +170,9 @@ func (r *ShortcutRootRecord) folderSetAside() bool {
 // FolderStays reports whether the folder here stays where it is, with its
 // shortcut there too or on its way.
 func (r *ShortcutRootRecord) FolderStays() bool {
-	_, moved := r.onlinePlace()
+	_, online := r.onlinePlace()
 
-	return !r.Removed() && r.LocalRootIdentity != nil && !moved && !r.folderSetAside()
+	return !r.Removed() && r.LocalRootIdentity != nil && online != syncdomain.PlaceMoved && !r.folderSetAside()
 }
 
 // Placed is r with its folder at localPath, which is place, the one both sides

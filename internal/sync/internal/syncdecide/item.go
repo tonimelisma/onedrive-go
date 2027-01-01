@@ -229,28 +229,18 @@ func (i *Item) agree() {
 	i.Agreed = &next
 }
 
-// change says how a side's place differs from the agreed one.
-type change int
-
-const (
-	stayed change = iota
-	respelled
-	moved
-)
-
-func (i *Item) moved(side Side) change {
+// moved is what a side did to the item's place since both last agreed on it.
+func (i *Item) moved(side Side) syncdomain.PlaceChange {
 	held := &i.Sides[side]
 	switch {
 	case held.Presence == None, held.Place.Name == "":
-		return stayed
+		return syncdomain.PlaceStays
 	case i.Agreed == nil:
-		return moved
-	case samePlace(held.Place, i.Agreed.Place):
-		return stayed
-	case slotOf(held.Place) == slotOf(i.Agreed.Place):
-		return respelled
+		return syncdomain.PlaceMoved
 	default:
-		return moved
+		agreed := i.Agreed.Place
+
+		return syncdomain.ChangeOfPlace(held.Place.Parent == agreed.Parent, held.Place.Name, agreed.Name)
 	}
 }
 

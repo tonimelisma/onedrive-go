@@ -20,6 +20,7 @@ func TestNextPlaceStep(t *testing.T) {
 	t.Parallel()
 
 	docs, team, inBox := Place{Name: "Docs"}, Place{Name: "Team"}, Place{ParentItemID: "box", Name: "Docs"}
+	upper, lower := Place{Name: "DOCS"}, Place{Name: "docs"}
 	aside := new(ShortcutRootRecord).TemporaryPlace(0)
 	for _, tc := range []struct {
 		name           string
@@ -52,6 +53,19 @@ func TestNextPlaceStep(t *testing.T) {
 		{name: "renamed on OneDrive", online: team, agreed: docs, folder: FolderThere, at: &docs, path: "Docs", want: PlaceStepMoveFolder, target: team},
 		{name: "renamed on both sides", online: team, agreed: docs, folder: FolderThere, at: &inBox, path: "Box/Docs", want: PlaceStepMoveFolder, target: team},
 		{name: "renamed the same on both sides", online: team, agreed: docs, folder: FolderThere, at: &team, path: "Team", want: PlaceStepAgree, target: team},
+		{name: "respelled on OneDrive", online: upper, agreed: docs, folder: FolderThere, at: &docs, path: "Docs", want: PlaceStepMoveFolder, target: upper},
+		{name: "respelled on OneDrive, renamed here", online: upper, agreed: docs, folder: FolderThere, at: &team, path: "Team", want: PlaceStepMoveShortcut, target: team},
+		{
+			name: "respelled on OneDrive, moved here", online: upper, agreed: docs, folder: FolderThere, at: &inBox, path: "Box/Docs",
+			want: PlaceStepMoveShortcut, target: inBox,
+		},
+		{
+			name: "respelled on OneDrive, moved into a folder new here", online: upper, agreed: docs, folder: FolderThere, path: "New/Docs",
+			want: PlaceStepNone, target: upper,
+		},
+		{name: "respelled on both sides", online: upper, agreed: docs, folder: FolderThere, at: &lower, path: "docs", want: PlaceStepMoveFolder, target: upper},
+		{name: "respelled here, renamed on OneDrive", online: team, agreed: docs, folder: FolderThere, at: &lower, path: "docs", want: PlaceStepMoveFolder, target: team},
+		{name: "respelled on OneDrive, gone here", online: upper, agreed: docs, folder: FolderGone, path: "Docs", want: PlaceStepRemoveShortcut, target: upper},
 		{name: "the folder set aside", online: docs, agreed: docs, folder: FolderThere, at: &aside, path: aside.Name, want: PlaceStepMoveFolder, target: docs},
 		{name: "the shortcut set aside", online: aside, agreed: docs, folder: FolderThere, at: &team, path: "Team", want: PlaceStepMoveShortcut, target: team},
 		{
@@ -77,7 +91,7 @@ func TestNextPlaceStep_EveryCombinationOfTheFacts(t *testing.T) {
 	t.Parallel()
 
 	aside := new(ShortcutRootRecord).TemporaryPlace(3)
-	places := []Place{{}, {Name: "Docs"}, {Name: "Team"}, {ParentItemID: "box", Name: "Docs"}, aside, {ParentItemID: "box", Name: aside.Name}}
+	places := []Place{{}, {Name: "Docs"}, {Name: "Team"}, {ParentItemID: "box", Name: "Docs"}, {Name: "DOCS"}, aside, {ParentItemID: "box", Name: aside.Name}}
 	cases := 0
 	for _, online := range places[1:] {
 		for _, agreed := range places {
@@ -115,7 +129,8 @@ func checkPlaceStep(t *testing.T, record *ShortcutRootRecord, folder FolderHere,
 	what := []any{"%+v folder %d at %+v: step %d to %+v", *record, folder, at, step, target}
 
 	assert.False(t, isTemporaryName(target.Name, ""), what...)
-	onlineMoved := !isTemporaryName(record.Online.Name, "") && record.Online != record.Agreed
+	onlineNamed := !isTemporaryName(record.Online.Name, "")
+	onlineMoved := onlineNamed && !record.Online.IsSameOnOneDrive(record.Agreed)
 	assert.Equal(t, folder == FolderGone && !onlineMoved, step == PlaceStepRemoveShortcut, what...)
 	if folder == FolderUnknown {
 		assert.Equal(t, PlaceStepNone, step, what...)
@@ -133,8 +148,9 @@ func checkPlaceStep(t *testing.T, record *ShortcutRootRecord, folder FolderHere,
 	if folder != FolderThere {
 		return
 	}
-	// Both sides moved: OneDrive's place wins. Only here: the folder's.
-	if onlineMoved {
+	// Both sides moved: OneDrive's place wins. Only here, or with no more than another
+	// spelling on OneDrive: the folder's.
+	if onlineMoved || onlineNamed && record.Online != record.Agreed && at.IsSameOnOneDrive(record.Agreed) {
 		assert.Equal(t, record.Online, target, what...)
 	} else if known != nil && !isTemporaryName(at.Name, "") {
 		assert.Equal(t, at, target, what...)
