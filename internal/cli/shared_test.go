@@ -370,6 +370,50 @@ func TestRunStat_SharedSelector_JSON(t *testing.T) {
 	assert.Equal(t, "source-item-file", parsed.RemoteItemID)
 }
 
+// A shared item is an ordinary file or folder of its owner's drive, however it
+// is reached.
+//
+// Validates: R-1.6.2, R-1.6.3
+func TestRunStat_ASharedItemIsAFileOrAFolder(t *testing.T) {
+	for want, facet := range map[string]string{
+		typeFile:   `"file": {"mimeType": "application/pdf"}`,
+		typeFolder: `"folder": {"childCount": 3}`,
+	} {
+		t.Run(want, func(t *testing.T) {
+			setTestDriveHome(t)
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				writeTestResponse(t, w, `{
+					"id": "source-item",
+					"name": "Shared",
+					"parentReference": {"id": "parent", "driveId": "b!drive1234567891"},
+					`+facet+`
+				}`)
+			}))
+			defer srv.Close()
+
+			var out bytes.Buffer
+			cc := &CLIContext{
+				Logger:       testDriveLogger(t),
+				OutputWriter: &out,
+				StatusWriter: &out,
+				CfgPath:      config.DefaultConfigPath(),
+				GraphBaseURL: srv.URL,
+				SharedTarget: sharedTargetForTest(t, "shared:user-example-com:b!drive1234567891:source-item"),
+			}
+
+			cmd := newStatCmd()
+			cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, cc))
+			cmd.SetArgs([]string{cc.SharedTarget.ID.String()})
+
+			require.NoError(t, cmd.Execute())
+			assert.Regexp(t, `(?m)^Type: +`+want+`$`, out.String())
+		})
+	}
+}
+
 // Validates: R-1.3.5
 func TestRunPut_SharedFolderTargetRejected(t *testing.T) {
 	setTestDriveHome(t)
