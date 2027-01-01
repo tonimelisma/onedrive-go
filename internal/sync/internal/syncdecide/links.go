@@ -48,7 +48,7 @@ func (r *reading) unfollowed(x *row) *row {
 	if r.side != Here || !r.LinksUnfollowed {
 		return nil
 	}
-	for n := 0; x != nil && x.was != nil && n < maxFolders; n++ {
+	for n := 0; x != nil && x.was != nil && n < MaxFolders; n++ {
 		held := &x.was.Sides[Here]
 		if held.Presence == Has && held.Facts.Identity.Link != synctree.NoLink {
 			return x
@@ -69,7 +69,7 @@ func (r *reading) isReplaced(link *row) bool {
 // linkAbove is the lowest link here that the folder is or is in, nil when none is.
 func (s *Seen) linkAbove(folder Key) *row {
 	up := s.by[folder]
-	for n := 0; up != nil && up.link() == synctree.NoLink && n < maxFolders; n++ {
+	for n := 0; up != nil && up.link() == synctree.NoLink && n < MaxFolders; n++ {
 		up = s.by[up.folderHere()]
 	}
 

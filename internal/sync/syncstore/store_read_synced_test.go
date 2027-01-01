@@ -362,8 +362,8 @@ func TestSynced_AFolderAndANumberAreFoundByIndex(t *testing.T) {
 	assert.Contains(t, standing, "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)")
 	assert.NotContains(t, standing, "SCAN i")
 	assert.Contains(t, queryPlan(t, s, sqlStandsAt(sqlSameName), `["docs","a.txt"]`), "USING INDEX idx_items_agreed_place (agreed_parent=?)")
-	assert.Contains(t, queryPlan(t, s, sqlSyncedWithInode, 7), "USING INDEX idx_items_l_inode (l_inode=?)")
-	assert.Contains(t, queryPlan(t, s, sqlOnlyHere, `[7,8]`), "SEARCH s USING INDEX idx_items_l_inode (l_inode=?)")
+	assert.Contains(t, queryPlan(t, s, sqlSyncedWithInode, syncdecide.MaxFolders, 7), "USING INDEX idx_items_l_inode (l_inode=?)")
+	assert.Contains(t, queryPlan(t, s, sqlOnlyHere, syncdecide.MaxFolders, `[7,8]`), "SEARCH s USING INDEX idx_items_l_inode (l_inode=?)")
 	assert.Contains(t, queryPlan(t, s, sqlOwnIdentities, "folder", 7), "USING INDEX idx_items_l_inode (l_inode=?)")
-	assert.Contains(t, queryPlan(t, s, sqlSyncedByID, "id"), "USING INDEX idx_items_r_id (r_id=?)")
+	assert.Contains(t, queryPlan(t, s, sqlSyncedByID, syncdecide.MaxFolders, "id"), "USING INDEX idx_items_r_id (r_id=?)")
 }

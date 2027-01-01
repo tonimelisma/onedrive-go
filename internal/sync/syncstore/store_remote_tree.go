@@ -27,7 +27,7 @@ const (
 			SELECT parent_id, name, left_alone, 0 FROM remote_tree WHERE item_id = ?
 			UNION ALL
 			SELECT r.parent_id, r.name || '/' || up.path, up.alone OR r.left_alone, up.depth + 1
-			FROM up JOIN remote_tree r ON r.item_id = up.id WHERE up.depth < 4096
+			FROM up JOIN remote_tree r ON r.item_id = up.id WHERE up.depth < ?
 		)
 		SELECT path, alone FROM up WHERE id = ''`
 	// sqlDeleteRemoteSubtree deletes an item and all that is in it (deleteRemoteSubtreeTx).
@@ -378,7 +378,7 @@ func remoteEntryTx(ctx context.Context, tx sqlTxRunner, itemID string) (e syncde
 // remotePathTx is where the tree has an item, "" when that is not known, and
 // whether sync leaves it, or a folder above it, alone.
 func remotePathTx(ctx context.Context, tx sqlTxRunner, itemID string) (path string, alone bool, err error) {
-	err = tx.QueryRowContext(ctx, sqlRemotePath, itemID).Scan(&path, &alone)
+	err = tx.QueryRowContext(ctx, sqlRemotePath, itemID, syncdecide.MaxFolders).Scan(&path, &alone)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, fmt.Errorf("syncstore: finding where remote item %s is: %w", itemID, err)
 	}
