@@ -645,38 +645,31 @@ func (e *Executor) localFileHash(ctx context.Context, source string) string {
 }
 
 // SymlinkBoundaryForPath reports the first component of relPath, the final
-// one included, that is a symbolic link, walking one component at a time so
-// every Lstat resolves against a fully real prefix. A link as the final
+// one included, that is a symbolic link.
+func (e *Executor) SymlinkBoundaryForPath(relPath string) (string, bool, error) {
+	return e.firstOnPath(relPath, func(_ string, info os.FileInfo) bool { return info.Mode()&os.ModeSymlink != 0 })
+}
+
+// firstOnPath is the first component of relPath, the final one included, that is
+// what the caller looks for. It walks one component at a time, so
+// every Lstat resolves against a prefix the caller has seen. A link as the final
 // component is never followed by that Lstat, so the walk itself cannot leave
 // the sync root.
 //
-// An absent component means nothing beneath it exists yet, so there is no
-// boundary to cross and the walk stops cleanly.
-func (e *Executor) SymlinkBoundaryForPath(relPath string) (string, bool, error) {
-	clean := slashpath.Clean(filepath.ToSlash(relPath))
-	if clean == "." || clean == "" {
-		return "", false, nil
-	}
-
+// An absent component means nothing beneath it exists yet, so the walk stops
+// cleanly.
+func (e *Executor) firstOnPath(relPath string, is func(current string, info os.FileInfo) bool) (string, bool, error) {
 	current := ""
-
-	for _, part := range strings.Split(clean, "/") {
-		if part == "" || part == "." {
-			continue
-		}
-
+	for _, part := range strings.Split(slashpath.Clean(filepath.ToSlash(relPath)), "/") {
 		current = slashpath.Join(current, part)
-
 		info, err := e.syncTree.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return "", false, nil
-			}
-
 			return "", false, fmt.Errorf("lstat %s: %w", current, err)
 		}
-
-		if info.Mode()&os.ModeSymlink != 0 {
+		if is(current, info) {
 			return current, true, nil
 		}
 	}
@@ -726,40 +719,20 @@ func (e *Executor) validateLocalWritePath(relPath string, verb string) error {
 // known by its identity, not by its name. Refused, the path is planned again
 // once the folder and its shortcut have one name.
 func (e *Executor) validateOutsideSharedFolders(relPath string, verb string) error {
-	shared, err := e.sharedFolderOver(relPath)
-	if err != nil {
-		return err
+	if e.isSharedFolder == nil {
+		return nil
 	}
-	if shared != "" {
+	shared, ok, err := e.firstOnPath(relPath, func(current string, info os.FileInfo) bool {
+		return e.isSharedFolder(namekey.Stored(current), info)
+	})
+	if err != nil {
+		return normalizeSyncTreePathError(err)
+	}
+	if ok {
 		return stalePreconditionError("won't %s %s: %s is a shared folder's local folder now", verb, relPath, shared)
 	}
 
 	return nil
-}
-
-// sharedFolderOver is the local folder of a shared folder that is at relPath or
-// above it now, empty when none is.
-func (e *Executor) sharedFolderOver(relPath string) (string, error) {
-	if e.isSharedFolder == nil {
-		return "", nil
-	}
-
-	current := ""
-	for _, part := range strings.Split(slashpath.Clean(filepath.ToSlash(relPath)), "/") {
-		current = slashpath.Join(current, part)
-		info, err := e.syncTree.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			return "", nil
-		}
-		if err != nil {
-			return "", normalizeSyncTreePathError(err)
-		}
-		if e.isSharedFolder(namekey.Stored(current), info) {
-			return current, nil
-		}
-	}
-
-	return "", nil
 }
 
 // ErrDatabaseInUse means a download would replace a SQLite database that an
