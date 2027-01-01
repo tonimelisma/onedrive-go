@@ -33,7 +33,7 @@ func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
 	}))
 
 	executor := newShortcutChildArtifactCleanupExecutor(slog.New(slog.DiscardHandler), config.DefaultDataDir(), nil)
-	err := executor.purge(context.Background(), shortcutChildArtifactScope{mountID: mountID})
+	err := executor.purge(context.Background(), &shortcutChildArtifactCleanup{mountID: mountID})
 
 	require.NoError(t, err)
 	assert.FileExists(t, statePath)
@@ -59,7 +59,7 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsStateArtifactRemoveFailure(
 		},
 	}
 
-	err := executor.purge(context.Background(), shortcutChildArtifactScope{mountID: childMountID})
+	err := executor.purge(context.Background(), &shortcutChildArtifactCleanup{mountID: childMountID})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "delete its sync state")
@@ -97,12 +97,12 @@ func TestShortcutChildArtifactCleanupExecutor_KeepsTheStateWhileAnEngineHoldsIt(
 		},
 	}
 
-	err = executor.purge(t.Context(), shortcutChildArtifactScope{mountID: childMountID})
+	err = executor.purge(t.Context(), &shortcutChildArtifactCleanup{mountID: childMountID})
 	require.ErrorIs(t, err, syncengine.ErrSyncStoreInUse)
 	assert.Empty(t, touched, "nothing of a child whose store is in use is cleaned up")
 
 	require.NoError(t, release())
-	require.NoError(t, executor.purge(t.Context(), shortcutChildArtifactScope{mountID: childMountID}))
+	require.NoError(t, executor.purge(t.Context(), &shortcutChildArtifactCleanup{mountID: childMountID}))
 	assert.Len(t, touched, len(config.StateDBFamily(statePath))+1, "a later attempt cleans everything up")
 }
 
@@ -122,7 +122,7 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *tes
 		},
 	}
 
-	err := executor.purge(context.Background(), shortcutChildArtifactScope{mountID: childMountID})
+	err := executor.purge(context.Background(), &shortcutChildArtifactCleanup{mountID: childMountID})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "discard its unfinished uploads")
@@ -135,7 +135,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsUsesInjectedExecut
 
 	childMountID := config.ChildMountID("personal:parent-example-com", "binding-cleanup")
 	var removed []string
-	var sessions []shortcutChildArtifactScope
+	var sessions []string
 	var acked []string
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
@@ -148,13 +148,13 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsUsesInjectedExecut
 			return nil
 		},
 		deleteUploadSessions: func(mountID string) error {
-			sessions = append(sessions, shortcutChildArtifactScope{mountID: mountID})
+			sessions = append(sessions, mountID)
 			return nil
 		},
 	}
 	cleanups := []shortcutChildArtifactCleanup{{
 		mountID:     childMountID,
-		namespaceID: "personal:parent-example-com",
+		parentID:    "personal:parent-example-com",
 		ackRef:      testShortcutChildAckRef(t, "binding-cleanup"),
 		displayName: "Shortcut",
 	}}
@@ -172,8 +172,7 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsUsesInjectedExecut
 
 	require.NoError(t, err)
 	assert.Len(t, removed, 4)
-	require.Len(t, sessions, 1)
-	assert.Equal(t, childMountID, sessions[0].mountID)
+	assert.Equal(t, []string{childMountID}, sessions)
 	assert.Equal(t, []string{"ack"}, acked)
 }
 
@@ -198,9 +197,9 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsAckFailureA
 		},
 	}
 	cleanups := []shortcutChildArtifactCleanup{{
-		mountID:     childMountID,
-		namespaceID: "personal:parent-example-com",
-		ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
+		mountID:  childMountID,
+		parentID: "personal:parent-example-com",
+		ackRef:   testShortcutChildAckRef(t, "binding-ack-fail"),
 	}}
 	ackers := map[mountID]shortcutChildAckHandle{
 		"personal:parent-example-com": &mockEngine{
@@ -236,15 +235,49 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsRequiresLiveParent
 		},
 	}
 	cleanups := []shortcutChildArtifactCleanup{{
-		mountID:     childMountID,
-		namespaceID: "personal:parent-example-com",
-		ackRef:      testShortcutChildAckRef(t, "binding-no-ack"),
+		mountID:  childMountID,
+		parentID: "personal:parent-example-com",
+		ackRef:   testShortcutChildAckRef(t, "binding-no-ack"),
 	}}
 
 	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(context.Background(), cleanups, nil)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "parent mount personal:parent-example-com is unavailable for child artifact cleanup acknowledgement")
+	assert.Contains(t, err.Error(), "drive personal:parent-example-com is not running to record it")
+}
+
+// A cleanup the user's stop ended has not failed: the drive is told of no
+// reason, so status shows none.
+//
+// Validates: R-2.4.8
+func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsRecordsNoFailureForAStop(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
+	orch.artifactCleanup = shortcutChildArtifactCleanupExecutor{
+		dataDir: t.TempDir(),
+		logger:  orch.logger,
+		remove:  func(string) error { return nil },
+		deleteUploadSessions: func(string) error {
+			stop()
+			return ctx.Err()
+		},
+	}
+	told := 0
+	err := orch.purgeAndAcknowledgeShortcutChildArtifacts(ctx, []shortcutChildArtifactCleanup{{
+		mountID:  config.ChildMountID("personal:parent-example-com", "binding-stop"),
+		parentID: "personal:parent-example-com",
+		ackRef:   testShortcutChildAckRef(t, "binding-stop"),
+	}}, map[mountID]shortcutChildAckHandle{"personal:parent-example-com": &mockEngine{
+		ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) error {
+			told++
+			return nil
+		},
+	}})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, told)
 }
 
 // Validates: R-2.4.8
@@ -272,13 +305,13 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailur
 	cleanups := []shortcutChildArtifactCleanup{
 		{
 			mountID:     artifactFailMountID,
-			namespaceID: "personal:parent-example-com",
+			parentID:    "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-artifact-fail"),
 			displayName: "ArtifactFail",
 		},
 		{
 			mountID:     ackFailMountID,
-			namespaceID: "personal:parent-example-com",
+			parentID:    "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
 			displayName: "AckFail",
 		},
@@ -295,8 +328,8 @@ func TestOrchestratorPurgeAndAcknowledgeShortcutChildArtifactsReturnsEveryFailur
 
 	require.Error(t, err)
 	assert.EqualError(t, err, "removed shortcut ArtifactFail: discard its unfinished uploads: session store unavailable\n"+
-		"record why removed shortcut ArtifactFail is not cleaned up: parent store temporarily unavailable\n"+
-		"acknowledge child artifact cleanup for mount "+ackFailMountID+": parent store temporarily unavailable")
+		"record how the cleanup of removed shortcut ArtifactFail went: parent store temporarily unavailable\n"+
+		"record how the cleanup of removed shortcut AckFail went: parent store temporarily unavailable")
 }
 
 // Two removed shared folders finish their last sync in one pass, and the drive asks
