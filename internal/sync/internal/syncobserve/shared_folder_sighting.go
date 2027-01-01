@@ -238,7 +238,7 @@ func (l *folderLook) folder(ctx context.Context, at *walkedFolder, info fs.FileI
 	}
 
 	// What is in another shared folder's folder is where that one is, which is known.
-	leftOut = leftOut || named.verdict != entryIsProtectedRoot && !l.o.entersFolder(at.dbRelPath, &named)
+	leftOut = leftOut || named.verdict != entryIsProtectedRoot && !named.entersFolder()
 	if isTop {
 		if err := l.noteDisk(ctx, at.dbRelPath, info); err != nil {
 			return err
