@@ -3,8 +3,10 @@ package sync
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -423,6 +425,32 @@ func TestRunOnce_WhatWasMovedIntoAFolderWhoseNameCannotGoUpIsNotDeleted(t *testi
 				assert.Equal(t, here, harnessLocalTree(t, w.root))
 				assert.Empty(t, w.waiting(t))
 			}
+		})
+	}
+}
+
+// A synced file is renamed to a name that cannot go up, and a new file gets a name that OneDrive takes for
+// the one that it had. At that very name it would be the item, saved anew. At another one it is a new
+// file: OneDrive keeps its copy of the item, as status says, and the new file goes up beside it.
+//
+// Validates: R-6.2.14
+func TestRunOnce_ANewFileWithANameLikeThatOfOneOutOfReachIsNotIt(t *testing.T) {
+	t.Parallel()
+
+	for why, name := range map[string]string{"refused": refusedName, "ignored": ignoredName} {
+		t.Run(why, func(t *testing.T) {
+			t.Parallel()
+			d := newSavedByApp(t, false, map[string]string{"k": "k", "x": "of x"})
+			d.rename("x", name)
+			d.write("x"+synctest.Emoji, "another")
+			runScenarioPassTwice(t, d.eng)
+
+			requireUnavailableIssue(t, d.eng, "x")
+			there := d.remote.tree()
+			assert.Equal(t, "of x", there["x"])
+			assert.Len(t, there, 3)
+			assert.Contains(t, slices.Collect(maps.Values(there)), "another")
+			assert.Empty(t, d.remote.deletes)
 		})
 	}
 }

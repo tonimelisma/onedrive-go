@@ -545,8 +545,8 @@ func (r *reading) takeNew(n *node) {
 }
 
 // isItemAt reports whether the entry at an item's name is the item. Here a
-// file saved anew at its name is, and so is a folder, but for one without all that was in the old
-// one when the scan found that elsewhere (Listing.Away). On OneDrive, where an ID is proof, another
+// file saved anew at its name is, and so is a folder. When the scan found the old one elsewhere
+// (Listing.Away), a file has to have that very name, and a folder all that was in the old one. On OneDrive, where an ID is proof, another
 // ID is another file unless it holds the same content. What sync was making is
 // there with the content meant for it, or on OneDrive with none yet. What was
 // put here after a look had seen the item deleted on OneDrive is newer than
@@ -646,8 +646,12 @@ func (r *reading) isLeftAloneNow(held *Held, n *node) bool {
 
 // isAnother reports whether an entry came to the name of an item that the last look here did
 // not find (Held.Unseen), and OneDrive has that item elsewhere by now. Then nothing says that the
-// entry is the item: neither where that was seen last, nor where it belongs.
+// entry is the item: neither where that was seen last, nor where it belongs. Nor is a file the one that
+// the scan found elsewhere (Listing.Away) when only OneDrive takes its name for that one's.
 func (r *reading) isAnother(x *row, n *node) bool {
+	if at, _ := x.Sides[Here].Stood(); r.Away[x.Key].Path != "" && x.isFile() && n.Name != at.Name {
+		return true
+	}
 	there := &x.Sides[OneDrive]
 	if x.was == nil || there.Presence != Has || !isAnotherEntry(&x.Sides[Here].Facts, &n.Facts) {
 		return false

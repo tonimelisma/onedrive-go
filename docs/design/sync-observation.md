@@ -969,7 +969,9 @@ subtree:
   file would not go up as long as it does
   (`TestRunOnce_AFileSavedBesideItsBackupIsTheFile`,
   `TestWatch_VirtualTime_AFileSavedBesideItsBackupIsTheFile`,
-  `TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem`). What was in a folder went
+  `TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem`). Such a file has that very name:
+  one at a name that only OneDrive takes for it is another file
+  (`TestRunOnce_ANewFileWithANameLikeThatOfOneOutOfReachIsNotIt`). What was in a folder went
   with it, so a new folder at its place is the synced one only when all that was
   synced in it is at its place there
   (`TestRunOnce_AFolderAtTheNameOfOneOutOfReachIsItWhenNothingIsMissing`,
