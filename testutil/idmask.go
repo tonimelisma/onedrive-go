@@ -156,56 +156,69 @@ func (l *LineRedactor) maskSegment(text string) string {
 // costs a failure message nothing it needs.
 func maskIdentifierShapes(text string, mask func(string) string, longestRole int) string {
 	for _, separator := range []string{addressSeparator, percentEncodedAt} {
-		if strings.Contains(text, separator) {
-			text = maskAddresses(text, separator, mask)
-		}
+		text = maskAddresses(text, separator, mask)
 	}
 	for _, prefix := range []string{businessDriveIDPrefix, encodedBusinessDriveIDPrefix} {
-		if strings.Contains(text, prefix) {
-			text = maskBusinessDriveIDs(text, prefix, mask)
-		}
+		text = maskBusinessDriveIDs(text, prefix, mask)
 	}
 	for _, separator := range []string{personalItemIDSeparator, percentEncodedBang} {
-		if strings.Contains(text, separator) {
-			text = maskPersonalItemIDs(text, separator, mask, longestRole)
-		}
-	}
-	if strings.Contains(text, businessItemIDPrefix) {
-		text = maskBusinessItemIDs(text, mask)
+		text = maskPersonalItemIDs(text, separator, mask, longestRole)
 	}
 
-	return text
+	return maskBusinessItemIDs(text, mask)
+}
+
+// maskSpans masks what is found at the marker, wherever that stands in text. span
+// says where the identifier there starts and ends, or that there is none; it starts
+// no earlier than floor, the end of the one masked before it. What follows an
+// identifier is searched from its end.
+func maskSpans(
+	text, marker string, mask func(string) string, span func(at, floor int) (start, end int, found bool),
+) string {
+	var edits []spanEdit
+	floor := 0
+	for from := 0; ; {
+		next := strings.Index(text[from:], marker)
+		if next < 0 {
+			return applySpanEdits(text, edits)
+		}
+		at := from + next
+		from = at + len(marker)
+		start, end, found := span(at, floor)
+		if !found {
+			continue
+		}
+		from = max(from, end)
+		if value := text[start:end]; mask(value) != value {
+			edits = append(edits, spanEdit{start: start, end: end, text: mask(value)})
+			floor = end
+		}
+	}
+}
+
+// runEnd is where the run of bytes that start at start and are of a kind ends.
+func runEnd(text string, start int, ofKind func(byte) bool) int {
+	end := start
+	for end < len(text) && ofKind(text[end]) {
+		end++
+	}
+
+	return end
 }
 
 // maskAddresses masks every address whose @, or its percent-encoded
 // spelling separator, joins a local part before it to a domain after it
 // (addressDomainEnd).
 func maskAddresses(text, separator string, mask func(string) string) string {
-	var edits []spanEdit
-	editedTo := 0
-	for searchFrom := 0; ; {
-		found := strings.Index(text[searchFrom:], separator)
-		if found < 0 {
-			break
-		}
-		separatorAt := searchFrom + found
-		searchFrom = separatorAt + len(separator)
-		start := separatorAt
-		for start > editedTo && isAddressLocalByte(text[start-1]) {
+	return maskSpans(text, separator, mask, func(at, floor int) (start, end int, found bool) {
+		start = at
+		for start > floor && isAddressLocalByte(text[start-1]) {
 			start--
 		}
-		end, isAddress := addressDomainEnd(text, separatorAt+len(separator))
-		if start == separatorAt || !isAddress {
-			continue
-		}
-		searchFrom = end
-		if value := text[start:end]; mask(value) != value {
-			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
-			editedTo = end
-		}
-	}
+		end, found = addressDomainEnd(text, at+len(separator))
 
-	return applySpanEdits(text, edits)
+		return start, end, found && start < at
+	})
 }
 
 // addressDomainEnd is where the domain starting at start ends, and whether
@@ -214,10 +227,7 @@ func maskAddresses(text, separator string, mask func(string) string) string {
 // least minAddressTopLevelLength letters, so a module version such as
 // tool@v1.2.3 is no address.
 func addressDomainEnd(text string, start int) (int, bool) {
-	end := start
-	for end < len(text) && (isASCIIAlnum(text[end]) || text[end] == '.' || text[end] == '-') {
-		end++
-	}
+	end := runEnd(text, start, func(b byte) bool { return isASCIIAlnum(b) || b == '.' || b == '-' })
 	for end > start && (text[end-1] == '.' || text[end-1] == '-') {
 		end--
 	}
@@ -262,63 +272,28 @@ func followsPercentEscape(text string, start int) bool {
 // maskBusinessDriveIDs masks every prefix, b! or its encoded spelling, that
 // starts a word, with the base64url run after it.
 func maskBusinessDriveIDs(text, prefix string, mask func(string) string) string {
-	var edits []spanEdit
-	for searchFrom := 0; ; {
-		found := strings.Index(text[searchFrom:], prefix)
-		if found < 0 {
-			break
-		}
-		start := searchFrom + found
-		end := start + len(prefix)
-		for end < len(text) && isBase64URLByte(text[end]) {
-			end++
-		}
-		if end == start+len(prefix) || !startsWord(text, start) {
-			// The run may end in the b of the next prefix.
-			searchFrom = start + len(prefix)
-			continue
-		}
-		searchFrom = end
-		if value := text[start:end]; mask(value) != value {
-			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
-		}
-	}
+	return maskSpans(text, prefix, mask, func(at, _ int) (start, end int, found bool) {
+		end = runEnd(text, at+len(prefix), isBase64URLByte)
 
-	return applySpanEdits(text, edits)
+		// The run may end in the b of the next prefix.
+		return at, end, end > at+len(prefix) && startsWord(text, at)
+	})
 }
 
 // maskPersonalItemIDs masks every Personal item ID whose parts separator, !
 // or its encoded spelling, joins: an item part after it and a drive part
 // before it (personalDrivePartStart).
 func maskPersonalItemIDs(text, separator string, mask func(string) string, longestRole int) string {
-	var edits []spanEdit
-	editedTo := 0
-	for searchFrom := 0; ; {
-		found := strings.Index(text[searchFrom:], separator)
-		if found < 0 {
-			break
-		}
-		separatorAt := searchFrom + found
-		itemStart := separatorAt + len(separator)
-		end := itemStart
-		for end < len(text) && (isASCIIAlnum(text[end]) || text[end] == '-') {
-			end++
-		}
-		searchFrom = end
+	return maskSpans(text, separator, mask, func(at, floor int) (start, end int, found bool) {
+		itemStart := at + len(separator)
+		end = runEnd(text, itemStart, func(b byte) bool { return isASCIIAlnum(b) || b == '-' })
 		if end == itemStart {
-			continue
+			return at, end, false
 		}
-		start, isItemID := personalDrivePartStart(text, editedTo, separatorAt, longestRole, mask)
-		if !isItemID {
-			continue
-		}
-		if value := text[start:end]; mask(value) != value {
-			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
-			editedTo = end
-		}
-	}
+		start, found = personalDrivePartStart(text, floor, at, longestRole, mask)
 
-	return applySpanEdits(text, edits)
+		return start, end, found
+	})
 }
 
 // personalDrivePartStart is where the drive part of a Personal item ID whose
@@ -355,28 +330,16 @@ func personalDrivePartStart(text string, floor, separator, longestRole int, mask
 // maskBusinessItemIDs masks every word that is 01 and
 // businessItemIDTailLength letters or digits.
 func maskBusinessItemIDs(text string, mask func(string) string) string {
-	var edits []spanEdit
 	idLength := len(businessItemIDPrefix) + businessItemIDTailLength
-	for searchFrom := 0; ; {
-		found := strings.Index(text[searchFrom:], businessItemIDPrefix)
-		if found < 0 {
-			break
-		}
-		start := searchFrom + found
-		end := start
-		for end < len(text) && isASCIIAlnum(text[end]) {
-			end++
-		}
-		searchFrom = end
-		if end-start != idLength || !startsWord(text, start) {
-			continue
-		}
-		if value := text[start:end]; mask(value) != value {
-			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
-		}
-	}
 
-	return applySpanEdits(text, edits)
+	return maskSpans(text, businessItemIDPrefix, mask, func(at, _ int) (start, end int, found bool) {
+		if !startsWord(text, at) { // asked first: a word is read to its end once
+			return at, at, false
+		}
+		end = runEnd(text, at, isASCIIAlnum)
+
+		return at, end, end-at == idLength
+	})
 }
 
 func isASCIIAlnum(b byte) bool {
@@ -454,29 +417,16 @@ func applySpanEdits(text string, edits []spanEdit) string {
 // (at the start of the text, or after a space, =, : or a quote) followed by
 // one of graphIdentifierSegments.
 func maskURLs(text string, mask func(string) string) string {
-	var edits []spanEdit
-	for searchFrom := 0; ; {
-		found := strings.IndexByte(text[searchFrom:], '/')
-		if found < 0 {
-			break
-		}
-		slash := searchFrom + found
-		start, pathStart, isURL := urlAt(text, slash)
-		if !isURL {
-			searchFrom = slash + 1
-			continue
-		}
-		end := pathStart
-		for end < len(text) && !strings.ContainsRune(" \t\r\n\"'<>\\", rune(text[end])) {
-			end++
-		}
-		searchFrom = end
-		if masked := maskURL(text[start:end], pathStart-start, mask); masked != text[start:end] {
-			edits = append(edits, spanEdit{start: start, end: end, text: masked})
-		}
-	}
+	path := 0 // where the path of the URL that was found last starts in it
+	maskPath := func(url string) string { return maskURL(url, path, mask) }
 
-	return applySpanEdits(text, edits)
+	return maskSpans(text, "/", maskPath, func(slash, _ int) (start, end int, found bool) {
+		from, pathStart, isURL := urlAt(text, slash)
+		path = pathStart - from
+		inURL := func(b byte) bool { return !strings.ContainsRune(" \t\r\n\"'<>\\", rune(b)) }
+
+		return from, runEnd(text, pathStart, inURL), isURL
+	})
 }
 
 // urlAt is where the URL or route whose first / is at slash starts, and where
@@ -584,31 +534,19 @@ func quotedEnd(text string, start, backslashes int) int {
 // line, at the start of the text or after a space, a quote or a bracket,
 // whose key names an identifier (isIdentifierKey).
 func maskLogAttributes(text string, mask func(string) string) string {
-	var edits []spanEdit
-	for searchFrom := 0; ; {
-		found := strings.IndexByte(text[searchFrom:], '=')
-		if found < 0 {
-			break
-		}
-		equals := searchFrom + found
-		searchFrom = equals + 1
+	return maskSpans(text, "=", mask, func(equals, _ int) (start, end int, found bool) {
 		keyStart := equals
 		for keyStart > 0 && isLogKeyByte(text[keyStart-1]) {
 			keyStart--
 		}
 		atAttribute := keyStart == 0 || strings.IndexByte(" \t\r\"'([{", text[keyStart-1]) >= 0
 		if keyStart == equals || !atAttribute || !isIdentifierKey(text[keyStart:equals]) {
-			continue
+			return 0, 0, false
 		}
+		start, end = logValueSpan(text, equals+1)
 
-		start, end := logValueSpan(text, equals+1)
-		if value := text[start:end]; mask(value) != value {
-			edits = append(edits, spanEdit{start: start, end: end, text: maskedIdentifier})
-		}
-		searchFrom = max(end, searchFrom)
-	}
-
-	return applySpanEdits(text, edits)
+		return start, end, true
+	})
 }
 
 // logValueSpan is where the value of the attribute whose "=" ends before from
