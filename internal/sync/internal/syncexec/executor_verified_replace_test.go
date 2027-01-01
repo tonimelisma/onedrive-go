@@ -13,9 +13,11 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // syncedContent is what the file a local delete test removes holds, as its
@@ -115,6 +117,72 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	requireExecFileContent(t, syncRoot, "app.db", "new edit\n")
+}
+
+// afterCheckHandle calls then once the last check of the file called name has found
+// nothing there: the check looks for the log of a database beside it only after that.
+type afterCheckHandle struct {
+	synctree.Handle
+	name string
+	then func()
+}
+
+func (h afterCheckHandle) Lstat(name string) (os.FileInfo, error) {
+	if name == h.name+"-wal" {
+		h.then()
+	}
+
+	return h.Handle.Lstat(name) //nolint:wrapcheck // stands in for the filesystem
+}
+
+// The user moves a file to the name of a new download after the last check found
+// that name free: the file stays and the download is superseded, whatever the
+// filesystem offers for a rename that replaces nothing.
+//
+// Validates: R-2.8.10, R-6.4.8
+func TestExecutor_Download_AFileThatTakesTheFreeNameAfterTheLastCheckIsKept(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		system func(*synctree.Root) *synctree.Root
+	}{
+		{"with the flag", func(r *synctree.Root) *synctree.Root { return r }},
+		{"with neither the flag nor hard links", (*synctree.Root).WithoutNoReplaceFlagOrHardLinksForTest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dl := &syncfixture.ExecutorMockDownloader{
+				DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+					n, err := w.Write([]byte("from OneDrive"))
+					return int64(n), err
+				},
+			}
+			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
+			own := syncfixture.WriteExecTestFile(t, syncRoot, "draft.txt", "the user's")
+			noted, arrived := false, false
+			cfg.KeepRecordsForTest(&stepLog{recorded: map[string]*syncdecide.Result{}, onNote: func() { noted = true }})
+			cfg.syncTree = tt.system(cfg.syncTree.Interpose(func(h synctree.Handle) synctree.Handle {
+				return afterCheckHandle{Handle: h, name: "report.txt", then: func() {
+					if noted && !arrived {
+						arrived = true
+						assert.NoError(t, os.Rename(own, filepath.Join(syncRoot, "report.txt")))
+					}
+				}}
+			}))
+			step := &StepForTest{
+				Does: DownloadForTest, Path: "report.txt", ItemID: "item1", DriveID: driveid.New(synctest.TestDriveID),
+				Remote: &ThereForTest{Hash: syncfixture.HashContentQuickXor(t, "from OneDrive"), Size: int64(len("from OneDrive"))},
+			}
+
+			o := NewExecution(cfg).ExecuteDownload(t.Context(), step.Work())
+
+			require.True(t, arrived)
+			requireExecFileContent(t, syncRoot, "report.txt", "the user's")
+			require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
+		})
+	}
 }
 
 // A download may replace a local file only when that file is still the

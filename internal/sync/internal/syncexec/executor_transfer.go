@@ -44,7 +44,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, work *StepWork) Outcome 
 
 	var placed, renamed os.FileInfo
 	opts := work.download()
-	opts.Target = syncDownloadTarget{Root: e.syncTree, renamed: &renamed}
+	opts.Target = syncDownloadTarget{Root: e.syncTree, renamed: &renamed, isNew: work.Step.Kind == syncdecide.Make}
 	opts.Progress = e.downloadBytes(work)
 	opts.ReadyToPublish = func(partial string) error {
 		file, err := e.syncTree.Lstat(partial)
@@ -133,7 +133,7 @@ func (e *Executor) downloadTargetSpelling(work *StepWork) string {
 // FUSE mounts) rounds it, and every later scan would see a local change.
 //
 // Taking the name changes the change time, so that one is of renamed, the file as
-// the rename left it (synctree.Root.Rename). A save since then left a later one,
+// the rename left it (syncDownloadTarget.Rename). A save since then left a later one,
 // also when it set the file's time back, so the next scan reads what it left
 // (R-2.2.4). Unknown, the change time has the next scan read the file too.
 func downloaded(placed, renamed os.FileInfo, result *driveops.DownloadResult) Outcome {
@@ -228,10 +228,25 @@ type syncDownloadTarget struct {
 	*synctree.Root
 	// renamed takes the file as the rename to its name left it.
 	renamed *os.FileInfo
+	// isNew says that the last check found nothing at the target.
+	isNew bool
 }
 
+// Rename gives the download its name. What took the name of a new file since the last
+// check stays, and the step is planned again. A partial file that kept its name too, where
+// the filesystem only links and unlinks, is a leftover, which the next plan removes.
 func (t syncDownloadTarget) Rename(oldName, newName string) (err error) {
-	*t.renamed, err = t.Root.Rename(oldName, newName)
+	if !t.isNew {
+		*t.renamed, err = t.Root.Rename(oldName, newName)
+		return err //nolint:wrapcheck // synctree names both paths
+	}
+	*t.renamed, err = t.RenameNoReplace(oldName, newName)
+	switch {
+	case errors.Is(err, synctree.ErrTargetExists):
+		return stalePreconditionError("download target %s appeared", newName)
+	case errors.Is(err, synctree.ErrSourceNotRemoved):
+		return nil
+	}
 
 	return err //nolint:wrapcheck // synctree names both paths
 }

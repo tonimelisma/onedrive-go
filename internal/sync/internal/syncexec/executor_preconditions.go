@@ -324,8 +324,9 @@ func (e *Executor) entryAsObserved(in *synctree.Folder, above, name string) (obs
 // validateDownloadTargetPrecondition requires target, the rooted path the
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
 // It runs before the download and again as the last thing before the finished
-// file is renamed over the target, after the step's note is written; a save that
-// lands between that check and the rename is the one the rename can still replace.
+// file gets its name, after the step's note is written. What appears between that check
+// and the rename where nothing was stays (syncDownloadTarget.Rename); a save of a file
+// that is to be replaced is the one the rename can still replace.
 func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, work *StepWork, target string) error {
 	if _, err := e.validateFolderPutInto(work, target); err != nil {
 		return err
