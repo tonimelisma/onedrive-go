@@ -509,7 +509,7 @@ func (o *LocalObserver) classifyObservedInfo(
 			// A new folder is known as it is (no hashing needed).
 			scan.changed = append(scan.changed, row)
 			o.logScanChange("found a new local folder", dbRelPath, "")
-		} else if hash, ok := o.cachedHashForNewFile(dbRelPath, info, &row, scan.startNano); ok {
+		} else if hash, ok := o.cachedHashForNewFile(dbRelPath, info, scan.startNano); ok {
 			// A scan before this one hashed the file and recorded it; the
 			// file has not changed since by every fact the fast path checks.
 			row.Hash = hash
