@@ -239,17 +239,8 @@ func (s *SessionStore) readRecord(root *fsroot.Root, name string) (*SessionRecor
 	if err != nil {
 		return nil, false, fmt.Errorf("stat session file %s: %w", name, err)
 	}
-	if age := time.Since(info.ModTime()); age > StaleSessionAge {
-		if rmErr := root.Remove(name); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-			return nil, false, fmt.Errorf("removing expired session file %s: %w", name, rmErr)
-		}
-		// Debug only: expected housekeeping with nothing for the user to do.
-		s.logger.Debug("removed an expired upload session file",
-			slog.String("path", filepath.Join(s.dir, name)),
-			slog.Duration("age", age.Truncate(time.Hour)),
-		)
-
-		return nil, false, nil
+	if expired, rmErr := s.removeIfExpired(root, name, info); expired || rmErr != nil {
+		return nil, false, rmErr
 	}
 
 	data, err := root.ReadFile(name)
@@ -300,10 +291,9 @@ func (s *SessionStore) RecordsForLocalPaths(localPaths map[string]struct{}) ([]S
 // of files deleted and every file it could not check or delete, joined. Safe
 // to call concurrently.
 func (s *SessionStore) CleanStale() (int, error) {
-	cutoff := time.Now().Add(-StaleSessionAge)
 	deleted := 0
 	err := s.eachFile(func(root *fsroot.Root, entry os.DirEntry) error {
-		removed, err := s.removeIfStale(root, entry, cutoff)
+		removed, err := s.removeIfStale(root, entry)
 		if removed {
 			deleted++
 		}
@@ -314,10 +304,9 @@ func (s *SessionStore) CleanStale() (int, error) {
 	return deleted, err
 }
 
-// removeIfStale removes the session file entry when it was last written
-// before cutoff, and reports whether it did; a file gone since the listing is
-// not a failure.
-func (s *SessionStore) removeIfStale(root *fsroot.Root, entry os.DirEntry, cutoff time.Time) (bool, error) {
+// removeIfStale is removeIfExpired for a listed file; one gone since the listing is not
+// a failure.
+func (s *SessionStore) removeIfStale(root *fsroot.Root, entry os.DirEntry) (bool, error) {
 	info, err := entry.Info()
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -325,16 +314,24 @@ func (s *SessionStore) removeIfStale(root *fsroot.Root, entry os.DirEntry, cutof
 	if err != nil {
 		return false, fmt.Errorf("stating session file %s: %w", entry.Name(), err)
 	}
-	if !info.ModTime().Before(cutoff) {
+
+	return s.removeIfExpired(root, entry.Name(), info)
+}
+
+// removeIfExpired removes the session file name when it is older than StaleSessionAge,
+// and reports whether it did.
+func (s *SessionStore) removeIfExpired(root *fsroot.Root, name string, info os.FileInfo) (bool, error) {
+	age := time.Since(info.ModTime())
+	if age <= StaleSessionAge {
 		return false, nil
 	}
-	if err := root.Remove(entry.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("deleting stale session file %s: %w", entry.Name(), err)
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("removing expired session file %s: %w", name, err)
 	}
-
-	s.logger.Debug("deleted stale upload session",
-		slog.String("file", entry.Name()),
-		slog.Duration("age", time.Since(info.ModTime()).Truncate(time.Hour)),
+	// Debug only: expected housekeeping with nothing for the user to do.
+	s.logger.Debug("removed an expired upload session file",
+		slog.String("path", filepath.Join(s.dir, name)),
+		slog.Duration("age", age.Truncate(time.Hour)),
 	)
 
 	return true, nil
