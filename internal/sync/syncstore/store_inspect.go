@@ -296,9 +296,6 @@ func (s *SyncStore) inspector() *storeInspector {
 const inspectorBusyTimeout = time.Second
 
 func openReadOnlySyncStoreDB(dbPath string) (*sql.DB, error) {
-	if err := registerNameKey(); err != nil {
-		return nil, err
-	}
 	db, err := sql.Open(SqliteDriverName, SqliteFileURI(dbPath, url.Values{
 		"mode": {"ro"},
 		SqlitePragmaParam: {

@@ -28,7 +28,6 @@ package syncstore
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -42,7 +41,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
-	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 
 	// Pure-Go SQLite driver (no CGO).
@@ -117,11 +115,6 @@ func NewSyncStore(ctx context.Context, dbPath string, logger *slog.Logger) (*Syn
 	return openSyncStoreWithHooks(ctx, dbPath, logger, true, nil, Hooks{})
 }
 
-// SqliteDriverName is the database/sql driver the store opens its database
-// with. Tests open through a fault-injecting wrapper of the same driver
-// (Hooks.Driver) to reach the store's failure branches.
-const SqliteDriverName = "sqlite"
-
 const (
 	// SqlitePragmaParam is the URI parameter whose values the SQLite driver
 	// runs as PRAGMA statements on every connection it opens.
@@ -139,28 +132,6 @@ const (
 	// a log that size behind for good.
 	storeJournalSizeLimitBytes = 64 << 20
 )
-
-// registerNameKey gives every connection the driver opens from then on the SQL
-// function name_key(path), namekey.OfPath: two paths have one key when OneDrive
-// takes them for one name. SQLite's own lower() and NOCASE fold ASCII only.
-//
-//nolint:gochecknoglobals // the driver takes a function once per process and refuses it a second time
-var registerNameKey = stdsync.OnceValue(func() error {
-	err := sqlite.RegisterDeterministicScalarFunction("name_key", 1,
-		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-			path, ok := args[0].(string)
-			if !ok {
-				return nil, fmt.Errorf("syncstore: name_key takes a path, not %T", args[0])
-			}
-
-			return string(namekey.OfPath(path)), nil
-		})
-	if err != nil {
-		return fmt.Errorf("syncstore: register name_key: %w", err)
-	}
-
-	return nil
-})
 
 // SqliteFileURI is the SQLite URI of the database file at path, carrying
 // query. The path is percent-encoded: SQLite reads a '?' in a "file:" URI
@@ -198,10 +169,6 @@ func openSyncStoreWithHooks(
 		return nil, fmt.Errorf("create sync store directory: %w", mkdirErr)
 	}
 
-	if registerErr := registerNameKey(); registerErr != nil {
-		return nil, registerErr
-	}
-
 	// DSN parameters ensure pragmas apply to every connection from the pool.
 	db, err := sql.Open(hooks.driverName(), SqliteFileURI(dbPath, url.Values{sqliteTxLockParam: {"immediate"}, SqlitePragmaParam: {
 		"journal_mode(WAL)",
@@ -233,7 +200,6 @@ func openSyncStoreWithHooks(
 	}
 
 	store := &SyncStore{
-		stepWrites:        stepWrites{prepared: map[string]*sql.Stmt{}},
 		db:                db,
 		logger:            logger,
 		nowFunc:           now,

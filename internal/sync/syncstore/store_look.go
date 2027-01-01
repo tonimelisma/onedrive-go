@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -68,13 +69,15 @@ const ListingLag = 2 * time.Minute
 // look costs memory for what changed and not for the drive.
 // A folder's times, size and tag follow what is in it, so they unsettle nothing.
 const (
-	sqlMakeLookTables = `CREATE TEMP TABLE settled (key INTEGER PRIMARY KEY, parent INTEGER NOT NULL, path TEXT NOT NULL UNIQUE,
+	// sqlMakeLookTables makes the tables a look fills. They stay with the connection:
+	// each time a table is made or goes, SQLite reads every statement anew.
+	sqlMakeLookTables = `CREATE TEMP TABLE IF NOT EXISTS settled (key INTEGER PRIMARY KEY, parent INTEGER NOT NULL, path TEXT NOT NULL UNIQUE,
 			rid TEXT NOT NULL UNIQUE, item_type TEXT NOT NULL);
-		CREATE INDEX temp.idx_settled_parent ON settled(parent);
-		CREATE TEMP TABLE answered (rid TEXT PRIMARY KEY);
-		CREATE TEMP TABLE named (path TEXT PRIMARY KEY);
-		CREATE TEMP TABLE around (key INTEGER PRIMARY KEY);
-		CREATE TEMP TABLE apart (rid TEXT PRIMARY KEY);`
+		CREATE INDEX IF NOT EXISTS temp.idx_settled_parent ON settled(parent);
+		CREATE TEMP TABLE IF NOT EXISTS answered (rid TEXT PRIMARY KEY);
+		CREATE TEMP TABLE IF NOT EXISTS named (path TEXT PRIMARY KEY);
+		CREATE TEMP TABLE IF NOT EXISTS around (key INTEGER PRIMARY KEY);
+		CREATE TEMP TABLE IF NOT EXISTS apart (rid TEXT PRIMARY KEY);`
 	sqlFindSettled = `INSERT INTO settled
 		WITH RECURSIVE s(key, parent, path, rid, item_type) AS (
 			SELECT 0, -1, '', '', 'folder'
@@ -144,11 +147,19 @@ const (
 // out the settled items that nothing to decide is near.
 func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.Known, _ *syncdecide.Look, err error) {
 	var known syncdecide.Known
-	tx, err := beginPerfReadTx(ctx, s.db, s.logger)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return known, nil, fmt.Errorf("syncstore: getting a connection for a look: %w", err)
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	if _, err = conn.ExecContext(ctx, sqlMakeLookTables); err != nil {
+		return known, nil, fmt.Errorf("syncstore: making the tables of a look: %w", err)
+	}
+	tx, err := beginPerfReadTx(ctx, conn, s.logger)
 	if err != nil {
 		return known, nil, fmt.Errorf("syncstore: beginning a look: %w", err)
 	}
-	// The temporary tables go with the transaction, which changes nothing else.
+	// What is in the temporary tables goes with the transaction, which changes nothing else.
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: ending a look") }()
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	if err != nil {
@@ -187,9 +198,6 @@ type lookReader struct {
 }
 
 func (l *lookReader) read(ctx context.Context) error {
-	if _, err := l.tx.ExecContext(ctx, sqlMakeLookTables); err != nil {
-		return fmt.Errorf("syncstore: making the tables of a look: %w", err)
-	}
 	if err := l.settle(ctx); err != nil {
 		return err
 	}
