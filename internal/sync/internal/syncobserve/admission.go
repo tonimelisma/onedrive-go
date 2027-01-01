@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -25,8 +24,8 @@ const (
 	entryAdmitted admissionVerdict = iota
 	// entryIsSymlink is a link, which this drive does not follow.
 	entryIsSymlink
-	// entryIsFiltered is an entry the configuration or a protected root
-	// excludes, or whose name or path OneDrive could not hold.
+	// entryIsFiltered is an entry the configuration excludes or a path kept for
+	// a shared folder holds, or whose name or path OneDrive could not hold.
 	entryIsFiltered
 	// entryIsProtectedRoot is a shared folder's own folder, known by its
 	// identity wherever it is and whatever its name: its own sync handles it.
@@ -44,6 +43,9 @@ type admission struct {
 	// filtered is why an entryIsFiltered is left out; its Reason is empty for
 	// an excluded entry.
 	filtered *syncdomain.SkippedItem
+	// kept is whether an entryIsFiltered is left out because its path is kept for a
+	// shared folder (keptFor).
+	kept bool
 	// shared is the shared folder whose folder an entryIsProtectedRoot is.
 	shared syncshortcut.FoundRoot
 }
@@ -67,6 +69,9 @@ func (o *LocalObserver) admitName(
 		}
 	}
 
+	if _, kept := o.keptFor(dbRelPath); kept {
+		return admission{verdict: entryIsFiltered, filtered: &syncdomain.SkippedItem{}, kept: true}
+	}
 	if skip := o.filterPath(dbRelPath, kind); skip != nil {
 		return admission{verdict: entryIsFiltered, filtered: skip}
 	}
@@ -74,18 +79,12 @@ func (o *LocalObserver) admitName(
 	return admission{verdict: entryAdmitted}
 }
 
-// entersFolder reports whether a full scan goes into the folder at dbRelPath
-// that named is about: one it admits, and what stands at a shared folder's place,
+// entersFolder reports whether a full scan goes into the folder that admitName said
+// this of: one it admits, and what stands at a shared folder's place,
 // which may hold that shared folder, or another. An item known as the drive's own
 // that is left out there is left out with all that is in it, like any other.
-func (o *LocalObserver) entersFolder(dbRelPath string, named *admission) bool {
-	if named.verdict == entryIsFiltered {
-		_, kept := o.keptFor(dbRelPath)
-
-		return kept
-	}
-
-	return named.verdict == entryAdmitted
+func (a *admission) entersFolder() bool {
+	return a.verdict == entryAdmitted || a.kept
 }
 
 // admitInfo applies the rules that need what a stat says of an entry whose
@@ -149,19 +148,13 @@ func LeavesOut(
 	}
 	admitted := admitInfo(info)
 
-	return admitted.verdict != entryAdmitted || shouldObserveWithFilter(path.Base(at), at, kind, filter, nil, rules) != nil
+	return admitted.verdict != entryAdmitted || shouldObserveWithFilter(path.Base(at), at, kind, filter, rules) != nil
 }
 
 // filterPath is shouldObserveWithFilter with the observer's own rules, for a
 // stored path.
 func (o *LocalObserver) filterPath(dbRelPath string, kind syncdomain.ObservedKind) *syncdomain.SkippedItem {
-	roots := o.protectedRoots()
-	if _, kept := o.keptFor(dbRelPath); !kept {
-		roots = nil
-	}
-
-	return shouldObserveWithFilter(
-		path.Base(dbRelPath), dbRelPath, kind, o.filterConfig, roots, o.observationRules)
+	return shouldObserveWithFilter(path.Base(dbRelPath), dbRelPath, kind, o.filterConfig, o.observationRules)
 }
 
 // keptFor is the path at or above dbRelPath that is kept for a shared folder, if one is.
@@ -219,20 +212,13 @@ func (o *LocalObserver) ownStandsAt(reserved string) bool {
 }
 
 // shouldObserveWithFilter says why an entry is left out for its name or path,
-// or nil: the configuration's filter, a path reserved for a shortcut, and the
-// names and path lengths OneDrive refuses.
+// or nil: the configuration's filter, and the names and path lengths OneDrive refuses.
 func shouldObserveWithFilter(
 	name, path string,
 	kind syncdomain.ObservedKind,
 	filter syncdomain.ContentFilterConfig,
-	protectedRoots []syncshortcut.ProtectedRoot,
 	rules syncdomain.LocalObservationRules,
 ) *syncdomain.SkippedItem {
-	normalizedPath := strings.TrimPrefix(filepath.ToSlash(path), "/")
-	if _, _, found := syncshortcut.ProtectedRootPathReservation(normalizedPath, protectedRoots); found {
-		return &syncdomain.SkippedItem{}
-	}
-
 	if !syncdomain.NewContentFilter(filter).ShouldObserveLocalPath(path, kind) {
 		return &syncdomain.SkippedItem{}
 	}
