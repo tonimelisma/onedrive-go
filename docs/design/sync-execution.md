@@ -16,7 +16,7 @@ read once from the error the completion carries; the request-timeout and
 unreached families the engine's classifier reads (`IsRequestTimeout`,
 `IsServiceUnreached`) live beside it, because the executor is the package that
 reads Graph's errors (`TestNewCompletion_RecordsTheServerAnswer`).
-The engine makes the decision and its actions (`engine_current_plan.go`,
+The engine makes the decision and its steps (`engine_current_plan.go`,
 `engine_step_work.go`), and `engine_runtime_start.go` hands them over
 (sync-engine.md, "Carrying Out A Decision").
 

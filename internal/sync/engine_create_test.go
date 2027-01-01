@@ -53,7 +53,7 @@ func followUpReadFailures() []followUpReadFailure {
 // precondition, not the 409 or 412 the read followed, and classified by the
 // read's own answer.
 func requireClassifiedAsTheRead(
-	t *testing.T, read followUpReadFailure, actionType syncexec.StepMakerForTest, driveID driveid.ID, err error,
+	t *testing.T, read followUpReadFailure, makeStep syncexec.StepMakerForTest, driveID driveid.ID, err error,
 ) {
 	t.Helper()
 
@@ -62,7 +62,7 @@ func requireClassifiedAsTheRead(
 	require.NotErrorIs(t, err, graph.ErrConflict)
 	require.NotErrorIs(t, err, graph.ErrPreconditionFailed)
 	decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{
-		StepWork:   &syncexec.StepWork{Step: actionType(0), Path: "read-failed", DriveID: driveID},
+		StepWork:   &syncexec.StepWork{Step: makeStep(0), Path: "read-failed", DriveID: driveID},
 		Err:        err,
 		HTTPStatus: syncexec.ExtractHTTPStatus(err),
 	}))

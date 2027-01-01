@@ -708,7 +708,7 @@ func requireSyncEventuallyConvergesWith(
 }
 
 // syncLeftWorkPattern matches the one-shot summary of a drive whose run left
-// work: an action failed, work was left for the next sync, or the store
+// work: a step failed, work was left for the next sync, or the store
 // still holds a condition that keeps a file unsynced. Such a run exits 1
 // (R-6.6.28).
 var syncLeftWorkPattern = regexp.MustCompile(`\d+ failed|will be retried on the next sync|still not synced`)
@@ -716,7 +716,7 @@ var syncLeftWorkPattern = regexp.MustCompile(`\d+ failed|will be retried on the 
 // syncPassFinishedWork reports whether a pass exited zero and left no work.
 // A requireSyncEventuallyConverges predicate that waits for remote state and
 // then reads what the same pass uploaded checks it, so the loop also runs
-// through a transient failure on another action.
+// through a transient failure on another step.
 func syncPassFinishedWork(result syncAttemptResult) bool {
 	return result.Err == nil && !syncLeftWorkPattern.MatchString(result.Stdout)
 }
@@ -736,7 +736,7 @@ func requireLeftWorkExitsNonZero(t *testing.T, result syncAttemptResult) {
 }
 
 // syncRetryableWorkPattern matches the part of a one-shot summary a later
-// pass can finish without the user: failed actions and work left for the
+// pass can finish without the user: failed steps and work left for the
 // next sync. A condition the store holds ("still not synced") is not in it.
 var syncRetryableWorkPattern = regexp.MustCompile(`\d+ failed|will be retried on the next sync`)
 
@@ -854,7 +854,7 @@ func requireSyncLeftWork(t *testing.T, stdout, stderr string, err error) {
 // runSyncThroughTransientFailures runs a one-shot sync on the default drive
 // that must finish its work, and runs it again while a pass left work (a
 // dropped connection or a 5xx on one transfer). One live sync is not a proof
-// that every action ran: a test that asserts the remote result of a single
+// that every step ran: a test that asserts the remote result of a single
 // pass fails on the network's bad minute rather than on the client. Every
 // pass must say it left work exactly when it exits non-zero (R-6.6.28): an
 // exit without that summary is a drive that could not sync and fails the

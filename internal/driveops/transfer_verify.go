@@ -19,7 +19,7 @@ import (
 // It is never reported as a success: a synced state recording "local = what we
 // sent, remote = what OneDrive stored" would leave neither side differing from
 // its half again, a silent, permanent divergence. Interactive put/cp
-// fails, and sync keeps the action as retry work without committing a
+// fails, and sync keeps the step as retry work without committing a
 // converged synced state.
 var ErrUploadVerificationFailed = errors.New("OneDrive stored different content than was uploaded")
 
