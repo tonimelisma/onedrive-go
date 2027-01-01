@@ -209,7 +209,7 @@ func removeCleanupWorkForParents(
 ) {
 	kept := decisions.CleanupChildren[:0]
 	for _, cleanup := range decisions.CleanupChildren {
-		if _, ok := parentIDs[mountID(cleanup.namespaceID)]; ok {
+		if _, ok := parentIDs[cleanup.parentID]; ok {
 			continue
 		}
 		kept = append(kept, cleanup)

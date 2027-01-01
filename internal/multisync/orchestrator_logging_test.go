@@ -251,7 +251,7 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 		removeErr error
 		want      logWant
 	}{
-		{name: "cleaned", want: logWant{message: "the drive recorded that its removed shortcut is cleaned up"}},
+		{name: "cleaned", want: logWant{message: "the drive recorded how the cleanup of its removed shortcut went"}},
 		{name: "kept", removeErr: errors.New("permission denied"), want: logWant{
 			message: "a removed shortcut was not cleaned up; the next pass tries again", has: []string{"error"},
 		}},
@@ -270,7 +270,7 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 			}
 			err := orch.purgeAndAcknowledgeShortcutChildArtifacts(t.Context(), []shortcutChildArtifactCleanup{{
 				mountID:     child,
-				namespaceID: parent,
+				parentID:    parent,
 				ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
 				displayName: "Shortcut",
 			}}, map[mountID]shortcutChildAckHandle{parent: &mockEngine{ackCleanupFn: acknowledge}})
