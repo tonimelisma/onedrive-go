@@ -76,7 +76,7 @@ func (o *Orchestrator) RunOnce(
 		o.removeUnreferencedChildState(ctx)
 	}
 
-	childCoordinator := newOneShotChildRuns(o, mode, opts, parentMounts)
+	childCoordinator := newOneShotChildRuns(o, mode, opts)
 	parentWork, parentStartup, parentReports := o.prepareRunOnceWork(
 		ctx,
 		mode,
@@ -85,14 +85,11 @@ func (o *Orchestrator) RunOnce(
 		opts,
 		childCoordinator.cache,
 	)
-	childCoordinator.registerParents(parentWork)
 
 	runIndexedMountWork(ctx, parentWork, parentReports, childCoordinator)
 	defer func() {
 		result.Stuck = errors.Join(result.Stuck, o.closeRunOnceEngines(ctx, parentWork, MountKindStandalone))
 	}()
-
-	childCoordinator.wait()
 
 	allReports := append([]*MountReport{}, parentReports...)
 	allReports = append(allReports, childCoordinator.reports()...)
@@ -128,8 +125,8 @@ func failedReportCount(reports []*MountReport) int {
 
 // runIndexedMountWork runs every work item on a goroutine of its own and
 // waits for all of them; each report lands at its item's index. With a
-// coordinator (the drives of a pass, not their shortcuts), each drive that
-// finishes tells it, which may start that drive's shortcuts.
+// coordinator (the drives of a pass, not their shortcuts), each drive's
+// shortcuts run after it on the same goroutine.
 func runIndexedMountWork(
 	ctx context.Context,
 	work []indexedMountWork,
@@ -142,16 +139,17 @@ func runIndexedMountWork(
 
 		go func(indexed indexedMountWork) {
 			defer wg.Done()
-			// MountRunner.run recovers a panic of the drive's own run. This
-			// covers the work around it, so the pass still finishes and fails.
+			// MountRunner.run recovers a panic of the drive's own run, and
+			// runChildrenForParent one of its shortcuts'. This covers one
+			// before either, so the pass still finishes and fails.
 			defer func() {
 				if r := recover(); r != nil {
-					reports[indexed.index] = withRecoveredPanic(reports[indexed.index], indexed.work.runner, r)
+					reports[indexed.index] = recoveredPanicReport(indexed.work.runner, r)
 				}
 			}()
 			reports[indexed.index] = indexed.work.runner.run(ctx, indexed.work.fn)
-			if coordinator != nil && indexed.work.mount != nil {
-				coordinator.markParentDone(ctx, indexed.work.mount.id)
+			if coordinator != nil {
+				coordinator.runChildrenForParent(ctx, indexed.work.mount, indexed.work.engine)
 			}
 		}(w)
 	}
@@ -159,28 +157,14 @@ func runIndexedMountWork(
 	wg.Wait()
 }
 
-// withRecoveredPanic is a drive's report once a panic recovered around its
-// run is added: joined into the error of the report the run already made, or
-// a report of its own when the run made none. Either way the drive has one
-// report, and the panic is not dropped.
-func withRecoveredPanic(report *MountReport, runner *MountRunner, r any) *MountReport {
-	var logger *slog.Logger
-	name := "a drive"
-	if runner != nil {
-		logger = runner.logger
-		name = runner.name()
+// recoveredPanicReport is the report of a drive whose run panicked before it
+// made one.
+func recoveredPanicReport(runner *MountRunner, r any) *MountReport {
+	if runner == nil {
+		return &MountReport{Err: panicguard.Recovered(nil, "while running the sync of a drive", r)}
 	}
-	err := panicguard.Recovered(logger, "while running the sync of "+name, r)
 
-	switch {
-	case report != nil:
-		report.Err = errors.Join(report.Err, err)
-		return report
-	case runner != nil:
-		return runner.report(err)
-	default:
-		return &MountReport{Err: err}
-	}
+	return runner.report(panicguard.Recovered(runner.logger, "while running the sync of "+runner.name(), r))
 }
 
 // processFailureRunOnceResult reports a failure that stops the whole run

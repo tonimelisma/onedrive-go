@@ -534,26 +534,23 @@ func TestControlServer_HandlerPanicIsLoggedThroughTheOwnersLogger(t *testing.T) 
 
 // oneDriveWork is the one-shot work of the first drive of cfg, a report it
 // has run and nothing else.
-func oneDriveWork(t *testing.T, cfg *OrchestratorConfig, logger *slog.Logger) ([]*mountSpec, []indexedMountWork) {
+func oneDriveWork(t *testing.T, cfg *OrchestratorConfig, logger *slog.Logger) []indexedMountWork {
 	t.Helper()
 
 	mounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts, cfg.DataDir)
 	require.NoError(t, err)
-	work := []indexedMountWork{{index: 0, work: mountWork{
+	return []indexedMountWork{{index: 0, work: mountWork{
 		runner: &MountRunner{identity: mounts[0].identity(), displayName: mounts[0].displayName, logger: logger},
 		mount:  mounts[0],
 		fn: func(context.Context) (*syncengine.Report, error) {
 			return &syncengine.Report{}, nil
 		},
 	}}}
-
-	return mounts, work
 }
 
-// The work after a drive's run starts its shortcuts under the coordinator's
-// lock. A panic there, with the lock held, would leave every later report of
-// the pass waiting on that lock. It is that drive's failure, joined into the
-// report the drive's run already made, and the pass goes on.
+// A drive's shortcuts start once its own run is over. A panic before the first
+// of them runs is a report of its own against that drive: the report the
+// drive's run already made stands, and the pass goes on.
 //
 // Validates: R-6.3.10, R-2.4.8
 //
@@ -562,31 +559,28 @@ func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *t
 	t.Parallel()
 
 	parent := testStandaloneMount(t, "personal:start-panic-example-com", "StartPanic")
-	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-start-panic", "Shortcuts/StartPanic")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, parent)
 	cfg.Logger = logger
-	orch := NewOrchestrator(cfg)
-	mounts, work := oneDriveWork(t, cfg, logger)
-	coordinator := newOneShotChildRuns(orch, syncdomain.SyncBidirectional, syncengine.RunOptions{}, mounts)
-	coordinator.cache.receive(mounts[0].id, processSnapshot(child))
-	// Marking the shortcuts started is the locked step; with no map to mark
-	// them in it panics while it holds the lock.
-	coordinator.started = nil
+	work := oneDriveWork(t, cfg, logger)
+	coordinator := newOneShotChildRuns(NewOrchestrator(cfg), syncdomain.SyncBidirectional, syncengine.RunOptions{})
+	// With nothing to read the drive's published shortcuts from, the first
+	// step of their start panics.
+	coordinator.cache = nil
 
 	reports := make([]*MountReport, 1)
-	var shortcutReports []*MountReport
-	require.NoError(t, synctest.RunWithin(t, t.Context(), "the pass to finish instead of hanging on the lock the panic left held",
+	require.NoError(t, synctest.RunWithin(t, t.Context(), "the pass to finish after the panic",
 		func(ctx context.Context) error {
 			runIndexedMountWork(ctx, work, reports, coordinator)
-			coordinator.wait()
-			shortcutReports = coordinator.reports()
 			return nil
 		}))
 	require.NotNil(t, reports[0])
-	require.ErrorIs(t, reports[0].Err, panicguard.ErrPanic)
+	require.NoError(t, reports[0].Err)
 	assert.NotNil(t, reports[0].Report, "the drive's own report stands beside the panic")
-	assert.Empty(t, shortcutReports, "the drive has one report, not a second one for the panic")
+	shortcutReports := coordinator.reports()
+	require.Len(t, shortcutReports, 1, "the panic is not dropped")
+	require.ErrorIs(t, shortcutReports[0].Err, panicguard.ErrPanic)
+	assert.Equal(t, "StartPanic", shortcutReports[0].DisplayName)
 	assert.Len(t, panicErrorLogs(capture), 1)
 }
 
@@ -607,7 +601,7 @@ func TestRunIndexedMountWork_APanicBeforeTheRunFillsTheDrivesReport(t *testing.T
 
 	parent := testStandaloneMount(t, "personal:runner-panic-example-com", "RunnerPanic")
 	cfg := testOrchestratorConfig(t, parent)
-	_, work := oneDriveWork(t, cfg, slog.New(slog.DiscardHandler))
+	work := oneDriveWork(t, cfg, slog.New(slog.DiscardHandler))
 	// Without a runner the run panics before its own recover is registered,
 	// and the record goes to the default logger.
 	work[0].work.runner = nil
