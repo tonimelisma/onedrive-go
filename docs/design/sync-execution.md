@@ -307,7 +307,10 @@ resolved:
   (a 429 or another refusal short of a 409, or a request that never left):
   that attempt made nothing, but the empty file the earlier one may have left is still this client's, and the
   attempt after it claims it
-  (`TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate`).
+  (`TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate`). Nor
+  does a 409, or an answer that was lost, say so to a step that may change nothing
+  more when it comes
+  (`TestUploadNewFile_AStepThatEndsKeepsTheIntentOfACreateThatMayHaveLanded`).
   The stale precondition keeps the 409 in its error chain, and the engine
   supersedes it all the same and looks again in the same run.
 
