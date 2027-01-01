@@ -37,7 +37,7 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 	for side := range folder.Sides {
 		folder.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "docs"}}
 	}
-	require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&folder}}))
+	require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&folder}}, nil))
 	for key, create := range []struct {
 		syncdomain.PendingCreate
 
@@ -52,7 +52,7 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 		item.Sides[syncdecide.Here] = syncdecide.Held{
 			Presence: syncdecide.Has, Place: syncdecide.Place{Parent: folder.Key, Name: create.Path}, Version: 1, Facts: syncdecide.Facts{Hash: "h", Size: 5},
 		}
-		require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+		require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 		step := &syncdecide.Step{
 			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Parent: folder.Key, Name: create.Path}, Version: 1,
 		}

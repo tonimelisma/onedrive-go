@@ -238,7 +238,7 @@ func TestPlacement_TheFolderThatTookAPathIsTheOneAtIt(t *testing.T) {
 
 	r := newReplacedFolder(t, "in/rn", makeFolder)
 	r.sync(t)
-	p, err := r.flow.shortcuts.newPlacement(t.Context(), placementScan{decide: r.flow.decideAsLookedAt(localLook{})})
+	p, err := r.flow.shortcuts.newPlacement(t.Context(), placementScan{decide: r.flow.decideAsLookedAt(&localLook{})})
 	require.NoError(t, err)
 	itemID, err := p.syncedFolderAt(t.Context(), "m/in")
 	require.NoError(t, err)

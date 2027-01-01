@@ -734,10 +734,10 @@ func TestRecordUnreadable_VanishedEntryIsARealDelete(t *testing.T) {
 
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: synctest.TestLogger(t)})
 	scan := newFullScan("/sync", 0, readingsForTest())
-	obs.recordUnreadable(scan, "gone", fs.ErrNotExist, unreadableDirectoryDetail)
+	obs.recordUnreadable(scan, "gone", synctree.FileIdentity{}, fs.ErrNotExist, unreadableDirectoryDetail)
 	assert.Empty(t, scan.skipped, "an entry deleted mid-walk is a deletion, not a read boundary")
 
-	obs.recordUnreadable(scan, "eio", syscall.EIO, unreadableDirectoryDetail)
+	obs.recordUnreadable(scan, "eio", synctree.FileIdentity{}, syscall.EIO, unreadableDirectoryDetail)
 	require.Len(t, scan.skipped, 1, "an I/O error must not make content look deleted")
 	assert.True(t, scan.skipped[0].BlocksReadBoundary)
 }

@@ -24,7 +24,7 @@ func BenchmarkSaveDecision(b *testing.B) {
 	}
 	store := newTestStore(b)
 	for b.Loop() {
-		require.NoError(b, store.SaveDecision(b.Context(), decision))
+		require.NoError(b, store.SaveDecision(b.Context(), decision, nil))
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*items), "ns/item")
 }

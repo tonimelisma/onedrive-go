@@ -75,7 +75,7 @@ func queryObservationIssueRowsWithRunner(
 ) ([]syncdomain.ObservationIssueRow, error) {
 	return collectRows(ctx, runner, "observation_issues",
 		`SELECT `+sqlSelectObservationIssueCols+` FROM observation_issues
-		ORDER BY path`, nil, scanObservationIssueRow)
+		ORDER BY path, issue_type`, nil, scanObservationIssueRow)
 }
 
 func (s *SyncStore) ListObservationIssues(ctx context.Context) ([]syncdomain.ObservationIssueRow, error) {
@@ -114,8 +114,7 @@ func (s *SyncStore) upsertObservationIssuesTx(
 		`INSERT INTO observation_issues
 			(path, issue_type, scope_key, waits_for)
 		VALUES (?, ?, ?, ?)
-		ON CONFLICT(path) DO UPDATE SET
-			issue_type = excluded.issue_type,
+		ON CONFLICT(path, issue_type) DO UPDATE SET
 			scope_key = excluded.scope_key,
 			waits_for = excluded.waits_for`)
 	if err != nil {
@@ -146,10 +145,11 @@ func (s *SyncStore) upsertObservationIssuesTx(
 	return nil
 }
 
-func deleteObservationIssuesTx(ctx context.Context, tx sqlTxRunner, paths []string) error {
-	for _, path := range paths {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM observation_issues WHERE path = ?`, path); err != nil {
-			return fmt.Errorf("syncstore: deleting the observation issue at %s: %w", path, err)
+func deleteObservationIssuesTx(ctx context.Context, tx sqlTxRunner, issues []observationIssueKey) error {
+	for _, issue := range issues {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM observation_issues WHERE path = ? AND issue_type = ?`,
+			issue.path, issue.issueType); err != nil {
+			return fmt.Errorf("syncstore: deleting the observation issue at %s: %w", issue.path, err)
 		}
 	}
 

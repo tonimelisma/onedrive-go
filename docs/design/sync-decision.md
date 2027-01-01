@@ -230,7 +230,11 @@ out.
    (`reading.hides`). Everything needed to tell has a date:
    - Here, a folder can be out of sight: one without permission or with an
      I/O error, a disk that is not mounted, a mount sync does not go into, one whose
-     name OneDrive refuses. `Listing.Unread` is the look at which the newest part that
+     name OneDrive refuses. The scan says which folders these are (`ScanResult.NotRead`,
+     `syncdomain.UnreadFolder`), whatever else it finds at their paths, and the store since when each is
+     unread. It knows a folder by its file number, so another one that comes to its path
+     counts from that look on (`TestRunOnce_AFolderThatCannotBeReadIsNotTheOneThatWasThereBefore`,
+     `TestRunOnce_AnotherFindingAtItsPathLeavesAFolderUnread`). `Listing.Unread` is the look at which the newest part that
      still is went out of sight, and `Held.Missed` the first look that lacked
      the item. That an item is unseen is a fact of its own (`Held.Unseen`), and
      only this date says which parts it may be in. It is kept while some part is unread, since the

@@ -148,7 +148,7 @@ func TestStoreItems_ACreateDoesNotTakeTheItemOfAnother(t *testing.T) {
 	d := folderBothSidesHave(t)
 	fresh := syncdecide.Item{Key: 90, Type: syncdomain.ItemTypeFolder}
 	fresh.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "new"}}
-	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&fresh}}))
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&fresh}}, nil))
 	step := &syncdecide.Step{
 		Kind: syncdecide.Make, Item: 90, Type: fresh.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "new"}, Source: fresh.Sides[0],
 	}
@@ -178,14 +178,14 @@ func TestStoreItems_ADecisionMovesAnIDBetweenItems(t *testing.T) {
 		{named(1, ""), named(2, "id")}, {named(2, "id"), named(1, "")}, {named(2, "id")},
 	} {
 		d := newItemDrive(t, 1)
-		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{named(1, "id"), named(2, "")}}))
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{named(1, "id"), named(2, "")}}, nil))
 		decision := &syncdecide.Decision{Items: second}
 		if len(second) == 1 {
 			decision.Removed = []syncdecide.Key{1}
 		}
-		require.NoError(t, d.SaveDecision(t.Context(), decision))
+		require.NoError(t, d.SaveDecision(t.Context(), decision, nil))
 		assert.Equal(t, "id", d.item(2).Sides[syncdecide.OneDrive].Facts.ID)
 	}
 	d := newItemDrive(t, 1)
-	require.Error(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{named(1, "id"), named(2, "id")}}))
+	require.Error(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{named(1, "id"), named(2, "id")}}, nil))
 }

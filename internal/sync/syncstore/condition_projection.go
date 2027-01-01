@@ -86,20 +86,20 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 	return groups
 }
 
-// UnsyncedIssueCount is how many observation issues, all of which status lists,
-// are of a type that leaves a file unsynced (IssueTypeLeavesFileUnsynced).
+// UnsyncedIssueCount is how many paths have an observation issue, all of which
+// status lists, of a type that leaves a file unsynced (IssueTypeLeavesFileUnsynced).
 // Retry work is not read: every retry row a live pass leaves belongs to a step
 // of that pass's plan, so the run's own failed and left-for-next-sync counts
 // already hold it. Held deletes are a deliberate hold and are not read either.
 func (c *DriveConditions) UnsyncedIssueCount() int {
-	count := 0
+	paths := map[string]bool{}
 	for i := range c.ObservationIssues {
-		if syncdomain.IssueTypeLeavesFileUnsynced(c.ObservationIssues[i].IssueType) {
-			count++
+		if issue := &c.ObservationIssues[i]; syncdomain.IssueTypeLeavesFileUnsynced(issue.IssueType) {
+			paths[issue.Path] = true
 		}
 	}
 
-	return count
+	return len(paths)
 }
 
 // InterruptedRemovalCount is how many files sync set aside

@@ -206,7 +206,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		_, err := d.SaveAnswers(ctx, o.Answers)
 		require.NoError(d.t, err)
 	}
-	require.NoError(d.t, d.SaveDecision(ctx, decision))
+	require.NoError(d.t, d.SaveDecision(ctx, decision, o.NotRead))
 
 	work, ran := syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), 0
 	for steps := work.Ready(); len(steps) > 0; steps = work.Ready() {
@@ -876,7 +876,7 @@ func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	require.NoError(t, err)
 	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
 	item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f", Hash: "h"}}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 	step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.Here, To: syncdecide.Place{Name: "f"}, Version: 1}
 	require.NoError(t, store.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{Hash: "h"}, 5)))
 	require.ErrorIs(t, store.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6}}), assert.AnError)
@@ -910,7 +910,7 @@ func TestStoreItems_AnItemWithoutAnIDChangesNothingInTheTree(t *testing.T) {
 			return commitObservation(t.Context(), d.SyncStore, []syncdomain.ObservedItem{fileThere("", "", "f")}, "", driveid.New(itemTestDrive))
 		}, "has no ID"},
 		"a delete": {func(d *itemDrive) error {
-			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{noID}}))
+			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{noID}}, nil))
 			return d.CommitStep(t.Context(), &StepCommit{
 				Step: &syncdecide.Step{
 					Kind: syncdecide.Delete, Item: 7, Type: noID.Type, Side: syncdecide.OneDrive, Before: noID.Sides[syncdecide.OneDrive],
@@ -963,7 +963,7 @@ func TestStoreItems_AMakeTakenBackAfterALookLeavesTheItemAsItWas(t *testing.T) {
 			seen := item
 			seen.Agreed = &syncdecide.Agreement{Place: step.To}
 			seen.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: step.To, Facts: syncdecide.Facts{ID: "made"}, Wrote: 6}
-			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&seen}}))
+			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&seen}}, nil))
 			require.NoError(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{ID: "made"}, 7)))
 
 			step.Before.Begun = noteOf(step, &syncdecide.Facts{ID: "made"}, 7)
@@ -998,7 +998,7 @@ func TestStoreItems_AMakeThatMadeNothingTakesNothingOutOfTheTree(t *testing.T) {
 	d := newItemDrive(t, 1)
 	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
 	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 2, Facts: syncdecide.Facts{Hash: "h"}}
-	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 	d.observe(fileThere("one", "", "one"), fileThere("two", "", "two"))
 	step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "f"}, Version: 2}
 	step.Before.Begun = noteOf(step, &syncdecide.Facts{}, 5)
@@ -1024,14 +1024,14 @@ func TestStoreItems_ANoteOfAStepIntoAForgottenFolderIsRefused(t *testing.T) {
 	folder.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "d"}, Facts: syncdecide.Facts{ID: "d"}}
 	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
 	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 2, Facts: syncdecide.Facts{Hash: "h"}}
-	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &item}}))
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &item}}, nil))
 	step := &syncdecide.Step{
 		Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Parent: 6, Name: "f"}, Version: 2,
 	}
 	require.NoError(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{}, 5)))
 	require.NotNil(t, d.item(7).Sides[syncdecide.OneDrive].Begun)
 
-	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}, Removed: []syncdecide.Key{6}}))
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}, Removed: []syncdecide.Key{6}}, nil))
 	require.ErrorIs(t, d.NoteStep(t.Context(), step, noteOf(step, &syncdecide.Facts{ID: "made"}, 6)), syncdomain.ErrStepPreconditionChanged)
 	assert.Nil(t, d.item(7).Sides[syncdecide.OneDrive].Begun)
 }
@@ -1050,7 +1050,7 @@ func TestStoreItems_AStepTakesBothNamesOfAHalfMovedFileOutOfTheRecord(t *testing
 			Begun: &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "second"}, Version: 1, At: 5},
 		}
 		item.Sides[syncdecide.Here] = held
-		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 		d.inTx(func(tx sqlTxRunner) error {
 			return errors.Join(insertPath("old")(t.Context(), tx), insertPath("second")(t.Context(), tx), insertPath("other")(t.Context(), tx))
 		})
@@ -1087,7 +1087,7 @@ func TestStoreItems_AWriteLeavesAFileWhereALookHasSeenItSince(t *testing.T) {
 			Kind: syncdecide.Write, Item: 7, Type: item.Type, Side: side, Before: held, Source: held, To: held.Place, Version: 2,
 		}
 		item.Sides[side].Place.Name = "renamed"
-		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 
 		written := syncdecide.Facts{ID: "f", Hash: "h2"}
 		require.NoError(t, d.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 2, At: 6, Facts: written}}))
@@ -1119,7 +1119,7 @@ func TestStoreItems_AFileMadeAgainHasNoTemporaryName(t *testing.T) {
 		gone.Presence, gone.Aside = syncdecide.Gone, ".swap-7-f"
 		item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile, Sides: [2]syncdecide.Held{held, held}}
 		item.Sides[side] = gone
-		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 		step := &syncdecide.Step{
 			Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: side, Before: gone, Source: held, To: held.Place, Version: 1,
 		}
@@ -1236,7 +1236,7 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 			{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "empty"}, Version: 1, Facts: syncdecide.Facts{ID: "none"}},
 		},
 	}
-	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &saved, &empty}}))
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &saved, &empty}}, nil))
 	require.NoError(t, d.Close(t.Context()))
 
 	d.SyncStore = openStoreAt(t, path)
@@ -1291,9 +1291,11 @@ func TestStoreItems_AFailedCommitChangesNothing(t *testing.T) {
 		// paths are what is synced afterwards.
 		paths []string
 	}{
-		{"a decision", func() error { return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}) }, []string{"a"}},
+		{"a decision", func() error {
+			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil)
+		}, []string{"a"}},
 		{"what both sides agree on since", func() error {
-			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&moved}})
+			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&moved}}, nil)
 		}, []string{"b"}},
 		{"the note of a step", func() error { return store.NoteStep(ctx, step, noteOf(step, &held.Facts, 2)) }, []string{"b"}},
 		{"a step", func() error {
@@ -1470,7 +1472,7 @@ func TestStoreItems_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
 	d, fault := &itemDrive{SyncStore: store, t: t}, syncfixture.FaultForPath(path)
 	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile}
 	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a"}, Version: 1}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 	note := func(at int64) error {
 		step := &syncdecide.Step{Kind: syncdecide.Make, Item: 1, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "a"}, Version: 1}
 
@@ -1558,6 +1560,59 @@ func TestReadLook_WhatElseIsNotSettled(t *testing.T) {
 	}
 }
 
+func unreadableFolders(paths ...string) (folders []syncdomain.UnreadFolder) {
+	for _, path := range paths {
+		folders = append(folders, syncdomain.UnreadFolder{Path: path, Reason: syncdomain.IssueLocalReadDenied})
+	}
+
+	return folders
+}
+
+// Validates: R-2.4.12
+//
+// Since when a folder is unread is kept for that folder alone, where it was: what went missing at
+// the look that another one came, or that it moved, may be in there.
+func TestUnreadFoldersTx_ADateIsOfOneFolderAtOnePlace(t *testing.T) {
+	t.Parallel()
+
+	numbered := syncdomain.UnreadFolder{
+		Path: "x", Reason: syncdomain.IssueLocalReadDenied, Is: synctree.FileIdentity{Device: 1, Inode: 1<<63 + 2, BirthTime: 3},
+	}
+	unnumbered := syncdomain.UnreadFolder{Path: "x", Reason: syncdomain.IssueLocalMountBoundary}
+	for name, tc := range map[string]struct {
+		was    syncdomain.UnreadFolder
+		change func(f *syncdomain.UnreadFolder)
+		isNew  bool
+	}{
+		"unchanged":                         {was: numbered, change: func(*syncdomain.UnreadFolder) {}},
+		"the disk has another number":       {was: numbered, change: func(f *syncdomain.UnreadFolder) { f.Is.Device = 9 }},
+		"moved":                             {was: numbered, change: func(f *syncdomain.UnreadFolder) { f.Path = "y" }, isNew: true},
+		"another folder":                    {was: numbered, change: func(f *syncdomain.UnreadFolder) { f.Is.Inode = 9 }, isNew: true},
+		"a new one with its number":         {was: numbered, change: func(f *syncdomain.UnreadFolder) { f.Is.BirthTime = 9 }, isNew: true},
+		"nothing tells which, unchanged":    {was: unnumbered, change: func(*syncdomain.UnreadFolder) {}},
+		"nothing tells which, another path": {was: unnumbered, change: func(f *syncdomain.UnreadFolder) { f.Path = "y" }, isNew: true},
+		"nothing tells which, other reason": {
+			was: unnumbered, change: func(f *syncdomain.UnreadFolder) { f.Reason = syncdomain.IssueLocalMountMissing }, isNew: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newItemDrive(t, 1)
+			now := tc.was
+			tc.change(&now)
+			_, look, err := d.ReadLook(t.Context(), &LookOptions{NotRead: []syncdomain.UnreadFolder{tc.was}})
+			require.NoError(t, err)
+			require.Equal(t, look[syncdecide.Here].Began, look[syncdecide.Here].Unread, "it is unread from this look on")
+			require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{}, []syncdomain.UnreadFolder{tc.was}))
+
+			_, look, err = d.ReadLook(t.Context(), &LookOptions{NotRead: []syncdomain.UnreadFolder{now}})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.isNew, look[syncdecide.Here].Unread == look[syncdecide.Here].Began)
+		})
+	}
+}
+
 // Validates: R-2.4.12
 //
 // What the scan can say nothing of is not gone, and what else is missing is. The next look
@@ -1579,22 +1634,18 @@ func TestReadLook_WhatAScanCannotSayIsNotGone(t *testing.T) {
 				_, err := d.db.ExecContext(t.Context(), query)
 				require.NoError(t, err)
 			}
-			const cannotRead = `INSERT INTO observation_issues (path, issue_type, scope_key) VALUES `
-			exec(cannotRead + `('one', 'local_read_denied', 'perm:dir:read:one')`)
-			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
-			exec(`DELETE FROM observation_issues`)
+			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), NotRead: unreadableFolders("one")}))
 
 			exec(`DELETE FROM local_state WHERE path IN ('dir/moves', 'dir/gone')`)
 			unsure := map[string]bool{"moves": true}
 			assert.Equal(t, 1, d.syncOnce(&LookOptions{Began: d.tick(), Unsure: unsure}), "the other file is gone")
 			assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), Unsure: unsure}))
 
-			want := 1
+			last, want := &LookOptions{Began: d.tick()}, 1
 			if unreadable {
-				exec(cannotRead + `('two', 'local_read_denied', 'perm:dir:read:two')`)
-				want = 0
+				last.NotRead, want = unreadableFolders("two"), 0
 			}
-			assert.Equal(t, want, d.syncOnce(&LookOptions{Began: d.tick()}))
+			assert.Equal(t, want, d.syncOnce(last))
 		})
 	}
 }
@@ -1611,21 +1662,12 @@ func TestReadLook_SinceWhenAnItemIsMissingBeginsAnewOnceAllCanBeRead(t *testing.
 	d.observe(fileThere("moves", "", "moves"), folderThere("one", "", "one"), folderThere("two", "", "two"))
 	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
 	}
-	exec := func(query string) {
-		_, err := d.db.ExecContext(t.Context(), query)
-		require.NoError(t, err)
-	}
-	const cannotRead = `INSERT INTO observation_issues (path, issue_type, scope_key) VALUES `
-	exec(cannotRead + `('one', 'local_read_denied', 'perm:dir:read:one')`)
-	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
-	exec(cannotRead + `('two', 'local_read_denied', 'perm:dir:read:two')`)
-	exec(`DELETE FROM local_state WHERE path = 'moves'`)
-	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
-	exec(`DELETE FROM observation_issues`)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), NotRead: unreadableFolders("one")}))
+	_, err := d.db.ExecContext(t.Context(), `DELETE FROM local_state WHERE path = 'moves'`)
+	require.NoError(t, err)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), NotRead: unreadableFolders("one", "two")}))
 	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), Unsure: map[string]bool{"moves": true}}))
-	exec(cannotRead + `('one', 'local_read_denied', 'perm:dir:read:one')`)
-	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}), "it may be in that folder")
-	exec(`DELETE FROM observation_issues`)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick(), NotRead: unreadableFolders("one")}), "it may be in that folder")
 	assert.Equal(t, 1, d.syncOnce(&LookOptions{Began: d.tick()}))
 }
 

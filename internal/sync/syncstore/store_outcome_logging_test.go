@@ -91,7 +91,7 @@ func newStepForLogTest(ctx context.Context, store *SyncStore) (*syncdecide.Step,
 	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile}
 	held := syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a.txt"}, Version: 1}
 	item.Sides[syncdecide.Here] = held
-	if err := store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}); err != nil {
+	if err := store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil); err != nil {
 		return nil, err
 	}
 

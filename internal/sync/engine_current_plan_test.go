@@ -137,7 +137,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	_, err = eng.flow.observeAndCommitCurrentState(ctx, fullReconcile)
 	require.NoError(t, err)
-	observation, err := eng.flow.readCurrentObservation(ctx, localLook{})
+	observation, err := eng.flow.readCurrentObservation(ctx, &localLook{})
 	require.NoError(t, err)
 
 	planned := plannedByObservation(t, eng.flow, observation)
@@ -157,7 +157,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	refreshTestFlowInputs(eng)
 	_, err = eng.flow.observeAndCommitCurrentState(ctx, false)
 	require.NoError(t, err)
-	observation, err = eng.flow.readCurrentObservation(ctx, localLook{})
+	observation, err = eng.flow.readCurrentObservation(ctx, &localLook{})
 	require.NoError(t, err)
 
 	planned = plannedByObservation(t, eng.flow, observation)
@@ -349,7 +349,7 @@ func TestBuildRuntimePlan_PrunesAndLoadsDurableRuntimeState(t *testing.T) {
 
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
-	observed, err := rt.readCurrentObservation(ctx, localLook{})
+	observed, err := rt.readCurrentObservation(ctx, &localLook{})
 	require.NoError(t, err)
 
 	runtime, err := rt.buildRuntimePlan(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)

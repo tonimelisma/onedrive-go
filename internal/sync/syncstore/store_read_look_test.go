@@ -66,7 +66,7 @@ func TestStore_AWriteWaitsForAnotherConnection(t *testing.T) {
 		saved string // is 1 then
 	}{
 		"a decision": {saved: `SELECT COUNT(*) FROM items`, write: func(ctx context.Context, store *SyncStore) error {
-			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{{Key: 1, Type: syncdomain.ItemTypeFile}}})
+			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{{Key: 1, Type: syncdomain.ItemTypeFile}}}, nil)
 		}},
 		"the scopes": {saved: `SELECT COUNT(*) FROM block_scopes`, write: func(ctx context.Context, store *SyncStore) error {
 			return store.SaveScopes(ctx, []syncdomain.BlockScope{{

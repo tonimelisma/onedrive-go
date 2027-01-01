@@ -32,10 +32,9 @@ type LookOptions struct {
 	// Shortcuts are those on OneDrive of the shared folders. The listing in the
 	// store has none of them.
 	Shortcuts []LookShortcut
-	// OutOfSight are the folders here that this look found another folder in front
-	// of so far (Seen.OutOfSight), by path. What the last look found so says nothing
-	// of this one.
-	OutOfSight []string
+	// NotRead are the folders here that the scan did not look into, and those that this look found
+	// another folder in front of so far (Seen.OutOfSight, syncdomain.IssueLocalMountMissing).
+	NotRead []syncdomain.UnreadFolder
 	// IsUnsettled, Lost and Unsure are what the scan cannot say anything of (syncdecide.Listing).
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
@@ -169,10 +168,12 @@ func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.
 	issues = slices.DeleteFunc(issues, func(issue syncdomain.ObservationIssueRow) bool {
 		return issue.IssueType == syncdomain.IssueLocalMountMissing || issue.IssueType == syncdomain.IssueChangeWaits
 	})
-	for _, path := range o.OutOfSight {
-		issues = append(issues, syncdomain.ObservationIssueRow{
-			Path: path, IssueType: syncdomain.IssueLocalMountMissing, ScopeKey: syncdomain.SKPermLocalRead(path),
-		})
+	for _, folder := range o.NotRead {
+		if folder.Reason == syncdomain.IssueLocalMountMissing {
+			issues = append(issues, syncdomain.ObservationIssueRow{
+				Path: folder.Path, IssueType: folder.Reason, ScopeKey: syncdomain.SKPermLocalRead(folder.Path),
+			})
+		}
 	}
 	l := &lookReader{
 		tx: tx, options: o, issues: issues, truth: syncdomain.NewTruthAvailabilityIndex(issues).StatusForPath,
@@ -300,10 +301,10 @@ func (l *lookReader) isHidden(side syncdecide.Side, path string, itemType syncdo
 	}
 	truth := l.truth(path)
 	if side == syncdecide.Here {
-		return l.options.Protected[path].There || truth.Local != ""
+		return l.options.Protected[path].There || len(truth.Local) > 0
 	}
 
-	return truth.Remote != ""
+	return len(truth.Remote) > 0
 }
 
 // readEntries adds the entries of both sides whose path, or ID, is as named.
@@ -483,8 +484,11 @@ func (l *lookReader) leaveAlone() {
 // hideFolders takes away what the folders say that only stand in front of a synced
 // one here: that one has other facts.
 func (l *lookReader) hideFolders(side syncdecide.Side, byRef map[string]int, refs map[string]string) {
-	for _, path := range l.options.OutOfSight {
-		if i, listed := byRef[refs[path]]; listed && side == syncdecide.Here {
+	for _, folder := range l.options.NotRead {
+		if folder.Reason != syncdomain.IssueLocalMountMissing {
+			continue
+		}
+		if i, listed := byRef[refs[folder.Path]]; listed && side == syncdecide.Here {
 			l.look[side].Entries[i].Facts, l.look[side].Entries[i].InFront = syncdecide.Facts{}, true
 		}
 	}
@@ -547,10 +551,10 @@ func (l *lookReader) addUnseen(side syncdecide.Side, byRef map[string]int, refs 
 		}
 		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
 		here := l.truth(path).Local
-		isMount := side == syncdecide.Here && here == syncdomain.IssueLocalMountBoundary
+		isMount := side == syncdecide.Here && slices.Contains(here, syncdomain.IssueLocalMountBoundary)
 		isFile := e.Type == syncdomain.ItemTypeFile
 		// A folder can be behind a disk that is mounted at its place. A file cannot.
-		e.Elsewhere, e.InFront = here == syncdomain.IssueLocalUnsyncableReplacement || isMount && isFile, isMount && !isFile
+		e.Elsewhere, e.InFront = slices.Contains(here, syncdomain.IssueLocalUnsyncableReplacement) || isMount && isFile, isMount && !isFile
 		refs[path], alone[e.Ref] = e.Ref, true
 		l.look[side].Entries = append(l.look[side].Entries, e)
 	}
@@ -675,7 +679,7 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 // cannot say anything of.
 func (l *lookReader) dateHere(ctx context.Context) error {
 	here := &l.look[syncdecide.Here]
-	hidden, look, _, err := outOfSightTx(ctx, l.tx, l.issues)
+	_, unread, look, err := unreadFoldersTx(ctx, l.tx, l.options.NotRead)
 	if err != nil {
 		return err
 	}
@@ -686,7 +690,7 @@ func (l *lookReader) dateHere(ctx context.Context) error {
 	}
 	here.SharedGone = l.options.SharedGone
 	here.LinksUnfollowed = !l.options.Filter.ShouldFollowSymlinks()
-	for _, since := range hidden {
+	for _, since := range unread {
 		here.Unread = max(here.Unread, since)
 	}
 

@@ -75,7 +75,7 @@ func (o *LocalObserver) walkFolder(ctx context.Context, scan *fullScan, in *walk
 		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
 	}
 	if err != nil {
-		o.recordUnreadable(scan, in.dbRelPath, err, unreadableDirectoryDetail)
+		o.recordUnreadable(scan, in.dbRelPath, in.seen, err, unreadableDirectoryDetail)
 
 		return nil
 	}
@@ -118,7 +118,7 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 			if isStillLink {
 				detail = unreadableSymlinkTargetDetail
 			}
-			o.recordUnreadable(scan, at.dbRelPath, err, detail)
+			o.recordUnreadable(scan, at.dbRelPath, synctree.FileIdentity{}, err, detail)
 
 			return nil
 		}
@@ -132,9 +132,12 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 	if enters, err := o.recordEntry(scan, &at, entry, isSymlink, kind, stat); err != nil || !enters {
 		return err
 	}
+	if info, err := stat(); err == nil {
+		at.seen, _ = synctree.IdentityFromFileInfo(info)
+	}
 	folder, enters, err := o.enterFolder(in.folder, entry.Name(), at.dbRelPath, isSymlink)
 	if err != nil {
-		o.recordUnreadable(scan, at.dbRelPath, err, unreadableSymlinkTargetDetail)
+		o.recordUnreadable(scan, at.dbRelPath, at.seen, err, unreadableSymlinkTargetDetail)
 
 		return nil
 	}
@@ -144,9 +147,6 @@ func (o *LocalObserver) walkEntry(ctx context.Context, scan *fullScan, in *walke
 		return nil
 	}
 	at.folder = folder
-	if info, err := stat(); err == nil {
-		at.seen, _ = synctree.IdentityFromFileInfo(info)
-	}
 	scan.enter(at.dbRelPath)
 
 	return o.walkFolder(ctx, scan, &at)
@@ -184,7 +184,7 @@ func (o *LocalObserver) recordEntry(
 
 	info, err := stat()
 	if err != nil {
-		o.recordUnreadable(scan, at.dbRelPath, err, unreadableEntryDetail)
+		o.recordUnreadable(scan, at.dbRelPath, synctree.FileIdentity{}, err, unreadableEntryDetail)
 
 		return false, nil
 	}
