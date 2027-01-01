@@ -159,16 +159,15 @@ func dropFoundItemsTx(ctx context.Context, tx sqlTxRunner) error {
 // (syncdecide, question), as often as it takes to get an answer.
 func (w *treeWindow) replace(ctx context.Context, listed map[string]bool) error {
 	var lacking []*syncdomain.ObservedItem
-	if err := forEachRow(ctx, w.tx, `SELECT item_id, parent_id, name, item_type FROM remote_tree`, nil, func(rows *sql.Rows) error {
+	const everyItem = `SELECT item_id, parent_id, name, item_type FROM remote_tree`
+	if err := forEachRow(ctx, w.tx, "the items on OneDrive", everyItem, nil, func(rows *sql.Rows) error {
 		item := syncdomain.ObservedItem{IsDeleted: true}
-		if err := rows.Scan(&item.ItemID, &item.ParentID, &item.Name, &item.ItemType); err != nil {
-			return fmt.Errorf("syncstore: reading a remote item: %w", err)
-		}
+		err := scanRow(rows, &item.ItemID, &item.ParentID, &item.Name, &item.ItemType)
 		if _, isListed := listed[item.ItemID]; !isListed {
 			lacking = append(lacking, &item)
 		}
 
-		return nil
+		return err
 	}); err != nil {
 		return err
 	}
@@ -362,17 +361,14 @@ func (w *treeWindow) report(ctx context.Context) error {
 }
 
 func remoteEntryTx(ctx context.Context, tx sqlTxRunner, itemID string) (e syncdecide.Entry, known bool, err error) {
-	err = forEachRow(ctx, tx, sqlRemoteTreeRow, []any{itemID}, func(rows *sql.Rows) (scanErr error) {
+	err = forEachRow(ctx, tx, "remote item "+itemID, sqlRemoteTreeRow, []any{itemID}, func(rows *sql.Rows) (scanErr error) {
 		known = true
 		e, scanErr = scanRemoteEntry(rows)
 
 		return scanErr
 	})
-	if err != nil {
-		return e, false, fmt.Errorf("syncstore: reading remote item %s: %w", itemID, err)
-	}
 
-	return e, known, nil
+	return e, known, err
 }
 
 // remotePathTx is where the tree has an item, "" when that is not known, and
@@ -428,7 +424,7 @@ func deleteRemoteSubtreeTx(ctx context.Context, tx sqlTxRunner, itemID string) e
 // forgetOnOneDriveTx makes OneDrive a side that never had the item and what was
 // in it and is nowhere else in the tree, so what is here goes up again (R-2.15.3).
 func forgetOnOneDriveTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
-	keys, err := collectRows(ctx, tx, `WITH RECURSIVE below(key) AS (
+	keys, err := collectRows(ctx, tx, "the items OneDrive is to forget", `WITH RECURSIVE below(key) AS (
 			SELECT key FROM items WHERE r_id = ? AND r_id <> ''
 			UNION
 			SELECT i.key FROM below JOIN items i ON i.r_parent = below.key AND i.r_presence <> 0
@@ -497,18 +493,11 @@ type remoteTwin struct {
 }
 
 func remoteTwinsTx(ctx context.Context, tx sqlTxRunner) ([]remoteTwin, error) {
-	twins, err := collectRows(ctx, tx, sqlListRemoteTwins, nil, func(rows *sql.Rows) (twin remoteTwin, err error) {
-		if err = rows.Scan(&twin.path, &twin.itemID, &twin.holder); err != nil {
-			err = fmt.Errorf("syncstore: reading a remote twin: %w", err)
-		}
+	return collectRows(ctx, tx, "the remote twins", sqlListRemoteTwins, nil, func(rows *sql.Rows) (twin remoteTwin, err error) {
+		err = scanRow(rows, &twin.path, &twin.itemID, &twin.holder)
 
 		return twin, err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: listing remote twins: %w", err)
-	}
-
-	return twins, nil
 }
 
 // windowMissesADelete reports whether an item of the window has the name of

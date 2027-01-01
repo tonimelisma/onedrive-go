@@ -32,6 +32,65 @@ type sqlTxRunner interface {
 	PrepareContext(context.Context, string) (*sql.Stmt, error)
 }
 
+// forEachRow calls take with every row of a query for what, which names the rows
+// in an error.
+func forEachRow(
+	ctx context.Context, runner sqlTxRunner, what, query string, args []any, take func(*sql.Rows) error,
+) error {
+	rows, err := runner.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("syncstore: querying %s: %w", what, err)
+	}
+	defer rows.Close() //nolint:errcheck // what goes wrong before the last row is reported by rows.Err
+	for rows.Next() {
+		if err := take(rows); err != nil {
+			return fmt.Errorf("syncstore: reading %s: %w", what, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("syncstore: iterating %s: %w", what, err)
+	}
+
+	return nil
+}
+
+// collectRows is what scan makes of every row of a query (forEachRow).
+func collectRows[T any](
+	ctx context.Context, runner sqlTxRunner, what, query string, args []any, scan func(*sql.Rows) (T, error),
+) (out []T, err error) {
+	err = forEachRow(ctx, runner, what, query, args, func(rows *sql.Rows) error {
+		one, scanErr := scan(rows)
+		out = append(out, one)
+
+		return scanErr
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// rowScanner is a row: the one of a *sql.Row, or the current one of a *sql.Rows.
+type rowScanner interface {
+	Scan(into ...any) error
+}
+
+func scanRow(row rowScanner, into ...any) error {
+	if err := row.Scan(into...); err != nil {
+		return fmt.Errorf("scanning a row: %w", err)
+	}
+
+	return nil
+}
+
+// scanOne reads a row of one column.
+func scanOne[T any](rows *sql.Rows) (one T, err error) {
+	err = scanRow(rows, &one)
+
+	return one, err
+}
+
 // perfTx is a store transaction that records itself on the perf collector of
 // the context it began with, once, when it ends: on Commit, whether or not the
 // commit succeeded (database/sql marks the transaction done before it asks the

@@ -14,15 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
-
-// heldDeletesOf is the held set the store records now, as the engine reads it.
-func heldDeletesOf(t *testing.T, eng *testEngine) []syncdomain.HeldDelete {
-	t.Helper()
-
-	return syncstore.HeldDeletesFromRows(readHeldDeletes(t, eng))
-}
 
 // A confirmation names the held set the user was shown. The run's next plan
 // releases exactly that set: deletes that appeared after the user looked are
@@ -42,7 +34,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 	}
 	report := runScenarioPass(t, eng)
 	require.Equal(t, 70, report.HeldRemoteDeletes)
-	shown := syncdomain.ConfirmationOf(heldDeletesOf(t, eng))
+	shown := syncdomain.ConfirmationOf(readHeldDeletes(t, eng))
 	require.Equal(t, 70, shown.Count)
 
 	// After the user saw the 70 and before the pass that applies them, 70
@@ -63,7 +55,7 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 
 	assert.Len(t, remote.deletes, 70, "only the confirmed set is deleted on OneDrive")
 	assert.Equal(t, 70, pass.report.HeldRemoteDeletes, "the deletes made after the user looked are held again")
-	heldNow := heldDeletesOf(t, eng)
+	heldNow := readHeldDeletes(t, eng)
 	require.Len(t, heldNow, 70)
 	assert.Equal(t, "Docs/f071.txt", heldNow[0].Path)
 
@@ -149,7 +141,7 @@ func TestHeldDeleteConfirmation_StaysWithEachDeleteUntilItIsDoneOrNoLongerWanted
 	ctx, end := eng.beginRun(t.Context(), syncdomain.SyncBidirectional)
 	defer func() { require.NoError(t, end(nil)) }()
 	flow := newEngineFlow(eng.flowInputs())
-	require.NoError(t, flow.acceptHeldDeleteConfirmation(ctx, syncdomain.ConfirmationOf(heldDeletesOf(t, eng))))
+	require.NoError(t, flow.acceptHeldDeleteConfirmation(ctx, syncdomain.ConfirmationOf(readHeldDeletes(t, eng))))
 	plan := func() (steps, held int) {
 		t.Helper()
 		runtime, err := flow.runCurrentPlan(ctx, syncdomain.SyncBidirectional, RunOptions{})
@@ -175,7 +167,7 @@ func TestHeldDeleteConfirmation_StaysWithEachDeleteUntilItIsDoneOrNoLongerWanted
 		assert.Len(t, flow.approved, step.deletes, step.name)
 		assert.Equal(t, step.steps, steps, step.name)
 		assert.Equal(t, step.held, held, step.name)
-		assert.Len(t, heldDeletesOf(t, eng), step.held, step.name)
+		assert.Len(t, readHeldDeletes(t, eng), step.held, step.name)
 	}
 	assert.Empty(t, remote.deletes)
 }

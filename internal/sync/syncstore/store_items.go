@@ -115,17 +115,15 @@ func outOfSightTx(
 ) (hidden map[string]int64, look int64, changed bool, err error) {
 	before := map[string]int64{}
 	look = 1
-	if err := forEachRow(ctx, tx, `SELECT path, since FROM out_of_sight`, nil, func(rows *sql.Rows) error {
+	if err := forEachRow(ctx, tx, "what is out of sight", `SELECT path, since FROM out_of_sight`, nil, func(rows *sql.Rows) error {
 		var (
 			path  string
 			since int64
 		)
-		if err := rows.Scan(&path, &since); err != nil {
-			return fmt.Errorf("syncstore: reading what is out of sight: %w", err)
-		}
+		err := scanRow(rows, &path, &since)
 		before[path], look = since, max(look, since+1)
 
-		return nil
+		return err
 	}); err != nil {
 		return nil, 0, false, err
 	}
@@ -158,11 +156,13 @@ func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden map[string]int
 // is an item only when its birth time or its content says so too. It returns
 // how many items it changed.
 func renumberDeviceTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
-	known, err := collectRows(ctx, tx, `SELECT DISTINCT l_device FROM items WHERE l_has_identity = 1`, nil, scanOne[int64])
+	known, err := collectRows(ctx, tx, "the disks of the items",
+		`SELECT DISTINCT l_device FROM items WHERE l_has_identity = 1`, nil, scanOne[int64])
 	if err != nil {
 		return 0, err
 	}
-	found, err := collectRows(ctx, tx, `SELECT DISTINCT local_device FROM local_state WHERE local_has_identity = 1`, nil, scanOne[int64])
+	found, err := collectRows(ctx, tx, "the disks of the last scan",
+		`SELECT DISTINCT local_device FROM local_state WHERE local_has_identity = 1`, nil, scanOne[int64])
 	if err != nil {
 		return 0, err
 	}
@@ -276,7 +276,7 @@ func begunColumn(begun *syncdecide.Begun) (any, error) {
 }
 
 // scanItem reads one row of itemColumns.
-func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error) {
+func scanItem(row rowScanner) (syncdecide.Item, error) {
 	var (
 		item   syncdecide.Item
 		agrees bool
@@ -297,8 +297,8 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &f.Identity.Link,
 			&begun[i], &held.Wrote, &held.Unproven)
 	}
-	if err := row.Scan(into...); err != nil {
-		return item, fmt.Errorf("syncstore: reading an item: %w", err)
+	if err := scanRow(row, into...); err != nil {
+		return item, err
 	}
 	if agrees {
 		item.Agreed = &agreed
@@ -329,7 +329,7 @@ func itemTx(ctx context.Context, tx sqlTxRunner, key syncdecide.Key) (syncdecide
 
 // queryItemsTx reads the items a condition names.
 func queryItemsTx(ctx context.Context, tx sqlTxRunner, where string, args ...any) ([]syncdecide.Item, error) {
-	return collectRows(ctx, tx, `SELECT `+itemColumns()+` FROM items WHERE `+where, args,
+	return collectRows(ctx, tx, "the items", `SELECT `+itemColumns()+` FROM items WHERE `+where, args,
 		func(rows *sql.Rows) (syncdecide.Item, error) { return scanItem(rows) })
 }
 
@@ -367,51 +367,6 @@ func (s *SyncStore) SetAsideHere(ctx context.Context) (aside []SetAside, err err
 	}
 
 	return aside, nil
-}
-
-// collectRows runs a query and scans each of its rows.
-func collectRows[T any](
-	ctx context.Context, tx sqlTxRunner, query string, args []any, scan func(*sql.Rows) (T, error),
-) (out []T, err error) {
-	err = forEachRow(ctx, tx, query, args, func(rows *sql.Rows) error {
-		one, scanErr := scan(rows)
-		out = append(out, one)
-
-		return scanErr
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return out, nil
-}
-
-// forEachRow calls take with every row of a query.
-func forEachRow(ctx context.Context, tx sqlTxRunner, query string, args []any, take func(*sql.Rows) error) error {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return fmt.Errorf("syncstore: querying the items: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-	for rows.Next() {
-		if err := take(rows); err != nil {
-			return err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("syncstore: iterating the items: %w", err)
-	}
-
-	return nil
-}
-
-// scanOne reads a row of one column.
-func scanOne[T any](rows *sql.Rows) (one T, err error) {
-	if err = rows.Scan(&one); err != nil {
-		err = fmt.Errorf("syncstore: reading a row: %w", err)
-	}
-
-	return one, err
 }
 
 // localFacts are what a local row tells of an entry here.

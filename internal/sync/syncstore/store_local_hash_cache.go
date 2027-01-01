@@ -2,6 +2,7 @@ package syncstore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 
@@ -26,23 +27,18 @@ type storeLocalHashCache struct {
 
 // NewLocalHashCache loads the cache for a scan.
 func (s *SyncStore) NewLocalHashCache(ctx context.Context) (*storeLocalHashCache, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT path, hash, size, mtime, ctime, local_device, local_inode, local_birth_time FROM local_hash_cache`)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: loading the local hash cache: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
 	entries := map[string]syncdomain.LocalHashCacheEntry{}
-	for rows.Next() {
-		var e syncdomain.LocalHashCacheEntry
-		if err := rows.Scan(&e.Path, &e.Hash, &e.Size, &e.Mtime, &e.Ctime, &e.Device, &e.Inode, &e.BirthTime); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning the local hash cache: %w", err)
-		}
-		entries[e.Path] = e
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating the local hash cache: %w", err)
+	err := forEachRow(ctx, s.db, "the local hash cache",
+		`SELECT path, hash, size, mtime, ctime, local_device, local_inode, local_birth_time FROM local_hash_cache`, nil,
+		func(rows *sql.Rows) error {
+			var e syncdomain.LocalHashCacheEntry
+			err := scanRow(rows, &e.Path, &e.Hash, &e.Size, &e.Mtime, &e.Ctime, &e.Device, &e.Inode, &e.BirthTime)
+			entries[e.Path] = e
+
+			return err
+		})
+	if err != nil {
+		return nil, err
 	}
 
 	if len(entries) > 0 {

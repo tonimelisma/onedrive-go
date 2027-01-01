@@ -44,7 +44,7 @@ func TestStatusConditions_HeldDeletesAreDescribed(t *testing.T) {
 	t.Parallel()
 
 	snapshot := &syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
-		HeldDeletes: []syncstore.HeldDeleteRow{
+		HeldDeletes: []syncdomain.HeldDelete{
 			{Path: "Docs/a.txt", Side: "remote", Reason: "too_many", ItemType: syncdomain.ItemTypeFile},
 			{Path: "Docs/b.txt", Side: "remote", Reason: "too_many", ItemType: syncdomain.ItemTypeFile},
 		},
