@@ -69,7 +69,6 @@ func applyStatusPerfOverlay(accounts []statusAccount, overlay statusPerfOverlay)
 
 func applyStatusPerfOverlayToDrive(drive *statusDrive, overlay statusPerfOverlay) {
 	drive.SyncState = overlaySyncState(drive.InternalID, drive.SyncState, overlay)
-	finalizeStatusDriveState(drive)
 	for i := range drive.SharedFolders {
 		applyStatusPerfOverlayToDrive(&drive.SharedFolders[i], overlay)
 	}
