@@ -83,7 +83,6 @@ func TestExecutor_IntoAFolderThatIsGone(t *testing.T) {
 			require.ErrorAs(t, o.Err, &gone)
 			assert.Equal(t, goneID, gone.ItemID)
 			assert.Equal(t, "parent", gone.Role)
-			assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 			assert.NotContains(t, read, goneID)
 		})
 	}

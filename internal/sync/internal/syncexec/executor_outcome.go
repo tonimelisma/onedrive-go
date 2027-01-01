@@ -4,12 +4,8 @@
 package syncexec
 
 import (
-	"errors"
 	"log/slog"
-	"net/http"
-	"os"
 
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -24,8 +20,6 @@ type Outcome struct {
 	SizeKnown bool
 
 	Err error
-	// Capability is what was missing or no longer true where Err says so.
-	Capability syncdomain.PermissionCapability
 }
 
 // failed is the outcome of an operation that did not happen.
@@ -34,31 +28,14 @@ type Outcome struct {
 // console's activity line ("Failed to upload X: reason", or the --verbose
 // "will retry" line), which also knows to hide superseded and retried
 // failures; a Warn here printed every failure a second time.
-func (e *Executor) failed(work *StepWork, err error, capability syncdomain.PermissionCapability) Outcome {
+func (e *Executor) failed(work *StepWork, err error) Outcome {
 	e.logger.Debug("step failed",
 		slog.String("step", work.Step.String()),
 		slog.String("path", work.Path),
 		slog.Any("error", err),
 	)
 
-	return Outcome{Err: err, Capability: capability}
-}
-
-func inferFailureCapabilityFromError(
-	err error,
-	localCapability syncdomain.PermissionCapability,
-	remoteCapability syncdomain.PermissionCapability,
-) syncdomain.PermissionCapability {
-	switch {
-	case errors.Is(err, os.ErrPermission):
-		return localCapability
-	case errors.Is(err, graph.ErrForbidden):
-		return remoteCapability
-	case ExtractHTTPStatus(err) == http.StatusForbidden:
-		return remoteCapability
-	default:
-		return syncdomain.PermissionCapabilityUnknown
-	}
+	return Outcome{Err: err}
 }
 
 // seeHere adds to facts the filesystem identity and change time of the entry

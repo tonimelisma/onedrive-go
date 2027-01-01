@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -20,7 +21,7 @@ func (ph *permissionHandler) handleLocalPermission(
 		return ph.readOnlyFilesystemEvidence(r)
 	}
 
-	issueType := localPermissionIssueType(r)
+	issueType := deniedIssueType(r, syncdecide.Here)
 
 	if !isDirAccessible(ph.syncTree, ".") {
 		if ph.rootInaccessibleReported.CompareAndSwap(false, true) {
@@ -121,16 +122,6 @@ func (ph *permissionHandler) deepestDeniedBoundary(parentDir string) string {
 		}
 		boundary = parent
 	}
-}
-
-func localPermissionIssueType(r *syncexec.Completion) syncdomain.IssueType {
-	if r == nil {
-		return syncdomain.IssueLocalReadDenied
-	}
-	if r.FailureCapability == syncdomain.PermissionCapabilityLocalWrite {
-		return syncdomain.IssueLocalWriteDenied
-	}
-	return syncdomain.IssueLocalReadDenied
 }
 
 // readOnlyFilesystemEvidence turns an EROFS write failure into one boundary

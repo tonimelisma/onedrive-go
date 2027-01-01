@@ -260,7 +260,7 @@ func issueTypeForHTTPResult(r *syncexec.Completion) (syncdomain.IssueType, bool)
 
 	answer := r.ServerAnswer
 	if answer == syncdomain.ServerAnswerForbidden {
-		return issueTypeForForbiddenResult(r), true
+		return deniedIssueType(r, syncdecide.OneDrive), true
 	}
 
 	issueType, ok := serverAnswerIssueTypes()[answer]
@@ -288,18 +288,21 @@ func serverAnswerIssueTypes() map[syncdomain.ServerAnswer]syncdomain.IssueType {
 	}
 }
 
-func issueTypeForForbiddenResult(r *syncexec.Completion) syncdomain.IssueType {
-	switch effectiveRemotePermissionCapability(r) {
-	case syncdomain.PermissionCapabilityRemoteRead:
-		return syncdomain.IssueRemoteReadDenied
-	case syncdomain.PermissionCapabilityUnknown,
-		syncdomain.PermissionCapabilityLocalRead,
-		syncdomain.PermissionCapabilityLocalWrite,
-		syncdomain.PermissionCapabilityRemoteWrite:
-		return syncdomain.IssueRemoteWriteDenied
-	default:
+// deniedIssueType says what was refused r's step by the side that refused it: a
+// step writes on its own side and reads the other. A check that reads a step's own
+// side counts as part of the write it comes before.
+func deniedIssueType(r *syncexec.Completion, by syncdecide.Side) syncdomain.IssueType {
+	writes := r.Step.Side == by
+	switch {
+	case by == syncdecide.Here && writes:
+		return syncdomain.IssueLocalWriteDenied
+	case by == syncdecide.Here:
+		return syncdomain.IssueLocalReadDenied
+	case writes:
 		return syncdomain.IssueRemoteWriteDenied
 	}
+
+	return syncdomain.IssueRemoteReadDenied
 }
 
 func issueTypeForFilesystemResult(r *syncexec.Completion) (syncdomain.IssueType, bool) {
@@ -342,7 +345,7 @@ func issueTypeForFilesystemResult(r *syncexec.Completion) (syncdomain.IssueType,
 	}
 
 	if errors.Is(err, os.ErrPermission) {
-		return issueTypeForLocalPermissionResult(r), true
+		return deniedIssueType(r, syncdecide.Here), true
 	}
 
 	return "", false
@@ -357,50 +360,6 @@ func issueTypeForSentinelResult(err error) (syncdomain.IssueType, bool) {
 	default:
 		return "", false
 	}
-}
-
-func issueTypeForLocalPermissionResult(r *syncexec.Completion) syncdomain.IssueType {
-	switch effectiveLocalPermissionCapability(r) {
-	case syncdomain.PermissionCapabilityLocalRead:
-		return syncdomain.IssueLocalReadDenied
-	case syncdomain.PermissionCapabilityUnknown,
-		syncdomain.PermissionCapabilityLocalWrite,
-		syncdomain.PermissionCapabilityRemoteRead,
-		syncdomain.PermissionCapabilityRemoteWrite:
-		return syncdomain.IssueLocalWriteDenied
-	default:
-		return syncdomain.IssueLocalWriteDenied
-	}
-}
-
-// effectiveRemotePermissionCapability is what OneDrive refused the step: what the
-// executor says, or else what a step on its side does there.
-func effectiveRemotePermissionCapability(r *syncexec.Completion) syncdomain.PermissionCapability {
-	switch {
-	case r.FailureCapability == syncdomain.PermissionCapabilityRemoteRead || r.FailureCapability == syncdomain.PermissionCapabilityRemoteWrite:
-		return r.FailureCapability
-	case r.Step.Side == syncdecide.OneDrive:
-		return syncdomain.PermissionCapabilityRemoteWrite
-	case r.Step.MovesContent():
-		return syncdomain.PermissionCapabilityRemoteRead
-	}
-
-	return syncdomain.PermissionCapabilityUnknown
-}
-
-// effectiveLocalPermissionCapability is what this computer refused the step, as
-// effectiveRemotePermissionCapability tells it of OneDrive.
-func effectiveLocalPermissionCapability(r *syncexec.Completion) syncdomain.PermissionCapability {
-	switch {
-	case r.FailureCapability == syncdomain.PermissionCapabilityLocalRead || r.FailureCapability == syncdomain.PermissionCapabilityLocalWrite:
-		return r.FailureCapability
-	case r.Step.Side == syncdecide.Here:
-		return syncdomain.PermissionCapabilityLocalWrite
-	case r.Step.MovesContent():
-		return syncdomain.PermissionCapabilityLocalRead
-	}
-
-	return syncdomain.PermissionCapabilityUnknown
 }
 
 // conditionKeyForRuntimeResult maps one execution-time classified result into

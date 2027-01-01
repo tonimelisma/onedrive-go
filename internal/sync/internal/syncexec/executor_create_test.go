@@ -48,7 +48,6 @@ func TestExecutor_Upload_CreateConflictIsAStalePrecondition(t *testing.T) {
 	}).Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability, "OneDrive's answer proved the remote side moved on")
 }
 
 // Validates: R-5.6.2
@@ -104,8 +103,6 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 	}).Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability,
-		"a post-preflight 412 is a remote-write precondition, as for a remote delete or move")
 }
 
 // Validates: R-5.6.14

@@ -34,9 +34,8 @@ func TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary(t *t
 	})
 
 	write := &syncexec.Completion{
-		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "ro/into-ro.bin"},
-		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
-		ErrMsg:            "permission denied",
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "ro/into-ro.bin"},
+		ErrMsg:   "permission denied",
 	}
 	evidence := ph.handleLocalPermission(t.Context(), write)
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind, "the unwritable folder is the boundary")
@@ -45,9 +44,8 @@ func TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary(t *t
 	assert.Equal(t, "ro/into-ro.bin", evidence.TriggerPath)
 
 	read := &syncexec.Completion{
-		StepWork:          &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "ro/secret.bin"},
-		FailureCapability: syncdomain.PermissionCapabilityLocalRead,
-		ErrMsg:            "permission denied",
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "ro/secret.bin"},
+		ErrMsg:   "permission denied",
 	}
 	assert.Equal(t, permissionEvidenceFileDenied, ph.handleLocalPermission(t.Context(), read).Kind,
 		"a file that cannot be read inside a listable folder is its own condition")

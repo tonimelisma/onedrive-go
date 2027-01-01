@@ -448,44 +448,45 @@ func TestRuntimeConditionKey_TransientConditionsHaveNoFamily(t *testing.T) {
 	assert.Empty(t, timedOut.ConditionKey)
 }
 
+// Validates: R-2.10.4, R-2.10.13
+//
+// A step writes on its own side and reads the other, so the side that refused it
+// says what was refused.
+func TestDeniedIssueType_AStepWritesItsOwnSideAndReadsTheOther(t *testing.T) {
+	t.Parallel()
+
+	here := map[string]syncexec.StepMakerForTest{
+		"download": syncexec.DownloadForTest, "move here": syncexec.LocalMoveForTest, "set aside here": syncexec.ConflictCopyForTest,
+		"delete here": syncexec.LocalDeleteForTest, "folder here": syncexec.LocalFolderForTest,
+	}
+	onOneDrive := map[string]syncexec.StepMakerForTest{
+		"upload": syncexec.UploadForTest, "move on OneDrive": syncexec.RemoteMoveForTest,
+		"delete on OneDrive": syncexec.RemoteDeleteForTest, "folder on OneDrive": syncexec.RemoteFolderForTest,
+	}
+	refusedHere := fmt.Errorf("doing it: %w", &os.PathError{Op: "open", Path: "a", Err: syscall.EACCES})
+	refusedThere := fmt.Errorf("doing it: %w", &graph.GraphError{StatusCode: http.StatusForbidden, Err: graph.ErrForbidden})
+	assertIssue := func(name string, step syncexec.StepMakerForTest, err error, want syncdomain.IssueType) {
+		decision := classifyResult(syncexec.CompletionForTest(&syncexec.Completion{
+			StepWork: &syncexec.StepWork{Step: step(0), Path: "a"}, Err: err, HTTPStatus: syncexec.ExtractHTTPStatus(err),
+		}))
+		assert.Equal(t, want, decision.ConditionType, "%s: %v", name, err)
+	}
+
+	for name, step := range here {
+		assertIssue(name, step, refusedHere, syncdomain.IssueLocalWriteDenied)
+		assertIssue(name, step, refusedThere, syncdomain.IssueRemoteReadDenied)
+	}
+	for name, step := range onOneDrive {
+		assertIssue(name, step, refusedHere, syncdomain.IssueLocalReadDenied)
+		assertIssue(name, step, refusedThere, syncdomain.IssueRemoteWriteDenied)
+	}
+}
+
 // Validates: R-2.10.4
-func TestPermissionCapabilityFallbacks(t *testing.T) {
+func TestDeriveScopeKey_ByTheServersAnswer(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New("drive-cap")
-	require.Equal(t,
-		syncdomain.PermissionCapabilityRemoteRead,
-		effectiveRemotePermissionCapability(&syncexec.Completion{
-			StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "download.txt", DriveID: driveID},
-		}),
-	)
-	require.Equal(t,
-		syncdomain.PermissionCapabilityRemoteWrite,
-		effectiveRemotePermissionCapability(&syncexec.Completion{
-			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "upload.txt", DriveID: driveID},
-		}),
-	)
-	require.Equal(t,
-		syncdomain.PermissionCapabilityLocalRead,
-		effectiveLocalPermissionCapability(&syncexec.Completion{
-			StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "upload.txt", DriveID: driveID},
-		}),
-	)
-	require.Equal(t,
-		syncdomain.PermissionCapabilityLocalWrite,
-		effectiveLocalPermissionCapability(&syncexec.Completion{
-			StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "download.txt", DriveID: driveID},
-		}),
-	)
-
-	assert.Equal(t, syncdomain.IssueRemoteWriteDenied, issueTypeForForbiddenResult(&syncexec.Completion{
-		StepWork:          &syncexec.StepWork{},
-		FailureCapability: syncdomain.PermissionCapabilityRemoteWrite,
-	}))
-	assert.Equal(t, syncdomain.IssueLocalWriteDenied, issueTypeForLocalPermissionResult(&syncexec.Completion{
-		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "download.txt", DriveID: driveID},
-		FailureCapability: syncdomain.PermissionCapabilityUnknown,
-	}))
 	assert.Equal(t, syncdomain.SKThrottleDrive(driveID), deriveScopeKey(syncexec.CompletionForTest(&syncexec.Completion{
 		StepWork:   &syncexec.StepWork{DriveID: driveID},
 		HTTPStatus: http.StatusTooManyRequests,

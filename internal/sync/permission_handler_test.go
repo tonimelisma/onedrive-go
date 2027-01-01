@@ -138,7 +138,7 @@ func TestPermHandler_HandleLocalPermission_SyncRootInaccessible(t *testing.T) {
 
 	require.NoError(t, os.Chmod(syncRoot, 0o000))
 	r := &syncexec.Completion{
-		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "file.txt"},
+		StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "file.txt"},
 		ErrMsg:   "permission denied",
 	}
 
@@ -173,9 +173,8 @@ func TestPermHandler_HandleLocalPermission_AnUnreadableFolderIsTheFilesOwnDenial
 	assert.Equal(t, localFilePermissionEvidence("blocked/file.txt", syncdomain.IssueLocalReadDenied), read)
 
 	write := ph.handleLocalPermission(t.Context(), &syncexec.Completion{
-		StepWork:          &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "blocked/file.txt"},
-		ErrMsg:            "permission denied",
-		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
+		StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "blocked/file.txt"},
+		ErrMsg:   "permission denied",
 	})
 	assert.Equal(t,
 		localDirectoryPermissionEvidence("blocked", "blocked/file.txt", syncdomain.IssueLocalWriteDenied), write,

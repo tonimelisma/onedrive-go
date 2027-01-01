@@ -226,8 +226,7 @@ func TestExecutor_CreateRemoteFolder_Error(t *testing.T) {
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), step.Work())
-	require.Error(t, o.Err)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
+	require.ErrorIs(t, o.Err, graph.ErrForbidden)
 }
 
 // ---------------------------------------------------------------------------
@@ -453,7 +452,6 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 	o := e.ExecuteMove(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 	assert.DirExists(t, oldPath)
 	assert.NoDirExists(t, newPath)
 }
@@ -608,7 +606,6 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 	o := e.ExecuteMove(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 // ---------------------------------------------------------------------------
@@ -723,8 +720,7 @@ func TestExecutor_Download_APIError(t *testing.T) {
 	}
 
 	o := e.ExecuteDownload(t.Context(), step.Work())
-	require.Error(t, o.Err)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
+	require.ErrorIs(t, o.Err, graph.ErrForbidden)
 }
 
 // Validates: R-5.10.3
@@ -867,7 +863,6 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 	o := e.ExecuteDownload(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "appeared.txt"))
 	require.NoError(t, err)
@@ -1067,8 +1062,7 @@ func TestExecutor_Upload_APIError(t *testing.T) {
 	}
 
 	o := e.ExecuteUpload(t.Context(), step.Work())
-	require.Error(t, o.Err)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
+	require.ErrorIs(t, o.Err, graph.ErrForbidden)
 }
 
 func TestExecutor_Upload_InAMountGoesIntoTheFolderOfItsDrive(t *testing.T) {
@@ -1347,7 +1341,6 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
 	var changed *LocalContentChangedError
 	require.ErrorAs(t, o.Err, &changed, "the next look reads the file")
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalRead, o.Capability)
 }
 
 // Validates: R-2.8.10, R-2.2.4
@@ -1535,7 +1528,6 @@ func TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition(t *testing.T
 	o := e.ExecuteLocalDelete(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-modified.txt"))
 	require.NoError(t, err)
@@ -1608,7 +1600,6 @@ func TestExecutor_LocalDelete_AlreadyGone(t *testing.T) {
 	o := e.ExecuteLocalDelete(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 }
 
 func TestExecutor_LocalDelete_FolderEmpty(t *testing.T) {
@@ -1655,7 +1646,6 @@ func TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition(t *t
 	o := e.ExecuteLocalDelete(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 	assert.DirExists(t, dirPath)
 }
 
@@ -1809,7 +1799,6 @@ func TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition(t *te
 	o := e.ExecuteRemoteDelete(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
 }
 
 // Validates: R-2.8.10, R-6.2.4
@@ -1850,7 +1839,6 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 	o := e.ExecuteRemoteDelete(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
 // A folder that became a notebook since the look is one sync leaves alone, though
@@ -1925,7 +1913,6 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 	o := e.ExecuteRemoteDelete(t.Context(), step.Work())
 	require.Error(t, o.Err)
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.Capability)
 }
 
 // Validates: R-2.8.10
@@ -1933,29 +1920,26 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name                  string
-		path                  string
-		itemID                string
-		deleteErr             error
-		wantOK                bool
-		wantErrIs             error
-		wantFailureCapability syncdomain.PermissionCapability
+		name      string
+		path      string
+		itemID    string
+		deleteErr error
+		wantOK    bool
+		wantErrIs error
 	}{
 		{
-			name:                  "404AfterPreflightIsSuperseded",
-			path:                  "exec-already-deleted.txt",
-			itemID:                "item2",
-			deleteErr:             graph.ErrNotFound,
-			wantErrIs:             syncdomain.ErrStepPreconditionChanged,
-			wantFailureCapability: syncdomain.PermissionCapabilityRemoteWrite,
+			name:      "404AfterPreflightIsSuperseded",
+			path:      "exec-already-deleted.txt",
+			itemID:    "item2",
+			deleteErr: graph.ErrNotFound,
+			wantErrIs: syncdomain.ErrStepPreconditionChanged,
 		},
 		{
-			name:                  "403Skip",
-			path:                  "exec-forbidden-del.txt",
-			itemID:                "item3",
-			deleteErr:             graph.ErrForbidden,
-			wantErrIs:             graph.ErrForbidden,
-			wantFailureCapability: syncdomain.PermissionCapabilityRemoteWrite,
+			name:      "403Skip",
+			path:      "exec-forbidden-del.txt",
+			itemID:    "item3",
+			deleteErr: graph.ErrForbidden,
+			wantErrIs: graph.ErrForbidden,
 		},
 	}
 
@@ -1988,7 +1972,6 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 			if tt.wantErrIs != nil {
 				require.ErrorIs(t, o.Err, tt.wantErrIs)
 			}
-			assert.Equal(t, tt.wantFailureCapability, o.Capability)
 		})
 	}
 }
@@ -2127,50 +2110,6 @@ func TestExecutor_RemoteMove_Error(t *testing.T) {
 	require.Error(t, o.Err)
 
 	require.ErrorIs(t, o.Err, graph.ErrForbidden)
-	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.Capability)
-}
-
-func TestInferFailureCapabilityFromError(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name             string
-		err              error
-		localCapability  syncdomain.PermissionCapability
-		remoteCapability syncdomain.PermissionCapability
-		want             syncdomain.PermissionCapability
-	}{
-		{
-			name:             "wrapped local permission",
-			err:              fmt.Errorf("opening local file: %w", os.ErrPermission),
-			localCapability:  syncdomain.PermissionCapabilityLocalRead,
-			remoteCapability: syncdomain.PermissionCapabilityRemoteWrite,
-			want:             syncdomain.PermissionCapabilityLocalRead,
-		},
-		{
-			name:             "wrapped remote forbidden",
-			err:              fmt.Errorf("uploading remote file: %w", graph.ErrForbidden),
-			localCapability:  syncdomain.PermissionCapabilityLocalRead,
-			remoteCapability: syncdomain.PermissionCapabilityRemoteWrite,
-			want:             syncdomain.PermissionCapabilityRemoteWrite,
-		},
-		{
-			name:             "non permission error",
-			err:              errors.New("something else"),
-			localCapability:  syncdomain.PermissionCapabilityLocalRead,
-			remoteCapability: syncdomain.PermissionCapabilityRemoteWrite,
-			want:             syncdomain.PermissionCapabilityUnknown,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := inferFailureCapabilityFromError(tt.err, tt.localCapability, tt.remoteCapability)
-			assert.Equal(t, tt.want, got)
-		})
-	}
 }
 
 // Fix 12: Test large-file upload delegates to Uploader with correct size.

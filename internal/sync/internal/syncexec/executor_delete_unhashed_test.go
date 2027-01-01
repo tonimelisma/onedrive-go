@@ -56,7 +56,6 @@ func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t
 	o := e.ExecuteLocalDelete(t.Context(), step.Work())
 
 	require.ErrorIs(t, o.Err, syncdomain.ErrStepPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.Capability)
 
 	contents, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-unhashed.txt"))
 	require.NoError(t, err)

@@ -519,11 +519,10 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	flow.sched.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt(refusedPath)), Path: refusedPath})
 	refused := *syncexec.CompletionForTest(&syncexec.Completion{
-		StepWork:          &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt(refusedPath)), Path: refusedPath},
-		RunEnded:          true,
-		Err:               os.ErrPermission,
-		ErrMsg:            "permission denied",
-		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt(refusedPath)), Path: refusedPath},
+		RunEnded: true,
+		Err:      os.ErrPermission,
+		ErrMsg:   "permission denied",
 	})
 
 	require.NoError(t, recordAtStop(t, flow, &refused))
@@ -554,11 +553,10 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	seedWaitingForTest(t, eng, testRetryWork(trialPath, "", "make here"), scopeKey)
 	flow.sched.Track(&syncexec.StepWork{Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Path: trialPath})
 	refused := *syncexec.CompletionForTest(&syncexec.Completion{
-		StepWork:          &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Trial: scopeKey, Path: trialPath},
-		RunEnded:          true,
-		Err:               os.ErrPermission,
-		ErrMsg:            "permission denied",
-		FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
+		StepWork: &syncexec.StepWork{ID: 1, Step: syncexec.DownloadForTest(syncfixture.ItemAt(trialPath)), Trial: scopeKey, Path: trialPath},
+		RunEnded: true,
+		Err:      os.ErrPermission,
+		ErrMsg:   "permission denied",
 	})
 
 	require.NoError(t, recordAtStop(t, flow, &refused))
