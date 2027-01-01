@@ -64,17 +64,17 @@ func TestLoop_RunWatchLoop_BootstrapPhaseQuiescesToReady(t *testing.T) {
 // Validates: R-6.10.10
 //
 //stress:repeat
-func TestLoop_BeginObserverBackedRunningStartsFromASettledBootstrap(t *testing.T) {
+func TestLoop_ObserversStartFromASettledBootstrap(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
 	rt := testEngineFlow(t, eng)
 	setWatchPhase(rt, runPhaseSyncing)
-	require.Error(t, rt.beginObserverBackedRunning(), "observers start only once bootstrap settled")
+	require.Error(t, rt.startObservers(t.Context(), WatchOptions{}), "observers start only once bootstrap settled")
 
 	setWatchPhase(rt, runPhaseReady)
-	require.NoError(t, rt.beginObserverBackedRunning())
+	require.NoError(t, rt.transition(runEventObserversStarted))
 
 	assert.Equal(t, runPhaseWatching, rt.phase())
 }
@@ -82,7 +82,7 @@ func TestLoop_BeginObserverBackedRunningStartsFromASettledBootstrap(t *testing.T
 // Validates: R-6.10.10
 //
 //stress:repeat
-func TestLoop_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers(t *testing.T) {
+func TestLoop_ObserversStartNeitherInADrainNorTwice(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -90,13 +90,14 @@ func TestLoop_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers(t *t
 	rt := testEngineFlow(t, eng)
 
 	rt.enterDraining()
-	require.ErrorContains(t, rt.beginObserverBackedRunning(), "during drain")
+	require.ErrorContains(t, rt.startObservers(t.Context(), WatchOptions{}), "not allowed in phase draining")
+	assert.Zero(t, rt.resources.activeObservers)
 
 	eng = newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
 	rt = testEngineFlow(t, eng)
-	rt.resources.activeObservers = 1
-	require.ErrorContains(t, rt.beginObserverBackedRunning(), "observers are already active")
+	setWatchPhase(rt, runPhaseWatching)
+	require.ErrorContains(t, rt.startObservers(t.Context(), WatchOptions{}), "not allowed in phase watching")
 }
 
 //stress:repeat
@@ -143,7 +144,7 @@ func TestLoop_RunNonDrainingWatchStep_ContextCancelStartsDrain(t *testing.T) {
 // Validates: R-2.8.3, R-6.10.10
 //
 //stress:repeat
-func TestLoop_RunNonDrainingWatchStep_ACancelComesBeforeADuePlan(t *testing.T) {
+func TestLoop_RunLoopStep_ACancelComesBeforeADuePlan(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -152,13 +153,15 @@ func TestLoop_RunNonDrainingWatchStep_ACancelComesBeforeADuePlan(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
+	setWatchPhase(rt, runPhaseWatching)
 	changesDueForTest(rt)
 
-	done, err := rt.runLiveStep(ctx, &runPipeline{}, nil)
+	done, err := rt.runLoopStep(ctx, &runPipeline{}, nil)
 
 	require.NoError(t, err)
-	assert.False(t, done)
+	assert.True(t, done, "the drain has nothing to wait for")
 	assert.True(t, rt.isDraining())
+	assert.False(t, rt.hasPendingReplan())
 }
 
 // Validates: R-2.8.3, R-6.10.10

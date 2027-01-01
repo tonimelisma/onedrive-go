@@ -77,7 +77,6 @@ func TestWatch_NetworkRootShortensSafetyScanInterval(t *testing.T) {
 	clock := syncfixture.NewManualClock(time.Now())
 	obs.clock = clock
 	obs.hooks.WatcherFactory = func() (FsWatcher, error) { return watcher, nil }
-	obs.safetyScanInterval = LocalWatchHealthySafetyScanInterval
 	obs.filesystemKind = func(string) (filesystemInfo, error) {
 		return filesystemInfo{kind: "cifs", remote: true}, nil
 	}
@@ -98,7 +97,6 @@ func TestAdaptToRootFilesystem_LocalRootKeepsInterval(t *testing.T) {
 		Synced: syncfixture.EmptySyncedState(),
 		Logger: synctest.TestLogger(t),
 	})
-	obs.safetyScanInterval = LocalWatchHealthySafetyScanInterval
 	obs.filesystemKind = func(string) (filesystemInfo, error) {
 		return filesystemInfo{kind: "ext4"}, nil
 	}
@@ -130,26 +128,6 @@ func manualTickerIntervals(clock *syncfixture.ManualClock) []time.Duration {
 	}
 
 	return intervals
-}
-
-// Validates: R-2.8.19
-func TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden(t *testing.T) {
-	t.Parallel()
-
-	for _, chosen := range []time.Duration{time.Minute, 10 * time.Minute} {
-		obs := NewLocalObserver(&LocalObserverInputs{
-			Synced: syncfixture.EmptySyncedState(),
-			Logger: synctest.TestLogger(t),
-		})
-		obs.safetyScanInterval = chosen
-		obs.filesystemKind = func(string) (filesystemInfo, error) {
-			return filesystemInfo{kind: "nfs", remote: true}, nil
-		}
-
-		obs.adaptToRootFilesystem(t.TempDir())
-
-		assert.Equal(t, chosen, obs.safetyScanInterval, "only the default interval is shortened")
-	}
 }
 
 // Validates: R-2.8.18

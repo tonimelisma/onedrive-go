@@ -69,7 +69,6 @@ func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
@@ -108,6 +107,56 @@ func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 	assert.NoFileExists(t, cfg.ControlSocketPath, "the control socket is closed")
 }
 
+// A panic on the loop does not hide what the drain after it met: a drive that did not stop
+// may still write its store, so it is part of the watch's error.
+//
+// Validates: R-6.3.9, R-6.3.10
+func TestRunWatch_LoopPanicIsReturnedWithADriveThatDidNotStop(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	for name, tc := range map[string]struct {
+		closeEngine func()
+		isLate      bool
+		met         string
+	}{
+		"its engine's close panics": {closeEngine: func() { panic("close exploded") }, met: "close exploded"},
+		"it misses its bound":       {closeEngine: func() { <-release }, isLate: true, met: ErrSyncStuck.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rd := testStandaloneMount(t, "personal:loop-panic-example-com", "LoopPanic")
+			cfg := testOrchestratorConfigWithPath(t, writeTestConfig(t, rd.CanonicalID), rd)
+			cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+			cfg.WatchLifecycle = func(event *WatchLifecycleEvent) {
+				if event.Phase == WatchReady {
+					panic("lifecycle hook exploded")
+				}
+			}
+			orch := NewOrchestrator(cfg)
+			if tc.isLate {
+				orch.retireTimer = func(time.Duration) (<-chan time.Time, func()) { return firedTimer() }
+			}
+			orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
+				return &mockEngine{
+					runWatchFn: func(ctx context.Context, _ syncdomain.SyncMode, _ syncengine.WatchOptions) error {
+						<-ctx.Done()
+						return ctx.Err()
+					},
+					closeFn: func(context.Context) error {
+						tc.closeEngine()
+						return nil
+					},
+				}, nil
+			}
+
+			outcome := runWatchCatchingPanics(t, orch)
+
+			require.ErrorIs(t, outcome.err, panicguard.ErrPanic)
+			require.ErrorContains(t, outcome.err, "lifecycle hook exploded")
+			require.ErrorContains(t, outcome.err, tc.met)
+		})
+	}
+}
+
 // The drain and the socket close are registered before anything of the
 // watch starts, so a panic at any point of its startup (here, in the start
 // warning, after two drives started) stops what started and closes the
@@ -122,7 +171,6 @@ func TestRunWatch_APanicDuringStartupStopsTheDrivesThatStarted(t *testing.T) {
 	cfgPath := writeTestConfig(t, first.CanonicalID, second.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, first, second)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	// A drive section the CLI could not read is announced as a start warning.
@@ -192,7 +240,6 @@ func TestRunWatch_ControlServerPanicEndsTheWatch(t *testing.T) {
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
@@ -236,7 +283,6 @@ func TestRunOnce_ControlServerPanicIsLoggedAndThePassFinishes(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:oneshot-control-panic-example-com", "OneShotControlPanic")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)

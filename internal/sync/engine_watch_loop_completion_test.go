@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-2.11, R-6.7.1
@@ -50,24 +51,22 @@ func TestRunUntilSettled_BootstrapCompletionStaysClean(t *testing.T) {
 
 // Validates: R-2.11, R-6.7.1
 //
-// Cancellation can land between bootstrap draining and observer startup.
-// startObservers then refuses to start observers during a drain, and that
-// refusal has to read as a clean stop rather than a watch-mode failure.
+// A stop can land between the first sync and the start of the observers, where no
+// drain has begun. The watch ends as for any other stop.
 //
 //stress:repeat
-func TestStartObservers_RefusalDuringDrainClassifiesAsShutdown(t *testing.T) {
+func TestRunWatch_CancelBeforeTheObserversStartIsACleanStop(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	defer cancel()
+	eng.listeners.DebugEvent = func(event syncdomain.EngineDebugEvent) {
+		if event.Type == engineDebugEventBootstrapQuiesced {
+			cancel()
+		}
+	}
 
-	rt := newEngineFlow(eng.flowInputs())
-	rt.enterDraining()
-
-	err := rt.startObservers(ctx, WatchOptions{})
-	require.Error(t, err)
-	assert.True(t, isWatchObserverStartupStopped(ctx, err),
-		"a refusal to start observers during drain must classify as clean shutdown")
+	require.NoError(t, eng.RunWatch(ctx, syncdomain.SyncBidirectional, WatchOptions{}))
+	require.Error(t, ctx.Err(), "the stop came once the first sync had settled")
 }

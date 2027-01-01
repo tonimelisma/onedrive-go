@@ -51,30 +51,43 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 	// control server, the config file watcher). Buffered so the reporter
 	// never waits on the loop.
 	fatal := make(chan error, 1)
-	run := newWatchRun(mode, opts)
 
-	// The drain and the socket close are registered before anything starts,
+	if len(o.cfg.StandaloneMounts) == 0 {
+		return o.nothingToWatch()
+	}
+	control, err := o.startControlServer(ctx, synccontrol.OwnerModeWatch, commands, fatal)
+	if err != nil {
+		return err
+	}
+	run := newWatchRun(mode, opts)
+	// The socket close and the drain are registered before any drive starts,
 	// so whatever ends the watch, a failed or panicking startup included,
 	// stops the drives that started and then closes the socket. Closed after
 	// the drain, so the owner lock is held until every drive has stopped: an
 	// offline state change or another sync never sees a drive still writing
-	// its store as unowned. startWatchRuntime fills run.runners and control in
-	// place as it starts them.
-	var control *controlSocketServer
-	watching := false
-	defer func() { o.closeControlSocket(ctx, control) }()
-	defer func() { err = errors.Join(err, o.drainWatch(ctx, run.runners, watching)) }()
+	// its store as unowned. Both are registered here, where a panic is recovered,
+	// so what the drain met is returned beside it.
+	defer o.closeControlSocket(ctx, control)
+	defer func() { err = errors.Join(err, o.drainWatch(ctx, run)) }()
 
-	if err := o.startWatchRuntime(ctx, run, commands, fatal, &control); err != nil {
+	return o.watchDrives(ctx, run, commands, fatal)
+}
+
+// watchDrives starts the drives and is the watch's loop, until something ends it. It
+// fills run.runners in place as they start: RunWatch stops them.
+func (o *Orchestrator) watchDrives(
+	ctx context.Context, run *watchRun, commands <-chan controlCommand, fatal chan error,
+) error {
+	if err := o.startWatchRuntime(ctx, run); err != nil {
 		return err
 	}
-	watching = true
-	// Registered after the drain above so it runs first: the service manager
+	run.watching = true
+	// Runs before the drain, which RunWatch registered: the service manager
 	// hears "stopping" before the runners take time to settle.
 	defer o.emitWatchLifecycle(&WatchLifecycleEvent{Phase: WatchStopping})
 	o.emitWatchDrives(&WatchLifecycleEvent{Phase: WatchReady}, run.runners)
 
-	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(max(opts.PollInterval, syncdomain.MinPollInterval))
+	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(max(run.opts.PollInterval, syncdomain.MinPollInterval))
 	defer stopReconcileTicks()
 
 	restarts := watchRestartWake{loopWake: loopWake{orchestrator: o}}
@@ -168,9 +181,9 @@ func (o *Orchestrator) joinWatchLoopPanic(recovered any, err error) error {
 // drainWatch stops every runner the watch started, and says the watch
 // stopped when it got as far as watching: a start that failed ends quietly.
 // It returns the errors of the runners that did not stop within their bound.
-func (o *Orchestrator) drainWatch(ctx context.Context, runners map[mountID]*watchRunner, watching bool) error {
-	drainErr := o.retireAllWatchRunners(ctx, runners)
-	if watching {
+func (o *Orchestrator) drainWatch(ctx context.Context, run *watchRun) error {
+	drainErr := o.retireAllWatchRunners(ctx, run.runners)
+	if run.watching {
 		o.logger.Info("Stopped watching for changes")
 	}
 
@@ -195,32 +208,19 @@ func (o *Orchestrator) reloadForReason(ctx context.Context, reason string, run *
 	return nil
 }
 
-// startWatchRuntime binds the control socket and starts the initial runners. It sets *control
-// once the socket is bound and adds each runner to run.runners as it starts, so
-// the caller, which closes the one and drains the other on every exit, stops
-// exactly what started, also when the start fails or panics part way.
-func (o *Orchestrator) startWatchRuntime(
-	ctx context.Context,
-	run *watchRun,
-	commands chan controlCommand,
-	fatal chan<- error,
-	control **controlSocketServer,
-) error {
-	if len(o.cfg.StandaloneMounts) == 0 {
-		if len(o.cfg.InitialStartupResults) > 0 {
-			return &WatchStartupError{
-				Summary: summarizeStartupResults(o.cfg.InitialStartupResults),
-			}
-		}
-		return errors.New("no drives selected for sync")
+// nothingToWatch is why a watch without a drive does not start.
+func (o *Orchestrator) nothingToWatch() error {
+	if len(o.cfg.InitialStartupResults) > 0 {
+		return &WatchStartupError{Summary: summarizeStartupResults(o.cfg.InitialStartupResults)}
 	}
 
-	server, err := o.startControlServer(ctx, synccontrol.OwnerModeWatch, commands, fatal)
-	if err != nil {
-		return err
-	}
-	*control = server
+	return errors.New("no drives selected for sync")
+}
 
+// startWatchRuntime starts the initial runners. It adds each to run.runners as it
+// starts, so the caller, which drains them on every exit, stops exactly what
+// started, also when the start fails or panics part way.
+func (o *Orchestrator) startWatchRuntime(ctx context.Context, run *watchRun) error {
 	work, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, run.childWork)
 	if err != nil {
 		return err

@@ -433,47 +433,50 @@ func StoreAccessError(accessCtx context.Context, err error) error {
 
 // dispatchStep runs the operation that carries a step out.
 func dispatchStep(ctx context.Context, exec *Executor, work *StepWork) Outcome {
-	if err := CheckStep(&work.Step); err != nil {
+	do, err := operationOf(&work.Step)
+	if err != nil {
 		return Outcome{Err: err}
 	}
 
-	return operationOf(&work.Step)(exec, ctx, work)
+	return do(exec, ctx, work)
 }
 
 // CheckStep refuses a step that no operation carries out.
 func CheckStep(step *syncdecide.Step) error {
-	if operationOf(step) == nil {
-		return fmt.Errorf("%w: %s, of a %s", errUnknownStep, step, step.Type)
-	}
+	_, err := operationOf(step)
 
-	return nil
+	return err
 }
 
 type operation func(*Executor, context.Context, *StepWork) Outcome
 
-// operationOf is what carries a step out, nil for a step of a kind, a side or
-// an item type it does not name, and for the content of a folder.
-func operationOf(step *syncdecide.Step) operation {
+// operationOf is what carries a step out. It refuses a step of a kind, a side or
+// an item type it does not name, and the content of a folder.
+func operationOf(step *syncdecide.Step) (operation, error) {
 	here, file := step.Side == syncdecide.Here, step.Type == syncdomain.ItemTypeFile
 	if !here && step.Side != syncdecide.OneDrive || !file && step.Type != syncdomain.ItemTypeFolder {
-		return nil
+		return nil, unknownStep(step)
 	}
 	switch {
 	case step.MovesContent() && here:
-		return (*Executor).download
+		return (*Executor).download, nil
 	case step.MovesContent():
-		return (*Executor).upload
+		return (*Executor).upload, nil
 	case step.Kind == syncdecide.Make:
-		return (*Executor).ExecuteFolderCreate
+		return (*Executor).ExecuteFolderCreate, nil
 	case step.Kind == syncdecide.Move, step.Kind == syncdecide.SetAside:
-		return (*Executor).ExecuteMove
+		return (*Executor).ExecuteMove, nil
 	case step.Kind == syncdecide.Delete && here:
-		return (*Executor).ExecuteLocalDelete
+		return (*Executor).ExecuteLocalDelete, nil
 	case step.Kind == syncdecide.Delete:
-		return (*Executor).ExecuteRemoteDelete
+		return (*Executor).ExecuteRemoteDelete, nil
 	}
 
-	return nil
+	return nil, unknownStep(step)
+}
+
+func unknownStep(step *syncdecide.Step) error {
+	return fmt.Errorf("%w: %s, of a %s", errUnknownStep, step, step.Type)
 }
 
 // Completions returns a read-only channel of per-step completions. The

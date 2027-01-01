@@ -3,7 +3,6 @@ package multisync
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,7 +28,6 @@ func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:loglevel-example-com", "LogLevel")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	var applied atomic.Value
 	cfg.ApplyLogLevel = func(level string) { applied.Store(level) }

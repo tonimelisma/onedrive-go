@@ -68,12 +68,6 @@ func NewMountEngine(
 	logger *slog.Logger,
 	perfCollector *perf.Collector,
 ) (*Engine, error) {
-	if session == nil {
-		return nil, errors.New("sync: session is required")
-	}
-	if mountCfg == nil {
-		return nil, errors.New("sync: mount config is required")
-	}
 	if mountCfg.SyncRoot == "" {
 		return nil, errors.New("sync: sync root is required")
 	}

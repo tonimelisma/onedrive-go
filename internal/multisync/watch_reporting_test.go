@@ -519,6 +519,25 @@ func TestRunOnce_ControlSocketInUseIsReportedOnceForAllDrives(t *testing.T) {
 	assert.Contains(t, failure.Err.Error(), "another onedrive-go sync is already running")
 }
 
+// A watch that finds another sync at its control socket ends with that, and with nothing
+// else: it has started nothing that it would have to stop.
+//
+// Validates: R-2.9.1, R-2.8.2
+func TestRunWatch_ControlSocketInUseIsAllThatIsReported(t *testing.T) {
+	mount := testStandaloneMount(t, "personal:in-use-1-example-com", "InUse1")
+	setupXDGIsolation(t, mount.CanonicalID)
+	cfg := testOrchestratorConfig(t, mount)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	defer occupyControlSocket(t, cfg.ControlSocketPath)()
+
+	err := NewOrchestrator(cfg).RunWatch(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{})
+
+	var inUse *ControlSocketInUseError
+	require.ErrorAs(t, err, &inUse)
+	assert.EqualError(t, err, inUse.Error())
+}
+
 // Validates: R-2.8.11
 func TestRunnerRestartDelay_DoublesUpToTheCap(t *testing.T) {
 	assert.Equal(t, 5*time.Second, runnerRestartDelay(1))

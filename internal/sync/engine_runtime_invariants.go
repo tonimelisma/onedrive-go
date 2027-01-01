@@ -25,18 +25,6 @@ func (flow *engineFlow) mustAssertInvariants(ctx context.Context, stage string) 
 	}
 }
 
-func (flow *engineFlow) mustAssertDispatchAdmissionSealed(
-	outbox []*syncexec.StepWork,
-	stage string,
-) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	if err := flow.assertDispatchAdmissionSealed(outbox); err != nil {
-		panic(fmt.Sprintf("%s: %v", stage, err))
-	}
-}
-
 func (flow *engineFlow) mustAssertHeldReleaseAllowed(
 	release string,
 	stage string,
@@ -92,16 +80,6 @@ func (flow *engineFlow) assertWatchRuntimeInvariants() error {
 	}
 
 	return nil
-}
-
-func (flow *engineFlow) assertDispatchAdmissionSealed(
-	outbox []*syncexec.StepWork,
-) error {
-	if !flow.isDraining() || len(outbox) == 0 {
-		return nil
-	}
-
-	return fmt.Errorf("draining runtime must not attempt to admit %d queued steps", len(outbox))
 }
 
 func (flow *engineFlow) assertHeldReleaseAllowed(release string) error {

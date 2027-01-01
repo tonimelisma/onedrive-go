@@ -47,6 +47,8 @@ type watchRun struct {
 	runners   map[mountID]*watchRunner
 	events    chan watchRunnerEvent
 	childWork *parentChildWorkSnapshots
+	// watching says that the start succeeded: only then is the end one of a watch.
+	watching bool
 }
 
 func newWatchRun(mode syncdomain.SyncMode, opts syncengine.WatchOptions) *watchRun {
