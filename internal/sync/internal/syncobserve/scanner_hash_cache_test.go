@@ -128,6 +128,45 @@ func TestFullScan_RecordedHashesSpareTheNextScanTheRead(t *testing.T) {
 	assert.Equal(t, hashesByPath(&second)["Docs/c.txt"], hashesByPath(&third)["Docs/c.txt"])
 }
 
+// Validates: R-2.2.4, R-2.2.8, R-2.17.1
+//
+// A recorded hash and a synced one are good for a file by the same rule, so a
+// birth time only one side knows tells nothing about either.
+func TestCachedHashForNewFile_IsGoodWhenTheSyncedHashWouldBe(t *testing.T) {
+	t.Parallel()
+
+	const born = int64(1_700_000_000_000_000_001)
+	for _, tc := range []struct {
+		name               string
+		recorded, observed int64
+		want               bool
+	}{
+		{name: "both know the same birth time", recorded: born, observed: born, want: true},
+		{name: "the inode number was reused", recorded: born, observed: born + 1},
+		{name: "only the file states one", observed: born, want: true},
+		{name: "only the record has one", recorded: born, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			info, synced, latest := hashReuseFixture(t, "doc.txt")
+			info = reportedBirthTimeInfo{FileInfo: info, birthTime: tc.observed}
+			synced.LocalBirthTime = tc.recorded
+			cache := newMapHashCache()
+			cache.entries["doc.txt"] = syncdomain.LocalHashCacheEntry{
+				Path: "doc.txt", Hash: synced.LocalHash, Size: synced.LocalSize, Mtime: synced.LocalMtime, Ctime: synced.LocalCtime,
+				Device: synced.LocalDevice, Inode: synced.LocalInode, BirthTime: synced.LocalBirthTime,
+			}
+			observer := LocalObserver{hashCache: cache}
+			start := latest + int64(RacilyCleanWindow) + 1
+
+			_, good := observer.cachedHashForNewFile("doc.txt", info, start)
+			assert.Equal(t, tc.want, good)
+			assert.Equal(t, tc.want, CanReuseSyncedHash(info, synced, start))
+		})
+	}
+}
+
 // Validates: R-2.2.8
 //
 // A file written within the racily-clean window of the scan is read even
