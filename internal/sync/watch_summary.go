@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -39,27 +40,26 @@ func buildWatchConditionSummary(conditions *syncstore.DriveConditions) watchCond
 	}
 }
 
+// buildWatchRemoteBlockedGroups lists what waits for each shared folder that
+// cannot be written to, in the order the store reads it in: by scope and path.
 func buildWatchRemoteBlockedGroups(conditions *syncstore.DriveConditions) []watchRemoteBlockedGroup {
-	waitingByScope := syncstore.GroupWaitingWork(conditions.WaitingWork)
-	var remoteGroups []watchRemoteBlockedGroup
-
-	for i := range conditions.BlockScopes {
-		block := conditions.BlockScopes[i]
-		if block == nil || !block.Key.IsPermRemoteWrite() || waitingByScope[block.Key].Count == 0 {
+	var groups []watchRemoteBlockedGroup
+	for i := range conditions.WaitingWork {
+		work := &conditions.WaitingWork[i]
+		if !work.ScopeKey.IsPermRemoteWrite() {
 			continue
 		}
-
-		remoteGroups = append(remoteGroups, watchRemoteBlockedGroup{
-			ScopeKey:     block.Key,
-			BlockedPaths: append([]string(nil), waitingByScope[block.Key].Paths...),
-		})
+		if len(groups) == 0 || groups[len(groups)-1].ScopeKey != work.ScopeKey {
+			groups = append(groups, watchRemoteBlockedGroup{ScopeKey: work.ScopeKey})
+		}
+		last := &groups[len(groups)-1]
+		last.BlockedPaths = append(last.BlockedPaths, work.Path)
+	}
+	for i := range groups { // two steps may be about one path
+		groups[i].BlockedPaths = slices.Compact(groups[i].BlockedPaths)
 	}
 
-	sort.Slice(remoteGroups, func(i, j int) bool {
-		return remoteGroups[i].ScopeKey.String() < remoteGroups[j].ScopeKey.String()
-	})
-
-	return remoteGroups
+	return groups
 }
 
 func watchConditionCounts(groups []syncstore.StoredConditionGroup) []watchConditionCount {

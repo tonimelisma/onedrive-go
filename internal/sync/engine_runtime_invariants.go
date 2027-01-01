@@ -7,7 +7,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // invariantChecksEnabled gates expensive invariant assertions used by tests
@@ -122,13 +121,16 @@ func (flow *engineFlow) assertScopesSaved(ctx context.Context) error {
 	if active := flow.sched.Scopes(); len(active) != len(blocks) {
 		return fmt.Errorf("%d scopes are active, the store has %d", len(active), len(blocks))
 	}
-	saved := syncstore.GroupWaitingWork(waiting)
+	saved := make(map[syncdomain.ScopeKey]int)
+	for i := range waiting {
+		saved[waiting[i].ScopeKey]++
+	}
 	for _, block := range blocks {
 		if !flow.sched.HasScope(block.Key) {
 			return fmt.Errorf("saved scope %s is not active", block.Key.String())
 		}
-		if under := flow.sched.WaitingUnder(block.Key); under != saved[block.Key].Count {
-			return fmt.Errorf("%d steps wait for scope %s, the store has %d", under, block.Key.String(), saved[block.Key].Count)
+		if under := flow.sched.WaitingUnder(block.Key); under != saved[block.Key] {
+			return fmt.Errorf("%d steps wait for scope %s, the store has %d", under, block.Key.String(), saved[block.Key])
 		}
 	}
 
