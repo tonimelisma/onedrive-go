@@ -695,8 +695,10 @@ restored without its contents, a wrong but complete answer of OneDrive
   never having been here and comes again (`takeOut`,
   `TestDeleteSafety_WhatSyncMadeBelowADiskThatWasAwayComesAgain`). There are two prices: such an
   item that the user does delete before the next look comes back once, and a question that is
-  not needed is asked when all that OneDrive had is deleted there on purpose before such a listing
-  has shown it beside what sync uploaded into the synced folder
+  not needed is asked when all that OneDrive had of its own is deleted there on purpose before such
+  a listing has shown it beside what sync uploaded into the synced folder. Sync then says that
+  everything on OneDrive is gone although the uploaded files are there, and uploads nothing new
+  until the user confirms: an OneDrive that was emptied just before those uploads looks the same
   (`TestDeleteSafety_WhatSyncMadeOnOneDriveCountsOnceAListingShowsIt`). Something new of the
   user's counts: it shows that the side is there.
 - **A side that is away.**

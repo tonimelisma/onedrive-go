@@ -115,9 +115,10 @@ func TestDeleteSafety_WhatSyncMadeOnOneDriveCountsOnceAListingShowsIt(t *testing
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		after time.Duration
+		after time.Duration // zero for no listing
 		held  int
 	}{
+		"no listing":                   {held: 1},
 		"a listing that may be behind": {after: time.Second, held: 1},
 		"a listing that is not behind": {after: time.Hour},
 	} {
@@ -131,10 +132,13 @@ func TestDeleteSafety_WhatSyncMadeOnOneDriveCountsOnceAListingShowsIt(t *testing
 				runScenarioPass(t, eng)
 				syncfixture.WriteTestFile(t, root, "mine.txt", "mine")
 				runScenarioPass(t, eng)
-				require.NoError(t, retry.TimeSleep(t.Context(), tc.after))
-				runScenarioPass(t, eng)
+				if tc.after > 0 {
+					require.NoError(t, retry.TimeSleep(t.Context(), tc.after))
+					runScenarioPass(t, eng)
+				}
 
 				remote.deleteRemotely("a")
+				require.NoError(t, retry.TimeSleep(t.Context(), time.Hour))
 				assert.Equal(t, tc.held, runScenarioPass(t, eng).HeldLocalDeletes)
 			})
 		})

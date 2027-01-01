@@ -99,7 +99,8 @@ still kept as two files rather than resolved in the direction of the mode.
   from your OneDrive, its synced files leave this computer, and the owner still
   has them.
 - **Many deletes at once are held for your confirmation.** If one side has no
-  files at all while the last sync recorded some, or if more than 50 files and
+  files at all while the last sync recorded some, or none but those that sync
+  itself has only just put there, or if more than 50 files and
   folders, and more than 30 % of what is synced, would be deleted toward one
   side, those deletes (and anything that depends on them) are held. Deletes
   that already went through in the last 24 hours count too, so a slow trickle
@@ -107,7 +108,7 @@ still kept as two files rather than resolved in the direction of the mode.
   held once it adds up, not only a single large batch. Deletes on OneDrive of
   a disk that was synced and whose folder is gone are
   held however few they are. Everything
-  else keeps syncing. `status` lists them as "Deletes held for confirmation",
+  else keeps syncing, but nothing new is put on a side that looks empty. `status` lists them as "Deletes held for confirmation",
   the sync summary says "Held N deletes on OneDrive for confirmation" (or "on
   this computer"), and
   `onedrive-go sync --confirm-deletes` applies exactly that set after you have
