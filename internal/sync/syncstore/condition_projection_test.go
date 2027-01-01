@@ -54,8 +54,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 // Validates: R-6.6.28
 //
 // The issues a one-shot run counts as left are the observation issues status
-// lists, through status's own filter, less those whose type keeps no file
-// unsynced. Retry work and held deletes in the same snapshot are not read:
+// lists, less those whose type keeps no file unsynced. Retry work and held deletes in the same snapshot are not read:
 // the run's own counts hold the retry work, and held deletes are a
 // deliberate hold.
 func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHolds(t *testing.T) {
@@ -88,6 +87,21 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 		}
 	}
 	assert.Equal(t, listed, snapshot.UnsyncedIssueCount())
+}
+
+// Validates: R-2.10.47
+func TestProjectStoredConditionGroups_CountsWaitingWorkThatNamesNoPath(t *testing.T) {
+	t.Parallel()
+
+	groups := ProjectStoredConditionGroups(&DriveConditions{
+		BlockScopes: []*syncdomain.BlockScope{{Key: syncdomain.SKService()}, {Key: syncdomain.SKDiskLocal()}},
+		WaitingWork: []WaitingWork{{ScopeKey: syncdomain.SKService()}},
+	})
+
+	require.Len(t, groups, 1, "a scope that nothing waits for is no condition")
+	assert.Equal(t, syncdomain.SKService(), groups[0].ScopeKey)
+	assert.Equal(t, 1, groups[0].Count)
+	assert.Empty(t, groups[0].Paths)
 }
 
 // Validates: R-2.10.45, R-2.10.47
