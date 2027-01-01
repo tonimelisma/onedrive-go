@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Validates: R-2.11.11
@@ -58,12 +60,12 @@ func TestConflictName(t *testing.T) {
 	} {
 		stem, ext := ConflictStemExt(long.name)
 		got := ConflictName(stem, ext, made, long.ordinal)
-		assert.LessOrEqual(t, len(got), MaxLocalNameBytes)
+		assert.LessOrEqual(t, len(got), synctree.MaxNameBytes)
 		assert.True(t, strings.HasSuffix(got, long.ends), got)
 		assert.True(t, utf8.ValidString(got))
 	}
 	got := ConflictName("a", "."+strings.Repeat("e", 240), made, 3)
-	assert.LessOrEqual(t, len(got), MaxLocalNameBytes, "a long extension")
+	assert.LessOrEqual(t, len(got), synctree.MaxNameBytes, "a long extension")
 	assert.Contains(t, got, ".conflict-20260115-123045-3")
 	// OneDrive refuses a name that ends in a space or a period, wherever the cut falls.
 	for _, ext := range []string{"." + strings.Repeat("e ", 126) + "e", "." + strings.Repeat(" e", 126)} {

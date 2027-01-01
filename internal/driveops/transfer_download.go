@@ -729,10 +729,6 @@ func partialVersionTag(opts DownloadOpts) string {
 	return partialVersionTagPrefix + hex.EncodeToString(sum[:])[:partialVersionTagHexLen]
 }
 
-// maxLocalNameBytes is what every disk takes: Linux filesystems hold 255 bytes, APFS 255 characters,
-// which are never fewer bytes.
-const maxLocalNameBytes = 255
-
 // downloadPartialName namespaces a target's partial file and tags it with
 // the remote version. The prefix and suffix add more than 20 bytes, so a name the
 // filesystem accepts (up to 255 bytes) could have no partial at all: every
@@ -748,13 +744,13 @@ func downloadPartialName(targetPath, versionTag string, opts DownloadOpts) strin
 		prefix = synctree.CommandTransferArtifactPrefix
 	}
 	name := prefix + base + versionTag + downloadPartialSuffix
-	if len(name) <= maxLocalNameBytes {
+	if len(name) <= synctree.MaxNameBytes {
 		return name
 	}
 
 	sum := sha256.Sum256([]byte(base))
 	tag := "~" + hex.EncodeToString(sum[:8])
-	room := maxLocalNameBytes - len(prefix) - len(tag) - len(versionTag) - len(downloadPartialSuffix)
+	room := synctree.MaxNameBytes - len(prefix) - len(tag) - len(versionTag) - len(downloadPartialSuffix)
 	head := base[:room]
 	for !utf8.ValidString(head) {
 		head = head[:len(head)-1]

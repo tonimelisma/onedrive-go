@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // A failure localpath returns is classified as the os error it holds: the
@@ -27,16 +28,13 @@ import (
 func TestClassifyLocalError_ReadsALocalpathFailureAsItsOSError(t *testing.T) {
 	t.Parallel()
 
-	tooLong := filepath.Join(t.TempDir(), strings.Repeat("n", maxNameBytes+1))
+	tooLong := filepath.Join(t.TempDir(), strings.Repeat("n", synctree.MaxNameBytes+1))
 	_, err := localpath.Open(tooLong)
 
 	require.ErrorIs(t, err, syscall.ENAMETOOLONG)
 	assert.Equal(t, LocalErrorNameTooLong, ClassifyLocalError(fmt.Errorf("hashing: %w", err)))
 	assert.Equal(t, 1, strings.Count(err.Error(), tooLong), err.Error())
 }
-
-// maxNameBytes is the longest name a Linux or macOS filesystem stores.
-const maxNameBytes = 255
 
 // Validates: R-2.10.60, R-2.10.61, R-2.10.62, R-2.11.8
 func TestClassifyLocalError_Table(t *testing.T) {

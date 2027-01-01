@@ -806,7 +806,7 @@ func (w *Work) putAside(ring []ItemSide) {
 func (w *Work) asidePlace(x *row, side Side) Place {
 	mark := asidePrefix + strconv.FormatInt(int64(x.Key), 36) + "-" + strconv.FormatInt(w.takenAt, 36) + "-"
 	to := x.Sides[side].Place
-	from := max(0, len(mark)+len(to.Name)-syncdomain.MaxLocalNameBytes)
+	from := max(0, len(mark)+len(to.Name)-synctree.MaxNameBytes)
 	for from < len(to.Name) && !utf8.RuneStart(to.Name[from]) {
 		from++
 	}
