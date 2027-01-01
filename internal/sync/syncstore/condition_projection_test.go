@@ -74,7 +74,7 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 		},
 		BlockScopes: []*syncdomain.BlockScope{{Key: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
 		WaitingWork: []WaitingWork{{RetryWork: RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
-		HeldDeletes: []HeldDeleteRow{{Path: "gone-1.txt", Side: string(syncdomain.DeleteSafetySideRemote)}},
+		HeldDeletes: []syncdomain.HeldDelete{{Path: "gone-1.txt", Side: syncdomain.DeleteSafetySideRemote}},
 	}}
 
 	assert.Equal(t, 2, snapshot.UnsyncedIssueCount())

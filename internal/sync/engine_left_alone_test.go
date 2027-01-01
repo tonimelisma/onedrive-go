@@ -280,7 +280,7 @@ func TestRunOnce_ADeleteOfWhatIsLeftAloneIsNotHeld(t *testing.T) {
 				t.Helper()
 				runScenarioPass(t, eng)
 				paths := []string{}
-				for _, waiting := range heldDeletesOf(t, eng) {
+				for _, waiting := range readHeldDeletes(t, eng) {
 					paths = append(paths, waiting.Path)
 				}
 

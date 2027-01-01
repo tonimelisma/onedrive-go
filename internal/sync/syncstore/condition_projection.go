@@ -80,7 +80,7 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 
 	for i := range conditions.HeldDeletes {
 		held := conditions.HeldDeletes[i]
-		scopeKey := syncdomain.SKDeleteSafety(syncdomain.DeleteSafetySide(held.Side))
+		scopeKey := syncdomain.SKDeleteSafety(held.Side)
 		group := ensureStoredConditionGroup(
 			&groups,
 			groupIndex,

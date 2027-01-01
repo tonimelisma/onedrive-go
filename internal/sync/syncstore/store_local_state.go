@@ -306,74 +306,37 @@ func deleteLocalStatePrefixTx(ctx context.Context, tx sqlTxRunner, prefix string
 }
 
 func listLocalStateRows(ctx context.Context, runner sqlTxRunner) ([]syncdomain.LocalStateRow, error) {
-	var result []syncdomain.LocalStateRow
-	err := forEachLocalStateRow(ctx, runner, sqlListLocalState, func(row *syncdomain.LocalStateRow) error {
-		result = append(result, *row)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return result, nil
+	return collectRows(ctx, runner, "local_state", sqlListLocalState, nil, scanLocalStateRow)
 }
 
 // forEachLocalStateRow calls fn with every row of query, holding one at a time.
 func forEachLocalStateRow(
 	ctx context.Context, runner sqlTxRunner, query string, fn func(row *syncdomain.LocalStateRow) error,
 ) error {
-	rows, err := runner.QueryContext(ctx, query)
-	if err != nil {
-		return fmt.Errorf("syncstore: querying local_state: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	for rows.Next() {
-		var (
-			row              syncdomain.LocalStateRow
-			hash             sql.NullString
-			size             sql.NullInt64
-			mtime            sql.NullInt64
-			localDevice      int64
-			localInode       int64
-			localHasIdentity int
-		)
-		if err := rows.Scan(
-			&row.Path,
-			&row.ItemType,
-			&hash,
-			&size,
-			&mtime,
-			&row.Ctime,
-			&localDevice,
-			&localInode,
-			&row.LocalBirthTime,
-			&localHasIdentity,
-			&row.LocalMountTop,
-			&row.LeadsBack,
-			&row.LocalLink,
-		); err != nil {
-			return fmt.Errorf("syncstore: scanning local_state row: %w", err)
-		}
-		row.Hash = hash.String
-		if size.Valid {
-			row.Size = size.Int64
-		}
-		if mtime.Valid {
-			row.Mtime = mtime.Int64
-		}
-		row.LocalDevice = uint64(localDevice)
-		row.LocalInode = uint64(localInode)
-		row.LocalHasIdentity = localHasIdentity != 0
-		if err := fn(&row); err != nil {
+	return forEachRow(ctx, runner, "local_state", query, nil, func(rows *sql.Rows) error {
+		row, err := scanLocalStateRow(rows)
+		if err != nil {
 			return err
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("syncstore: iterating local_state rows: %w", err)
-	}
 
-	return nil
+		return fn(&row)
+	})
+}
+
+func scanLocalStateRow(rows *sql.Rows) (row syncdomain.LocalStateRow, err error) {
+	var (
+		hash          sql.NullString
+		size, mtime   sql.NullInt64
+		device, inode int64
+	)
+	err = scanRow(rows,
+		&row.Path, &row.ItemType, &hash, &size, &mtime, &row.Ctime, &device, &inode,
+		&row.LocalBirthTime, &row.LocalHasIdentity, &row.LocalMountTop, &row.LeadsBack, &row.LocalLink,
+	)
+	row.Hash, row.Size, row.Mtime = hash.String, size.Int64, mtime.Int64
+	row.LocalDevice, row.LocalInode = uint64(device), uint64(inode)
+
+	return row, err
 }
 
 // pruneKeptFolderItemsTx forgets the kept folders (keepFolderTx) that OneDrive

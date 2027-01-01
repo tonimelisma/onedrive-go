@@ -2,7 +2,7 @@ package syncstore
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -99,28 +99,17 @@ func (s *SyncStore) ListWaitingWork(ctx context.Context) ([]WaitingWork, error) 
 	return queryWaitingWork(ctx, s.db)
 }
 
-func queryWaitingWork(ctx context.Context, runner sqlTxRunner) (waiting []WaitingWork, err error) {
-	rows, err := runner.QueryContext(ctx, `SELECT item, side, kind, path, old_path, scope_key, last_try_at
-		FROM waiting_work ORDER BY scope_key, path, old_path, side, kind`)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: querying waiting_work: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-	for rows.Next() {
-		var work WaitingWork
-		var scope string
-		var last int64
-		if err := rows.Scan(&work.Item, &work.Side, &work.Kind, &work.Path, &work.OldPath, &scope, &last); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning waiting_work: %w", err)
-		}
-		work.ScopeKey, work.LastTry = syncdomain.ParseScopeKey(scope), storedTry(last)
-		waiting = append(waiting, work)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: reading waiting_work: %w", err)
-	}
+func queryWaitingWork(ctx context.Context, runner sqlTxRunner) ([]WaitingWork, error) {
+	return collectRows(ctx, runner, "waiting_work", `SELECT item, side, kind, path, old_path, scope_key, last_try_at
+		FROM waiting_work ORDER BY scope_key, path, old_path, side, kind`, nil,
+		func(rows *sql.Rows) (work WaitingWork, err error) {
+			var scope string
+			var last int64
+			err = scanRow(rows, &work.Item, &work.Side, &work.Kind, &work.Path, &work.OldPath, &scope, &last)
+			work.ScopeKey, work.LastTry = syncdomain.ParseScopeKey(scope), storedTry(last)
 
-	return waiting, nil
+			return work, err
+		})
 }
 
 // PruneBlockScopesWithoutWork deletes every block scope row whose trial time
@@ -128,24 +117,13 @@ func queryWaitingWork(ctx context.Context, runner sqlTxRunner) (waiting []Waitin
 // scope has nothing to trial or release. One whose time is still to come holds
 // back what is not there yet, as a Retry-After does.
 func (s *SyncStore) PruneBlockScopesWithoutWork(ctx context.Context, now time.Time) (pruned []syncdomain.ScopeKey, err error) {
-	rows, err := s.db.QueryContext(ctx, `DELETE FROM block_scopes
+	keys, err := collectRows(ctx, s.db, "the block scopes nothing waits for", `DELETE FROM block_scopes
 		WHERE last_try_at + wait <= ? AND scope_key NOT IN (SELECT scope_key FROM waiting_work)
-		RETURNING scope_key`, syncdomain.StoredTimeNano(now))
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: pruning block scopes: %w", err)
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, fmt.Errorf("syncstore: reading a pruned block scope: %w", err)
-		}
+		RETURNING scope_key`, []any{syncdomain.StoredTimeNano(now)}, scanOne[string])
+	for _, key := range keys {
 		s.logger.Debug("block scope deleted: nothing waits for it", slog.String("scope_key", key))
 		pruned = append(pruned, syncdomain.ParseScopeKey(key))
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: pruning block scopes: %w", err)
-	}
 
-	return pruned, nil
+	return pruned, err
 }

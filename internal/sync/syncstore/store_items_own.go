@@ -95,18 +95,11 @@ func (s *SyncStore) IsProvenOwn(ctx context.Context, identity synctree.FileIdent
 }
 
 func (s *SyncStore) ownWithInode(ctx context.Context, itemType syncdomain.ItemType, inode uint64) ([]synctree.FileIdentity, error) {
-	items, err := collectRows(ctx, s.db, sqlOwnIdentities, []any{itemType.String(), int64(inode)},
+	return collectRows(ctx, s.db, "which items are the drive's own", sqlOwnIdentities, []any{itemType.String(), int64(inode)},
 		func(rows *sql.Rows) (synctree.FileIdentity, error) {
 			var device, inode, birth int64
-			if err := rows.Scan(&device, &inode, &birth); err != nil {
-				return synctree.FileIdentity{}, fmt.Errorf("scanning an item's identity: %w", err)
-			}
+			err := scanRow(rows, &device, &inode, &birth)
 
-			return synctree.FileIdentity{Device: uint64(device), Inode: uint64(inode), BirthTime: birth}, nil
+			return synctree.FileIdentity{Device: uint64(device), Inode: uint64(inode), BirthTime: birth}, err
 		})
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: reading which items are the drive's own: %w", err)
-	}
-
-	return items, nil
 }

@@ -12,7 +12,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -46,10 +45,11 @@ func deleteSafetyFilePath(syncRoot string, i int) string {
 	return filepath.Join(syncRoot, folder, fmt.Sprintf("f%03d.txt", i))
 }
 
-func readHeldDeletes(t *testing.T, eng *testEngine) []syncstore.HeldDeleteRow {
+// readHeldDeletes is the held set the store records now.
+func readHeldDeletes(t *testing.T, eng *testEngine) []syncdomain.HeldDelete {
 	t.Helper()
 
-	rows, err := syncstore.QueryHeldDeleteRowsWithRunner(t.Context(), syncstoretest.RawDB(t, eng.store))
+	rows, err := eng.store.ListHeldDeletes(t.Context())
 	require.NoError(t, err)
 	return rows
 }
@@ -77,8 +77,8 @@ func TestDeleteSafety_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 
 	held := readHeldDeletes(t, eng)
 	require.Len(t, held, 60, "status reads the held deletes from the store")
-	assert.Equal(t, "remote", held[0].Side)
-	assert.Equal(t, string(syncdomain.DeleteSafetyReasonTooMany), held[0].Reason)
+	assert.Equal(t, syncdomain.DeleteSafetySideRemote, held[0].Side)
+	assert.Equal(t, syncdomain.DeleteSafetyReasonTooMany, held[0].Reason)
 
 	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
@@ -131,8 +131,8 @@ func TestDeleteSafety_MassLocalDeleteAfterAnomalousFullRefreshIsHeld(t *testing.
 	assert.Zero(t, report.DeferredByMode, "they wait for the user, and not for a run in the other direction")
 	held := readHeldDeletes(t, eng)
 	require.NotEmpty(t, held)
-	assert.Equal(t, "local", held[0].Side)
-	assert.Equal(t, string(syncdomain.DeleteSafetyReasonSideVanished), held[0].Reason)
+	assert.Equal(t, syncdomain.DeleteSafetySideLocal, held[0].Side)
+	assert.Equal(t, syncdomain.DeleteSafetyReasonSideVanished, held[0].Reason)
 }
 
 // Validates: R-6.2.5, R-6.4.2

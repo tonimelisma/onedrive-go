@@ -170,19 +170,9 @@ func (s *SyncStore) OnlyHere(ctx context.Context, inodes []uint64) ([]syncdomain
 // UnsyncedFolders returns the paths of the folders that both sides had and that are not
 // synced any more, as when OneDrive deleted one. What was moved out of it before is synced
 // in it still, and no SyncedIn of the folder above says that there is such a folder.
-func (s *SyncStore) UnsyncedFolders(ctx context.Context) (paths []string, err error) {
-	paths, err = collectRows(ctx, s.db, sqlUnsyncedFolders, []any{syncdecide.MaxFolders}, func(rows *sql.Rows) (path string, err error) {
-		if err = rows.Scan(&path); err != nil {
-			return "", fmt.Errorf("scanning a path: %w", err)
-		}
-
-		return path, nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: reading the folders that are not synced any more: %w", err)
-	}
-
-	return paths, nil
+func (s *SyncStore) UnsyncedFolders(ctx context.Context) ([]string, error) {
+	return collectRows(ctx, s.db, "the folders that are not synced any more",
+		sqlUnsyncedFolders, []any{syncdecide.MaxFolders}, scanOne[string])
 }
 
 // CountSynced returns how many items are synced, and how many of them are folders. It does
@@ -254,24 +244,17 @@ func (s *SyncStore) readSynced(ctx context.Context, query string, args ...any) (
 func readSyncedRows(
 	ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID, query string, args ...any,
 ) ([]syncdomain.SyncedEntry, error) {
-	entries, err := collectRows(ctx, runner, query, args, func(rows *sql.Rows) (syncdomain.SyncedEntry, error) {
+	return collectRows(ctx, runner, "the synced state", query, args, func(rows *sql.Rows) (syncdomain.SyncedEntry, error) {
 		e := syncdomain.SyncedEntry{DriveID: contentDriveID}
 		var localHash, remoteHash sql.NullString
 		var localSize, localMtime sql.NullInt64
 		var device, inode int64
-		if err := rows.Scan(&e.Path, &e.Item, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
-			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink, &e.LocalAwayAt); err != nil {
-			return e, fmt.Errorf("scanning a synced item: %w", err)
-		}
+		err := scanRow(rows, &e.Path, &e.Item, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
+			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink, &e.LocalAwayAt)
 		e.LocalHash, e.RemoteHash = localHash.String, remoteHash.String
 		e.LocalSize, e.LocalSizeKnown, e.LocalMtime = localSize.Int64, localSize.Valid, localMtime.Int64
 		e.LocalDevice, e.LocalInode = uint64(device), uint64(inode)
 
-		return e, nil
+		return e, err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: reading the synced state: %w", err)
-	}
-
-	return entries, nil
 }

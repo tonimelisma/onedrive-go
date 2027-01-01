@@ -358,22 +358,19 @@ func freshSchema(ctx context.Context) (objects map[string]string, err error) {
 
 // schemaObjects are the statements that make the tables, indexes, triggers and
 // views of a database, by what they make, however they are laid out.
-func schemaObjects(ctx context.Context, db *sql.DB) (objects map[string]string, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT type || ' ' || name, COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`)
+func schemaObjects(ctx context.Context, db *sql.DB) (map[string]string, error) {
+	objects := map[string]string{}
+	err := forEachRow(ctx, db, "the schema",
+		`SELECT type || ' ' || name, COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`, nil,
+		func(rows *sql.Rows) error {
+			var name, statement string
+			err := scanRow(rows, &name, &statement)
+			objects[name] = strings.Join(strings.Fields(statement), " ")
+
+			return err
+		})
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-	objects = map[string]string{}
-	for rows.Next() {
-		var name, statement string
-		if err := rows.Scan(&name, &statement); err != nil {
-			return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
-		}
-		objects[name] = strings.Join(strings.Fields(statement), " ")
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+		return nil, err
 	}
 
 	return objects, nil
@@ -403,28 +400,10 @@ func (e *storeGenerationError) IsOlder() bool {
 }
 
 func listUserTables(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `
+	return collectRows(ctx, db, "the tables", `
 		SELECT name
 		FROM sqlite_master
 		WHERE type = 'table'
 		  AND name NOT LIKE 'sqlite_%'
-		ORDER BY name`)
-	if err != nil {
-		return nil, fmt.Errorf("query sqlite_master tables: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	var tables []string
-	for rows.Next() {
-		var tableName string
-		if err := rows.Scan(&tableName); err != nil {
-			return nil, fmt.Errorf("scan sqlite_master table row: %w", err)
-		}
-		tables = append(tables, tableName)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate sqlite_master tables: %w", err)
-	}
-
-	return tables, nil
+		ORDER BY name`, nil, scanOne[string])
 }

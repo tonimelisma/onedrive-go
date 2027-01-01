@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -210,30 +211,14 @@ func StateDBFamilyExists(dbPath string) (bool, error) {
 // quick_check skips the index-to-table cross-check of integrity_check, which
 // keeps it linear in the DB size and cheap enough for every startup.
 func checkStoreIntegrity(ctx context.Context, store *SyncStore) error {
-	rows, err := store.db.QueryContext(ctx, `PRAGMA quick_check`)
+	// SQLite itself stops at 100 findings.
+	findings, err := collectRows(ctx, store.db, "the result of quick_check", `PRAGMA quick_check`, nil, scanOne[string])
 	if err != nil {
-		return fmt.Errorf("run sync store quick_check: %w", err)
+		return err
 	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	var findings []string
-	for rows.Next() {
-		var finding string
-		if scanErr := rows.Scan(&finding); scanErr != nil {
-			return fmt.Errorf("read sync store quick_check result: %w", scanErr)
-		}
-		if finding == quickCheckOK {
-			continue
-		}
-		if len(findings) < quickCheckMaxFindings {
-			findings = append(findings, finding)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read sync store quick_check result: %w", err)
-	}
+	findings = slices.DeleteFunc(findings, func(finding string) bool { return finding == quickCheckOK })
 	if len(findings) > 0 {
-		return &quickCheckFindingsError{findings: findings}
+		return &quickCheckFindingsError{findings: findings[:min(len(findings), quickCheckMaxFindings)]}
 	}
 
 	return nil
