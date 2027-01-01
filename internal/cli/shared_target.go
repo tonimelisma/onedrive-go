@@ -244,6 +244,8 @@ func (cc *CLIContext) sharedTargetClients(ctx context.Context, target *sharedTar
 	return clients, nil
 }
 
+// resolveSharedItem reads the shared item in its owner's drive, where it is an
+// ordinary file or folder. Its IDs are in cc.SharedTarget.
 func (cc *CLIContext) resolveSharedItem(ctx context.Context) (*graph.Item, *driveops.AccountClients, error) {
 	if cc.SharedTarget == nil {
 		return nil, nil, errors.New("BUG: shared target not resolved")
@@ -257,13 +259,6 @@ func (cc *CLIContext) resolveSharedItem(ctx context.Context) (*graph.Item, *driv
 	item, err := clients.Meta.GetItem(ctx, driveid.New(cc.SharedTarget.ID.SourceDriveID()), cc.SharedTarget.ID.SourceItemID())
 	if err != nil {
 		return nil, nil, fmt.Errorf("loading shared item: %w", err)
-	}
-
-	if item.RemoteDriveID == "" {
-		item.RemoteDriveID = cc.SharedTarget.ID.SourceDriveID()
-	}
-	if item.RemoteItemID == "" {
-		item.RemoteItemID = cc.SharedTarget.ID.SourceItemID()
 	}
 
 	return item, clients, nil
