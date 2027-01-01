@@ -18,6 +18,7 @@ const (
 		(item, path, old_path, side, kind, attempt_count, last_try_at, wait, condition_type)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlSelectRetryWorkCols = `path, old_path, side, kind, attempt_count, last_try_at, wait, condition_type, item`
+	sqlListRetryWork       = `SELECT ` + sqlSelectRetryWorkCols + ` FROM retry_work ORDER BY path, old_path, side, kind`
 	// sqlListRetryWorkRetrying is the one definition of what status counts as
 	// "Retrying": timed retries of transient failures from the third attempt.
 	// The count is the rows it lists (DriveStatusSnapshot.RetryingItems). Work
@@ -147,12 +148,11 @@ func loadRetryWorkByWorkTx(
 	runner sqlTxRunner,
 	work RetryWork,
 ) (*RetryWorkRow, bool, error) {
-	row := &RetryWorkRow{}
-	scanErr := scanRetryWorkRow(runner.QueryRowContext(ctx,
-		`SELECT `+sqlSelectRetryWorkCols+` FROM retry_work`+sqlWhereRetryWork, retryWorkKeyArgs(work.Task)...), row)
+	row, scanErr := scanRetryWorkRow(runner.QueryRowContext(ctx,
+		`SELECT `+sqlSelectRetryWorkCols+` FROM retry_work`+sqlWhereRetryWork, retryWorkKeyArgs(work.Task)...))
 	switch {
 	case scanErr == nil:
-		return row, true, nil
+		return &row, true, nil
 	case errors.Is(scanErr, sql.ErrNoRows):
 		return nil, false, nil
 	default:
@@ -188,45 +188,13 @@ func (s *SyncStore) ResolveRetryWork(
 }
 
 func (s *SyncStore) ListRetryWork(ctx context.Context) ([]RetryWorkRow, error) {
-	return listRetryWork(ctx, s.db)
+	return queryRetryWork(ctx, s.db, sqlListRetryWork)
 }
 
-func listRetryWork(ctx context.Context, runner sqlTxRunner) ([]RetryWorkRow, error) {
-	rows, err := runner.QueryContext(ctx, `SELECT `+sqlSelectRetryWorkCols+` FROM retry_work ORDER BY path, old_path, side, kind`)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: querying retry_work: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	return scanRetryWorkRows(rows)
-}
-
-// queryActionableRetryWorkRowsWithRunner lists the work a condition only the
-// user can clear refused (R-2.10.71), for status to show under that condition.
-func queryActionableRetryWorkRowsWithRunner(
-	ctx context.Context,
-	runner sqlTxRunner,
-) ([]RetryWorkRow, error) {
-	rows, err := runner.QueryContext(ctx, sqlListRetryWorkActionable)
-	if err != nil {
-		return nil, fmt.Errorf("query actionable retry_work rows: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	return scanRetryWorkRows(rows)
-}
-
-func queryRetryingRetryWorkRowsWithRunner(
-	ctx context.Context,
-	runner sqlTxRunner,
-) ([]RetryWorkRow, error) {
-	rows, err := runner.QueryContext(ctx, sqlListRetryWorkRetrying)
-	if err != nil {
-		return nil, fmt.Errorf("query retrying retry_work rows: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	return scanRetryWorkRows(rows)
+// queryRetryWork reads the rows of a query for sqlSelectRetryWorkCols.
+func queryRetryWork(ctx context.Context, runner sqlTxRunner, query string) ([]RetryWorkRow, error) {
+	return collectRows(ctx, runner, "retry_work", query, nil,
+		func(rows *sql.Rows) (RetryWorkRow, error) { return scanRetryWorkRow(rows) })
 }
 
 // PruneRetryWorkToPlan deletes every retry_work and waiting_work row
@@ -304,45 +272,24 @@ func (s *SyncStore) ListSavedWork(ctx context.Context) ([]RetryWork, error) {
 }
 
 // listWorkKeys lists what the rows of a table keyed by work are about.
-func listWorkKeys(ctx context.Context, runner sqlTxRunner, table string) (keys []RetryWork, err error) {
-	rows, err := runner.QueryContext(ctx, `SELECT item, side, kind, path, old_path FROM `+table+` ORDER BY path, old_path, side, kind`)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: querying %s: %w", table, err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-	for rows.Next() {
-		var key RetryWork
-		if err := rows.Scan(&key.Item, &key.Side, &key.Kind, &key.Path, &key.OldPath); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning %s: %w", table, err)
-		}
-		keys = append(keys, key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: reading %s: %w", table, err)
-	}
+func listWorkKeys(ctx context.Context, runner sqlTxRunner, table string) ([]RetryWork, error) {
+	return collectRows(ctx, runner, table,
+		`SELECT item, side, kind, path, old_path FROM `+table+` ORDER BY path, old_path, side, kind`, nil,
+		func(rows *sql.Rows) (key RetryWork, err error) {
+			err = scanRow(rows, &key.Item, &key.Side, &key.Kind, &key.Path, &key.OldPath)
 
-	return keys, nil
+			return key, err
+		})
 }
 
-type retryWorkScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanRetryWorkRow(scanner retryWorkScanner, row *RetryWorkRow) error {
+func scanRetryWorkRow(from rowScanner) (RetryWorkRow, error) {
+	var row RetryWorkRow
 	var conditionType string
 	var last, wait int64
-	if err := scanner.Scan(
-		&row.Path,
-		&row.OldPath,
-		&row.Side,
-		&row.Kind,
-		&row.AttemptCount,
-		&last,
-		&wait,
-		&conditionType,
-		&row.Item,
+	if err := scanRow(from,
+		&row.Path, &row.OldPath, &row.Side, &row.Kind, &row.AttemptCount, &last, &wait, &conditionType, &row.Item,
 	); err != nil {
-		return fmt.Errorf("syncstore: scanning retry_work row: %w", err)
+		return row, err
 	}
 
 	row.NextRetryAt, row.LastTry = last+wait, storedTry(last)
@@ -351,26 +298,10 @@ func scanRetryWorkRow(scanner retryWorkScanner, row *RetryWorkRow) error {
 	if conditionType != "" {
 		parsed, err := syncdomain.ParseIssueType(conditionType)
 		if err != nil {
-			return fmt.Errorf("syncstore: scanning retry_work row %s: %w", row.Path, err)
+			return row, fmt.Errorf("scanning the row of %s: %w", row.Path, err)
 		}
 		row.ConditionType = parsed
 	}
 
-	return nil
-}
-
-func scanRetryWorkRows(rows *sql.Rows) ([]RetryWorkRow, error) {
-	var result []RetryWorkRow
-	for rows.Next() {
-		var row RetryWorkRow
-		if err := scanRetryWorkRow(rows, &row); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning retry_work row: %w", err)
-		}
-		result = append(result, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating retry_work rows: %w", err)
-	}
-
-	return result, nil
+	return row, nil
 }

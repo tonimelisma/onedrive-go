@@ -124,13 +124,11 @@ type RemoteItemForTest struct {
 
 // ListRemoteStateForTest returns every item sync sees on OneDrive.
 func (s *SyncStore) ListRemoteStateForTest(ctx context.Context) ([]RemoteItemForTest, error) {
-	return collectRows(ctx, s.db, `SELECT item_id, path, item_type, COALESCE(hash, ''), COALESCE(etag, ''),
+	return collectRows(ctx, s.db, "remote_state", `SELECT item_id, path, item_type, COALESCE(hash, ''), COALESCE(etag, ''),
 			COALESCE(size, 0), COALESCE(mtime, 0), size IS NOT NULL
 		FROM remote_state ORDER BY path`, nil,
 		func(rows *sql.Rows) (row RemoteItemForTest, err error) {
-			if err = rows.Scan(&row.ItemID, &row.Path, &row.ItemType, &row.Hash, &row.ETag, &row.Size, &row.Mtime, &row.SizeKnown); err != nil {
-				err = fmt.Errorf("syncstore: reading a remote_state row: %w", err)
-			}
+			err = scanRow(rows, &row.ItemID, &row.Path, &row.ItemType, &row.Hash, &row.ETag, &row.Size, &row.Mtime, &row.SizeKnown)
 
 			return row, err
 		})

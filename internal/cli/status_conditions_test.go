@@ -328,7 +328,7 @@ func TestBuildStatusConditionJSON_OnlyWhatHidesSomethingHasWaitingDeletes(t *tes
 			ObservationIssues: []syncdomain.ObservationIssueRow{
 				{Path: "docs", IssueType: syncdomain.IssueLocalReadDenied, ScopeKey: syncdomain.SKPermLocalRead("docs")},
 			},
-			HeldDeletes: []syncstore.HeldDeleteRow{{Path: "a", Side: "remote", ItemType: syncdomain.ItemTypeFile, ItemID: "id-1"}},
+			HeldDeletes: []syncdomain.HeldDelete{{Path: "a", Side: "remote", ItemType: syncdomain.ItemTypeFile, ItemID: "id-1"}},
 		},
 	}, statusStoreRootDrive, false, defaultVisiblePaths) {
 		waiting[condition.ConditionType] = condition.WaitingDeletes

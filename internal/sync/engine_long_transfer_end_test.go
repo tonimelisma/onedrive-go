@@ -175,12 +175,12 @@ func TestRunWatch_AConfirmationOutlivesALookThatEndsATransfer(t *testing.T) {
 		require.NoError(t, os.Remove(deleteSafetyFilePath(w.here, i)))
 	}
 	w.start()
-	require.Eventually(t, func() bool { return len(heldDeletesOf(t, w.eng)) == deleted }, synctest.EventWait, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return len(readHeldDeletes(t, w.eng)) == deleted }, synctest.EventWait, 10*time.Millisecond)
 	w.save("big", longContent)
 	w.awaitLong()
 
 	w.save("big", "another content\n")
-	require.NoError(t, w.eng.ConfirmHeldDeletes(t.Context(), syncdomain.ConfirmationOf(heldDeletesOf(t, w.eng))))
+	require.NoError(t, w.eng.ConfirmHeldDeletes(t.Context(), syncdomain.ConfirmationOf(readHeldDeletes(t, w.eng))))
 	require.Eventually(t, func() bool {
 		return slices.ContainsFunc(capture.With("held deletes replaced"), func(held synctest.CapturedRecord) bool {
 			return held.Attrs["previous"] == strconv.Itoa(deleted) && held.Attrs["held"] == "0"

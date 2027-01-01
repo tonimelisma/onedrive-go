@@ -47,12 +47,12 @@ func TestRecordRetryWorkFailure_KeepsTheConditionItWasRefusedFor(t *testing.T) {
 	assert.Equal(t, syncdomain.IssuePathTooLong, byPath["faults/deep"].ConditionType, "the condition survives the round trip")
 	assert.Empty(t, byPath["docs/a.txt"].ConditionType)
 
-	actionable, err := queryActionableRetryWorkRowsWithRunner(ctx, store.db)
+	actionable, err := queryRetryWork(ctx, store.db, sqlListRetryWorkActionable)
 	require.NoError(t, err)
 	require.Len(t, actionable, 1)
 	assert.Equal(t, "faults/deep", actionable[0].Path)
 
-	retrying, err := queryRetryingRetryWorkRowsWithRunner(ctx, store.db)
+	retrying, err := queryRetryWork(ctx, store.db, sqlListRetryWorkRetrying)
 	require.NoError(t, err)
 	require.Len(t, retrying, 1, "only the transient failure is retrying work")
 	assert.Equal(t, "docs/a.txt", retrying[0].Path)
