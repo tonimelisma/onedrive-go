@@ -24,7 +24,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 		RunCommands: make([]ShortcutChildRunCommand, 0, len(roots)),
 	}
 	for i := range roots {
-		root := NormalizeShortcutRootRecord(&roots[i])
+		root := &roots[i]
 		if root.NamespaceID != "" && root.NamespaceID != namespaceID {
 			continue
 		}

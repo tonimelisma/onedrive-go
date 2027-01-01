@@ -61,6 +61,7 @@ func newUnreferencedStateFixture(t *testing.T) *unreferencedStateFixture {
 func unreferencedSharedFolderState(dataDir, drive, binding string) string {
 	record := syncshortcut.ShortcutRootRecord{
 		BindingItemID: binding, RemoteDriveID: driveid.New(unreferencedTestFriend), RemoteItemID: "remote-" + binding,
+		State: syncshortcut.ShortcutRootStateActive,
 	}
 
 	return config.MountStatePathForDataDir(dataDir, config.ChildMountID(drive, record.ID()))

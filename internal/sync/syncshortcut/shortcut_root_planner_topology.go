@@ -12,11 +12,7 @@ import (
 // says nothing of stays as it is, in a complete listing too: whoever read that asked for
 // each one it lacks.
 func PlanShortcutRootTopology(current []ShortcutRootRecord, batch *ShortcutTopologyBatch) ([]ShortcutRootRecord, bool) {
-	records := make([]ShortcutRootRecord, 0, len(current)+len(batch.Facts))
-	for i := range current {
-		records = append(records, NormalizeShortcutRootRecord(&current[i]))
-	}
-	before := slices.Clone(records)
+	records := slices.Clone(current)
 
 	for i := range records {
 		// One already on its way out is told again: by a change list read twice,
@@ -37,7 +33,7 @@ func PlanShortcutRootTopology(current []ShortcutRootRecord, batch *ShortcutTopol
 	}
 	slices.SortFunc(records, CompareShortcutRoots)
 
-	return records, !slices.EqualFunc(before, records, func(a, b ShortcutRootRecord) bool { return ShortcutRootRecordsEqual(&a, &b) })
+	return records, !slices.EqualFunc(current, records, func(a, b ShortcutRootRecord) bool { return ShortcutRootRecordsEqual(&a, &b) })
 }
 
 // applyShortcut is records with the shortcut fact where and what OneDrive says it is.

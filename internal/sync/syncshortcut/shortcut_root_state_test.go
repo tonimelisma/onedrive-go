@@ -176,7 +176,7 @@ func TestPlanShortcutRootTopology_ARestoredFolderIsMadeAgain(t *testing.T) {
 		if state == ShortcutRootStateRemovedChildCleanupPending {
 			record = *record.Gone()
 		}
-		records, changed := PlanShortcutRootTopology([]ShortcutRootRecord{NormalizeShortcutRootRecord(&record)}, &ShortcutTopologyBatch{
+		records, changed := PlanShortcutRootTopology([]ShortcutRootRecord{record}, &ShortcutTopologyBatch{
 			NamespaceID: "parent", Kind: ShortcutTopologyObservationIncremental,
 			Facts: map[string]ShortcutFact{"a": {There: factForTest("Docs")}},
 		})
@@ -203,7 +203,6 @@ func TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder(t
 		if !record.Removed() {
 			continue
 		}
-		record = NormalizeShortcutRootRecord(&record)
 		records, changed := PlanShortcutRootTopology([]ShortcutRootRecord{record}, &ShortcutTopologyBatch{
 			NamespaceID: "parent", Kind: ShortcutTopologyObservationIncremental,
 			Facts: map[string]ShortcutFact{"a": {Deleted: true}},
@@ -235,7 +234,6 @@ func TestPlanShortcutRootTopology_AShortcutHasOneRecordPerSharedFolderItLedTo(t 
 		return byTarget
 	}
 	first := recordForTest("a", "Docs", ShortcutRootStateActive)
-	first = NormalizeShortcutRootRecord(&first)
 
 	records, _ := PlanShortcutRootTopology([]ShortcutRootRecord{first}, leadsTo("drive-b", "target-b"))
 

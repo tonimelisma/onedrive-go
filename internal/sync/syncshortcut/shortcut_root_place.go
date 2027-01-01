@@ -188,7 +188,7 @@ func (r *ShortcutRootRecord) HeldBack(why string) *ShortcutRootRecord {
 	if r.State == ShortcutRootStateWaiting || r.State == ShortcutRootStateActive {
 		return r.inState(ShortcutRootStateActive, why)
 	}
-	same := NormalizeShortcutRootRecord(r)
+	same := *r
 
 	return &same
 }
@@ -204,7 +204,7 @@ func (r *ShortcutRootRecord) Waiting(why string) *ShortcutRootRecord {
 		return r.inState(ShortcutRootStateRemovedReleasePending, why)
 	case ShortcutRootStateTargetUnavailable, ShortcutRootStateRemovedChildCleanupPending:
 	}
-	same := NormalizeShortcutRootRecord(r)
+	same := *r
 
 	return &same
 }

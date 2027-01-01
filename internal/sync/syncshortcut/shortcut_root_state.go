@@ -118,7 +118,7 @@ func (r *ShortcutRootRecord) LeavesWork() bool {
 
 // Nowhere is r with no folder here.
 func (r *ShortcutRootRecord) Nowhere() *ShortcutRootRecord {
-	next := NormalizeShortcutRootRecord(r)
+	next := *r
 	next.LocalRootIdentity, next.LocalPath, next.Doubt, next.OutOfSight = nil, "", "", false
 
 	return &next
@@ -195,16 +195,8 @@ func (r *ShortcutRootRecord) LeadsTo(driveID driveid.ID, itemID string) bool {
 	return r.RemoteItemID == itemID && r.RemoteDriveID == driveID
 }
 
-// NormalizeShortcutRootRecord is record with no state read as active.
-func NormalizeShortcutRootRecord(record *ShortcutRootRecord) ShortcutRootRecord {
-	normalized := *record
-	normalized.State = cmp.Or(normalized.State, ShortcutRootStateActive)
-
-	return normalized
-}
-
 func ShortcutRootRecordsEqual(a, b *ShortcutRootRecord) bool {
-	x, y := NormalizeShortcutRootRecord(a), NormalizeShortcutRootRecord(b)
+	x, y := *a, *b
 	sameFolder := x.LocalRootIdentity == y.LocalRootIdentity ||
 		x.LocalRootIdentity != nil && y.LocalRootIdentity != nil && *x.LocalRootIdentity == *y.LocalRootIdentity
 	x.LocalRootIdentity, y.LocalRootIdentity = nil, nil
@@ -238,7 +230,7 @@ func shortcutRootTransitions() map[ShortcutRootState][]ShortcutRootState {
 // ValidateShortcutRootChange refuses a change of a shared folder's state that
 // the table does not have. The store asks it before it writes one.
 func ValidateShortcutRootChange(before, after *ShortcutRootRecord) error {
-	from, to := NormalizeShortcutRootRecord(before).State, NormalizeShortcutRootRecord(after).State
+	from, to := before.State, after.State
 	if from == to || slices.Contains(shortcutRootTransitions()[from], to) {
 		return nil
 	}
@@ -260,7 +252,7 @@ func (r *ShortcutRootRecord) MayBe(localPath string, identity synctree.RootIdent
 // inState is record in the state to, with detail. One is active only while its folder
 // is known.
 func (r *ShortcutRootRecord) inState(to ShortcutRootState, detail string) *ShortcutRootRecord {
-	next := NormalizeShortcutRootRecord(r)
+	next := *r
 	if to == ShortcutRootStateActive && r.Doubt != "" {
 		to = ShortcutRootStateWaiting
 	}

@@ -83,7 +83,7 @@ func ShortcutRootStatusViewsFromRecords(
 ) []ShortcutRootStatusView {
 	views := make([]ShortcutRootStatusView, 0, len(records))
 	for i := range records {
-		record := NormalizeShortcutRootRecord(&records[i])
+		record := &records[i]
 		metadata := ShortcutRootStatus(record.State)
 		view := ShortcutRootStatusView{
 			MountID:          config.ChildMountID(cmp.Or(namespaceID, record.NamespaceID), record.ID()),
