@@ -1782,23 +1782,17 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 		}, nil
 	}
 
-	coordinator := newOneShotChildRuns(orch, syncdomain.SyncBidirectional, syncengine.RunOptions{}, parentMounts)
-	coordinator.registerParents([]indexedMountWork{{
-		work: mountWork{
-			mount: parentMounts[0],
-			engine: &mockEngine{
-				ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
-					ackedOnce.Do(func() { close(acked) })
-					return nil
-				},
-			},
+	coordinator := newOneShotChildRuns(orch, syncdomain.SyncBidirectional, syncengine.RunOptions{})
+	parentEngine := &mockEngine{
+		ackDrainFn: func(context.Context, syncshortcut.ShortcutChildDrainAck) error {
+			ackedOnce.Do(func() { close(acked) })
+			return nil
 		},
-	}})
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	coordinator.cache.receive(mountID(parent.CanonicalID.String()), processSnapshot(child))
 	cancel()
-	coordinator.markParentDone(ctx, mountID(parent.CanonicalID.String()))
-	coordinator.wait()
+	coordinator.runChildrenForParent(ctx, parentMounts[0], parentEngine)
 
 	select {
 	case <-childCompleted:
