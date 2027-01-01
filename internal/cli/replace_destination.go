@@ -12,17 +12,13 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // asideNamePrefix marks an existing destination set aside while --force
 // replaces it. It starts with a dot so it sorts out of the way, and never
 // with "~$", which work and school drives reject.
 const asideNamePrefix = ".onedrive-go-replacing-"
-
-// maxAsideNameBytes keeps the aside name within the local filesystem's
-// 255-byte name limit. OneDrive sets no single-name limit of its own, only
-// the 400-unit path limit (R-2.11.12), so the local limit is the binding one.
-const maxAsideNameBytes = 255
 
 // replaceDestination runs perform, which writes the source to dest's name,
 // with any existing destination file renamed aside first. On success the
@@ -151,7 +147,9 @@ func asideNameFor(name string, now time.Time) string {
 // passes the name limit, its start, cut on a rune boundary and before any space or
 // period, which OneDrive refuses at the end of a name.
 func asideRest(name, stamp string) string {
-	budget := maxAsideNameBytes - len(asideNamePrefix+stamp+"-")
+	// OneDrive sets no single-name limit of its own, only the 400-unit path limit
+	// (R-2.11.12), so the local limit is the binding one.
+	budget := synctree.MaxNameBytes - len(asideNamePrefix+stamp+"-")
 	if len(name) <= budget {
 		return name
 	}

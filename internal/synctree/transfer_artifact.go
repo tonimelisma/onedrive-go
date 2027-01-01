@@ -16,6 +16,10 @@ const (
 	TransferArtifactSuffix        = ".partial"
 )
 
+// MaxNameBytes is the longest name that every disk takes: Linux filesystems hold 255
+// bytes, APFS 255 characters, which are never fewer bytes.
+const MaxNameBytes = 255
+
 // IsOwnedTransferArtifactName reports whether a local basename belongs to
 // onedrive-go's transfer machinery. It intentionally matches only the
 // namespaced form used by this client, not arbitrary user-created *.partial
