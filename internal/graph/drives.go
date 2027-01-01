@@ -46,12 +46,6 @@ type quotaFacet struct {
 	Total int64 `json:"total"`
 }
 
-// drivesListResponse wraps the value array from GET /me/drives.
-type drivesListResponse struct {
-	Value    []driveResponse `json:"value"`
-	NextLink string          `json:"@odata.nextLink"`
-}
-
 // toDrive normalizes a Graph API drive response into our Drive type.
 // Nil-safe for the optional quota facet.
 func (d *driveResponse) toDrive() Drive {
@@ -76,12 +70,6 @@ type siteResponse struct {
 	DisplayName string `json:"displayName"`
 	Name        string `json:"name"`
 	WebURL      string `json:"webUrl"`
-}
-
-// sitesListResponse wraps the value array from GET /sites?search=.
-type sitesListResponse struct {
-	Value    []siteResponse `json:"value"`
-	NextLink string         `json:"@odata.nextLink"`
 }
 
 // toSite normalizes a Graph API site response into our Site type.

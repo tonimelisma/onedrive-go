@@ -2,11 +2,9 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -29,15 +27,9 @@ func (c *Client) SocketIOEndpoint(ctx context.Context, driveID driveid.ID) (*Soc
 		return nil, err
 	}
 
-	resp, err := c.do(ctx, http.MethodGet, route, nil)
+	decoded, err := getJSON[socketIOEndpointResponse](ctx, c, route, "socket.io endpoint")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	var decoded socketIOEndpointResponse
-	if decodeErr := json.NewDecoder(resp.Body).Decode(&decoded); decodeErr != nil {
-		return nil, fmt.Errorf("graph: decoding socket.io endpoint response: %w", decodeErr)
 	}
 
 	if decoded.NotificationURL == "" {

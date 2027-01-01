@@ -67,7 +67,7 @@ func FuzzDeltaResponseUnmarshal(f *testing.F) {
 }
 
 // FuzzPermissionUnmarshal feeds arbitrary JSON to json.Unmarshal into a
-// listPermissionsResponse and then calls EvaluateWriteAccess. Verifies no
+// page of permissions and then calls EvaluateWriteAccess. Verifies no
 // panics.
 func FuzzPermissionUnmarshal(f *testing.F) {
 	f.Add([]byte(`{"value":[{"id":"p1","roles":["read"]}]}`))
@@ -76,7 +76,7 @@ func FuzzPermissionUnmarshal(f *testing.F) {
 	f.Add([]byte(`{}`))
 
 	f.Fuzz(func(_ *testing.T, data []byte) {
-		var resp listPermissionsResponse
+		var resp listPage[Permission]
 		if err := json.Unmarshal(data, &resp); err != nil {
 			return
 		}
