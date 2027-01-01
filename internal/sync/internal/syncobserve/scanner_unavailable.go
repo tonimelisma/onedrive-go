@@ -10,7 +10,6 @@ import (
 	slashpath "path"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -70,9 +69,7 @@ type leftOut struct {
 	in []synctree.FileIdentity
 }
 
-// leaveOut notes that the entry at the stored path p, which info describes, cannot go up. A file
-// with other hard links is not known by its number: that is a second name for one that may still
-// be at its synced path, and no evidence that the synced name went away.
+// leaveOut notes that the entry at the stored path p, which info describes, cannot go up.
 func (s *fullScan) leaveOut(p string, info fs.FileInfo) {
 	left := leftOut{path: p, itemType: syncdomain.ItemTypeFile}
 	switch {
@@ -83,7 +80,6 @@ func (s *fullScan) leaveOut(p string, info fs.FileInfo) {
 	}
 	left.Size, left.ModTime = info.Size(), info.ModTime().UnixNano()
 	left.Identity, left.isKnown = synctree.IdentityFromFileInfo(info)
-	left.isKnown = left.isKnown && !hasOtherHardLinks(info)
 	s.leftOut = append(s.leftOut, left)
 }
 
@@ -145,15 +141,11 @@ func (s *fullScan) followAway() (notSeen []leftOut) {
 		return nil
 	}
 	s.wereAway = map[string][]*syncdomain.SyncedEntry{}
-	var met *metEntries
 	for _, entry := range s.elsewhere {
 		if entry.LocalAway.Path == "" {
 			continue
 		}
-		if met == nil {
-			met = s.allMet()
-		}
-		at, hidden := s.whereAway(met, entry)
+		at, hidden := s.whereAway(s.allMet(), entry)
 		s.wereAway[at] = append(s.wereAway[at], entry)
 		if hidden != nil {
 			notSeen = append(notSeen, *hidden)
@@ -168,7 +160,7 @@ func (s *fullScan) followAway() (notSeen []leftOut) {
 // the lowest first, wherever that has gone, and last where the item was seen. hidden is the item when
 // that is in a folder that the walk did not go into.
 func (s *fullScan) whereAway(met *metEntries, entry *syncdomain.SyncedEntry) (at string, hidden *leftOut) {
-	if itself := met.itself(entry); itself != nil {
+	if itself := s.itself(met, entry); itself != nil {
 		return itself.path, nil
 	}
 	was := &entry.LocalAway
@@ -221,8 +213,13 @@ type metEntries struct {
 	numbered map[uint64][]*leftOut
 }
 
+// allMet makes them when they are first asked for, which most scans do not.
 func (s *fullScan) allMet() *metEntries {
+	if s.met != nil {
+		return s.met
+	}
 	met := &metEntries{at: map[string]*leftOut{}, numbered: map[uint64][]*leftOut{}}
+	s.met = met
 	add := func(entry *leftOut) {
 		met.at[entry.path] = entry
 		if entry.isKnown {
@@ -247,13 +244,25 @@ func (m *metEntries) folder(is synctree.FileIdentity) *leftOut {
 	return m.find(is, func(met *leftOut) bool { return met.itemType == syncdomain.ItemTypeFolder })
 }
 
-// itself is the very file or folder that an item was last, nil when the walk did not meet it.
-func (m *metEntries) itself(entry *syncdomain.SyncedEntry) *leftOut {
+// itself is the very file or folder that an item was last, nil when the walk did not meet it. Another
+// synced item at its own place is that one, also when the two are names of one file (hard links).
+func (s *fullScan) itself(met *metEntries, entry *syncdomain.SyncedEntry) *leftOut {
 	was := entry.FileFacts()
 
-	return m.find(was.Identity, func(met *leftOut) bool {
-		return met.itemType == entry.ItemType && (entry.ItemType == syncdomain.ItemTypeFolder || met.Proves(was))
+	return met.find(was.Identity, func(met *leftOut) bool {
+		return !s.found(met.path).isItself && met.itemType == entry.ItemType &&
+			(entry.ItemType == syncdomain.ItemTypeFolder || met.Proves(was))
 	})
+}
+
+// hasNewName reports whether the file left has another name that can go up and is that of no synced item.
+// The item that the file was has moved there then.
+func (s *fullScan) hasNewName(left *leftOut) bool {
+	return left.itemType == syncdomain.ItemTypeFile && s.allMet().find(left.Identity, func(met *leftOut) bool {
+		at := s.found(met.path)
+
+		return at.hasRow && !at.isItself && met.path != left.path
+	}) != nil
 }
 
 func (m *metEntries) find(is synctree.FileIdentity, isIt func(*leftOut) bool) *leftOut {
@@ -362,6 +371,9 @@ func (s *fullScan) syncedAs(left *leftOut, numbered, wereAway []*syncdomain.Sync
 			isProven = isProven || synctree.IdentityProvesSameEntry(was, left.Identity)
 		}
 	}
+	if len(is) > 0 && s.hasNewName(left) {
+		is, isProven = nil, false
+	}
 	for _, entry := range wereAway {
 		if !isProven && !slices.Contains(is, entry) && wentThere(entry) {
 			is = append(is, entry)
@@ -446,14 +458,6 @@ func (o *LocalObserver) recordUnreadable(scan *fullScan, dbRelPath string, is sy
 		BlocksReadBoundary: true,
 	})
 	scan.doNotRead(dbRelPath, syncdomain.IssueLocalReadDenied, is)
-}
-
-func hasOtherHardLinks(info fs.FileInfo) bool {
-	if info == nil || !info.Mode().IsRegular() {
-		return false
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Nlink > 1
 }
 
 func itemNoun(itemType syncdomain.ItemType) string {

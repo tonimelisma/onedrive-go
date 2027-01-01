@@ -1019,8 +1019,10 @@ subtree:
   condition ends with the next scan
   (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`). Under every
   other issue here nothing is concluded until the path can be read
-  (`TestRunOnce_FilesInAnUnreadableFolderAreJudgedOnceItCanBeRead`). A regular file
-  with other hard links is not evidence and is skipped;
+  (`TestRunOnce_FilesInAnUnreadableFolderAreJudgedOnceItCanBeRead`). Other hard links
+  of a file change nothing: what counts is whether something is at the synced name, and another name that
+  is a synced item of its own is not where the first one went
+  (`TestRunOnce_AHardLinkedFileOutOfReachIsNotDeleted`);
 - an entry the walk listed but could not stat (any error but ENOENT) and a
   file whose content could not be hashed: a read boundary or a hash error,
   never an empty hash that reads as a change. A file that is not there any more when it is

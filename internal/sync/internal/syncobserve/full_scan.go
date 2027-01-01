@@ -61,7 +61,9 @@ type fullScan struct {
 	unsure      map[string]bool
 	lost        []synctree.FileIdentity
 	// leftOut are the entries the walk found that cannot go up, and away ScanResult.Away.
+	// met are all the entries it found (allMet).
 	leftOut []leftOut
+	met     *metEntries
 	away    map[int64]syncdomain.Sighting
 	// awayFolders are the synced paths of the folders among those, each with a slash at the end.
 	awayFolders []string
@@ -105,6 +107,8 @@ type scannedPath struct {
 	present bool
 	// entered reports that the walk read what is in the folder there, or tried to.
 	entered bool
+	// isItself reports that the very file or folder that is synced at the path is there (noteUnmet).
+	isItself bool
 }
 
 // at returns the index of the stored path p, which it adds when it is new.
@@ -163,9 +167,16 @@ func (s *fullScan) isMet(entry *syncdomain.SyncedEntry) bool {
 }
 
 // isEntered reports whether the walk went into the folder at the stored path p.
-func (s *fullScan) isEntered(p string) bool {
+func (s *fullScan) isEntered(p string) bool { return s.found(p).entered }
+
+// found is what the walk found at the stored path p.
+func (s *fullScan) found(p string) scannedPath {
 	i, known := s.byPath[p]
-	return known && s.paths[i].entered
+	if !known {
+		return scannedPath{}
+	}
+
+	return s.paths[i]
 }
 
 // takeRows returns every row in path order and gives up the paths they were
@@ -193,7 +204,9 @@ func (s *fullScan) noteUnmet(synced []syncdomain.SyncedEntry) {
 		if !s.isMet(entry) {
 			s.missing = append(s.missing, *entry)
 		}
-		if !s.isItselfAt(entry) {
+		if s.isItselfAt(entry) {
+			s.paths[s.byPath[entry.Path]].isItself = true
+		} else {
 			elsewhere := *entry
 			s.noteElsewhere(&elsewhere)
 		}
