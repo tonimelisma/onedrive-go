@@ -294,7 +294,8 @@ func TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders(t *testing.T) 
 // The user deletes a shared folder here, and its shortcut on OneDrive goes with it: the
 // preview and the sync both name it and count it as a folder deleted on OneDrive, and one
 // that leaves OneDrive as it is counts it as held back by its direction. The shortcut that
-// somebody renamed meanwhile stays, and neither says otherwise.
+// somebody renamed meanwhile stays, and neither says otherwise: the sync makes its folder,
+// which a preview does not say of any shared folder.
 //
 // Validates: R-2.1.5, R-2.4.8, R-6.6.18, R-6.6.19
 func TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted(t *testing.T) {
@@ -302,6 +303,7 @@ func TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted(t *te
 		mode     syncdomain.SyncMode
 		online   func(c *friendsCloud)
 		told     []string
+		alsoDone []string
 		deleted  int
 		deferred int
 	}{
@@ -310,6 +312,7 @@ func TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted(t *te
 		"download only": {mode: syncdomain.SyncDownloadOnly, deferred: 1},
 		"renamed on OneDrive": {
 			mode: syncdomain.SyncBidirectional, online: func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") },
+			alsoDone: []string{"create_folder Team"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -335,7 +338,11 @@ func TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted(t *te
 				require.NotEmpty(t, result.Reports)
 				require.NoError(t, result.Reports[0].Err)
 				report := result.Reports[0].Report
-				assert.Equal(t, tc.told, told, "a preview: %t", isPreview)
+				if isPreview {
+					assert.Equal(t, tc.told, told, "a preview")
+				} else {
+					assert.Equal(t, append(tc.told, tc.alsoDone...), told, "the sync")
+				}
 				assert.Equal(t, tc.deleted, report.RemoteDeletes, "a preview: %t", isPreview)
 				assert.Equal(t, tc.deferred, report.DeferredByMode.RemoteDeletes, "a preview: %t", isPreview)
 			}
