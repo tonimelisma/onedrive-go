@@ -36,6 +36,8 @@ type fullScan struct {
 	changed []syncdomain.LocalStateRow
 	jobs    []hashJob
 	skipped []syncdomain.SkippedItem
+	// notRead is ScanResult.NotRead, so far.
+	notRead []syncdomain.UnreadFolder
 	// partials are the partial files met of the client's own downloads.
 	partials []string
 	// names is every entry the walk accepts, under its on-disk spelling: the

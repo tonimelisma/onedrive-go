@@ -30,7 +30,7 @@ what each side was last seen to hold of it, so that a decision
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID; `left_alone` marks what sync touches neither itself nor in it |
 | `local_state` | what the last scan and the watcher saw here, by path |
-| `out_of_sight` | the folders here that the last scan could not or did not look into, with the look at which each went out of sight |
+| `unread_folders` | the folders here that the last scan could not or did not look into, with the look at which each went out of sight |
 | `synced`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path; both name the index they find a folder's entries by, as SQLite takes a far slower one below an `OR` (`TestPathViews_FindAFoldersItemsByIndex`), and give the path a type, without which SQLite looks no path up in them (`TestPathViews_AreJoinedByPathThroughAnIndex`) |
 
 [data-model.md](data-model.md) names every table and column. A begun step is
@@ -489,12 +489,12 @@ timer-time stale-row cleanup, or a store-owned grouped condition projection.
 
 Within that observation-findings boundary, pure reconciliation policy stays
 separate from SQLite mutation. `buildObservationReconcilePlan` compares the
-batch with the stored issues, by path, and says which paths lose their issue and
+batch with the stored issues, by path and type, and says which issues go and
 whether anything differs; the store then writes the batch's issues and clears
-those paths inside one transaction. A path has one stored issue: what a batch
-reports there replaces it, whatever its type. The issues of the twins
+those inside one transaction. A path has one stored issue of each type, so what is found
+of it never takes away what else was. The issues of the twins
 (`remote_name_twin`) are reconciled by the same function, as a batch of that one
-type (`TestCommitObservation_ATwinReplacesAnotherIssueAtItsPath`). The helper
+type (`TestCommitObservation_ATwinLeavesAnotherIssueAtItsPath`). The helper
 refuses a batch that reports an issue of a type it does not manage, before anything is written and
 with an error naming the type and the path: a batch deletes only rows of its
 managed types, so such a row would outlive every later batch that stops
@@ -766,8 +766,8 @@ one count of the synced state and reads nothing else of the store
 
 Unresolved work: `DriveStatusSnapshot.UnsyncedIssueCount`
 (`condition_projection.go`) counts the observation issues in a snapshot that
-keep a file unsynced. `status` lists every observation issue, and one counts
-when its type leaves a file unsynced (`IssueTypeLeavesFileUnsynced`,
+keep a file unsynced. `status` lists every observation issue, and a path counts
+once when the type of one of its issues leaves a file unsynced (`IssueTypeLeavesFileUnsynced`,
 sync-domain.md). Retry work is not read, because every retry row a live pass
 leaves belongs to a step of that pass's plan, which the run already counts
 as failed or left; held deletes are a deliberate hold and are not read either.

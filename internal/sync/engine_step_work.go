@@ -29,6 +29,8 @@ type itemLook struct {
 	gaps  lookGaps
 	known syncdecide.Known
 	seen  *syncdecide.Seen
+	// notRead are the folders here that nobody looked into (syncstore.LookOptions.NotRead).
+	notRead []syncdomain.UnreadFolder
 }
 
 // readItemLook reads the look at both sides from store, and from OneDrive
@@ -42,7 +44,7 @@ func (flow *engineFlow) readItemLook(
 		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected, Shortcuts: shortcuts,
 		IsUnsettled: local.isUnsettled, Lost: local.lost, Unsure: local.unsure, AwayAt: local.awayAt,
-		SharedGone: gone,
+		SharedGone: gone, NotRead: slices.Clip(local.notRead),
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	missed := map[syncdecide.Read]bool{}
@@ -64,7 +66,7 @@ func (flow *engineFlow) readItemLook(
 				continue
 			}
 
-			if err := flow.saveOutOfSight(ctx, store, options.OutOfSight); err != nil {
+			if err := flow.saveOutOfSight(ctx, store, options.NotRead); err != nil {
 				return nil, err
 			}
 			maps.Copy(missed, lacks)
@@ -72,7 +74,7 @@ func (flow *engineFlow) readItemLook(
 			gaps := gapsOf(missed, protected, look)
 			gaps.lost = len(local.lost) > 0
 
-			return &itemLook{known: known, seen: seen, gaps: gaps}, nil
+			return &itemLook{known: known, seen: seen, gaps: gaps, notRead: options.NotRead}, nil
 		}
 		for _, read := range reads {
 			if _, answered := options.Answers[read]; answered { // by a read of the item by its name
@@ -108,7 +110,7 @@ func (flow *engineFlow) readItemLook(
 
 // recognizeItems reads the look from store and recognizes the items in it, and again
 // where another folder stands in front of a synced one: both sides of that are left
-// alone (syncstore.LookOptions.OutOfSight).
+// alone (syncstore.LookOptions.NotRead).
 func recognizeItems(ctx context.Context, store *syncstore.SyncStore, options *syncstore.LookOptions) (
 	known syncdecide.Known, look *syncdecide.Look, seen *syncdecide.Seen, reads []syncdecide.Read, err error,
 ) {
@@ -122,16 +124,20 @@ func recognizeItems(ctx context.Context, store *syncstore.SyncStore, options *sy
 		if len(reads) > 0 || len(seen.OutOfSight) == 0 {
 			return known, look, seen, reads, nil
 		}
-		options.OutOfSight = append(options.OutOfSight, seen.OutOfSight...)
+		for _, path := range seen.OutOfSight {
+			options.NotRead = append(options.NotRead, syncdomain.UnreadFolder{Path: path, Reason: syncdomain.IssueLocalMountMissing})
+		}
 	}
 }
 
-// saveOutOfSight makes paths the folders that status says a disk is missing at. The look alone
+// saveOutOfSight makes those of the folders status say where a disk is missing. The look alone
 // finds them, so it replaces what the one before found.
-func (flow *engineFlow) saveOutOfSight(ctx context.Context, store *syncstore.SyncStore, paths []string) error {
-	skipped := make([]syncdomain.SkippedItem, 0, len(paths))
-	for _, path := range paths {
-		skipped = append(skipped, syncobserve.MountMissingSkippedItem(path))
+func (flow *engineFlow) saveOutOfSight(ctx context.Context, store *syncstore.SyncStore, notRead []syncdomain.UnreadFolder) error {
+	var skipped []syncdomain.SkippedItem
+	for _, folder := range notRead {
+		if folder.Reason == syncdomain.IssueLocalMountMissing {
+			skipped = append(skipped, syncobserve.MountMissingSkippedItem(folder.Path))
+		}
 	}
 
 	return flow.saveFindings(ctx, store, syncdomain.IssueLocalMountMissing, skipped)
@@ -379,7 +385,7 @@ func (flow *engineFlow) buildPlan(
 	plan.DeferredByMode = steps.deferred()
 	observation.shortcuts.judge(observation.deletedShortcuts, plan.HeldDeletes)
 	plan.deferShortcuts(observation, mode)
-	if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
+	if err = flow.deps.store.SaveDecision(ctx, decision, observation.items.notRead); err != nil {
 		return nil, fmt.Errorf("sync: saving a decision: %w", err)
 	}
 	steps.said = steps.waits()

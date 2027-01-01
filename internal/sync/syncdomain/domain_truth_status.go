@@ -3,73 +3,60 @@ package syncdomain
 // truthAvailabilityIndex is the raw derived view over observation issues used
 // to answer current-truth availability questions for one observation snapshot.
 type truthAvailabilityIndex struct {
-	observationByPath    map[string]ObservationIssueRow
-	localReadBoundaries  []readBoundary
-	remoteReadBoundaries []readBoundary
+	byPath     map[string][]IssueType
+	boundaries []readBoundary
 }
 
 // readBoundary is an issue that makes one side of a whole subtree unknown.
 type readBoundary struct {
 	covers    string // the path of the subtree
 	issueType IssueType
+	isLocal   bool
 }
 
 func NewTruthAvailabilityIndex(observationIssues []ObservationIssueRow) truthAvailabilityIndex {
-	return truthAvailabilityIndex{
-		observationByPath:    truthBlockingObservationByPath(observationIssues),
-		localReadBoundaries:  truthReadBoundaryIssues(observationIssues, true),
-		remoteReadBoundaries: truthReadBoundaryIssues(observationIssues, false),
-	}
-}
-
-// StatusForPath returns the raw local/remote truth availability for one path.
-func (index truthAvailabilityIndex) StatusForPath(path string) PathTruthStatus {
-	return pathTruthStatusForPath(path, index.observationByPath, index.localReadBoundaries, index.remoteReadBoundaries)
-}
-
-func truthBlockingObservationByPath(observationIssues []ObservationIssueRow) map[string]ObservationIssueRow {
-	observationByPath := make(map[string]ObservationIssueRow, len(observationIssues))
+	index := truthAvailabilityIndex{byPath: make(map[string][]IssueType, len(observationIssues))}
 	for i := range observationIssues {
-		if !observationIssueBlocksTruth(observationIssues[i].IssueType) {
-			continue
+		issue := &observationIssues[i]
+		isLocal := issue.ScopeKey.IsPermLocalRead()
+		switch {
+		case truthVerdictForIssueType(issue.IssueType).boundsRemoteSubtree:
+			// A type that bounds the subtree by itself has no scope key: it
+			// covers its own path and everything beneath it.
+			index.boundaries = append(index.boundaries, readBoundary{covers: issue.Path, issueType: issue.IssueType})
+		case isLocal, issue.ScopeKey.IsPermRemoteRead():
+			index.boundaries = append(index.boundaries,
+				readBoundary{covers: issue.ScopeKey.CoveredPath(), issueType: issue.IssueType, isLocal: isLocal})
+		default:
+			index.byPath[issue.Path] = append(index.byPath[issue.Path], issue.IssueType)
 		}
-		observationByPath[observationIssues[i].Path] = observationIssues[i]
 	}
 
-	return observationByPath
+	return index
 }
 
-func pathTruthStatusForPath(
-	path string,
-	observationByPath map[string]ObservationIssueRow,
-	localReadBoundaries []readBoundary,
-	remoteReadBoundaries []readBoundary,
-) PathTruthStatus {
-	observationIssue, hasObservationIssue := observationByPath[path]
-	localBoundary, hasLocalBoundary := mostSpecificObservationReadBoundary(path, localReadBoundaries)
-	remoteBoundary, hasRemoteBoundary := mostSpecificObservationReadBoundary(path, remoteReadBoundaries)
-
-	var status PathTruthStatus
-	switch {
-	case hasLocalBoundary:
-		status.Local = localBoundary.issueType
-	case hasObservationIssue && ObservationIssueBlocksLocalTruth(observationIssue.IssueType):
-		status.Local = observationIssue.IssueType
+// StatusForPath returns the raw local/remote truth availability for one path: every issue there,
+// but for those that cover what is beneath too, and every one of these there or above it.
+func (index truthAvailabilityIndex) StatusForPath(path string) (status PathTruthStatus) {
+	for _, issueType := range index.byPath[path] {
+		if ObservationIssueBlocksLocalTruth(issueType) {
+			status.Local = append(status.Local, issueType)
+		}
+		if observationIssueBlocksRemoteTruth(issueType) {
+			status.Remote = append(status.Remote, issueType)
+		}
 	}
-
-	switch {
-	case hasRemoteBoundary:
-		status.Remote = remoteBoundary.issueType
-	case hasObservationIssue && observationIssueBlocksRemoteTruth(observationIssue.IssueType):
-		status.Remote = observationIssue.IssueType
+	for _, boundary := range index.boundaries {
+		switch {
+		case !PathInScope(path, boundary.covers):
+		case boundary.isLocal:
+			status.Local = append(status.Local, boundary.issueType)
+		default:
+			status.Remote = append(status.Remote, boundary.issueType)
+		}
 	}
 
 	return status
-}
-
-func observationIssueBlocksTruth(issueType IssueType) bool {
-	verdict := truthVerdictForIssueType(issueType)
-	return verdict.blocksLocal || verdict.blocksRemote
 }
 
 // observationIssueTruthVerdict is what an observation issue of one type says
@@ -77,7 +64,7 @@ func observationIssueBlocksTruth(issueType IssueType) bool {
 // rather than absent, and whether OneDrive's side of everything beneath the
 // path is unknown too.
 // A read scope key on the issue can bound a subtree as
-// well (truthReadBoundaryIssues); this verdict is what the type alone says.
+// well (NewTruthAvailabilityIndex); this verdict is what the type alone says.
 type observationIssueTruthVerdict struct {
 	blocksLocal         bool
 	blocksRemote        bool
@@ -98,8 +85,8 @@ func ObservationIssueBlocksLocalTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksLocal
 }
 
-// HidesWhatIsHere reports whether what is missing elsewhere here may be in the
-// issue's path: a folder that the scan did not look into (ScopeKey). A file hides
+// HidesWhatIsHere reports whether status says of the issue that deletes wait for it: it is of
+// a folder that the scan did not look into (UnreadFolder). A file hides
 // nothing, whatever sync cannot do with it: the scan saw which one it is.
 func (r *ObservationIssueRow) HidesWhatIsHere() bool {
 	return ObservationIssueBlocksLocalTruth(r.IssueType) && !r.ScopeKey.IsZero()
@@ -109,35 +96,4 @@ func (r *ObservationIssueRow) HidesWhatIsHere() bool {
 // path makes that path's OneDrive truth unavailable (truthVerdictForIssueType).
 func observationIssueBlocksRemoteTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksRemote
-}
-
-func truthReadBoundaryIssues(observationIssues []ObservationIssueRow, local bool) []readBoundary {
-	var boundaries []readBoundary
-	for i := range observationIssues {
-		issue := &observationIssues[i]
-		switch {
-		case !local && truthVerdictForIssueType(issue.IssueType).boundsRemoteSubtree:
-			// A type that bounds the subtree by itself has no scope key: it
-			// covers its own path and everything beneath it.
-			boundaries = append(boundaries, readBoundary{covers: issue.Path, issueType: issue.IssueType})
-		case local && issue.ScopeKey.IsPermLocalRead(), !local && issue.ScopeKey.IsPermRemoteRead():
-			boundaries = append(boundaries, readBoundary{covers: issue.ScopeKey.CoveredPath(), issueType: issue.IssueType})
-		}
-	}
-
-	return boundaries
-}
-
-func mostSpecificObservationReadBoundary(path string, boundaries []readBoundary) (readBoundary, bool) {
-	best := readBoundary{}
-	bestLen := -1
-
-	for _, boundary := range boundaries {
-		if PathInScope(path, boundary.covers) && len(boundary.covers) > bestLen {
-			best = boundary
-			bestLen = len(boundary.covers)
-		}
-	}
-
-	return best, bestLen >= 0
 }

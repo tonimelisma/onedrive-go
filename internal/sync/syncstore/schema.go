@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 63
+	currentSyncStoreGeneration = 64
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata WHERE typeof(schema_generation) = 'integer' LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -115,11 +115,12 @@ CREATE TABLE retry_work (
 CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE attempt_count >= 3;
 
 CREATE TABLE observation_issues (
-    path           TEXT    NOT NULL PRIMARY KEY,
+    path           TEXT    NOT NULL,
     issue_type     TEXT    NOT NULL DEFAULT '',
     scope_key      TEXT    NOT NULL DEFAULT '',
     -- of a change that waits: what it is and what it waits for
-    waits_for      TEXT    NOT NULL DEFAULT ''
+    waits_for      TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (path, issue_type)
 );
 
 CREATE INDEX idx_observation_issues_issue_type
@@ -148,9 +149,17 @@ CREATE TABLE waiting_work (
 );
 CREATE INDEX idx_waiting_work_scope_key ON waiting_work(scope_key);
 
--- What could not be read here at the last look, each with the number of the
--- look at which it went out of sight (outOfSightTx).
-CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY, since INTEGER NOT NULL);
+-- The folders here that the last scan did not look into, each with the number of the
+-- look at which it went out of sight (unreadFoldersTx). Two can be at one path, and one that
+-- nothing tells from others has zeros.
+CREATE TABLE unread_folders (
+    path   TEXT    NOT NULL,
+    reason TEXT    NOT NULL,
+    device INTEGER NOT NULL,
+    inode  INTEGER NOT NULL,
+    birth  INTEGER NOT NULL,
+    since  INTEGER NOT NULL
+);
 
 -- A side whose presence is 0 has l_parent and l_name (r_ on OneDrive) of a folder where
 -- it once had that, and of a file where it was told to have it.

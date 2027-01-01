@@ -38,7 +38,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"remote_tree",
 		"retry_work",
 		"store_metadata",
-		"out_of_sight",
+		"unread_folders",
 		"waiting_work",
 	}
 
@@ -241,6 +241,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		61: "0cbd551f9c457cf43bd985289a5503c75f538d1ce3476b29675b48b1b65d381b",
 		62: "27e3e9d3425dced9693de893a0aa9b9d6d0a449bd71a113593f086a8920df209",
 		63: "c6ecd326feacf9cea83879cd8df9250b756c6f766a90ccd70b54aa6f761ce50c",
+		64: "73badd11ad31b158ed5ae7bb7186e3e26105bc3105ab1974bc5268939a4513c1",
 	}
 }
 

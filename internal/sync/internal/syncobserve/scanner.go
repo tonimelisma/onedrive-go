@@ -43,6 +43,9 @@ type ScanResult struct {
 	Changed []syncdomain.LocalStateRow
 	Rows    []syncdomain.LocalStateRow
 	Skipped []syncdomain.SkippedItem
+	// NotRead are the folders that the scan did not look into, each however many findings are at
+	// its path, but for those that are ignored.
+	NotRead []syncdomain.UnreadFolder
 	// SharedFolders is what the scan says of the shared folders' folders.
 	SharedFolders []syncshortcut.FolderSighting
 	// SharedFoldersAt are the stored paths where the walk left out a folder that no record
@@ -160,6 +163,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Changed:         scan.changed,
 		Rows:            scan.takeRows(),
 		Skipped:         scan.skipped,
+		NotRead:         scan.notRead,
 		SharedFolders:   sharedFolders,
 		SharedFoldersAt: scan.sharedFoldersAt,
 		Partials:        scan.partials,
@@ -271,7 +275,10 @@ func (o *LocalObserver) setAsideFilteredEntry(
 	}
 	if left.filtered.Reason != "" {
 		finding := *left.filtered
-		finding.BlocksReadBoundary = err == nil && info.IsDir()
+		if finding.BlocksReadBoundary = err == nil && info.IsDir(); finding.BlocksReadBoundary {
+			is, _ := synctree.IdentityFromFileInfo(info)
+			scan.doNotRead(dbRelPath, finding.Reason, is)
+		}
 		scan.skipped = append(scan.skipped, finding)
 	}
 	o.reportLeftOut(dbRelPath, left, nil)

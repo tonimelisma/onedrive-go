@@ -496,7 +496,7 @@ func wedgedCommitCompletion(t *testing.T) syncexec.Completion {
 	})
 	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFolder}
 	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Parent: syncdecide.Root, Name: "Projects"}}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
 		Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Records: &stepRecords{SyncStore: store},

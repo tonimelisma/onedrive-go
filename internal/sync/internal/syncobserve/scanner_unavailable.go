@@ -44,7 +44,16 @@ func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, at *walkedFolde
 			itemNoun(at.was.ItemType), what),
 		BlocksReadBoundary: at.was.ItemType == syncdomain.ItemTypeFolder,
 	})
+	if at.was.ItemType == syncdomain.ItemTypeFolder {
+		scan.doNotRead(at.dbRelPath, syncdomain.IssueLocalUnsyncableReplacement, synctree.FileIdentity{})
+	}
 	o.logSkip("a synced path holds something sync skips, keeping the OneDrive copy", at.dbRelPath, slog.String("holds", what))
+}
+
+// doNotRead notes a folder that the scan does not look into.
+func (s *fullScan) doNotRead(p string, reason syncdomain.IssueType, is synctree.FileIdentity) {
+	is.MountTop = false // says nothing of which folder it is
+	s.notRead = append(s.notRead, syncdomain.UnreadFolder{Path: p, Reason: reason, Is: is})
 }
 
 // leftOut is an entry that a scan found and that cannot go up: its name is one that OneDrive
@@ -181,6 +190,7 @@ func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdom
 	scan.awayAt[entry.Item] = left.path
 	if entry.ItemType == syncdomain.ItemTypeFolder {
 		scan.awayFolders = append(scan.awayFolders, entry.Path+"/")
+		scan.doNotRead(left.path, syncdomain.IssueLocalUnsyncableReplacement, left.is)
 	}
 	if entry.ItemID == "" {
 		return false
@@ -240,6 +250,8 @@ func (o *LocalObserver) admitScannedFolder(scan *fullScan, at *walkedFolder, inf
 		return true
 	}
 	scan.skipped = append(scan.skipped, MountBoundarySkippedItem(at.dbRelPath))
+	// A disk gets another number each time it is mounted: the place says that it is the same.
+	scan.doNotRead(at.dbRelPath, syncdomain.IssueLocalMountBoundary, synctree.FileIdentity{})
 	o.observeSetAside(scan, at)
 
 	return false
@@ -291,9 +303,9 @@ const (
 // A path that no longer exists is a real deletion and gets no boundary, unless it
 // is what a link leads to.
 //
-// It is said in the finding alone, which the engine reports once and status
+// Is tells which folder it is, when that could be seen. It is said in the finding alone, which the engine reports once and status
 // lists: a warning here would come with every scan.
-func (o *LocalObserver) recordUnreadable(scan *fullScan, dbRelPath string, err error, detail string) {
+func (o *LocalObserver) recordUnreadable(scan *fullScan, dbRelPath string, is synctree.FileIdentity, err error, detail string) {
 	o.logSkip("could not read an entry", dbRelPath, slog.String("detail", detail), slog.Any("error", err))
 	if errors.Is(err, fs.ErrNotExist) && detail != unreadableSymlinkTargetDetail {
 		return
@@ -304,6 +316,7 @@ func (o *LocalObserver) recordUnreadable(scan *fullScan, dbRelPath string, err e
 		Detail:             detail,
 		BlocksReadBoundary: true,
 	})
+	scan.doNotRead(dbRelPath, syncdomain.IssueLocalReadDenied, is)
 }
 
 func hasOtherHardLinks(info fs.FileInfo) bool {

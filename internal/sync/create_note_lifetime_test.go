@@ -97,7 +97,7 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 			item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile}
 			here := &item.Sides[syncdecide.Here]
 			here.Presence, here.Place, here.Version = syncdecide.Has, syncdecide.Place{Parent: syncdecide.Root, Name: "empty.txt"}, 1
-			require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+			require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 			work := newFileUploadStep("empty.txt").Work()
 			work.Step.Item, work.Step.To, work.DriveID = item.Key, here.Place, driveid.New(syncfixture.EngineTestDriveID)
 			records := &stepRecords{SyncStore: store}

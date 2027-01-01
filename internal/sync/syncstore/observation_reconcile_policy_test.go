@@ -27,11 +27,13 @@ func TestBuildObservationReconcilePlan_DeletesOnlyManagedCurrentIssues(t *testin
 	)
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"Other/file.txt", "Private/file.txt"}, plan.cleared, "every stored issue of the managed type goes, the other type stays")
+	assert.Equal(t, []observationIssueKey{
+		{path: "Other/file.txt", issueType: syncdomain.IssueLocalReadDenied}, {path: "Private/file.txt", issueType: syncdomain.IssueLocalReadDenied},
+	}, plan.cleared, "every stored issue of the managed type goes, the other type stays")
 }
 
 // Validates: R-2.5.2
-func TestSyncStore_ReconcileObservationFindings_AReportReplacesAnIssueOfATypeTheBatchDoesNotManage(t *testing.T) {
+func TestSyncStore_ReconcileObservationFindings_AReportLeavesAnIssueOfAnotherTypeAtItsPath(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -48,7 +50,9 @@ func TestSyncStore_ReconcileObservationFindings_AReportReplacesAnIssueOfATypeThe
 
 	rows, err := store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.ObservationIssueRow{{Path: "same.txt", IssueType: syncdomain.IssuePathTooLong}}, rows)
+	assert.Equal(t, []syncdomain.ObservationIssueRow{
+		{Path: "same.txt", IssueType: syncdomain.IssueInvalidFilename}, {Path: "same.txt", IssueType: syncdomain.IssuePathTooLong},
+	}, rows)
 }
 
 // Validates: R-2.5.2
