@@ -62,11 +62,14 @@ func openIssuedRootEngine(
 	t.Helper()
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:          paths.dbPath,
-		SyncRoot:        paths.syncRoot,
-		DataDir:         paths.dataDir,
-		DriveID:         driveid.New(syncfixture.EngineTestDriveID),
-		AccountEmail:    engineTestEmail,
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                   paths.dbPath,
+			SyncRoot:                 paths.syncRoot,
+			DataDir:                  paths.dataDir,
+			DriveID:                  driveid.New(syncfixture.EngineTestDriveID),
+			AccountEmail:             engineTestEmail,
+			ExpectedSyncRootIdentity: issued,
+		},
 		Fetcher:         mock,
 		DriveVerifier:   mock,
 		SocketIOFetcher: mock,
@@ -78,8 +81,6 @@ func openIssuedRootEngine(
 		PermChecker:     mock,
 		Logger:          syncfixture.TestLogger(t),
 		hooks:           engineHooks{store: syncstoretest.WithRawDB(t, syncstore.Hooks{})},
-
-		ExpectedSyncRootIdentity: issued,
 	})
 	if err != nil {
 		return nil, err

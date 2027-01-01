@@ -593,22 +593,24 @@ func newTestEngineInputs(t *testing.T, mock *syncfixture.EngineMockClient, tmpDi
 	accountCID := testEngineAccountCanonicalID()
 
 	inputs := &engineInputs{
-		DBPath:             dbPath,
-		SyncRoot:           syncRoot,
-		DataDir:            dataDir,
-		DriveID:            driveID,
-		AccountEmail:       accountEmail,
-		AccountCanonicalID: accountCID,
-		Fetcher:            mock,
-		DriveVerifier:      mock,
-		SocketIOFetcher:    mock,
-		Items:              mock,
-		Downloads:          mock,
-		Uploads:            mock,
-		FolderDelta:        mock,
-		RecursiveLister:    mock,
-		PermChecker:        mock,
-		Logger:             logger,
+		EngineMountConfig: EngineMountConfig{
+			DBPath:             dbPath,
+			SyncRoot:           syncRoot,
+			DataDir:            dataDir,
+			DriveID:            driveID,
+			AccountEmail:       accountEmail,
+			AccountCanonicalID: accountCID,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		SocketIOFetcher: mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          logger,
 	}
 	// A test's store skips the waits for the disk unless the test proves
 	// durability on the production setting (keepRealFsync).
