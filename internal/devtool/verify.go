@@ -322,7 +322,7 @@ func resolveVerifyPlan(profile VerifyProfile, in *verifyStepInputs) (verifyPlan,
 			[]verifyStep{format}, lintSteps(in.lintPasses, lintWholeModule), repoRuleSteps(),
 			[]verifyStep{
 				build,
-				unitTestsStep(in.coverage, resolveUnitTestTimeout(in.opts.UnitTimeout, cores)),
+				unitTestsStep(in.coverage, explicitDeadline(in.opts.UnitTimeout, unitTestTimeoutForCores(cores))),
 				coverageStep(in.coverage),
 				plainStep(fullE2ECompileStepName, runE2EFullCompileCheck),
 			},
@@ -330,7 +330,7 @@ func resolveVerifyPlan(profile VerifyProfile, in *verifyStepInputs) (verifyPlan,
 	case VerifyPR:
 		return verifyPlan{steps: slices.Concat(
 			lintSteps(in.lintPasses, lintChangedPackages), []verifyStep{format}, repoRuleSteps(),
-			[]verifyStep{changedUnitTestsStep(resolveShortUnitTestTimeout(in.opts.ShortUnitTimeout, cores))},
+			[]verifyStep{changedUnitTestsStep(explicitDeadline(in.opts.ShortUnitTimeout, shortUnitTestTimeoutForCores(cores)))},
 		)}, nil
 	case VerifyQuick:
 		return verifyPlan{steps: slices.Concat(
@@ -338,7 +338,7 @@ func resolveVerifyPlan(profile VerifyProfile, in *verifyStepInputs) (verifyPlan,
 			[]verifyStep{
 				build,
 				plainStep(taggedVetStepName, runTaggedVet),
-				shortUnitTestsStep(in.shard, resolveShortUnitTestTimeout(in.opts.ShortUnitTimeout, cores)),
+				shortUnitTestsStep(in.shard, explicitDeadline(in.opts.ShortUnitTimeout, shortUnitTestTimeoutForCores(cores))),
 			},
 		)}, nil
 	case VerifyLint:
@@ -350,7 +350,7 @@ func resolveVerifyPlan(profile VerifyProfile, in *verifyStepInputs) (verifyPlan,
 	case VerifyStress:
 		return verifyPlan{runsEveryStep: true, steps: stressSteps(cores)}, nil
 	case VerifyRace:
-		return verifyPlan{steps: []verifyStep{raceStep(resolveRaceSyncTimeout(in.opts.RaceTimeout, cores))}}, nil
+		return verifyPlan{steps: []verifyStep{raceStep(explicitDeadline(in.opts.RaceTimeout, raceSyncTimeoutForCores(cores)))}}, nil
 	case VerifySeeds:
 		return verifyPlan{steps: []verifyStep{seedsStep(in.opts)}}, nil
 	case VerifyFailedTest:
@@ -708,25 +708,14 @@ func lintTimeoutForCores(cores int) time.Duration {
 	return deadlineForCores(cores, lintBaseTimeout, lintSmallHostCoreBudget)
 }
 
-// resolveUnitTestTimeout returns the explicit deadline (`--unit-timeout`) when
-// one was given, else the race tier's deadline for the cores.
-func resolveUnitTestTimeout(explicit time.Duration, cores int) time.Duration {
+// explicitDeadline is the deadline a flag gave, when it gave one, else the one of the
+// cores.
+func explicitDeadline(explicit, ofCores time.Duration) time.Duration {
 	if explicit > 0 {
 		return explicit
 	}
 
-	return unitTestTimeoutForCores(cores)
-}
-
-// resolveShortUnitTestTimeout returns the explicit deadline
-// (`--short-unit-timeout`) when one was given, else the short tier's deadline
-// for the cores.
-func resolveShortUnitTestTimeout(explicit time.Duration, cores int) time.Duration {
-	if explicit > 0 {
-		return explicit
-	}
-
-	return shortUnitTestTimeoutForCores(cores)
+	return ofCores
 }
 
 // verifyStepName is the stable name of a step a verify profile runs:

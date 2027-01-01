@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -170,21 +171,7 @@ func seedIssueCloseMissing(keys []string, issues seedIssues, body string) []stri
 // bodyClosesIssue reports whether body holds `Closes #N` for issue N, the
 // keyword in any case as GitHub reads it, and no digit after the number.
 func bodyClosesIssue(body string, issue int) bool {
-	text := strings.ToLower(body)
-	want := strings.ToLower(seedIssueCloseKeyword) + " #" + strconv.Itoa(issue)
-	for offset := 0; offset < len(text); {
-		i := strings.Index(text[offset:], want)
-		if i < 0 {
-			return false
-		}
-		end := offset + i + len(want)
-		if end == len(text) || text[end] < '0' || text[end] > '9' {
-			return true
-		}
-		offset = end
-	}
-
-	return false
+	return regexp.MustCompile(`(?i)` + seedIssueCloseKeyword + ` #` + strconv.Itoa(issue) + `(?:\D|$)`).MatchString(body)
 }
 
 // failingSeed is one failing seed of a run and the jobs it failed in, by
@@ -311,25 +298,7 @@ func renderSeedRecurrence(runURL string) string {
 // textsNameRun reports whether one of texts names runURL whole: not as the
 // head of a longer URL, such as another run whose id starts with its id.
 func textsNameRun(texts []string, runURL string) bool {
-	for _, text := range texts {
-		for offset := 0; offset < len(text); {
-			i := strings.Index(text[offset:], runURL)
-			if i < 0 {
-				break
-			}
-			end := offset + i + len(runURL)
-			if end == len(text) || !isURLPathChar(text[end]) {
-				return true
-			}
-			offset = end
-		}
-	}
-
-	return false
-}
-
-func isURLPathChar(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("/_-", c) >= 0
+	return slices.ContainsFunc(texts, regexp.MustCompile(regexp.QuoteMeta(runURL)+`(?:[^\w/-]|$)`).MatchString)
 }
 
 // describe states the plan's writes, each line starting with verb as the

@@ -707,43 +707,24 @@ func runStartupEmptyConfigSample(
 }
 
 func validateStartupEmptyConfigOutput(stdout []byte) error {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(stdout, &raw); err != nil {
-		return fmt.Errorf("parse drive list json: %w", err)
-	}
-
 	var decoded startupDriveListJSONOutput
 	if err := json.Unmarshal(stdout, &decoded); err != nil {
 		return fmt.Errorf("decode drive list json: %w", err)
 	}
 
-	if _, ok := raw["configured"]; !ok {
+	switch {
+	case decoded.Configured == nil:
 		return errors.New("drive list json missing configured array")
-	}
-	if _, ok := raw["available"]; !ok {
+	case decoded.Available == nil:
 		return errors.New("drive list json missing available array")
-	}
-	if len(decoded.Configured) != 0 {
+	case len(decoded.Configured) != 0:
 		return fmt.Errorf("expected configured to be empty, got %d entries", len(decoded.Configured))
-	}
-	if len(decoded.Available) != 0 {
+	case len(decoded.Available) != 0:
 		return fmt.Errorf("expected available to be empty, got %d entries", len(decoded.Available))
-	}
-	if authRaw, ok := raw["accounts_requiring_auth"]; ok {
-		if len(bytes.TrimSpace(authRaw)) == 0 {
-			return errors.New("accounts_requiring_auth present but empty payload")
-		}
-		if len(decoded.AccountsRequiringAuth) != 0 {
-			return errors.New("expected accounts_requiring_auth to be empty when present")
-		}
-	}
-	if degradedRaw, ok := raw["accounts_degraded"]; ok {
-		if len(bytes.TrimSpace(degradedRaw)) == 0 {
-			return errors.New("accounts_degraded present but empty payload")
-		}
-		if len(decoded.AccountsDegraded) != 0 {
-			return errors.New("expected accounts_degraded to be empty when present")
-		}
+	case len(decoded.AccountsRequiringAuth) != 0:
+		return errors.New("expected accounts_requiring_auth to be empty when present")
+	case len(decoded.AccountsDegraded) != 0:
+		return errors.New("expected accounts_degraded to be empty when present")
 	}
 
 	return nil
