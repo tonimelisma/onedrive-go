@@ -15,36 +15,15 @@ import (
 const hashCacheBatch = 256
 
 // cachedHashForNewFile answers the recorded hash of a file the synced state does
-// not know, when the record is still good for it: the same contract as the
-// synced-hash fast path (R-2.2.4), size, full-precision mtime, ctime, identity
-// and the racily-clean window. A record that fails any of them is ignored,
-// and the hash phase overwrites it.
-func (o *LocalObserver) cachedHashForNewFile(
-	dbRelPath string, info fs.FileInfo, observed *syncdomain.LocalStateRow, scanStartNano int64,
-) (string, bool) {
-	if o.hashCache == nil || info.IsDir() {
+// not know, when it is still good for the file (recordedHashIsGood). A record
+// that is not is ignored, and the hash phase overwrites it.
+func (o *LocalObserver) cachedHashForNewFile(dbRelPath string, info fs.FileInfo, scanStartNano int64) (string, bool) {
+	if o.hashCache == nil {
 		return "", false
 	}
 	entry, ok := o.hashCache.Lookup(dbRelPath)
-	if !ok || entry.Hash == "" {
-		return "", false
-	}
-	mtime := info.ModTime().UnixNano()
-	if info.Size() != entry.Size || mtime != entry.Mtime {
-		return "", false
-	}
-	if observed.Ctime == 0 || observed.Ctime != entry.Ctime {
-		return "", false
-	}
-	if !observed.LocalHasIdentity || observed.LocalDevice != entry.Device || observed.LocalInode != entry.Inode ||
-		observed.LocalBirthTime != entry.BirthTime {
-		return "", false
-	}
-	if modifiedInRacilyCleanWindow(info.ModTime(), observed.Ctime, scanStartNano) {
-		return "", false
-	}
 
-	return entry.Hash, true
+	return entry.Hash, ok && recordedHashIsGood(info, &entry, scanStartNano)
 }
 
 // hashCacheRecorder batches the hashes the hash phase computes for new files
