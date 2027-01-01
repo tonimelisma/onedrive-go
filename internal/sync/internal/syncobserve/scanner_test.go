@@ -185,17 +185,15 @@ func TestFullScan_CaseCollision_InSkippedNotEvents(t *testing.T) {
 func TestFullScan_CaseCollision_NoFalseDeletion(t *testing.T) {
 	t.Parallel()
 
-	synctest.SkipUnlessNamesCoexist(t, "Doc.pdf", "doc.pdf")
-
 	syncRoot := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Doc.pdf"), []byte("pdf1"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "doc.pdf"), []byte("pdf2"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Doc.pdf"+synctest.Emoji), []byte("pdf2"), 0o600))
 
 	// Pre-populate the synced state with both paths so deletion detection would
 	// fire if the scan did not mark them present.
 	synced := syncfixture.SyncedStateWith(
 		&syncdomain.SyncedEntry{Path: "Doc.pdf", DriveID: driveid.New("d"), ItemID: "id1"},
-		&syncdomain.SyncedEntry{Path: "doc.pdf", DriveID: driveid.New("d"), ItemID: "id2"},
+		&syncdomain.SyncedEntry{Path: "Doc.pdf" + synctest.Emoji, DriveID: driveid.New("d"), ItemID: "id2"},
 	)
 
 	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
@@ -206,23 +204,22 @@ func TestFullScan_CaseCollision_NoFalseDeletion(t *testing.T) {
 	// Colliders are not deletes: both keep their rows, and the collision
 	// finding blocks them instead.
 	assert.NotNil(t, findRow(result.Rows, "Doc.pdf"), "collider should not become a false delete")
-	assert.NotNil(t, findRow(result.Rows, "doc.pdf"), "collider should not become a false delete")
+	assert.NotNil(t, findRow(result.Rows, "Doc.pdf"+synctest.Emoji), "collider should not become a false delete")
 }
 
 // Validates: R-2.12.1
 func TestFullScan_CaseCollision_SyncedItemReplacedBySymlinkStillHoldsItsName(t *testing.T) {
 	t.Parallel()
 
-	synctest.SkipUnlessNamesCoexist(t, "Foo.txt", "foo.txt")
-
 	syncRoot := t.TempDir()
 
-	// The synced Foo.txt is now an unfollowed symbolic link, and a new
-	// foo.txt sits beside it. OneDrive still holds Foo.txt, so foo.txt must be
-	// held back as a collision rather than uploaded into it.
+	// The synced Foo.txt is now an unfollowed symbolic link, and beside it is a
+	// new file whose name OneDrive takes for the same. OneDrive still holds
+	// Foo.txt, so the new file must be held back as a collision rather than
+	// uploaded into it.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "target"), []byte("t"), 0o600))
 	require.NoError(t, os.Symlink("target", filepath.Join(syncRoot, "Foo.txt")))
-	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "foo.txt"), []byte("new"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Foo.txt"+synctest.Emoji), []byte("new"), 0o600))
 
 	synced := syncfixture.SyncedStateWith(
 		&syncdomain.SyncedEntry{Path: "Foo.txt", DriveID: driveid.New("d"), ItemID: "id1", ItemType: syncdomain.ItemTypeFile},
@@ -234,13 +231,13 @@ func TestFullScan_CaseCollision_SyncedItemReplacedBySymlinkStillHoldsItsName(t *
 
 	collided := false
 	for _, si := range result.Skipped {
-		if si.Reason == syncdomain.IssueCaseCollision && si.Path == "foo.txt" {
+		if si.Reason == syncdomain.IssueCaseCollision && si.Path == "Foo.txt"+synctest.Emoji {
 			collided = true
 		}
 	}
-	assert.True(t, collided, "foo.txt collides with the synced Foo.txt the symlink replaced")
+	assert.True(t, collided, "the new file collides with the synced Foo.txt the symlink replaced")
 	for _, ev := range result.Changed {
-		assert.NotEqual(t, "foo.txt", ev.Path, "the collider must not reach the plan")
+		assert.NotEqual(t, "Foo.txt"+synctest.Emoji, ev.Path, "the collider must not reach the plan")
 	}
 }
 

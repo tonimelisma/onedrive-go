@@ -76,8 +76,7 @@ func TestEngine_AShortcutChildLeavesThePutBackProbeToItsParent(t *testing.T) {
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.Logger = logger
 		inputs.hooks.adaptSyncTree = (*synctree.Root).WithoutNoReplaceFlagOrHardLinksForTest
-		tree, err := synctree.Open(inputs.SyncRoot)
-		require.NoError(t, err)
+		tree := synctest.OpenSyncTree(t, inputs.SyncRoot)
 		identity, err := tree.FolderIdentity(".")
 		require.NoError(t, err)
 		inputs.ExpectedSyncRootIdentity = &identity

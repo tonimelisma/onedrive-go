@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -60,7 +61,7 @@ func openIssuedRootEngine(
 ) (*testEngine, error) {
 	t.Helper()
 
-	eng, err := newEngine(t.Context(), &engineInputs{
+	eng, err := openTestEngine(t, t.Context(), &engineInputs{
 		DBPath:          paths.dbPath,
 		SyncRoot:        paths.syncRoot,
 		DataDir:         paths.dataDir,
@@ -508,8 +509,7 @@ func TestValidateExpectedSyncRootIdentity_NamesTheMarkerAndTheWayOut(t *testing.
 func openSharedFolderEngine(t *testing.T, paths rootSafetyPaths, remote *moveScenarioRemote) (*testEngine, error) {
 	t.Helper()
 
-	tree, err := synctree.Open(paths.syncRoot)
-	require.NoError(t, err)
+	tree := synctest.OpenSyncTree(t, paths.syncRoot)
 	issued, err := tree.FolderIdentity(".")
 	require.NoError(t, err)
 
@@ -520,12 +520,10 @@ func openSharedFolderEngine(t *testing.T, paths rootSafetyPaths, remote *moveSce
 func copyRootMark(t *testing.T, from, to string) {
 	t.Helper()
 
-	marked, err := synctree.Open(from)
-	require.NoError(t, err)
+	marked := synctest.OpenSyncTree(t, from)
 	identity, err := marked.RootIdentity()
 	require.NoError(t, err)
-	tree, err := synctree.Open(to)
-	require.NoError(t, err)
+	tree := synctest.OpenSyncTree(t, to)
 	require.NoError(t, tree.SetRootMark(identity.Token))
 }
 

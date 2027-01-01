@@ -3413,8 +3413,7 @@ func newRecreateScenarioEngineWithoutBirthTimes(
 func skipUnlessBirthTimesRecorded(t *testing.T, syncRoot, rel string) {
 	t.Helper()
 
-	root, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	root := synctest.OpenSyncTree(t, syncRoot)
 	info, err := root.Lstat(rel)
 	require.NoError(t, err)
 	if identity, ok := synctree.IdentityFromFileInfo(info); !ok || identity.BirthTime == 0 {
@@ -4739,14 +4738,13 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 
 // Validates: R-2.17.1, R-2.17.6, R-2.10.73
 //
-// Here folder c is respelled C, a file c is saved beside it and d is deleted,
+// Here folder c gets an emoji at its end, a file c is saved beside it and d is deleted,
 // while OneDrive moves c's in.txt into d and puts the same file at c. The two
 // names are one to OneDrive, so the clash is reported and in.txt moves nowhere
 // until the user renames one of them. d, which holds in.txt on OneDrive, is not
 // deleted there before. Status names each once, at the path where it is.
 func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	t.Parallel()
-	skipUnlessNamesCoexist(t, "C", "c")
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFolder("item-c", "root", "c")
@@ -4755,7 +4753,7 @@ func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
 
 	local := scenarioLocalPath(syncRoot)
-	require.NoError(t, os.Rename(local("c"), local("C")))
+	require.NoError(t, os.Rename(local("c"), local("c"+synctest.Emoji)))
 	require.NoError(t, os.WriteFile(local("c"), []byte("file c\n"), 0o600))
 	require.NoError(t, os.Remove(local("d")))
 	remote.moveAt(t, "c/in.txt", "d/in.txt")
@@ -4776,10 +4774,10 @@ func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 		issues[rows[i].Path] = rows[i].IssueType
 	}
 	assert.Equal(t, map[string]syncdomain.IssueType{
-		"C": syncdomain.IssueCaseCollision, "C/in.txt": syncdomain.IssueCaseCollision, "c": syncdomain.IssueCaseCollision,
+		"c" + synctest.Emoji: syncdomain.IssueCaseCollision, "c" + synctest.Emoji + "/in.txt": syncdomain.IssueCaseCollision, "c": syncdomain.IssueCaseCollision,
 	}, issues, "each once, where it is")
 	assert.Equal(t, "in\n", remote.tree()["d/in.txt"], "the file stays on OneDrive")
-	assert.FileExists(t, local("C/in.txt"))
+	assert.FileExists(t, local("c"+synctest.Emoji+"/in.txt"))
 	assert.Empty(t, remote.deletes)
 }
 

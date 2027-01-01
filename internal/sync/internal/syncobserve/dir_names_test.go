@@ -61,12 +61,10 @@ func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
 	t.Parallel()
 
 	const kelvinName = "\u212a.txt" // U+212A KELVIN SIGN, stored as K
+	synctest.SkipUnlessNamesCoexist(t, kelvinName, "K.txt")
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, kelvinName), []byte("kelvin"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "K.txt"), []byte("latin capital k"), 0o600))
-	if len(syncfixture.LocalNames(t, dir)) != 2 {
-		t.Skip("the filesystem folds the Kelvin sign into K; the two spellings cannot both exist")
-	}
 
 	result, err := NewLocalObserver(&LocalObserverInputs{
 		Synced: syncfixture.EmptySyncedState(),
@@ -142,12 +140,10 @@ func syncedScanRoot(t *testing.T, files map[string]string) (string, *syncfixture
 	return syncRoot, syncfixture.SyncedStateWith(entries...)
 }
 
-// writeCollider writes name beside an existing file, skipping the test on a
-// filesystem that folds the two names into one.
-func writeCollider(t *testing.T, syncRoot, existing, name string) {
+// writeCollider writes name, which OneDrive takes for that of a file beside it.
+func writeCollider(t *testing.T, syncRoot, name string) {
 	t.Helper()
 
-	synctest.SkipUnlessNamesCoexist(t, existing, name)
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, name), []byte("collider"), 0o600))
 }
 
@@ -169,14 +165,14 @@ func TestFullScan_ModifiedSyncedSiblingOfNewColliderBlocksBoth(t *testing.T) {
 	t.Parallel()
 
 	syncRoot, synced := syncedScanRoot(t, map[string]string{"Report.txt": "synced"})
-	writeCollider(t, syncRoot, "Report.txt", "report.txt")
+	writeCollider(t, syncRoot, "Report.txt"+synctest.Emoji)
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Report.txt"), []byte("edited since the sync"), 0o600))
 
 	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
-	assert.ElementsMatch(t, []string{"Report.txt", "report.txt"}, collisionPaths(&result))
+	assert.ElementsMatch(t, []string{"Report.txt", "Report.txt" + synctest.Emoji}, collisionPaths(&result))
 	assert.Empty(t, result.Changed, "neither collider is uploaded")
 }
 
@@ -187,13 +183,13 @@ func TestFullScan_UnchangedSyncedSiblingKeepsSyncing(t *testing.T) {
 	t.Parallel()
 
 	syncRoot, synced := syncedScanRoot(t, map[string]string{"Report.txt": "synced"})
-	writeCollider(t, syncRoot, "Report.txt", "report.txt")
+	writeCollider(t, syncRoot, "Report.txt"+synctest.Emoji)
 
 	result, err := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)}).
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"report.txt"}, collisionPaths(&result))
+	assert.Equal(t, []string{"Report.txt" + synctest.Emoji}, collisionPaths(&result))
 	require.Len(t, result.Skipped, 1)
 	assert.Contains(t, result.Skipped[0].Detail, "conflicts with synced file Report.txt")
 	assert.NotNil(t, findRow(result.Rows, "Report.txt"), "the synced file keeps its row")

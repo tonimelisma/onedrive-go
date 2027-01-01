@@ -23,7 +23,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 func newWorkerTestSetup(t *testing.T) (*ExecutorConfig, string) {
@@ -32,8 +31,7 @@ func newWorkerTestSetup(t *testing.T) (*ExecutorConfig, string) {
 	syncRoot := t.TempDir()
 	driveID := driveid.New("0000000000000001")
 	logger := synctest.TestLogger(t)
-	syncTree, err := synctree.Open(syncRoot)
-	require.NoError(t, err)
+	syncTree := synctest.OpenSyncTree(t, syncRoot)
 
 	items := &syncfixture.WorkerMockItemClient{
 		CreateFolderFn: func(_ context.Context, _ driveid.ID, _, name string) (*graph.Item, error) {

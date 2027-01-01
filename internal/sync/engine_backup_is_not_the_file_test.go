@@ -246,14 +246,13 @@ func TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem(t *testing.
 	requireUnavailableIssue(t, d.eng, "Dir")
 }
 
-// A backup whose name is another item's but for the case is left alone with that item. It is
+// A backup whose name OneDrive takes for another item's is left alone with that item. It is
 // no more the file, or the folder, than one that is ignored. The new folder has all that was synced
 // in the old one: one that lacks something is held, as it is beside an ignored one.
 //
 // Validates: R-6.2.14, R-2.12.2
 func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
 	t.Parallel()
-	synctest.SkipUnlessNamesCoexist(t, "k", "K")
 
 	files := map[string]string{"doc": "0", "k": "k", "Dir/one": "1", "Dir/in/two": "2", "Dir/in/three": "3"}
 	for saved, content := range map[string]string{"doc": "0", "Dir": "/"} {
@@ -264,7 +263,7 @@ func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
 			want := d.remote.tree()
 			require.Equal(t, content, want[saved])
 			item, _ := d.remote.itemAt(saved)
-			d.rename(saved, "K")
+			d.rename(saved, "k"+synctest.Emoji)
 			if saved == "doc" {
 				d.write("doc", "1")
 				want["doc"] = "1"
@@ -290,10 +289,9 @@ func TestRunOnce_ABackupThatCollidesIsNotTheItem(t *testing.T) {
 // Validates: R-6.2.14, R-2.12.2
 func TestRunOnce_AnItemThatCollidesOutlivesAnotherAtItsPlace(t *testing.T) {
 	t.Parallel()
-	synctest.SkipUnlessNamesCoexist(t, "k", "K")
 
 	d := newSavedByApp(t, false, map[string]string{"doc": "0", "k": "k", "other": "o"})
-	d.rename("doc", "K")
+	d.rename("doc", "k"+synctest.Emoji)
 	d.rename("other", "doc")
 	runScenarioPassTwice(t, d.eng)
 

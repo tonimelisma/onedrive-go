@@ -550,7 +550,7 @@ func testFileMovedIntoADeletedFolder(t *testing.T, seen bool) {
 	}
 	inputs := newTestEngineInputs(t, mock, t.TempDir())
 	inputs.RemoteRootItemID, inputs.RemoteRootDeltaCapable, inputs.FolderDelta = share, true, mock
-	eng, err := newEngine(t.Context(), inputs)
+	eng, err := openTestEngine(t, t.Context(), inputs)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, eng.Close(t.Context())) })
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))

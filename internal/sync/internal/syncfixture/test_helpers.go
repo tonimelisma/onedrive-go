@@ -858,12 +858,7 @@ func SetTestDirPermissions(t *testing.T, path string, perms os.FileMode) {
 func MustOpenSyncTree(t *testing.T, path string) *synctree.Root {
 	t.Helper()
 
-	tree, err := synctree.Open(path)
-	if err != nil {
-		panic(fmt.Sprintf("open sync tree %s: %v", path, err))
-	}
-
-	return tree
+	return synctest.OpenSyncTree(t, path)
 }
 
 // enospcWatcher returns ENOSPC after N successful Add calls.

@@ -124,9 +124,14 @@ func (h *osRootHandle) Close() error {
 // future call site reintroduce the escape this boundary exists to prevent.
 type rootOps struct {
 	openRoot func(dir string) (Handle, error)
-	remove   func(root Handle, name string) error
-	rmdir    func(root Handle, name string) error
-	rename   func(root Handle, oldname, newname string) error
+	// openTarget opens what a followed link leads to, as openRoot opens the
+	// sync folder. It is not the folder that the tree is bound to (BoundTo)
+	// or held in (Folder.Hold).
+	openTarget func(dir string) (Handle, error)
+
+	remove func(root Handle, name string) error
+	rmdir  func(root Handle, name string) error
+	rename func(root Handle, oldname, newname string) error
 	// renameExclusive, link, unlink and renameAt are the descriptor calls of
 	// a no-replace rename and its fallbacks (rename_noreplace_unix.go), and
 	// of a verified removal's set-aside, unlink and put-back
@@ -154,17 +159,20 @@ type rootOps struct {
 	syncDir func(dir *os.File) error
 }
 
+func openOSRoot(dir string) (Handle, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		//nolint:wrapcheck // callers add the concrete sync-root path context.
+		return nil, err
+	}
+
+	return &osRootHandle{root: root, dir: dir}, nil
+}
+
 func defaultRootOps() rootOps {
 	return rootOps{
-		openRoot: func(dir string) (Handle, error) {
-			root, err := os.OpenRoot(dir)
-			if err != nil {
-				//nolint:wrapcheck // callers add the concrete sync-root path context.
-				return nil, err
-			}
-
-			return &osRootHandle{root: root, dir: dir}, nil
-		},
+		openRoot:   openOSRoot,
+		openTarget: openOSRoot,
 		remove: func(root Handle, name string) error {
 			return root.Remove(name)
 		},
@@ -200,22 +208,26 @@ type Root struct {
 }
 
 // Interpose returns a Root over the same folder whose every rooted operation
-// runs through wrap(h), h being the handle it would otherwise use. Tests use
+// runs through wrap(h), h being the handle it would otherwise use. What a
+// followed link leads to (Folder.Enter) is read through a wrapped handle of its
+// own, which gets the names that are relative to there. Tests use
 // it to emulate other filesystems beneath the sync tree: a case-insensitive
 // volume, injected errno (internal/synctest). Operations that reach the
 // filesystem by descriptor after opening a parent through the handle (rmdir,
 // detach, the no-replace rename) see the wrapper only for that open.
 func (r *Root) Interpose(wrap func(Handle) Handle) *Root {
-	ops := r.ops
-	open := ops.openRoot
-	ops.openRoot = func(dir string) (Handle, error) {
-		handle, err := open(dir)
-		if err != nil {
-			return nil, err
-		}
+	wrapped := func(open func(string) (Handle, error)) func(string) (Handle, error) {
+		return func(dir string) (Handle, error) {
+			handle, err := open(dir)
+			if err != nil {
+				return nil, err
+			}
 
-		return wrap(handle), nil
+			return wrap(handle), nil
+		}
 	}
+	ops := r.ops
+	ops.openRoot, ops.openTarget = wrapped(ops.openRoot), wrapped(ops.openTarget)
 
 	return &Root{dir: r.dir, ops: ops}
 }

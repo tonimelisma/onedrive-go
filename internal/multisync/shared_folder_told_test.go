@@ -75,7 +75,7 @@ func TestRunOnce_ASharedFoldersFolderMadeOrMovedHereIsToldAndCounted(t *testing.
 			}
 			s.cloud.edit(func() { tc.online(s.cloud) })
 			told := s.tellFolders()
-			result := NewOrchestrator(s.cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
+			result := s.orchestrator().RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
 			require.NotEmpty(t, result.Reports)
 			require.NoError(t, result.Reports[0].Err)
 			assert.ElementsMatch(t, tc.told, *told)

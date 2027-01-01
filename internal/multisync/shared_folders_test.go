@@ -95,7 +95,10 @@ func newSharedFolders(t *testing.T) *sharedFolders {
 		return nil
 	}))
 
-	return &sharedFolders{t: t, cloud: cloud, cfg: cfg}
+	s := &sharedFolders{t: t, cloud: cloud, cfg: cfg}
+	t.Cleanup(func() { synctest.RequireNoTwins(t, s.at("")) })
+
+	return s
 }
 
 // newSyncedSharedFolders is the drive once it is synced, which one sync does.
@@ -139,11 +142,20 @@ func (s *sharedFolders) allHereIsOnline() {
 	}
 }
 
+// orchestrator is a new orchestrator for what the test has put in the sync folder. It makes its
+// engines itself, so the folder is read here for the names that a Mac cannot hold side by side.
+func (s *sharedFolders) orchestrator() *Orchestrator {
+	s.t.Helper()
+	synctest.RequireNoTwins(s.t, s.at(""))
+
+	return NewOrchestrator(s.cfg)
+}
+
 // syncOnce syncs once and says whether that left work. Why a drive did not start or
 // ended is in the test's log: a test that fails after that shows only what is missing.
 func (s *sharedFolders) syncOnce(mode syncdomain.SyncMode, opts syncengine.RunOptions) (leftWork bool) {
 	s.t.Helper()
-	result := NewOrchestrator(s.cfg).RunOnce(s.t.Context(), mode, opts)
+	result := s.orchestrator().RunOnce(s.t.Context(), mode, opts)
 	require.NoError(s.t, result.Stuck)
 	for _, drive := range result.Reports {
 		if drive.Err != nil {

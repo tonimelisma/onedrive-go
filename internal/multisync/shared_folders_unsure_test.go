@@ -117,7 +117,7 @@ func TestRunOnce_ARecordOfANewerVersionStopsTheDrive(t *testing.T) {
 	s.write("Red/new.txt", "red-new")
 	s.write("docs/new.txt", "own-new")
 
-	result := NewOrchestrator(s.cfg).RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
+	result := s.orchestrator().RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
 
 	require.NoError(t, result.Stuck)
 	after, err := os.ReadFile(s.recordFile())

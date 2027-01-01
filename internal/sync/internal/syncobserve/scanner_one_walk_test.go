@@ -29,6 +29,20 @@ func forgetLink(t *testing.T, rows []syncdomain.LocalStateRow, path, target stri
 	link.LocalLink = synctree.NoLink
 }
 
+// twinsTheVolumeHolds are files whose names a Mac takes for those of others in the tree.
+func twinsTheVolumeHolds(t *testing.T) (files []string) {
+	t.Helper()
+
+	if synctest.NamesCoexist(t, "é", "e\u0301") {
+		files = append(files, "e\u0301/i.txt")
+	}
+	if synctest.NamesCoexist(t, "plain.txt", "Plain.TXT") {
+		files = append(files, "Plain.TXT")
+	}
+
+	return files
+}
+
 // A scan says the same of what is in a folder whether it reads the folder
 // itself or comes to it through a link that it follows.
 func TestFullScan_SaysTheSameOfATreeBehindALink(t *testing.T) {
@@ -39,14 +53,14 @@ func TestFullScan_SaysTheSameOfATreeBehindALink(t *testing.T) {
 
 	content, linked, elsewhere := filepath.Join(t.TempDir(), "in"), t.TempDir(), t.TempDir()
 	at := func(name string) string { return filepath.Join(content, "docs", filepath.FromSlash(name)) }
-	for _, folder := range []string{"plain/below", "closed", "unlisted/below", "Shared/moved in/team", "left.tmp", "é", "e\u0301"} {
+	for _, folder := range []string{"plain/below", "closed", "unlisted/below", "Shared/moved in/team", "left.tmp", "é"} {
 		require.NoError(t, os.MkdirAll(at(folder), 0o700))
 	}
-	for _, file := range []string{
+	for _, file := range append(twinsTheVolumeHolds(t),
 		"plain/a.txt", "plain/below/b.txt", "closed/c.txt", "unlisted/d.txt", "unlisted/below/e.txt", "Shared/f.txt", "Shared/.onedrive-go.0123456789abcdef.partial",
-		"left.tmp/g.txt", "bad|name.txt", ".onedrive-go.0123456789abcdef.detach", "é/h.txt", "e\u0301/i.txt", "Plain.TXT", "plain.txt",
-	} {
-		require.NoError(t, os.WriteFile(at(file), []byte(file), 0o600))
+		"left.tmp/g.txt", "bad|name.txt", ".onedrive-go.0123456789abcdef.detach", "é/h.txt", "plain.txt",
+	) {
+		syncfixture.WriteTestFile(t, content, "docs/"+file, file)
 	}
 	require.NoError(t, syscall.Mkfifo(at("pipe"), 0o600))
 	syncfixture.WriteTestFile(t, elsewhere, "j.txt", "j")

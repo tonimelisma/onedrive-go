@@ -35,7 +35,7 @@ func TestEngineHooks_ZeroValueIsProduction(t *testing.T) {
 	// for storeSynchronous to read the pragma through.
 	inputs.hooks = engineHooks{store: syncstoretest.WithRawDB(t, syncstore.Hooks{})}
 	inputs.TransferWorkers = configuredWorkers
-	eng, err := newEngine(t.Context(), inputs)
+	eng, err := openTestEngine(t, t.Context(), inputs)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(context.WithoutCancel(t.Context())))
@@ -71,7 +71,7 @@ func TestEngineHooks_SetAfterAFlowExistsDoNotReachThatFlow(t *testing.T) {
 	inputs := newTestEngineInputs(t, &syncfixture.EngineMockClient{}, t.TempDir())
 	inputs.hooks = engineHooks{}
 	inputs.TransferWorkers = configuredWorkers
-	eng, err := newEngine(t.Context(), inputs)
+	eng, err := openTestEngine(t, t.Context(), inputs)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(context.WithoutCancel(t.Context())))
