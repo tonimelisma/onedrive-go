@@ -116,7 +116,6 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 
 	// Phase 2: Hash — parallel file hashing. Panics in hash goroutines are
 	// recovered and converted to SkippedItems (defensive coding).
-	scan.discardDroppedHashJobs()
 	if len(scan.jobs) > 0 {
 		hashed, hashErr := o.hashPhase(ctx, scan.jobs)
 		if hashErr != nil {
@@ -295,94 +294,6 @@ func (o *LocalObserver) setAsideFilteredEntry(
 	}
 }
 
-// admitSyncedEntry reports whether the walk classifies an entry as the entry
-// of its stored path. A second file or folder whose name maps to the stored
-// path of a synced item (the same name in another Unicode form) is a local
-// name collision in which neither entry is chosen (R-2.13.2): the case-
-// collision finding blocks the path until one of the two is gone, and the
-// path's row keeps describing the synced item.
-//
-// The synced item is the entry of the synced state's kind; for a file it must
-// also be the inode the synced state recorded, so of two files the synced one
-// keeps the row with its own change, if any. When neither entry is the
-// synced file, the row keeps the synced state's facts. The other entry's size,
-// time and hash never become the row: its hash jobs are dropped, and a folder
-// twin is not walked, or, walked first, loses the rows found below it. Of two
-// folders with one stored path, the one that is the inode the synced state
-// recorded is the synced folder and the other is the twin; when neither is,
-// nothing says which holds the synced content, so both stay walked (unknown
-// is not absent) and only the collision is reported. A followed symlink counts
-// as what it points to. A stored path with no synced item is the collision
-// check's case.
-func (o *LocalObserver) admitSyncedEntry(at *walkedFolder, info fs.FileInfo, scan *fullScan) bool {
-	if !info.Mode().IsRegular() && !info.IsDir() {
-		return true
-	}
-	base, dbRelPath := at.was, at.dbRelPath
-	if base == nil {
-		return true
-	}
-
-	current := foundEntry{
-		fsPath: at.fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, base),
-		isSyncedInode: sameSyncedIdentity(info, base),
-	}
-	first, seen := scan.syncedEntryAt(dbRelPath)
-	if !seen {
-		scan.keepSyncedEntry(dbRelPath, current)
-		return true
-	}
-	folderTwins := first.isDir && current.isDir && base.ItemType == syncdomain.ItemTypeFolder
-	if folderTwins {
-		// Only the synced state's inode tells the synced folder from its twin.
-		first.isSynced, current.isSynced = first.isSyncedInode, current.isSyncedInode
-	}
-
-	o.reportSyncedTwin(&first, &current, dbRelPath, scan)
-	if !first.isSynced {
-		scan.leaveRowOut(dbRelPath)
-	}
-	if !current.isSynced {
-		scan.leaveOut(dbRelPath, info)
-	}
-
-	switch {
-	case folderTwins && !first.isSynced && !current.isSynced:
-		scan.keepSyncedEntry(dbRelPath, first)
-		return true
-	case first.isSynced:
-		scan.keepSyncedEntry(dbRelPath, first)
-		return false
-	case current.isSynced:
-		scan.dropEntry(first, dbRelPath)
-		scan.keepSyncedEntry(dbRelPath, current)
-		return true
-	default:
-		scan.dropEntry(first, dbRelPath)
-		scan.keepSyncedEntry(dbRelPath, first)
-		synced := syncedLocalStateRow(base)
-		scan.setRow(&synced)
-		return false
-	}
-}
-
-// reportSyncedTwin records, once per stored path, that a second entry has a
-// synced item's stored path, and marks both entries reported.
-func (o *LocalObserver) reportSyncedTwin(first, current *foundEntry, dbRelPath string, scan *fullScan) {
-	if !first.twinReported {
-		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
-			Path:   dbRelPath,
-			Reason: syncdomain.IssueCaseCollision,
-			Detail: sameUnicodeFormCollisionDetail,
-		})
-		o.logSkip("a second entry has a synced item's name in another Unicode form", dbRelPath,
-			slog.Bool("first_is_synced_item", first.isSynced),
-			slog.Bool("second_is_synced_item", current.isSynced))
-	}
-	first.twinReported = true
-	current.twinReported = true
-}
-
 // observeSetAside marks an entry the walk sets aside (an unfollowed symlink,
 // a special file, a protected root, a mount boundary) as present. When the
 // path holds a synced item, its spelling on disk also stays among the names
@@ -396,34 +307,6 @@ func (o *LocalObserver) observeSetAside(scan *fullScan, at *walkedFolder) {
 	}
 }
 
-// isSyncedEntry reports whether info can be the synced item base records:
-// an entry of its kind, and for a file the inode the synced state recorded.
-func isSyncedEntry(info fs.FileInfo, base *syncdomain.SyncedEntry) bool {
-	if base.ItemType == syncdomain.ItemTypeFolder {
-		return info.IsDir()
-	}
-
-	return info.Mode().IsRegular() && sameSyncedIdentity(info, base)
-}
-
-// syncedLocalStateRow is the local row the last sync recorded for an item.
-func syncedLocalStateRow(base *syncdomain.SyncedEntry) syncdomain.LocalStateRow {
-	return syncdomain.LocalStateRow{
-		Path:             base.Path,
-		ItemType:         base.ItemType,
-		Hash:             base.LocalHash,
-		Size:             base.LocalSize,
-		Mtime:            base.LocalMtime,
-		Ctime:            base.LocalCtime,
-		LocalDevice:      base.LocalDevice,
-		LocalInode:       base.LocalInode,
-		LocalBirthTime:   base.LocalBirthTime,
-		LocalHasIdentity: base.LocalHasIdentity,
-		LocalMountTop:    base.LocalMountTop,
-		LocalLink:        base.LocalLink,
-	}
-}
-
 // processObservedInfo records one entry the walk met, a followed symlink as
 // what it points to, and reports whether the walk goes into it.
 func (o *LocalObserver) processObservedInfo(
@@ -433,10 +316,6 @@ func (o *LocalObserver) processObservedInfo(
 	scan *fullScan,
 ) (descend bool, err error) {
 	fsPath, dbRelPath := at.fsPath, at.dbRelPath
-	if !o.admitSyncedEntry(at, info, scan) {
-		return false, nil
-	}
-
 	if admitted := admitInfo(info); admitted.verdict != entryAdmitted {
 		o.recordLeftOut(scan, at, info, &admitted)
 		return false, nil

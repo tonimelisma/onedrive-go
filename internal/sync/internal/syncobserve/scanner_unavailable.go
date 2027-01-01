@@ -73,13 +73,6 @@ func (s *fullScan) leaveOut(p string, info fs.FileInfo) {
 	s.leftOut = append(s.leftOut, left)
 }
 
-// leaveRowOut is leaveOut of the entry that has the row of the stored path p, if one has.
-func (s *fullScan) leaveRowOut(p string) {
-	if row := s.row(p); row.Path != "" {
-		s.leftOut = append(s.leftOut, rowLeftOut(&row))
-	}
-}
-
 func rowLeftOut(row *syncdomain.LocalStateRow) leftOut {
 	left := leftOut{path: row.Path, itemType: row.ItemType}
 	left.is, left.isKnown = row.FileIdentity()

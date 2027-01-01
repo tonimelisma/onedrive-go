@@ -420,6 +420,82 @@ func TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing(t *testing.T)
 	assert.Equal(t, syncfixture.NfcCafe, issues[0].Path)
 }
 
+// Validates: R-2.13.2, R-2.4.12
+//
+// What was moved into a folder that stands beside a synced item of its stored name is out of
+// sight and not deleted, and neither folder syncs until one has a name of its own.
+func TestRunOnce_WhatMovedIntoATwinFolderIsNotDeleted(t *testing.T) {
+	t.Parallel()
+	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
+
+	for _, tt := range []struct{ name, synced string }{
+		{name: "beside a synced file", synced: syncfixture.NfcCafe},
+		{name: "beside a synced folder", synced: syncfixture.NfcCafe + "/in.txt"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			h := newSyncHarness(t, remote)
+			at := func(path string) string { return filepath.Join(h.syncRoot, path) }
+			syncfixture.WriteLocalFile(t, h.syncRoot, "moved.txt", "moved into it\n")
+			syncfixture.WriteLocalFile(t, h.syncRoot, tt.synced, "synced\n")
+			runScenarioPass(t, h.eng)
+			before := remote.tree()
+
+			require.NoError(t, os.Mkdir(at(syncfixture.NfdCafe), 0o750))
+			require.NoError(t, os.Rename(at("moved.txt"), at(syncfixture.NfdCafe+"/moved.txt")))
+			syncfixture.WriteLocalFile(t, h.syncRoot, tt.synced, "edited beside the twin\n")
+			runScenarioPassTwice(t, h.eng)
+			assert.Equal(t, before, remote.tree())
+			requireScenarioIssue(t, h.eng, syncfixture.NfcCafe, syncdomain.IssueCaseCollision)
+
+			require.NoError(t, os.Rename(at(syncfixture.NfdCafe), at("own")))
+			runScenarioPassTwice(t, h.eng)
+			delete(before, "moved.txt")
+			before["own"], before["own/moved.txt"], before[tt.synced] = "/", "moved into it\n", "edited beside the twin\n"
+			assert.Equal(t, before, remote.tree())
+			assert.Empty(t, remote.recycled)
+			requireScenarioQuietPlan(t, h.eng)
+		})
+	}
+}
+
+// Validates: R-2.13.2
+//
+// A new folder and a new file with one stored path hold nothing else up, whichever of
+// the two the sync folder lists first. Once one has a name of its own, both sync.
+func TestRunOnce_ANewFolderAndFileOfOneStoredNameHoldUpNothing(t *testing.T) {
+	t.Parallel()
+	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
+
+	for _, tt := range []struct{ name, folder, file string }{
+		{name: "the folder is composed", folder: syncfixture.NfcCafe, file: syncfixture.NfdCafe},
+		{name: "the file is composed", folder: syncfixture.NfdCafe, file: syncfixture.NfcCafe},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			h := newSyncHarness(t, remote)
+			syncfixture.WriteLocalFile(t, h.syncRoot, filepath.Join(tt.folder, "child.txt"), "child\n")
+			syncfixture.WriteLocalFile(t, h.syncRoot, tt.file, "file\n")
+			syncfixture.WriteLocalFile(t, h.syncRoot, "other.txt", "other\n")
+			runScenarioPass(t, h.eng)
+			assert.Equal(t, map[string]string{"other.txt": "other\n"}, remote.tree())
+			requireScenarioIssue(t, h.eng, syncfixture.NfcCafe, syncdomain.IssueCaseCollision)
+
+			require.NoError(t, os.Rename(filepath.Join(h.syncRoot, tt.file), filepath.Join(h.syncRoot, "own.txt")))
+			runScenarioPass(t, h.eng)
+			assert.Equal(t, map[string]string{
+				"other.txt": "other\n", "own.txt": "file\n",
+				syncfixture.NfcCafe: "/", syncfixture.NfcCafe + "/child.txt": "child\n",
+			}, remote.tree())
+			requireScenarioQuietPlan(t, h.eng)
+		})
+	}
+}
+
 // Validates: R-2.13.2
 func TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing(t *testing.T) {
 	t.Parallel()

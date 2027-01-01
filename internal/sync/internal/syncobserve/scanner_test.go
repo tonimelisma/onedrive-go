@@ -425,9 +425,9 @@ func TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles(t *te
 //
 // OneDrive keeps the Kelvin sign and K apart, and the micro sign and capital
 // mu. The micro pair are two stored paths, so neither collides. The Kelvin
-// pair is one stored path (stored paths are NFC, and U+212A composes to K):
-// two entries there are a collision, whatever OneDrive's key says.
-func TestDetectCaseCollisions_KelvinSignAndMicroSignAreDistinctNames(t *testing.T) {
+// pair is one stored path, which the walk judges
+// (TestFullScan_StoredFormTwinsWithTwoKeysAreACollision).
+func TestDetectCaseCollisions_MicroSignAndCapitalMuAreDistinctNames(t *testing.T) {
 	t.Parallel()
 
 	events := []syncdomain.LocalStateRow{
@@ -437,16 +437,6 @@ func TestDetectCaseCollisions_KelvinSignAndMicroSignAreDistinctNames(t *testing.
 	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, nil, nil))
 	assert.Len(t, clean, 2)
 	assert.Empty(t, collisions)
-
-	kelvin := []syncdomain.LocalStateRow{{Path: "K.txt"}, {Path: "K.txt"}}
-	names := make(ScanNames)
-	names.Add("K.txt", "\u212a.txt")
-	names.Add("K.txt", "K.txt")
-	clean, collisions = DetectCaseCollisions(kelvin, names)
-	assert.Empty(t, clean)
-	require.Len(t, collisions, 1)
-	assert.Equal(t, "K.txt", collisions[0].Path)
-	assert.Equal(t, sameUnicodeFormCollisionDetail, collisions[0].Detail)
 }
 
 // Validates: R-2.12.1
@@ -649,22 +639,4 @@ func TestCollisionDetail_SaysTheNamesAreOneAndWhatToDo(t *testing.T) {
 	assert.Equal(t,
 		`conflicts with synced file straße.txt: OneDrive treats "STRASSE.txt" and "straße.txt" as the same name; rename one of them`,
 		detail)
-}
-
-// Validates: R-2.12.1
-func TestDetectCaseCollisions_UnicodeFormTwinsReportOnceWithClearReason(t *testing.T) {
-	t.Parallel()
-
-	// "café" composed and decomposed both normalize to the same NFC path.
-	events := []syncdomain.LocalStateRow{
-		{Path: "dir/café.txt"},
-		{Path: "dir/café.txt"},
-	}
-
-	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, nil, nil))
-	assert.Empty(t, clean)
-	require.Len(t, collisions, 1, "one path, one report")
-	assert.Equal(t, "dir/café.txt", collisions[0].Path)
-	assert.Contains(t, collisions[0].Detail, "different Unicode form")
-	assert.NotContains(t, collisions[0].Detail, "conflicts with café.txt")
 }

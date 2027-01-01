@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -60,11 +59,6 @@ type fullScan struct {
 	awayAt  map[int64]string
 	// awayFolders are the synced paths of the folders among those, each with a slash at the end.
 	awayFolders []string
-	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
-	// of folder twins' subtrees, whose hash jobs the walk queued before the
-	// synced item's own entry claimed the row.
-	droppedHashJobs map[string]struct{}
-	droppedTrees    []string
 
 	// readings are the folders as this scan read them.
 	readings *treeReadings
@@ -85,26 +79,19 @@ type fullScan struct {
 // was last synced, which reads the folders through readings.
 func newFullScan(root string, expected int, readings *treeReadings) *fullScan {
 	return &fullScan{
-		root:            root,
-		byPath:          make(map[string]int32, expected),
-		paths:           make([]scannedPath, 0, expected),
-		rows:            make([]syncdomain.LocalStateRow, 0, expected),
-		names:           ScanNames{},
-		droppedHashJobs: map[string]struct{}{},
-		readings:        readings,
-		unsure:          map[string]bool{},
-		awayAt:          map[int64]string{},
+		root:     root,
+		byPath:   make(map[string]int32, expected),
+		paths:    make([]scannedPath, 0, expected),
+		rows:     make([]syncdomain.LocalStateRow, 0, expected),
+		names:    ScanNames{},
+		readings: readings,
+		unsure:   map[string]bool{},
+		awayAt:   map[int64]string{},
 	}
 }
 
 // scannedPath is what a scan knows of one stored path besides its row.
 type scannedPath struct {
-	// entry is, for the path of a synced item, the file or folder whose row
-	// the scan keeps for it, once hasEntry is set. A second entry with the
-	// same stored path is a Unicode-form twin (admitSyncedEntry). Its fsPath
-	// is empty when it is the stored path below the root, as nearly all are.
-	entry    foundEntry
-	hasEntry bool
 	// hasRow reports that the scan has a row for the path.
 	hasRow bool
 	// present reports that the path was found, set aside or not.
@@ -174,35 +161,6 @@ func (s *fullScan) isEntered(p string) bool {
 	return known && s.paths[i].entered
 }
 
-// syncedEntryAt returns the entry kept for the stored path p of a synced item.
-func (s *fullScan) syncedEntryAt(p string) (entry foundEntry, seen bool) {
-	i, known := s.byPath[p]
-	if !known || !s.paths[i].hasEntry {
-		return foundEntry{}, false
-	}
-
-	entry = s.paths[i].entry
-	if entry.fsPath == "" {
-		entry.fsPath = filepath.Join(s.root, p)
-	}
-
-	return entry, true
-}
-
-// keepSyncedEntry makes entry the one kept for the stored path p.
-func (s *fullScan) keepSyncedEntry(p string, entry foundEntry) {
-	if s.isStoredSpelling(entry.fsPath, p) {
-		entry.fsPath = ""
-	}
-	i := s.at(p)
-	s.paths[i].entry, s.paths[i].hasEntry = entry, true
-}
-
-// isStoredSpelling reports whether fsPath is the stored path p below the root.
-func (s *fullScan) isStoredSpelling(fsPath, p string) bool {
-	return len(fsPath) == len(s.root)+1+len(p) && fsPath == filepath.Join(s.root, p)
-}
-
 // takeRows returns every row in path order and gives up the paths they were
 // found by: the scan has nothing more to look up.
 func (s *fullScan) takeRows() []syncdomain.LocalStateRow {
@@ -218,53 +176,6 @@ func (s *fullScan) takeRows() []syncdomain.LocalStateRow {
 	slices.SortFunc(rows, func(a, b syncdomain.LocalStateRow) int { return strings.Compare(a.Path, b.Path) })
 
 	return rows
-}
-
-// foundEntry is the entry a scan keeps for a synced item's stored path.
-type foundEntry struct {
-	fsPath string
-	isDir  bool
-	// isSynced reports that the entry can be the synced item (isSyncedEntry).
-	isSynced bool
-	// isSyncedInode reports that the entry is the inode the synced state
-	// recorded: what tells a synced folder from a folder twin.
-	isSyncedInode bool
-	// twinReported is set once the path's collision is recorded.
-	twinReported bool
-}
-
-// dropEntry sets aside an entry admitted earlier that turned out to be a
-// twin: its hash jobs, and for a folder the rows its walk found below it and
-// the synced entries it claimed there, so the synced folder's own content,
-// walked next at the same stored paths, is not taken for a twin of it. Its
-// names leave the ones the collision phase compares against too: the twin
-// finding already reports the path, and OneDrive will not receive the entry.
-func (s *fullScan) dropEntry(entry foundEntry, dbRelPath string) {
-	s.droppedHashJobs[entry.fsPath] = struct{}{}
-	s.names.removeSpelling(dbRelPath, filepath.Base(entry.fsPath))
-	if !entry.isDir {
-		return
-	}
-	s.names.removeTree(dbRelPath)
-	s.droppedTrees = append(s.droppedTrees, entry.fsPath+string(filepath.Separator))
-	below := dbRelPath + "/"
-	for p, i := range s.byPath {
-		if strings.HasPrefix(p, below) {
-			s.paths[i].hasRow, s.paths[i].hasEntry = false, false
-		}
-	}
-}
-
-// discardDroppedHashJobs removes the jobs of the twins dropEntry set aside: a
-// file twin's own job and every job below a folder twin.
-func (s *fullScan) discardDroppedHashJobs() {
-	s.jobs = slices.DeleteFunc(s.jobs, func(job hashJob) bool {
-		if _, dropped := s.droppedHashJobs[job.fsPath]; dropped {
-			return true
-		}
-
-		return slices.ContainsFunc(s.droppedTrees, func(tree string) bool { return strings.HasPrefix(job.fsPath, tree) })
-	})
 }
 
 // noteUnmet keeps those of the synced items in a folder that the walk has not met, and the

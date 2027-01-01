@@ -1,5 +1,4 @@
-// Case and Unicode-form collision detection over one scan's entries
-// (R-2.12.1, R-2.13.2).
+// Collision detection over one scan's entries (R-2.12.1).
 
 package syncobserve
 
@@ -23,8 +22,8 @@ import (
 // rename or a delete, which the decision orders, not a collision. An
 // unchanged synced entry has no event and gets no finding, so it keeps
 // syncing while the new name beside it waits (R-2.12.2). Two on-disk entries
-// with one stored form (an NFC and an NFD twin) collide even when one of them
-// is synced (R-2.13.2).
+// with one stored form (an NFC and an NFD twin) are the walk's to judge
+// (withoutTwins).
 //
 // O(n) time, O(n) memory. Pure function, no side effects.
 func DetectCaseCollisions(
@@ -40,18 +39,18 @@ func DetectCaseCollisions(
 	}
 
 	colliderSet := make(map[int]struct{})
-	findings := make(map[int]nameCollision)
+	findings := make(map[int][]string)
 	for i := range changed {
 		d := names[filepath.Dir(changed[i].Path)]
 		if d == nil {
 			continue
 		}
-		others, sameForm := d.rivals(filepath.Base(changed[i].Path))
-		if len(others) == 0 && !sameForm {
+		others := d.rivals(filepath.Base(changed[i].Path))
+		if len(others) == 0 {
 			continue
 		}
 		colliderSet[i] = struct{}{}
-		findings[i] = nameCollision{others: others, sameForm: sameForm}
+		findings[i] = others
 	}
 
 	// Suppress children of colliding directories.
@@ -71,13 +70,6 @@ func DetectCaseCollisions(
 	}
 
 	return clean, collisions
-}
-
-// nameCollision is what DetectCaseCollisions found for one entry: the
-// on-disk spellings of its rivals, and whether a twin shares its stored form.
-type nameCollision struct {
-	others   []string
-	sameForm bool
 }
 
 // suppressDirectoryChildren marks children of colliding directories as colliders.
@@ -116,24 +108,19 @@ func suppressDirectoryChildren(
 // colliding directory.
 func buildCollisionSkippedItems(
 	changed []syncdomain.LocalStateRow,
-	findings map[int]nameCollision,
+	findings map[int][]string,
 	changedPaths map[string]bool,
 	childColliderSet map[int]struct{},
 	collidingDirPrefixes []string,
 ) []syncdomain.SkippedItem {
 	collisions := make([]syncdomain.SkippedItem, 0, len(findings)+len(childColliderSet))
 
-	seen := make(map[string]bool, len(findings))
 	for idx := range changed {
 		found, ok := findings[idx]
 		if !ok {
 			continue
 		}
 		ev := &changed[idx]
-		if seen[ev.Path] {
-			continue // the same stored path is reported once
-		}
-		seen[ev.Path] = true
 		collisions = append(collisions, syncdomain.SkippedItem{
 			Path:   ev.Path,
 			Reason: syncdomain.IssueCaseCollision,
@@ -170,25 +157,16 @@ func buildCollisionSkippedItems(
 
 // nameCollisionDetail is the finding's detail for the entry stored at path. A
 // rival with no event of its own is a synced file the user did not change.
-func nameCollisionDetail(path string, found nameCollision, changedPaths map[string]bool) string {
+func nameCollisionDetail(path string, rivals []string, changedPaths map[string]bool) string {
 	dir, name := filepath.Dir(path), filepath.Base(path)
-	others := make([]string, 0, len(found.others))
+	others := make([]string, 0, len(rivals))
 	rivalChanged := false
-	for _, other := range found.others {
+	for _, other := range rivals {
 		stored := namekey.Stored(other)
 		others = append(others, stored)
 		if changedPaths[filepath.Join(dir, stored)] {
 			rivalChanged = true
 		}
-	}
-
-	if found.sameForm {
-		detail := sameUnicodeFormCollisionDetail
-		if len(others) > 0 {
-			detail += "; it also conflicts with " + strings.Join(others, ", ")
-		}
-
-		return detail
 	}
 
 	prefix := "conflicts with synced file"
