@@ -114,7 +114,9 @@ Each line is one JSON object with an `event` field:
   `move_local`, `move_remote`, `create_folder` or `conflict_copy`. The folder
   that a folder shared with you gets here, and its move after its shortcut, are a
   `create_folder` and a `move_local` of the drive that has the shortcut; a dry
-  run does not list them.
+  run does not list them. Of a shared folder that was removed from OneDrive, what
+  was in its folder here is a `delete_local` each of the shared folder, and the folder
+  itself is one of the drive.
 - `status` on an `activity` is `done`, `planned` (dry run), `will_retry`,
   `still_open` or `failed`. `still_open` is an action refused by a condition
   only you can clear, such as a path OneDrive refuses as too long: `condition`

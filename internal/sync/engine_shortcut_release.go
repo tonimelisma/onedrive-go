@@ -52,8 +52,8 @@ const releaseBatchSize = 256
 // what left before it stays gone, since the next drain creates nothing new
 // locally (newToTree). A shared folder that can no longer be
 // read gives up what matches the synced state, and what stays is named as not
-// uploaded.
-func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
+// uploaded. tell is told of each entry that left (engineFlow.tell).
+func (e *Engine) releaseLocalTree(ctx context.Context, report *Report, tell func(Activity)) error {
 	if report == nil || report.DryRun {
 		return nil
 	}
@@ -86,7 +86,7 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 	if err != nil {
 		return err
 	}
-	released, refused, err := e.releaseSyncedRows(ctx, aside, !unreachable)
+	released, refused, err := e.releaseSyncedRows(ctx, aside, !unreachable, tell)
 	if err != nil {
 		return err
 	}
@@ -499,6 +499,7 @@ func (e *Engine) releaseSyncedRows(
 	ctx context.Context,
 	aside []syncstore.SetAside,
 	stopAtFirstRefusal bool,
+	tell func(Activity),
 ) (int, []releaseRefusal, error) {
 	rows, err := e.store.Synced(ctx)
 	if err != nil {
@@ -523,6 +524,7 @@ func (e *Engine) releaseSyncedRows(
 		exec:               syncexec.NewExecution(e.execCfg),
 		localByPath:        localByPath,
 		stopAtFirstRefusal: stopAtFirstRefusal,
+		tell:               tell,
 		items:              make(map[string]syncdecide.Item),
 	}
 	for start := 0; start < len(rows) && !run.stopped; start += releaseBatchSize {
@@ -559,6 +561,7 @@ type releaseRun struct {
 	exec               *syncexec.Executor
 	localByPath        map[string]*syncdecide.Facts
 	stopAtFirstRefusal bool
+	tell               func(Activity)
 	items              map[string]syncdecide.Item // what forget took, by OneDrive's ID
 	released           int
 	refused            []releaseRefusal
@@ -617,6 +620,9 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.SyncedEntry) 
 		outcome := r.exec.ExecuteLocalDelete(ctx, work)
 		if outcome.Err == nil && !work.Kept {
 			r.released++
+			gone := newActivity(work)
+			gone.Success = true
+			r.tell(gone)
 			e.logger.Debug("released a synced entry", slog.String("path", row.Path))
 			continue
 		}

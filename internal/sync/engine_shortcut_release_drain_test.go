@@ -368,7 +368,7 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 	syncstoretest.ChangeRememberedAt(t, eng.store, releaseFileTop, func(f *syncdecide.Facts) { f.ModTime = 0 })
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
-	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
+	require.NoError(t, eng.releaseLocalTree(t.Context(), report, func(Activity) {}))
 
 	assert.Len(t, releaseSyncedPaths(t, eng), releaseSyncedRows, "nothing leaves")
 	assert.Equal(t, 1, report.LeftWork().WillRetry, "the file is work for the next drain")
@@ -401,7 +401,7 @@ func TestReleaseLocalTree_ARestoreThatFailsStillPutsBackTheRestOfTheBatch(t *tes
 	fault.ArmAfter("INTO items", 5, errRestore)
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
-	err := eng.releaseLocalTree(t.Context(), report)
+	err := eng.releaseLocalTree(t.Context(), report, func(Activity) {})
 
 	require.ErrorIs(t, err, errRestore)
 	assert.Contains(t, err.Error(), "restoring the synced row of "+releaseFileA)
