@@ -124,14 +124,15 @@ func TestNewEngine_ZeroDriveID_ReturnsError(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	_, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncRoot,
-		DriveID:   driveid.ID{}, // zero — should be rejected
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncRoot,
+		DriveID:       driveid.ID{}, // zero — should be rejected
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 
 	require.Error(t, err)
@@ -618,6 +619,7 @@ func TestRunOnce_MountRootUsesScopedDeltaAndToken(t *testing.T) {
 		RemoteRootItemID:       "mount-root-root",
 		RemoteRootDeltaCapable: true,
 		Fetcher:                mock,
+		DriveVerifier:          mock,
 		Items:                  mock,
 		Downloads:              mock,
 		Uploads:                mock,
@@ -681,6 +683,7 @@ func TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken(t *testing.T) {
 		RemoteRootItemID:       "mount-root-root",
 		RemoteRootDeltaCapable: true,
 		Fetcher:                mock,
+		DriveVerifier:          mock,
 		Items:                  mock,
 		Downloads:              mock,
 		Uploads:                mock,
@@ -742,6 +745,7 @@ func TestRunOnce_MountRootDeltaIncapableSkipsFolderDelta(t *testing.T) {
 		RemoteRootItemID:       "mount-root-root",
 		RemoteRootDeltaCapable: false,
 		Fetcher:                mock,
+		DriveVerifier:          mock,
 		Items:                  mock,
 		Downloads:              mock,
 		Uploads:                mock,
@@ -787,6 +791,7 @@ func TestRunOnce_MountRootEnumerateStillPersistsFullReconcileCadenceWithoutToken
 		DriveID:          driveID,
 		RemoteRootItemID: "mount-root-root",
 		Fetcher:          mock,
+		DriveVerifier:    mock,
 		Items:            mock,
 		Downloads:        mock,
 		Uploads:          mock,
@@ -948,14 +953,15 @@ func TestNewEngine_InvalidDBPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
 
 	_, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    filepath.Join(notAFolder, "nested", "test.db"),
-		SyncRoot:  t.TempDir(),
-		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
-		Fetcher:   &syncfixture.EngineMockClient{},
-		Items:     &syncfixture.EngineMockClient{},
-		Downloads: &syncfixture.EngineMockClient{},
-		Uploads:   &syncfixture.EngineMockClient{},
-		Logger:    logger,
+		DBPath:        filepath.Join(notAFolder, "nested", "test.db"),
+		SyncRoot:      t.TempDir(),
+		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
+		Fetcher:       &syncfixture.EngineMockClient{},
+		DriveVerifier: &syncfixture.EngineMockClient{},
+		Items:         &syncfixture.EngineMockClient{},
+		Downloads:     &syncfixture.EngineMockClient{},
+		Uploads:       &syncfixture.EngineMockClient{},
+		Logger:        logger,
 	})
 
 	require.Error(t, err, "expected error for invalid DB path")
@@ -1076,14 +1082,15 @@ func requireIncompatibleStoreEngineError(t *testing.T, dbPath string) *syncstore
 	t.Helper()
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  t.TempDir(),
-		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
-		Fetcher:   &syncfixture.EngineMockClient{},
-		Items:     &syncfixture.EngineMockClient{},
-		Downloads: &syncfixture.EngineMockClient{},
-		Uploads:   &syncfixture.EngineMockClient{},
-		Logger:    syncfixture.TestLogger(t),
+		DBPath:        dbPath,
+		SyncRoot:      t.TempDir(),
+		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
+		Fetcher:       &syncfixture.EngineMockClient{},
+		DriveVerifier: &syncfixture.EngineMockClient{},
+		Items:         &syncfixture.EngineMockClient{},
+		Downloads:     &syncfixture.EngineMockClient{},
+		Uploads:       &syncfixture.EngineMockClient{},
+		Logger:        syncfixture.TestLogger(t),
 	})
 	require.Error(t, err)
 	require.Nil(t, eng)
@@ -1584,6 +1591,7 @@ func TestRunOnce_AMountRootItemNobodyCouldAskAboutIsAskedAboutInTheNextPass(t *t
 		RemoteRootItemID:       "mount-root-root",
 		RemoteRootDeltaCapable: true,
 		Fetcher:                mock,
+		DriveVerifier:          mock,
 		Items:                  mock,
 		Downloads:              mock,
 		Uploads:                mock,

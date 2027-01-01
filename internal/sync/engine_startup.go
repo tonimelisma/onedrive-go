@@ -23,7 +23,7 @@ func (e *Engine) runStartup(
 		e.logger.Debug("the catalog records that sign-in is required; this start checks whether it still is")
 	}
 
-	proof, proofErr := e.proveDriveIdentity(ctx)
+	drive, proofErr := e.proveDriveIdentity(ctx)
 	if proofErr != nil && !hasAccountAuthRequirement {
 		return proofErr
 	}
@@ -32,15 +32,18 @@ func (e *Engine) runStartup(
 	if normalizeErr != nil {
 		return fmt.Errorf("sync: normalizing persisted scopes: %w", normalizeErr)
 	}
-	authNormalizeErr := e.normalizePersistedAccountAuthRequirement(
-		ctx, hasAccountAuthRequirement, proof, proofErr, flow.hooks.clearAccountAuthRequirement)
-	if authNormalizeErr != nil {
-		return authNormalizeErr
-	}
 	if proofErr != nil {
 		return proofErr
 	}
-	e.logVerifiedDrive(proof)
+	if hasAccountAuthRequirement {
+		if clearErr := e.clearAccountAuthRequirement(ctx, flow.hooks.clearAccountAuthRequirement); clearErr != nil {
+			return clearErr
+		}
+	}
+	e.logger.Info("drive identity verified",
+		slog.String("drive_id", drive.ID.String()),
+		slog.String("drive_type", drive.DriveType),
+	)
 
 	items, _, err := flow.deps.store.CountSynced(ctx)
 	if err != nil {

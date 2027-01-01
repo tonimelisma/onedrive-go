@@ -32,6 +32,7 @@ func secondEngineInputs(t *testing.T, syncRoot string, logger *slog.Logger) *eng
 		DriveID:         driveid.New(syncfixture.EngineTestDriveID),
 		AccountEmail:    engineTestEmail,
 		Fetcher:         mock,
+		DriveVerifier:   mock,
 		SocketIOFetcher: mock,
 		Items:           mock,
 		Downloads:       mock,

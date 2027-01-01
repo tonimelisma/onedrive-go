@@ -21,11 +21,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-type driveIdentityProof struct {
-	attempted bool
-	drive     *graph.Drive
-}
-
 // Engine orchestrates a complete sync pass: observe → plan → execute → commit.
 // Single mounted content root only; multi-mount orchestration is handled by
 // internal/multisync.
@@ -35,7 +30,7 @@ type Engine struct {
 	fetcher         DeltaFetcher
 	socketIOFetcher SocketIOEndpointFetcher
 	itemsClient     ItemClient
-	driveVerifier   DriveVerifier      // optional
+	driveVerifier   DriveVerifier
 	folderDelta     FolderDeltaFetcher // optional: mount-root delta observation
 	recursiveLister RecursiveLister    // optional: mount-root recursive enumeration fallback
 	permHandler     *permissionHandler // encapsulates all permission logic (6.4c)
@@ -306,7 +301,6 @@ func logEngineOpening(cfg *engineInputs) {
 		slog.Int("check_workers", cfg.CheckWorkers),
 		slog.Int64("min_free_space", cfg.MinFreeSpace),
 		slog.Bool("websocket", cfg.EnableWebsocket),
-		slog.Bool("verifies_drive", cfg.DriveVerifier != nil),
 		slog.Group("filter",
 			slog.String("below", filter.Below),
 			slog.Any("ignored_dirs", filter.IgnoredDirs),
@@ -538,37 +532,19 @@ func (e *Engine) Close(ctx context.Context) error {
 // proveDriveIdentity performs the single startup proof call used by one-shot
 // and watch-mode bootstrap. The proof remains ephemeral; durable account-auth
 // state is owned by the managed catalog.
-func (e *Engine) proveDriveIdentity(ctx context.Context) (driveIdentityProof, error) {
-	if e.driveVerifier == nil {
-		return driveIdentityProof{}, nil
-	}
-
+func (e *Engine) proveDriveIdentity(ctx context.Context) (*graph.Drive, error) {
 	drive, err := e.driveVerifier.Drive(ctx, e.driveID)
 	if err != nil {
-		return driveIdentityProof{attempted: true}, fmt.Errorf("sync: verifying drive identity: %w", err)
+		return nil, fmt.Errorf("sync: verifying drive identity: %w", err)
 	}
 
 	if drive.ID != e.driveID {
-		return driveIdentityProof{attempted: true, drive: drive}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"sync: this sync folder is set up for a different OneDrive drive than the account now returns "+
 				"(expected drive %s, got %s); check the drive with onedrive-go drive list", e.driveID, drive.ID)
 	}
 
-	return driveIdentityProof{attempted: true, drive: drive}, nil
-}
-
-func (e *Engine) logVerifiedDrive(proof driveIdentityProof) {
-	if !proof.attempted || proof.drive == nil {
-		e.logger.Debug("drive identity not checked at this start",
-			slog.String("drive_id", e.driveID.String()),
-		)
-		return
-	}
-
-	e.logger.Info("drive identity verified",
-		slog.String("drive_id", proof.drive.ID.String()),
-		slog.String("drive_type", proof.drive.DriveType),
-	)
+	return drive, nil
 }
 
 // hasPersistedAccountAuthRequirement reports whether the catalog record of
@@ -576,7 +552,7 @@ func (e *Engine) logVerifiedDrive(proof driveIdentityProof) {
 // whether a sync's 401 or status recorded it: another account at the same
 // address is not this one.
 func (e *Engine) hasPersistedAccountAuthRequirement() (bool, error) {
-	if e == nil || e.accountCanonicalID.IsZero() {
+	if e.accountCanonicalID.IsZero() {
 		return false, nil
 	}
 
@@ -588,25 +564,12 @@ func (e *Engine) hasPersistedAccountAuthRequirement() (bool, error) {
 	return required, nil
 }
 
-func (e *Engine) normalizePersistedAccountAuthRequirement(
+// clearAccountAuthRequirement clears the sign-in requirement of the engine's account
+// after a startup proof that passed.
+func (e *Engine) clearAccountAuthRequirement(
 	ctx context.Context,
-	required bool,
-	proof driveIdentityProof,
-	proofErr error,
 	clearRequirement func(ctx context.Context, dataDir string, account driveid.CanonicalID) error,
 ) error {
-	if !required {
-		return nil
-	}
-	if e == nil || e.accountCanonicalID.IsZero() {
-		return nil
-	}
-	if !proof.attempted {
-		return errors.New("sync: revalidating catalog auth requirement: drive verifier required")
-	}
-	if proofErr != nil {
-		return proofErr
-	}
 	// clearRequirement is the run's hook (flow.hooks), nil in production.
 	if clearRequirement == nil {
 		clearRequirement = config.ClearAccountAuthRequirement
