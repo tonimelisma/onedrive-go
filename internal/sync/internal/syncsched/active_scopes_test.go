@@ -148,25 +148,30 @@ func TestFindBlockingScope_MoveSourceInsideBlockedSubtreeBlocksMove(t *testing.T
 }
 
 // Validates: R-2.10
-func TestUpsertScope_ReplaceAndRemove(t *testing.T) {
+func TestScheduler_AScopeIsReplacedAndEndedByItsKey(t *testing.T) {
 	t.Parallel()
 
-	blocks := []syncdomain.ActiveScope{
-		{Key: syncdomain.SKService()},
-	}
+	s := newTestScheduler(t, time.Now())
+	disk := syncdomain.ActiveScope{Key: syncdomain.SKDiskLocal()}
+	service := syncdomain.ActiveScope{Key: syncdomain.SKService()}
+	s.PutScope(&service)
+	s.PutScope(&disk)
+	before := s.Scopes()
 
-	updated := upsertScope(blocks, &syncdomain.ActiveScope{
-		Key:           syncdomain.SKService(),
-		TrialInterval: 30 * time.Second,
-	})
+	longer := service
+	longer.TrialInterval = 30 * time.Second
+	s.PutScope(&longer)
 
-	require.Len(t, updated, 1)
-	got, ok := lookupScope(updated, syncdomain.SKService())
+	got, ok := s.Scope(syncdomain.SKService())
 	require.True(t, ok)
-	assert.Equal(t, 30*time.Second, got.TrialInterval)
+	assert.Equal(t, longer, got)
+	assert.Equal(t, []syncdomain.ActiveScope{longer, disk}, s.Scopes())
 
-	removed := removeScope(updated, syncdomain.SKService())
-	assert.False(t, hasScope(removed, syncdomain.SKService()))
+	s.DropScope(syncdomain.SKService())
+	s.DropScope(syncdomain.SKService())
+	assert.False(t, s.HasScope(syncdomain.SKService()))
+	assert.Equal(t, []syncdomain.ActiveScope{disk}, s.Scopes())
+	assert.Equal(t, []syncdomain.ActiveScope{service, disk}, before, "what a caller was given is its own")
 }
 
 // Validates: R-2.10.43
