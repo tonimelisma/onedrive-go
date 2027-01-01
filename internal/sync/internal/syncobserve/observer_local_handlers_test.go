@@ -190,21 +190,18 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 	tickCh := make(chan time.Time, 1)
 
-	obs := &LocalObserver{
-		disk:           readingsForTest().disk,
-		protectedRoots: protectedRootsOrNone(nil),
-		synced:         syncfixture.EmptySyncedState(),
-		logger:         synctest.TestLogger(t),
-		changed:        func() {},
-		clock: &observerTestClock{
+	obs := NewLocalObserver(&LocalObserverInputs{
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
+		Clock: &observerTestClock{
 			SyncClock: syncdomain.RealClock{},
 			sleep:     recorder.sleep,
 			tickCh:    tickCh,
 		},
-		hooks: Hooks{WatcherFactory: func() (FsWatcher, error) {
+		Hooks: Hooks{WatcherFactory: func() (FsWatcher, error) {
 			return mockWatcher, nil
 		}},
-	}
+	})
 
 	scans := localScans(obs, 50)
 	cancel, done := startMockWatch(t, obs, dir)
@@ -250,21 +247,18 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	recorder := newSleepRecorder()
 	mockWatcher := newMockFsWatcher()
 
-	obs := &LocalObserver{
-		disk:           readingsForTest().disk,
-		protectedRoots: protectedRootsOrNone(nil),
-		synced:         syncfixture.EmptySyncedState(),
-		logger:         synctest.TestLogger(t),
-		changed:        func() {},
-		clock: &observerTestClock{
+	obs := NewLocalObserver(&LocalObserverInputs{
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
+		Clock: &observerTestClock{
 			SyncClock: syncdomain.RealClock{},
 			sleep:     recorder.sleep,
 			tickCh:    make(chan time.Time),
 		},
-		hooks: Hooks{WatcherFactory: func() (FsWatcher, error) {
+		Hooks: Hooks{WatcherFactory: func() (FsWatcher, error) {
 			return mockWatcher, nil
 		}},
-	}
+	})
 
 	cancel, done := startMockWatch(t, obs, dir)
 

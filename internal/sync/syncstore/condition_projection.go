@@ -62,10 +62,6 @@ func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredCondition
 
 	for i := range conditions.BlockScopes {
 		block := conditions.BlockScopes[i]
-		if block == nil {
-			continue
-		}
-
 		// A scope that holds nothing up is no condition of the drive.
 		projection := waitingByScope[block.Key]
 		if projection.Count == 0 {

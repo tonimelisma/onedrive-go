@@ -256,15 +256,11 @@ func (rt *engineFlow) logRetiredForReplan(steps []*syncexec.StepWork) {
 }
 
 func (rt *engineFlow) recordReplanWorkerIdle(phase perf.ReplanIdlePhase, start time.Time, idleWorkers int) {
-	if start.IsZero() {
-		return
-	}
-
 	rt.deps.perf.RecordReplanWorkerIdle(phase, idleWorkers, rt.deps.since(start))
 }
 
 func (rt *engineFlow) startPendingReplanDrainIdleTracking(now time.Time) {
-	if rt.sched.RunningCount() == 0 || now.IsZero() {
+	if rt.sched.RunningCount() == 0 {
 		return
 	}
 
