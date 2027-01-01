@@ -113,6 +113,7 @@ func TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce(t *testing.T) {
 		remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 		remote.addFolder(goneID, "root", "d")
 		remote.addFile(t, "item-x", goneID, "x.txt", "x\n")
+		remote.addFile(t, "item-kept", "root", "kept.txt", "kept\n") // without it OneDrive is emptied, and the delete waits for the user
 		client := remote.client(t)
 		var deleted stdsync.Once
 		route := newChildrenRoute(t, client, func(parentID string, _ int) bool {
@@ -126,7 +127,7 @@ func TestRunOnce_CreatesIntoAFolderThatIsGoneEndAtOnce(t *testing.T) {
 		eng.transferWorkers = workers
 		runScenarioPass(t, eng)
 
-		want := map[string]string{"other.txt": "other\n", "d": ""}
+		want := map[string]string{"other.txt": "other\n", "kept.txt": "kept\n", "d": ""}
 		for i := range files {
 			name := fmt.Sprintf("d/new-%02d.txt", i)
 			want[name] = fmt.Sprintf("new %d\n", i)

@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // itemLook is what a decision is made from: what is remembered, and
@@ -34,12 +35,13 @@ type itemLook struct {
 func (flow *engineFlow) readItemLook(
 	ctx context.Context, store *syncstore.SyncStore, local *localLook,
 ) (*itemLook, error) {
-	protected, shortcuts := flow.roots.asLookedAt(local)
+	protected, shortcuts, gone := flow.roots.asLookedAt(local)
 	now := syncdomain.StoredTimeNano(flow.deps.now())
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected, Shortcuts: shortcuts,
 		IsUnsettled: local.isUnsettled, Lost: local.lost, Unsure: local.unsure, AwayAt: local.awayAt,
+		SharedGone: gone,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	missed := map[syncdecide.Read]bool{}
@@ -871,9 +873,20 @@ func (p *stepPaths) of(step *syncdecide.Step, here, there *syncdecide.Held) (pat
 // stepRecords keeps the steps in the store.
 type stepRecords struct {
 	*syncstore.SyncStore
+
+	roots *protectedRootSet
+	tree  *synctree.Root
 }
 
 func (r *stepRecords) RecordStep(ctx context.Context, work *syncexec.StepWork) error {
+	step := &work.Step
+	if step.Kind == syncdecide.Make && step.Side == syncdecide.Here && step.To.Parent == syncdecide.Root && work.Result != nil {
+		var err error
+		if work.Result.BesideNone, err = r.roots.isEmptied(ctx, r.tree, nil); err != nil {
+			return err
+		}
+	}
+
 	return r.CommitStep(ctx, &syncstore.StepCommit{Step: &work.Step, Result: work.Result, Kept: work.Kept, KeptAsOf: work.KeptAsOf})
 }
 

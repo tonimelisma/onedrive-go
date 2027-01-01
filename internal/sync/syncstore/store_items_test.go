@@ -130,6 +130,7 @@ func besidesFolderTimes(changed []*syncdecide.Item, whole, part *syncdecide.Know
 			facts, old := &x.Sides[side].Facts, &before.Sides[side].Facts
 			facts.ETag, facts.Size, facts.SizeUnknown = old.ETag, old.Size, old.SizeUnknown
 			facts.ModTime, facts.ChangeTime = old.ModTime, old.ChangeTime
+			x.Sides[side].Unproven = before.Sides[side].Unproven // SaveDecision judges what a part left out (Decision.UnprovenSince)
 		}
 
 		return reflect.DeepEqual(&x, before)

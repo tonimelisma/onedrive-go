@@ -134,6 +134,11 @@ type Held struct {
 	// OneDrive itself reported a later change. A listing that began before then
 	// is no evidence about it.
 	Wrote int64
+	// Unproven says that sync made the item in the synced folder itself, and that nothing proves that
+	// anything else was there then: it does not show that the side is there (reading.isEmpty). Here
+	// that is asked when the item was made (Result.BesideNone). OneDrive is not asked: there it is so
+	// of all that sync made, until a look showed it (judgeUnproven).
+	Unproven bool
 }
 
 // Agreement is what both sides last had in common.
