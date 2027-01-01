@@ -4,7 +4,6 @@ import (
 	"io/fs"
 	"path"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -19,20 +18,6 @@ func (r *ProtectedRoot) Paths() []string {
 	}
 
 	return paths
-}
-
-// ProtectedRootPathReservation is the shared folder that keeps the path at or
-// above observedPath, and that path.
-func ProtectedRootPathReservation(observedPath string, protectedRoots []ProtectedRoot) (root ProtectedRoot, reserved string, ok bool) {
-	for i := range protectedRoots {
-		for _, kept := range protectedRoots[i].Paths() {
-			if syncdomain.PathAtOrBelow(observedPath, kept) {
-				return protectedRoots[i], kept, true
-			}
-		}
-	}
-
-	return ProtectedRoot{}, "", false
 }
 
 // FoundRoot is a shared folder whose own folder here was met, or what may be

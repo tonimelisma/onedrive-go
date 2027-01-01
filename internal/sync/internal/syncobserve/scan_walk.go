@@ -169,7 +169,7 @@ func (o *LocalObserver) recordEntry(
 	case named.verdict == entryIsFiltered:
 		o.setAsideFilteredEntry(scan, at.dbRelPath, &named, entry, stat)
 
-		return kind == syncdomain.ObservedKindDir && o.entersFolder(at.dbRelPath, &named), nil
+		return kind == syncdomain.ObservedKindDir && named.entersFolder(), nil
 	case named.verdict == entryIsProtectedRoot && isSymlink:
 		// The link only leads to the folder, which is where it is.
 		o.observeSetAside(scan, at)

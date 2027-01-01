@@ -1364,14 +1364,13 @@ func TestFullScan_PathTooLong(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 type shouldObserveCase struct {
-	name           string
-	fileName       string
-	path           string
-	filter         syncdomain.ContentFilterConfig
-	protectedRoots []syncshortcut.ProtectedRoot
-	rules          syncdomain.LocalObservationRules
-	wantNil        bool
-	wantReason     syncdomain.IssueType
+	name       string
+	fileName   string
+	path       string
+	filter     syncdomain.ContentFilterConfig
+	rules      syncdomain.LocalObservationRules
+	wantNil    bool
+	wantReason syncdomain.IssueType
 }
 
 func runShouldObserveCases(t *testing.T, tests []shouldObserveCase) {
@@ -1387,7 +1386,6 @@ func runShouldObserveCases(t *testing.T, tests []shouldObserveCase) {
 				tt.path,
 				syncdomain.ObservedKindUnknown,
 				tt.filter,
-				tt.protectedRoots,
 				tt.rules,
 			)
 
@@ -1514,25 +1512,21 @@ func TestShouldObserve_PathScopedIgnoredDirs(t *testing.T) {
 }
 
 // Validates: R-2.8.1, R-2.11.1
-func TestShouldObserve_ProtectedRootsSkipPath(t *testing.T) {
+func TestAdmitName_LeavesOutWhatIsAtAndUnderAPathKeptForASharedFolder(t *testing.T) {
 	t.Parallel()
 
-	runShouldObserveCases(t, []shouldObserveCase{
-		{
-			name:           "skip protected root path",
-			fileName:       "Docs",
-			path:           "Shared/Docs",
-			protectedRoots: []syncshortcut.ProtectedRoot{{OnlinePath: "Shared/Docs"}},
-			wantNil:        false,
-		},
-		{
-			name:           "skip protected root subtree",
-			fileName:       "file.txt",
-			path:           "Shared/Docs/file.txt",
-			protectedRoots: []syncshortcut.ProtectedRoot{{LocalPath: "Shared/Docs"}},
-			wantNil:        false,
-		},
-	})
+	for at, keeps := range map[string]syncshortcut.ProtectedRoot{
+		"Shared/Docs":          {OnlinePath: "Shared/Docs"},
+		"Shared/Docs/file.txt": {LocalPath: "Shared/Docs"},
+	} {
+		observer := LocalObserver{protectedRoots: func() []syncshortcut.ProtectedRoot { return []syncshortcut.ProtectedRoot{keeps} }}
+
+		named := observer.admitName(at, at, false, syncdomain.ObservedKindUnknown, nil)
+
+		assert.Equal(t, entryIsFiltered, named.verdict, at)
+		assert.Empty(t, named.filtered.Reason, at)
+		assert.True(t, named.entersFolder(), "a shared folder may be in it: %s", at)
+	}
 }
 
 // ---------------------------------------------------------------------------

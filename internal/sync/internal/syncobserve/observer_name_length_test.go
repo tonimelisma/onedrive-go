@@ -52,7 +52,7 @@ func TestShouldObserve_RootLevelNameMeetsOnlyThePathLimit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		require.Equal(t, tt.wantUnit, oneDrivePathLength(tt.name), tt.label)
-		skip := shouldObserveWithFilter(tt.name, tt.name, syncdomain.ObservedKindFile, syncdomain.ContentFilterConfig{}, nil, syncdomain.LocalObservationRules{})
+		skip := shouldObserveWithFilter(tt.name, tt.name, syncdomain.ObservedKindFile, syncdomain.ContentFilterConfig{}, syncdomain.LocalObservationRules{})
 		if !tt.tooLong {
 			assert.Nil(t, skip, tt.label)
 			continue
