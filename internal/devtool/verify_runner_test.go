@@ -180,12 +180,11 @@ func TestUnitTestTimeoutForCoresGivesSmallHostsACoreBudget(t *testing.T) {
 }
 
 // Validates: R-6.10.22
-func TestResolveUnitTestTimeoutPrefersTheExplicitValue(t *testing.T) {
+func TestExplicitDeadlineWinsOverTheOneOfTheCores(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 45*time.Minute, resolveUnitTestTimeout(45*time.Minute, 2))
-	assert.Equal(t, 90*time.Minute, resolveUnitTestTimeout(0, 2))
-	assert.Equal(t, 70*time.Minute, resolveUnitTestTimeout(0, 8))
+	assert.Equal(t, 45*time.Minute, explicitDeadline(45*time.Minute, 90*time.Minute))
+	assert.Equal(t, 90*time.Minute, explicitDeadline(0, 90*time.Minute))
 }
 
 // assertCompilesTheFullLiveSuite asserts that command builds the whole live
@@ -775,9 +774,6 @@ func TestRaceSyncTimeoutForCoresGivesSmallHostsACoreBudget(t *testing.T) {
 	assert.Equal(t, 120*time.Minute, raceSyncTimeoutForCores(2))
 	assert.Equal(t, 240*time.Minute, raceSyncTimeoutForCores(1))
 	assert.Equal(t, 240*time.Minute, raceSyncTimeoutForCores(0))
-	assert.Equal(t, 50*time.Minute, resolveRaceSyncTimeout(50*time.Minute, 2), "an explicit deadline wins")
-	assert.Equal(t, 120*time.Minute, resolveRaceSyncTimeout(0, 2))
-	assert.Equal(t, 45*time.Minute, resolveRaceSyncTimeout(0, 8))
 }
 
 // syncPackageWithoutTests is what go test prints for a sync package that lost

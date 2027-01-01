@@ -78,7 +78,7 @@ const shortUnitTestsStepName verifyStepName = "short-unit-tests"
 // skips the tests marked exhaustive (grep `exhaustive: runs in the full
 // verify profiles`), which are breadth, replay and randomized variants of
 // behavior the targeted tests cover; nothing else changes. The deadline is
-// go test's per-package one (resolveShortUnitTestTimeout).
+// go test's per-package one (shortUnitTestTimeoutForCores).
 func shortUnitTestsStep(shard verifyShard, timeout time.Duration) verifyStep {
 	return plainStep(shortUnitTestsStepName, func(
 		ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer,
