@@ -58,7 +58,7 @@ func TestRunOnce_AHardLinkedFileOutOfReachIsNotDeleted(t *testing.T) {
 
 // A synced file goes to another folder, where it gets a second hard link whose name OneDrive takes for the
 // first, so that neither can go up. Neither is the new name of the item then: it is at both, and OneDrive
-// keeps its copy.
+// keeps its copy, also when a new file has a name like the one that the item had.
 //
 // Validates: R-6.2.14
 func TestRunOnce_TwoHardLinksThatCollideAreNoNewName(t *testing.T) {
@@ -71,6 +71,7 @@ func TestRunOnce_TwoHardLinksThatCollideAreNoNewName(t *testing.T) {
 			d := newSavedByApp(t, false, map[string]string{"k": "k", name: "of it", "e/k": "ek", "y": "y"})
 			d.rename(name, "e/"+name)
 			require.NoError(t, os.Link(filepath.Join(d.root, "e", name), filepath.Join(d.root, "e", name+synctest.Emoji)))
+			d.write(name+synctest.Emoji, "another")
 			runScenarioPassTwice(t, d.eng)
 
 			assert.Equal(t, "of it", d.remote.tree()[name])
