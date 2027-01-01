@@ -62,9 +62,9 @@ type ScanResult struct {
 	// the IDs of what is synced at their paths: they may have moved behind the back of the scan.
 	Lost   []synctree.FileIdentity
 	Unsure map[string]bool
-	// AwayAt are the paths where items stand now that cannot go up from there, by the numbers
+	// Away is where items stand now that cannot go up from there, by the numbers
 	// that the store has for them (recordMovedOutOfReach).
-	AwayAt map[int64]string
+	Away map[int64]syncdomain.Sighting
 	// Folders are the folders the scan read, by their paths on disk (WatchRead).
 	Folders []string
 }
@@ -168,7 +168,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Partials:        scan.partials,
 		IsUnsettled:     scan.isUnsettled,
 		Unsure:          scan.unsure,
-		AwayAt:          scan.awayAt,
+		Away:            scan.away,
 		Lost:            scan.lost,
 		Folders:         scan.folders,
 	}

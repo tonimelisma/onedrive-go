@@ -71,7 +71,7 @@ func TestSyncStore_WhatIsTheDrivesOwn(t *testing.T) {
 			}
 			put(7, syncdecide.Place{Name: "above"}, true, has, has, "above-id")
 			put(8, syncdecide.Place{Parent: 7, Name: "docs"}, tc.agreed, tc.here, tc.oneDrive, "docs-id")
-			_, err := store.db.ExecContext(t.Context(), `UPDATE items SET l_name = ?, l_unseen = ?, l_away_at = ?, r_name = ? WHERE key = 8`,
+			_, err := store.db.ExecContext(t.Context(), `UPDATE items SET l_name = ?, l_unseen = ?, l_away = NULLIF(?, ''), r_name = ? WHERE key = 8`,
 				cmp.Or(tc.at, "docs"), tc.unseen, tc.awayAt, cmp.Or(tc.atOneDrive, "docs"))
 			require.NoError(t, err)
 

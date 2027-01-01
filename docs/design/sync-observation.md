@@ -920,9 +920,34 @@ subtree:
   check list each such entry (`leftOut`), and one rule judges them all
   (`recordMovedOutOfReach`): `local_unsyncable_replacement` at the old synced path, found by
   matching the entry's (device, inode) and kind against synced identities
-  (`LocalObserver.syncedAs`). The item remembers the path where it was found so
-  (`ScanResult.AwayAt`, `l_away_at`). An app that saves by a rename puts a new file there,
-  with a new number, so an entry that no number tells is the item last seen at its path. The walk has read every
+  (`LocalObserver.syncedAs`). The item remembers where it was found so
+  (`ScanResult.Away`, `l_away`). An app that saves by a rename puts a new file there,
+  with a new number, so an entry that no number tells is the item last seen at its path, and the item is
+  known by the new number from then on, as after a save at its place (`reading.takeAnew`), and so is what
+  is in a folder that is out of reach and that the scan goes into
+  (`TestRunOnce_WhatIsSavedOutOfReachIsTheItem`, `TestRunOnce_WhatIsSavedOutOfReachIsItselfAtAnothersPlace`,
+  `TestRunOnce_WhatIsSavedInAFolderOutOfReachIsTheItem`). Another item that came to that path is not
+  that (`TestRunOnce_WhatTookAPlaceInAFolderOutOfReachIsItself`). The path
+  is right only until a folder in it gets another name or place, from the user or from sync, so the
+  item remembers the folders too, by their numbers (`syncdomain.Sighting`), and each scan makes the path
+  anew (`fullScan.whereAway`): the item is where the walk met it itself, and else in the lowest of its folders
+  that has something of its name and kind, and when none has, where it was seen
+  (`TestRunOnce_WhatIsOutOfReachIsLookedForWhereItWasToo`). An entry with the number of one item where
+  another was last seen may be either, unless a birth time tells, and both are kept
+  (`TestRunOnce_WhatIsSavedOutOfReachWithTheNumberOfADeletedFileIsTheItemToo`). A file that is saved there while the scan
+  reads it is not known until the next one (`TestRunOnce_WhatIsSavedOutOfReachDuringTheScanIsNotDeleted`).
+  It makes no difference whether OneDrive has the folder. In a folder that the scan does not go into, the item is there as long as that
+  folder is, as all that was synced in the folder is; in one that it goes into, something must be at the
+  path (`TestRunOnce_WhatIsOutOfReachGoesWithItsFolder`,
+  `TestWatch_VirtualTime_WhatIsOutOfReachGoesWithItsFolder`,
+  `TestRunOnce_WhatIsOutOfReachGoesWithTheFolderAboveItsFolder`,
+  `TestRunOnce_WhatIsOutOfReachGoesWithAFolderThatOneDriveRenamed`,
+  `TestRunOnce_WhatIsOutOfReachGoesWithAFolderThatNeverWentUp`,
+  `TestRunOnce_AnotherFolderIsNotTheOneThatWentWithItsFolder`,
+  `TestRunOnce_WhatLeftItsFolderDoesNotGoWithIt`,
+  `TestRunOnce_WhatWentWithItsFolderIsDeletedOnceItIsNotInIt`). What the user moves into an ignored folder
+  is another question: no scan saw it there, and that the folder is there says nothing of what is in it,
+  so it is a delete on OneDrive. The walk has read every
   synced item, and keeps those that are not at their places (`fullScan.elsewhere`), so an entry
   that cannot go up costs no question to the store. An item that only this side has, such as a new file
   that a download-only sync saw, is synced nowhere, so the store is asked for these by the numbers of all
@@ -989,7 +1014,7 @@ subtree:
   (`TestLeftOutEntry_IsASyncedItemOnlyOfItsKind`). For both kinds of
   `local_unsyncable_replacement` the scan did look: the item is known not to be at
   its path, only where it went may be a guess. The look passes that on, of an item that was found
-  elsewhere by its number in the store (`Listing.AwayAt`) and of a replaced one by its path (`Entry.Elsewhere`), so
+  elsewhere by its number in the store (`Listing.Away`) and of a replaced one by its path (`Entry.Elsewhere`), so
   an item OneDrive has lost too is forgotten, and the
   condition ends with the next scan
   (`TestRunOnce_AnItemMovedOutOfReachEndsOnceItIsDeletedOnOneDrive`). Under every

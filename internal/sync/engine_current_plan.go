@@ -127,14 +127,14 @@ type localLook struct {
 	isUnsettled     bool
 	lost            []synctree.FileIdentity
 	unsure          map[string]bool
-	awayAt          map[int64]string
+	away            map[int64]syncdomain.Sighting
 	notRead         []syncdomain.UnreadFolder
 }
 
 func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) *localLook {
 	return &localLook{
 		goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials,
-		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure, awayAt: scan.AwayAt, notRead: scan.NotRead,
+		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure, away: scan.Away, notRead: scan.NotRead,
 	}
 }
 

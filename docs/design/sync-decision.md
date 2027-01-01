@@ -105,7 +105,7 @@ out.
    `TestRunOnce_AFileSavedAsItIsHashedIsTheFileWhereverOneDriveHasIt`). The scan asks that by the path
    the item was synced at, so where the item had another place here by now, or the folder it was in
    was renamed, it is asked here: a new folder at the name of one that the scan found elsewhere
-   (`Listing.AwayAt`) is that one only when it has all that was in it (`reading.hasAllOf`,
+   (`Listing.Away`) is that one only when it has all that was in it (`reading.hasAllOf`,
    `TestRunOnce_ANewFolderInARenamedOneIsNotTheOneOutOfReach`,
    `TestRunOnce_WhatWasMovedBeforeItsNameCannotGoUpIsNotDeleted`).
    Once OneDrive has an unseen item elsewhere, nothing says that the two are one, whatever
@@ -216,7 +216,7 @@ out.
    here and that OneDrive has none of is forgotten, unless both had it and the scan found it, or the folder it is in, where it can't go up, so that no delete waits for it
    (`TestRecognize_WhatNoSideHasBehindALinkIsForgotten`).
    Of an item whose name or place the user changed to one sync leaves alone, the
-   scan knows where it is (`Listing.AwayAt`, by the item and whatever OneDrive has of it), and of one that something took the place of, that it
+   scan knows where it is (`Listing.Away`, by the item and whatever OneDrive has of it), and of one that something took the place of, that it
    is not there (`Entry.Elsewhere`). While OneDrive has it, its delete there waits for the user.
    Where an item is is a fact about the item, and no entry stands for it (`reading.isAway`): it holds
    whatever place the item had here last, which is not the one it was synced at when the user had
@@ -260,7 +260,7 @@ out.
      in a file's place (`TestRunOnce_AMissingFileIsNotGoneWithTheLinkAtItsName`), and so is what is
      in a folder that is replaced so (`TestRunOnce_WhatWasInAReplacedFolderIsMissingToo`). A file that cannot go
      up hides nothing, whatever its name or size: the scan sees which item it is, and
-     the item remembers the path (`Held.AwayAt`, from `Listing.AwayAt`), by which later scans
+     the item remembers where that is (`Held.Away`, from `Listing.Away`), by which later scans
      know it when an app has saved something new there
      ([sync-observation.md](sync-observation.md), Unavailable Is Not Absent). What is missing
      from a scan of a tree that never held still is neither there nor gone either
@@ -598,7 +598,7 @@ A change that waits is an open step that nothing which runs or is still to run w
 `stepWork.waits` makes one row of each for `status` (R-2.10.73), from the plan itself and not from
 the forecast: what is to be done, the reason at the end of its wait (`Work.Causes`), and the path
 where the item is now. What is in a folder that stands where it can't go up from is named by
-where that stands (`Held.AwayAt`, `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`). What
+where that stands (`Held.Away`, `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`). What
 OneDrive has none of there is said with that folder and has no row (`stepWork.isSaidByTheLook`,
 `TestRunOnce_WhatOnlyTheUserHasInAFolderThatCannotGoUpHasNoRow`). The
 rows are written with the decision (`saveWaits`) and once more when its steps are done and something

@@ -50,9 +50,9 @@ type fullScan struct {
 	missing []syncdomain.SyncedEntry
 	unread  []string
 	// elsewhere are the synced items that the walk did not meet themselves at their places, numbered
-	// these by their file numbers, and wereAway by the paths at which they were last seen
-	// (SyncedEntry.LocalAwayAt). An entry that cannot go up may be one of them: the walk finds them
-	// all, so however many such entries there are, none costs a question to the store.
+	// these by their file numbers, and wereAway by the paths at which they are now if nobody moved
+	// them in their folders (followAway). An entry that cannot go up may be one of them: the walk
+	// finds them all, so however many such entries there are, none costs a question to the store.
 	elsewhere []*syncdomain.SyncedEntry
 	numbered  map[uint64][]*syncdomain.SyncedEntry
 	wereAway  map[string][]*syncdomain.SyncedEntry
@@ -60,9 +60,9 @@ type fullScan struct {
 	isUnsettled bool
 	unsure      map[string]bool
 	lost        []synctree.FileIdentity
-	// leftOut are the entries the walk found that cannot go up, and awayAt ScanResult.AwayAt.
+	// leftOut are the entries the walk found that cannot go up, and away ScanResult.Away.
 	leftOut []leftOut
-	awayAt  map[int64]string
+	away    map[int64]syncdomain.Sighting
 	// awayFolders are the synced paths of the folders among those, each with a slash at the end.
 	awayFolders []string
 
@@ -92,9 +92,8 @@ func newFullScan(root string, expected int, readings *treeReadings) *fullScan {
 		names:    ScanNames{},
 		readings: readings,
 		unsure:   map[string]bool{},
-		awayAt:   map[int64]string{},
+		away:     map[int64]syncdomain.Sighting{},
 		numbered: map[uint64][]*syncdomain.SyncedEntry{},
-		wereAway: map[string][]*syncdomain.SyncedEntry{},
 	}
 }
 
@@ -232,11 +231,13 @@ func (o *LocalObserver) findMissing(ctx context.Context, scan *fullScan) error {
 	return nil
 }
 
-// hasKindAt reports whether the walk met something of a synced item's kind at its path.
+// hasKindAt reports whether the walk met something of a synced item's kind at its path, and can say
+// what: of twins it can't (withoutTwins).
 func (s *fullScan) hasKindAt(entry *syncdomain.SyncedEntry) bool {
 	i, came := s.byPath[entry.Path]
 
-	return came && s.paths[i].hasRow && s.rows[i].ItemType == entry.ItemType
+	return came && s.paths[i].hasRow && s.rows[i].ItemType == entry.ItemType &&
+		(s.rows[i].LocalHasIdentity || !entry.LocalHasIdentity)
 }
 
 // noteElsewhere notes a synced item that is not itself at its place.
@@ -244,9 +245,6 @@ func (s *fullScan) noteElsewhere(entry *syncdomain.SyncedEntry) {
 	s.elsewhere = append(s.elsewhere, entry)
 	if entry.LocalHasIdentity {
 		s.numbered[entry.LocalInode] = append(s.numbered[entry.LocalInode], entry)
-	}
-	if entry.LocalAwayAt != "" {
-		s.wereAway[entry.LocalAwayAt] = append(s.wereAway[entry.LocalAwayAt], entry)
 	}
 }
 
@@ -287,7 +285,7 @@ func (s *fullScan) hasOtherAt(entry *syncdomain.SyncedEntry) bool {
 		return other.ItemType == entry.ItemType && synctree.SameIdentity(is, was) && !s.isItselfAt(other) &&
 			(entry.ItemType == syncdomain.ItemTypeFolder || row.FileFacts().Proves(other.FileFacts()))
 	}) || slices.ContainsFunc(s.wereAway[entry.Path], func(other *syncdomain.SyncedEntry) bool {
-		return other.ItemType == entry.ItemType && !s.hasKindAt(other)
+		return other.ItemType == entry.ItemType && !s.isItselfAt(other)
 	})
 }
 
@@ -307,12 +305,15 @@ func (s *fullScan) meetsTwice() bool {
 }
 
 // lose takes the row of a file that was not there any more, or was another one, when it was to
-// be hashed. What is synced at its path, or was that file before it moved there, is not known
-// until the next scan.
+// be hashed. What is synced at its path, or was last seen there or as that file, is not known until
+// the next scan.
 func (s *fullScan) lose(file *hashJob) {
 	s.paths[s.byPath[file.row.Path]].hasRow = false
 	if file.was != nil {
 		s.unsure[file.was.ItemID] = true
+	}
+	for _, away := range s.wereAway[file.row.Path] {
+		s.unsure[away.ItemID] = true
 	}
 	is, _ := file.row.FileIdentity() // none on a disk that numbers no files, and then it is no item's
 	s.lost = append(s.lost, is)

@@ -48,8 +48,9 @@ rebuildable runtime facts:
 - which disks were mounted. A synced folder that was the top of a mount has that with its
   identity (`l_mount_top`), and each decision compares it with the folder that is there. Of an
   item that is out of sight because of a disk, only that is kept (`l_out_of_sight`; R-6.2.15).
-- what the user does with a name that cannot go up. Of an item that a scan saw there, only the
-  path is kept (`l_away_at`; R-6.2.14), and the next scan asks which item that is.
+- what the user does with a name that cannot go up. Of an item that a scan saw there, only
+  where is kept, as a path and the numbers of the folders in it (`l_away`, one JSON value; R-6.2.14). The
+  item's own number is that of what is there by then, and the next scan asks which item that is.
 - why a side counts as empty. Of an item that sync made in the synced folder itself, only that nothing
   proves that anything else was there then is kept (`l_unproven`, `r_unproven`; R-6.2.5).
 - what is behind a symbolic link. Each item that is a followed link has the text of it (`l_link`), and

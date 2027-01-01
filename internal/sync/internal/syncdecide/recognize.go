@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 
@@ -26,7 +27,7 @@ type Entry struct {
 	LeftAlone bool
 	// Elsewhere says of an entry here that is left alone that it only stands for an
 	// item known not to be at its place any more: the user put something there that
-	// sync cannot use. Of one that was found elsewhere the listing says it (Listing.AwayAt).
+	// sync cannot use. Of one that was found elsewhere the listing says it (Listing.Away).
 	Elsewhere bool
 	// InFront says of a folder here that is left alone that it only stands in front of the
 	// one that was synced at its place (Seen.OutOfSight), or that it is the top of a mount that
@@ -44,6 +45,12 @@ type Entry struct {
 	// Reserved says that a shared entry is only a name that is kept free: it shows
 	// neither that the side is there nor that something is in the folder.
 	Reserved bool
+}
+
+// inside is a name in a folder.
+type inside struct {
+	folder *node
+	name   string
 }
 
 // Listing is one reading of a side.
@@ -66,9 +73,9 @@ type Listing struct {
 	IsUnsettled bool
 	Lost        []synctree.FileIdentity
 	Unsure      map[string]bool
-	// AwayAt are the paths here at which items stand that cannot go up from there, whatever
+	// Away is where items stand here that cannot go up from there, whatever
 	// OneDrive has of them: another name that OneDrive refuses, say, or one that is ignored.
-	AwayAt map[Key]string
+	Away map[Key]syncdomain.Sighting
 	// SharedGone says that a shared folder's folder is gone from the synced folder.
 	SharedGone bool
 	// LinksUnfollowed says that the look here went by the links without following them.
@@ -261,7 +268,10 @@ type reading struct {
 	// folders is how many of the nodes are folders.
 	folders int
 	byRef   map[string]*node
-	of      map[Key]*node
+	// within are the entries in each folder (namedAs), and wereIn the items that were in each one here.
+	within map[inside]*node
+	wereIn map[Key][]*row
+	of     map[Key]*node
 	// halfMoved are the items whose file has two names here.
 	halfMoved map[Key]bool
 	// unsure are the items that something sync cannot tell stands in the place of
@@ -536,7 +546,7 @@ func (r *reading) takeNew(n *node) {
 
 // isItemAt reports whether the entry at an item's name is the item. Here a
 // file saved anew at its name is, and so is a folder, but for one without all that was in the old
-// one when the scan found that elsewhere (Listing.AwayAt). On OneDrive, where an ID is proof, another
+// one when the scan found that elsewhere (Listing.Away). On OneDrive, where an ID is proof, another
 // ID is another file unless it holds the same content. What sync was making is
 // there with the content meant for it, or on OneDrive with none yet. What was
 // put here after a look had seen the item deleted on OneDrive is newer than
@@ -556,7 +566,7 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 		return false
 	}
 	if !x.isFile() {
-		return r.AwayAt[x.Key] == "" || r.hasAllOf(n, x)
+		return r.Away[x.Key].Path == "" || r.hasAllOf(n, x)
 	}
 	if held.Presence == None {
 		return sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts)
@@ -568,22 +578,59 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 // hasAllOf reports whether a folder here has an entry for each item that was in the folder x, with
 // its name and kind, and so on down.
 func (r *reading) hasAllOf(n *node, x *row) bool {
-	inside := map[slot]*node{}
-	for _, in := range r.nodes {
-		if in.up == n {
-			inside[slotOf(Place{Name: in.Name})] = in
+	for was, in := range r.inFolder(n, x) {
+		if in == nil || !was.isFile() && !r.hasAllOf(in, was) {
+			return false
 		}
 	}
 
-	return !slices.ContainsFunc(r.rows, func(was *row) bool {
-		held := &was.Sides[Here]
-		if held.Presence != Has || held.Place.Parent != x.Key {
-			return false
-		}
-		in := inside[slotOf(Place{Name: held.Place.Name})]
+	return true
+}
 
-		return in == nil || in.Type != was.Type || !was.isFile() && !r.hasAllOf(in, was)
-	})
+// inFolder are the items that were in the folder x here, each with the entry that has its name and kind
+// in the folder n now, nil when there is none.
+func (r *reading) inFolder(n *node, x *row) iter.Seq2[*row, *node] {
+	if r.wereIn == nil {
+		r.wereIn = map[Key][]*row{}
+		for _, was := range r.rows {
+			if was.was != nil && was.was.Sides[Here].Presence == Has {
+				in := was.was.Sides[Here].Place.Parent
+				r.wereIn[in] = append(r.wereIn[in], was)
+			}
+		}
+	}
+
+	return func(yield func(*row, *node) bool) {
+		for _, was := range r.wereIn[x.Key] {
+			if !yield(was, r.namedAs(was, n)) {
+				return
+			}
+		}
+	}
+}
+
+// namedAs is the entry in the folder that has an item's name here, or, when none is spelled so, one that
+// OneDrive takes for it. It is nil when there is none of the item's kind.
+func (r *reading) namedAs(x *row, folder *node) *node {
+	if r.within == nil {
+		r.within = map[inside]*node{}
+		for _, isSpelled := range []bool{false, true} { // the last one stays
+			for _, in := range r.nodes {
+				name := in.Name
+				if !isSpelled {
+					name = string(slotOf(Place{Name: name}).name)
+				}
+				r.within[inside{in.up, name}] = in
+			}
+		}
+	}
+	name := x.Sides[Here].Place.Name
+	in := cmp.Or(r.within[inside{folder, name}], r.within[inside{folder, string(slotOf(Place{Name: name}).name)}])
+	if in == nil || in.Type != x.Type {
+		return nil
+	}
+
+	return in
 }
 
 // isLeftAloneNow reports whether an entry at the item's name that sync leaves alone is the item.
@@ -761,25 +808,54 @@ func (r *reading) takeInLeftAlone(n *node) {
 	if isIt && n.isInFront() {
 		held.OutOfSight = true
 	}
-	if held.Presence == Has && n.Elsewhere {
+	switch {
+	case held.Presence != Has:
+	case n.Elsewhere:
 		r.lose(n.row, true)
+	case r.side == Here && !n.isInFront():
+		if is := r.namedAs(n.row, n.up); is != nil {
+			r.takeAnew(n.row, is, &is.Facts)
+		}
 	}
 }
 
-// isAway reports whether the scan found the item where it cannot go up from (Listing.AwayAt), and
+// isAway reports whether the scan found the item where it cannot go up from (Listing.Away), and
 // nothing at its place that is the item. That says all there is to say of where it is, whatever
 // place it had last: the user can have moved it here before, and OneDrive not have the move.
 func (r *reading) isAway(x *row) bool {
 	n := r.of[x.Key]
 
-	return r.side == Here && !r.letsGo() && r.AwayAt[x.Key] != "" && (n == nil || n.LeftAlone)
+	return r.side == Here && !r.letsGo() && r.Away[x.Key].Path != "" && (n == nil || n.LeftAlone)
 }
 
 // takeInAway records where an item is that is away.
 func (r *reading) takeInAway(x *row) {
 	x.sight[Here], x.unmet = isLeftAlone|isElsewhere, true
+	held, away := &x.Sides[Here], r.Away[x.Key]
+	r.takeAnew(x, r.byRef[away.Path], &Facts{HasIdentity: away.Is != synctree.FileIdentity{}, Identity: away.Is})
+	away.Is = synctree.FileIdentity{}
+	held.Away, held.Unseen = away, false
+}
+
+// takeAnew has an item that cannot go up be known by what it is there, and what was in a folder by what
+// is in that: an app that saves a file puts a new one in its place. What is known of the content stays
+// that of the last one that could go up. Another item that came to that place is not the item.
+func (r *reading) takeAnew(x *row, n *node, is *Facts) {
+	if n != nil && n.row != nil && n.row != x {
+		return
+	}
 	held := &x.Sides[Here]
-	held.AwayAt, held.Unseen = r.AwayAt[x.Key], false
+	if isAnotherEntry(&held.Facts, is) && !held.Facts.Identity.MayHide(is.Identity) {
+		held.Facts.Identity = is.Identity
+	}
+	if n == nil || x.isFile() {
+		return
+	}
+	for was, in := range r.inFolder(n, x) {
+		if in != nil && r.of[was.Key] == nil && !r.isAway(was) {
+			r.takeAnew(was, in, &in.Facts)
+		}
+	}
 }
 
 // lose records of an item that the look has no entry of at its place whether it is unseen: the
@@ -803,7 +879,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
 	}
-	held.Presence, held.Unseen, held.Missed, held.OutOfSight, held.AwayAt = Has, false, 0, false, ""
+	held.Presence, held.Unseen, held.Missed, held.OutOfSight, held.Away = Has, false, 0, false, syncdomain.Sighting{}
 	if held.Aside = e.ifCalled(held.Aside); held.Aside != "" {
 		place.Name = held.Place.Name // a temporary name is never a place
 	}
@@ -917,7 +993,7 @@ func (r *reading) takeInAbsence(x *row) {
 		x.sight[r.side] |= mayBeThere
 		r.lose(x, hidden)
 	default:
-		held.Presence, held.Unseen, held.Missed, held.AwayAt, held.Begun = Gone, false, 0, "", nil
+		held.Presence, held.Unseen, held.Missed, held.Away, held.Begun = Gone, false, 0, syncdomain.Sighting{}, nil
 	}
 }
 
