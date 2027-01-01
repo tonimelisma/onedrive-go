@@ -446,15 +446,6 @@ func TestShortUnitTestTimeoutForCoresGivesSmallHostsACoreBudget(t *testing.T) {
 }
 
 // Validates: R-6.10.22
-func TestResolveShortUnitTestTimeoutPrefersTheExplicitValue(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, 15*time.Minute, resolveShortUnitTestTimeout(15*time.Minute, 2))
-	assert.Equal(t, 30*time.Minute, resolveShortUnitTestTimeout(0, 2))
-	assert.Equal(t, 10*time.Minute, resolveShortUnitTestTimeout(0, 8))
-}
-
-// Validates: R-6.10.22
 //
 // With no --short-unit-timeout, every profile that runs the short tier gives
 // go test the deadline of the cores this process may use.

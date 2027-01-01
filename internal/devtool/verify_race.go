@@ -27,21 +27,9 @@ const (
 
 // raceSyncTimeoutForCores is the race profile's go test deadline for the
 // cores the run may use, and the stress lane's for each of its race runs of
-// the tree (stressSyncRaceTimeout).
+// the tree (stressSyncRaceTimeout), which an explicit `--race-timeout` leaves as they are.
 func raceSyncTimeoutForCores(cores int) time.Duration {
 	return deadlineForCores(cores, raceSyncBaseTimeout, raceSyncSmallHostCoreBudget)
-}
-
-// resolveRaceSyncTimeout returns the explicit deadline (`--race-timeout`)
-// when one was given, else the race profile's deadline for the cores. The
-// explicit one is the race profile's alone: the stress lane's race runs of
-// the tree always take the deadline of the cores.
-func resolveRaceSyncTimeout(explicit time.Duration, cores int) time.Duration {
-	if explicit > 0 {
-		return explicit
-	}
-
-	return raceSyncTimeoutForCores(cores)
 }
 
 // raceStep is the race profile: the whole sync tree under the

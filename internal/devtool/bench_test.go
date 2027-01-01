@@ -221,6 +221,31 @@ func TestRunBenchStartupEmptyConfigSucceeds(t *testing.T) {
 	assert.Zero(t, result.Scenario.Denominators.ExpectedDownloads)
 }
 
+// Validates: R-6.10.2
+func TestValidateStartupEmptyConfigOutput(t *testing.T) {
+	t.Parallel()
+
+	for out, want := range map[string]string{
+		`{"configured":[],"available":[]}`: "",
+		`{"configured":[],"available":[],"accounts_requiring_auth":[],"accounts_degraded":[]}`: "",
+		`{`:                                     "decode drive list json",
+		`{"available":[]}`:                      "missing configured array",
+		`{"configured":null,"available":[]}`:    "missing configured array",
+		`{"configured":[]}`:                     "missing available array",
+		`{"configured":[{}],"available":[]}`:    "expected configured to be empty, got 1 entries",
+		`{"configured":[],"available":[{},{}]}`: "expected available to be empty, got 2 entries",
+		`{"configured":[],"available":[],"accounts_requiring_auth":[{}]}`: "expected accounts_requiring_auth to be empty",
+		`{"configured":[],"available":[],"accounts_degraded":[{}]}`:       "expected accounts_degraded to be empty",
+	} {
+		err := validateStartupEmptyConfigOutput([]byte(out))
+		if want == "" {
+			require.NoError(t, err, out)
+			continue
+		}
+		require.ErrorContains(t, err, want, out)
+	}
+}
+
 // Validates: R-6.10.2, R-6.10.14
 //
 // The benchmark built its subject with the host's Go, so on a host whose Go is

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -400,25 +401,9 @@ func requireNightlyClaimsInPR(ctx context.Context, gh ghClient, repoRoot string,
 // with '.', so a '.' after the key continues it only when a key character
 // follows the '.'; otherwise it ends a sentence.
 func nightlyBodyNamesKey(body string, key string) bool {
-	for offset := 0; offset < len(body); {
-		i := strings.Index(body[offset:], key)
-		if i < 0 {
-			return false
-		}
-		start, end := offset+i, offset+i+len(key)
-		continuesBefore := start > 0 && isNightlyKeyChar(body[start-1])
-		continuesAfter := end < len(body) && isNightlyKeyChar(body[end]) &&
-			(body[end] != '.' || end+1 < len(body) && isNightlyKeyChar(body[end+1]) && body[end+1] != '.')
-		if !continuesBefore && !continuesAfter {
-			return true
-		}
-		offset = start + 1
-	}
-	return false
-}
-
-func isNightlyKeyChar(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_-.~+/", c) >= 0
+	return regexp.MustCompile(
+		`(?:^|[^\w.~+/-])` + regexp.QuoteMeta(key) + `(?:\.?$|\.?[^\w.~+/-]|\.\.)`,
+	).MatchString(body)
 }
 
 // markNightlyClaimsFixed records that the merge of owner's increment fixed the
