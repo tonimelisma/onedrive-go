@@ -29,85 +29,72 @@ type storedConditionGroupKey struct {
 	scopeKey     string
 }
 
-// ProjectStoredConditionGroups collapses durable observation issues,
-// block scopes, the work that waits for them, and held deletes into one raw grouped
-// view.
+// ProjectStoredConditionGroups collapses durable observation issues, the work
+// that waits for a block scope, and held deletes into one raw grouped view. A
+// scope that nothing waits for is no condition of the drive. Work the executor
+// could not do because of a condition only the user can clear (OneDrive refused
+// the path as too long, a folder is not writable) joins the scanner's findings
+// of the same condition, instead of an anonymous "Retrying" count (R-2.10.71).
 func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredConditionGroup {
-	waitingByScope := GroupWaitingWork(conditions.WaitingWork)
-	groupIndex := make(map[storedConditionGroupKey]int)
-	groups := make([]StoredConditionGroup, 0, len(conditions.ObservationIssues)+len(conditions.BlockScopes)+1)
+	index := make(map[storedConditionGroupKey]int)
+	var groups []StoredConditionGroup
+	// add counts one item at path, if it has one, under its condition.
+	add := func(conditionType syncdomain.IssueType, scope syncdomain.ScopeKey, path string) *StoredConditionGroup {
+		key := storedConditionGroupKey{
+			conditionKey: syncdomain.ConditionKeyForStoredCondition(conditionType, scope),
+			scopeKey:     scope.String(),
+		}
+		at, known := index[key]
+		if !known {
+			at = len(groups)
+			index[key] = at
+			groups = append(groups, StoredConditionGroup{
+				ConditionKey:  key.conditionKey,
+				ConditionType: conditionType,
+				ScopeKey:      scope,
+				WaitsFor:      map[string]string{},
+			})
+		}
+		groups[at].Count++
+		if path != "" {
+			groups[at].Paths = append(groups[at].Paths, path)
+		}
+
+		return &groups[at]
+	}
 
 	for i := range conditions.ObservationIssues {
-		issue := conditions.ObservationIssues[i]
-		group := ensureStoredConditionGroup(
-			&groups,
-			groupIndex,
-			syncdomain.ConditionKeyForStoredCondition(issue.IssueType, issue.ScopeKey),
-			issue.IssueType,
-			issue.ScopeKey,
-		)
-		group.Count++
+		issue := &conditions.ObservationIssues[i]
+		group := add(issue.IssueType, issue.ScopeKey, issue.Path)
 		group.Hides = group.Hides || issue.HidesWhatIsHere()
 		if issue.WaitsFor != "" {
 			group.WaitsFor[issue.Path] = issue.WaitsFor
 		}
-		if issue.Path != "" {
-			group.Paths = append(group.Paths, issue.Path)
-		}
 	}
-
-	projectActionableRetryWork(&groups, groupIndex, conditions.ActionableRetryWork)
-
-	for i := range conditions.BlockScopes {
-		block := conditions.BlockScopes[i]
-		// A scope that holds nothing up is no condition of the drive.
-		projection := waitingByScope[block.Key]
-		if projection.Count == 0 {
-			continue
-		}
-		group := ensureStoredConditionGroup(
-			&groups,
-			groupIndex,
-			syncdomain.ConditionKeyForStoredCondition(block.Key.ConditionType(), block.Key),
-			block.Key.ConditionType(),
-			block.Key,
-		)
-		group.Count += projection.Count
-		if len(projection.Paths) > 0 {
-			group.Paths = append(group.Paths, projection.Paths...)
-		}
+	for i := range conditions.ActionableRetryWork {
+		add(conditions.ActionableRetryWork[i].ConditionType, syncdomain.ScopeKey{}, conditions.ActionableRetryWork[i].Path)
 	}
-
+	for i := range conditions.WaitingWork {
+		scope := conditions.WaitingWork[i].ScopeKey
+		add(scope.ConditionType(), scope, conditions.WaitingWork[i].Path)
+	}
 	for i := range conditions.HeldDeletes {
-		held := conditions.HeldDeletes[i]
-		scopeKey := syncdomain.SKDeleteSafety(held.Side)
-		group := ensureStoredConditionGroup(
-			&groups,
-			groupIndex,
-			syncdomain.ConditionDeletesHeld,
-			syncdomain.IssueDeletesHeld,
-			scopeKey,
-		)
-		group.Count++
-		group.Paths = append(group.Paths, held.Path)
+		add(syncdomain.IssueDeletesHeld, syncdomain.SKDeleteSafety(conditions.HeldDeletes[i].Side), conditions.HeldDeletes[i].Path)
 	}
 
 	finalizeStoredConditionGroups(groups)
 	return groups
 }
 
-// UnsyncedIssueCount is how many observation issues keep a
-// file unsynced: an issue counts when status lists it (storedConditionListed,
-// the filter ProjectStoredConditionGroups applies) and its type leaves a file
-// unsynced (IssueTypeLeavesFileUnsynced). Retry work is not read: every
-// retry row a live pass leaves belongs to a step of that pass's plan, so
-// the run's own failed and left-for-next-sync counts already hold it. Held
-// deletes are a deliberate hold and are not read either.
+// UnsyncedIssueCount is how many observation issues, all of which status lists,
+// are of a type that leaves a file unsynced (IssueTypeLeavesFileUnsynced).
+// Retry work is not read: every retry row a live pass leaves belongs to a step
+// of that pass's plan, so the run's own failed and left-for-next-sync counts
+// already hold it. Held deletes are a deliberate hold and are not read either.
 func (c *DriveConditions) UnsyncedIssueCount() int {
 	count := 0
 	for i := range c.ObservationIssues {
-		issue := &c.ObservationIssues[i]
-		if storedConditionListed(issue.IssueType, issue.ScopeKey) && syncdomain.IssueTypeLeavesFileUnsynced(issue.IssueType) {
+		if syncdomain.IssueTypeLeavesFileUnsynced(c.ObservationIssues[i].IssueType) {
 			count++
 		}
 	}
@@ -122,69 +109,12 @@ func (c *DriveConditions) UnsyncedIssueCount() int {
 func (c *DriveConditions) InterruptedRemovalCount() int {
 	count := 0
 	for i := range c.ObservationIssues {
-		issue := &c.ObservationIssues[i]
-		if issue.IssueType == syncdomain.IssueLocalInterruptedRemoval && storedConditionListed(issue.IssueType, issue.ScopeKey) {
+		if c.ObservationIssues[i].IssueType == syncdomain.IssueLocalInterruptedRemoval {
 			count++
 		}
 	}
 
 	return count
-}
-
-// storedConditionListed reports whether status lists a stored condition
-// record: ProjectStoredConditionGroups leaves out a record with no condition
-// family (ensureStoredConditionGroup).
-func storedConditionListed(conditionType syncdomain.IssueType, scopeKey syncdomain.ScopeKey) bool {
-	return syncdomain.ConditionKeyForStoredCondition(conditionType, scopeKey) != ""
-}
-
-// projectActionableRetryWork adds the work the executor could not do because
-// of a condition only the user can clear (OneDrive refused the path as too
-// long, a folder is not writable) to the scanner's findings of the same
-// condition, instead of an anonymous "Retrying" count (R-2.10.71).
-func projectActionableRetryWork(
-	groups *[]StoredConditionGroup,
-	groupIndex map[storedConditionGroupKey]int,
-	rows []RetryWorkRow,
-) {
-	for i := range rows {
-		row := rows[i]
-		group := ensureStoredConditionGroup(
-			groups,
-			groupIndex,
-			syncdomain.ConditionKeyForStoredCondition(row.ConditionType, syncdomain.ScopeKey{}),
-			row.ConditionType,
-			syncdomain.ScopeKey{},
-		)
-		group.Count++
-		group.Paths = append(group.Paths, row.Path)
-	}
-}
-
-func ensureStoredConditionGroup(
-	groups *[]StoredConditionGroup,
-	groupIndex map[storedConditionGroupKey]int,
-	conditionKey syncdomain.ConditionKey,
-	conditionType syncdomain.IssueType,
-	scopeKey syncdomain.ScopeKey,
-) *StoredConditionGroup {
-	key := storedConditionGroupKey{
-		conditionKey: conditionKey,
-		scopeKey:     scopeKey.String(),
-	}
-	if idx, ok := groupIndex[key]; ok {
-		return &(*groups)[idx]
-	}
-
-	*groups = append(*groups, StoredConditionGroup{
-		ConditionKey:  conditionKey,
-		ConditionType: conditionType,
-		ScopeKey:      scopeKey,
-		WaitsFor:      map[string]string{},
-	})
-	groupIndex[key] = len(*groups) - 1
-
-	return &(*groups)[len(*groups)-1]
 }
 
 func finalizeStoredConditionGroups(groups []StoredConditionGroup) {

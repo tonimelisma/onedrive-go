@@ -63,21 +63,22 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 		WaitingWork: []syncstore.WaitingWork{
 			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/a.txt"), "make on OneDrive", "Shared/Docs/a.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "make on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
+			{RetryWork: syncstore.RetryWorkForTest(syncfixture.ItemAt("Shared/Docs/b.txt"), "delete on OneDrive", "Shared/Docs/b.txt", ""), ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs")},
 		},
 	})
 
-	assert.Equal(t, 4, summary.ConditionTotal, "the outage holds nothing up")
+	assert.Equal(t, 5, summary.ConditionTotal, "the outage holds nothing up")
 	assert.ElementsMatch(t, []watchConditionCount{
 		{Key: syncdomain.ConditionInvalidFilename, Count: 1},
 		{Key: syncdomain.ConditionRemoteReadDenied, Count: 1},
-		{Key: syncdomain.ConditionRemoteWriteDenied, Count: 2},
+		{Key: syncdomain.ConditionRemoteWriteDenied, Count: 3},
 	}, summary.Counts)
 	assert.Equal(t, []watchRemoteBlockedGroup{
 		{
 			ScopeKey:     syncdomain.SKPermRemoteWrite("Shared/Docs"),
 			BlockedPaths: []string{"Shared/Docs/a.txt", "Shared/Docs/b.txt"},
 		},
-	}, summary.RemoteBlocked)
+	}, summary.RemoteBlocked, "a path that two steps wait for is named once")
 }
 
 // Validates: R-6.6.30
