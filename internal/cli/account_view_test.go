@@ -146,7 +146,7 @@ func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUs
 
 	missing := requireAccountViewByEmail(t, views, "missing@example.com")
 	assert.Equal(t, authstate.ReasonMissingLogin, missing.SavedLoginReason)
-	require.Equal(t, authstate.ReasonSyncAuthRejected, stored.Accounts[missingCID.String()].AuthRequirementReason)
+	require.Equal(t, authstate.ReasonSyncAuthRejected, stored.Accounts[missingCID].AuthRequirementReason)
 	assert.Equal(t, authstate.ReasonMissingLogin, missing.SignIn)
 }
 

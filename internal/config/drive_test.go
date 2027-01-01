@@ -229,10 +229,7 @@ func TestBuildResolvedDrive_ASharedDriveIsTheFolderItsIDNames(t *testing.T) {
 	dataDir := setTestDataDir(t)
 	sharedCID := synctest.CanonicalID("shared:user-example-com:b!drive123:item456")
 	require.NoError(t, UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *Catalog) error {
-		catalog.UpsertDrive(&CatalogDrive{
-			CanonicalID:   sharedCID.String(),
-			RemoteDriveID: "b!another",
-		})
+		catalog.Drives[sharedCID] = CatalogDrive{RemoteDriveID: "b!another"}
 		return nil
 	}))
 
@@ -253,12 +250,9 @@ func assertRemoteRootDeltaCapabilityForOwner(t *testing.T, ownerCanonical string
 	sharedCID := synctest.CanonicalID("shared:user-example-com:b!drive123:item456")
 	require.NoError(t, UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *Catalog) error {
 		if ownerCanonical != "" {
-			catalog.UpsertAccount(&CatalogAccount{CanonicalID: ownerCanonical})
+			catalog.Accounts[synctest.CanonicalID(ownerCanonical)] = CatalogAccount{}
 		}
-		catalog.UpsertDrive(&CatalogDrive{
-			CanonicalID:   sharedCID.String(),
-			RemoteDriveID: "b!drive123",
-		})
+		catalog.Drives[sharedCID] = CatalogDrive{RemoteDriveID: "b!drive123"}
 		return nil
 	}))
 

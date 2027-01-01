@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
@@ -64,15 +65,15 @@ func plantBundle(t *testing.T) string {
 	root := t.TempDir()
 	bundle := filepath.Join(root, ".testdata")
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), bundle, func(catalog *config.Catalog) error {
-		catalog.UpsertAccount(&config.CatalogAccount{
-			CanonicalID: firstDrive, Email: firstEmail, UserID: firstUserID, DisplayName: firstPerson,
-		})
-		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: firstDrive, RemoteDriveID: firstGraphID})
-		catalog.UpsertAccount(&config.CatalogAccount{
-			CanonicalID: secondDrive, Email: secondEmail, UserID: secondUserID, DisplayName: secondPerson,
+		catalog.Accounts[synctest.CanonicalID(firstDrive)] = config.CatalogAccount{
+			Email: firstEmail, UserID: firstUserID, DisplayName: firstPerson,
+		}
+		catalog.Drives[synctest.CanonicalID(firstDrive)] = config.CatalogDrive{RemoteDriveID: firstGraphID}
+		catalog.Accounts[synctest.CanonicalID(secondDrive)] = config.CatalogAccount{
+			Email: secondEmail, UserID: secondUserID, DisplayName: secondPerson,
 			OrgName: organization,
-		})
-		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: secondDrive, RemoteDriveID: secondGraphID})
+		}
+		catalog.Drives[synctest.CanonicalID(secondDrive)] = config.CatalogDrive{RemoteDriveID: secondGraphID}
 
 		return nil
 	}))
@@ -332,7 +333,7 @@ func forgetDriveID(t *testing.T, bundle, drive string) {
 	t.Helper()
 
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), bundle, func(catalog *config.Catalog) error {
-		catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: drive})
+		catalog.Drives[synctest.CanonicalID(drive)] = config.CatalogDrive{}
 		return nil
 	}))
 }

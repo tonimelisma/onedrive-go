@@ -60,9 +60,8 @@ func ensureCatalogDriveRecordForDrive(
 			return errors.New("recover: empty drive ID")
 		}
 
-		recoveredDrive.CanonicalID = cid.String()
 		if saveErr := config.UpdateCatalog(ctx, func(catalog *config.Catalog) error {
-			catalog.UpsertDrive(recoveredDrive)
+			catalog.Drives[cid] = *recoveredDrive
 			return nil
 		}); saveErr != nil {
 			return fmt.Errorf("save: %w", saveErr)

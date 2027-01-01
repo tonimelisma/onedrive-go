@@ -1232,9 +1232,8 @@ func TestAddSharedDrive_ConfigWriteFailureLeavesNoCatalogRecord(t *testing.T) {
 	_, found := loadCatalogDrive(t, sharedCID)
 	assert.False(t, found, "a failed config write must leave the catalog as it was")
 
-	account, found := loadCatalogAccount(t, ownerCID)
-	require.True(t, found)
-	assert.Equal(t, ownerCID.String(), account.CanonicalID)
+	_, found = loadCatalogAccount(t, ownerCID)
+	assert.True(t, found)
 }
 
 // Validates: R-3.3.5
@@ -1250,10 +1249,7 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner-example-com.json")
 
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		catalog.UpsertDrive(&config.CatalogDrive{
-			CanonicalID:   sharedCID.String(),
-			RemoteDriveID: "shared-remote-id",
-		})
+		catalog.Drives[sharedCID] = config.CatalogDrive{RemoteDriveID: "shared-remote-id"}
 		return nil
 	}))
 
@@ -1286,7 +1282,7 @@ func TestCollectExistingDisplayNames(t *testing.T) {
 	}
 
 	stored := config.DefaultCatalog()
-	stored.UpsertAccount(&config.CatalogAccount{CanonicalID: "business:alice-contoso-com", Email: "alice@contoso.com"})
+	stored.Accounts[synctest.CanonicalID("business:alice-contoso-com")] = config.CatalogAccount{Email: "alice@contoso.com"}
 	names := collectExistingDisplayNames(cfg, stored)
 	assert.True(t, names["My Drive"])
 	assert.True(t, names["alice@contoso.com"]) // DefaultDisplayName fallback
@@ -1351,14 +1347,11 @@ func writeTestTokenFile(t *testing.T, dir, name string) {
 	require.NoError(t, err)
 
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		account := config.CatalogAccount{
-			CanonicalID: cid.String(),
-			Email:       emailForTest(cid),
-		}
+		account := config.CatalogAccount{Email: emailForTest(cid)}
 		if existing, found := catalog.AccountByCanonicalID(cid); found {
 			account = existing
 		}
-		catalog.UpsertAccount(&account)
+		catalog.Accounts[cid] = account
 		return nil
 	}))
 }

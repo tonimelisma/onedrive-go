@@ -44,10 +44,7 @@ func TestEnsureCatalogDriveRecords_SkipsExistingRecord(t *testing.T) {
 
 	cid := synctest.CanonicalID("business:user-example-com")
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		catalog.UpsertDrive(&config.CatalogDrive{
-			CanonicalID:   cid.String(),
-			RemoteDriveID: "existing-drive",
-		})
+		catalog.Drives[cid] = config.CatalogDrive{RemoteDriveID: "existing-drive"}
 		return nil
 	}))
 

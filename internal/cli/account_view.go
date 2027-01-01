@@ -83,7 +83,7 @@ func buildAccountViews(
 			return nil, fmt.Errorf("discover state databases for %s: %w", view.Email, err)
 		}
 		view.StateDBCount = len(statePaths)
-		account := stored.Accounts[view.AccountCanonicalID.String()]
+		account := stored.Accounts[view.AccountCanonicalID]
 		view.SavedLoginReason, view.SignIn = accountSignIn(&account, view.AccountCanonicalID, logger)
 
 		result = append(result, *view)
@@ -96,15 +96,8 @@ func buildAccountViews(
 // its canonical ID, with the account's names and drive type.
 func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 	byKey := make(map[string]*accountView, len(stored.Accounts))
-	for _, key := range stored.SortedAccountKeys() {
-		account := stored.Accounts[key]
-		// The catalog's keys are its accounts' canonical IDs, checked as it
-		// is read (config.Catalog).
-		accountCID, hasID := account.ID()
-		if !hasID {
-			continue
-		}
-
+	for _, accountCID := range stored.SortedAccountKeys() {
+		account := stored.Accounts[accountCID]
 		byKey[accountCID.String()] = &accountView{
 			AccountCanonicalID: accountCID,
 			Email:              stored.AccountLabel(accountCID),

@@ -62,7 +62,7 @@ func LoadValidatedState(cfgPath string, logger *slog.Logger) (ValidatedState, []
 // cfgPath that the catalog has no record of. The refusal names the config
 // file the load was given, which --config can make any file.
 func validateConfiguredDrivesInCatalog(cfgPath string, cfg *Config, stored *Catalog) error {
-	for _, cid := range sortedDriveIDs(cfg) {
+	for _, cid := range sortedIDs(cfg.Drives) {
 		if _, found := stored.DriveByCanonicalID(cid); !found {
 			return fmt.Errorf("drive %s is in %s but not in onedrive-go's drive inventory (catalog.json); "+
 				"run 'onedrive-go drive add %s' to complete it, or remove its section from %s",
@@ -74,10 +74,9 @@ func validateConfiguredDrivesInCatalog(cfgPath string, cfg *Config, stored *Cata
 }
 
 func validateCatalogDriveOwners(stored *Catalog) error {
-	for _, key := range stored.SortedDriveKeys() {
-		cid, hasID := parseCatalogID(key)
-		if _, found := stored.AccountByCanonicalID(stored.OwnerOf(cid)); !hasID || !found {
-			return fmt.Errorf("catalog invariant: the account of drive %s is missing from the catalog", key)
+	for _, cid := range stored.SortedDriveKeys() {
+		if _, found := stored.AccountByCanonicalID(stored.OwnerOf(cid)); !found {
+			return fmt.Errorf("catalog invariant: the account of drive %s is missing from the catalog", cid)
 		}
 	}
 
@@ -98,7 +97,7 @@ func MarkAccountAuthRequired(ctx context.Context, dataDir string, account drivei
 			return nil
 		}
 		record.AuthRequirementReason = reason
-		catalog.UpsertAccount(&record)
+		catalog.Accounts[account] = record
 		return nil
 	})
 }

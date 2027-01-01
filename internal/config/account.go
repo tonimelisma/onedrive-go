@@ -67,9 +67,8 @@ func (c *Catalog) AccountsWithEmail(email string) []driveid.CanonicalID {
 	}
 
 	var accounts []driveid.CanonicalID
-	for _, key := range c.SortedAccountKeys() {
-		account := c.Accounts[key]
-		if cid, hasID := account.ID(); hasID && strings.EqualFold(account.Email, email) {
+	for _, cid := range c.SortedAccountKeys() {
+		if strings.EqualFold(c.Accounts[cid].Email, email) {
 			accounts = append(accounts, cid)
 		}
 	}

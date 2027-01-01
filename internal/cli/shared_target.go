@@ -161,12 +161,8 @@ func sharedLinkAccount(selector string, logger *slog.Logger) (driveid.CanonicalI
 	}
 
 	var all, signedIn []driveid.CanonicalID
-	for _, key := range stored.SortedAccountKeys() {
-		account := stored.Accounts[key]
-		cid, hasID := account.ID()
-		if !hasID {
-			continue
-		}
+	for _, cid := range stored.SortedAccountKeys() {
+		account := stored.Accounts[cid]
 		all = append(all, cid)
 		if _, needed := accountSignIn(&account, cid, logger); needed == "" {
 			signedIn = append(signedIn, cid)

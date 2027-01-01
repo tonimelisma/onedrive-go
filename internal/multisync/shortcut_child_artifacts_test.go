@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.4.8
@@ -28,7 +29,7 @@ func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
 	require.NoError(t, os.WriteFile(statePath, []byte("state"), 0o600))
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		catalog.Drives[mountID] = config.CatalogDrive{CanonicalID: mountID}
+		catalog.Drives[synctest.CanonicalID(mountID)] = config.CatalogDrive{}
 		return nil
 	}))
 
@@ -39,7 +40,7 @@ func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
 	assert.FileExists(t, statePath)
 	catalog, err := config.LoadCatalog()
 	require.NoError(t, err)
-	assert.Contains(t, catalog.Drives, mountID)
+	assert.Contains(t, catalog.Drives, synctest.CanonicalID(mountID))
 }
 
 // Validates: R-2.4.8
