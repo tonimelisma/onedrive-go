@@ -1,8 +1,12 @@
 package sync
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,11 +33,19 @@ type savedByApp struct {
 func newSavedByApp(t *testing.T, keepsJunk bool, files map[string]string) *savedByApp {
 	t.Helper()
 
+	return newSavedByAppOn(t, synctest.NewIdentityShim(), keepsJunk, files)
+}
+
+// newSavedByAppOn is newSavedByApp on a disk that numbers its files as shim says.
+func newSavedByAppOn(t *testing.T, shim *synctest.IdentityShim, keepsJunk bool, files map[string]string) *savedByApp {
+	t.Helper()
+
 	d := &savedByApp{
 		t: t, remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), events: make(chan fsnotify.Event, 10),
 	}
 	d.eng, d.root = newTestEngineInDirWith(t, t.Context(), d.remote.client(t), t.TempDir(), func(in *engineInputs) {
 		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreJunkFiles: !keepsJunk, IgnoredDirs: []string{"private"}}
+		in.hooks.interposeSyncTree = shim.Wrap
 		in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 			return &syncfixture.MockFsWatcher{EventsCh: d.events, Errs: make(chan error)}, nil
 		}
@@ -301,24 +313,244 @@ func TestRunOnce_AnItemThatCollidesOutlivesAnotherAtItsPlace(t *testing.T) {
 	assert.Len(t, online, 3, "the other one is there too: %v", online)
 }
 
-// An app can write the new file under a name that syncs, and it can have gone up before it takes
-// the file's place. OneDrive gets what is here: that file at the place, and the old one is in
-// the backup.
+// A synced item that went where it cannot go up is not deleted because another synced one took its
+// place: both stay as they are on OneDrive, each with a finding, until the
+// user undoes the swap, gives the first a name that can go up, or deletes it.
 //
 // Validates: R-6.2.14
-func TestRunOnce_AFileWhosePlaceAnotherItemTookIsInItsBackup(t *testing.T) {
+func TestRunOnce_AnItemOutOfReachOutlivesAnotherAtItsPlace(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"doc": "0", "other": "o", "Dir/one": "1", "Second/one": "s1", "Empty/gone": "", "k": "k"}
+	ends := map[string]func(d *savedByApp, first, second, away string){
+		"undone": func(d *savedByApp, first, second, away string) {
+			d.rename(first, second)
+			d.rename(away, first)
+		},
+		"named": func(d *savedByApp, _, _, away string) { d.rename(away, "free") },
+		"deleted": func(d *savedByApp, _, _, away string) {
+			require.NoError(d.t, os.RemoveAll(filepath.Join(d.root, away)))
+		},
+	}
+	for _, swap := range [][3]string{
+		{"doc", "other", "doc~"}, {"Dir", "Second", "private"}, {"Dir", "Empty", "private"}, {"Empty", "Dir", "private"},
+	} {
+		first, second, ignored := swap[0], swap[1], swap[2]
+		for _, away := range []string{"a|b", ignored, "k" + synctest.Emoji} {
+			for name, end := range ends {
+				t.Run(strings.Join([]string{first, second, away, name}, " "), func(t *testing.T) {
+					t.Parallel()
+
+					d := newSavedByApp(t, false, files)
+					require.NoError(t, os.Remove(filepath.Join(d.root, "Empty", "gone")))
+					runScenarioPassTwice(t, d.eng)
+					synced := d.remote.tree()
+					d.rename(first, away)
+					d.rename(second, first)
+					for range 3 {
+						runScenarioPass(t, d.eng)
+						require.Equal(t, synced, d.remote.tree())
+						requireUnavailableIssue(t, d.eng, first)
+						requireUnavailableIssue(t, d.eng, second)
+					}
+					requireWaitsFor(t, d.eng, second, first)
+
+					end(d, first, second, away)
+					here := readTreeContents(t, d.root, true)
+					runScenarioPassTwice(t, d.eng)
+					d.requireSynced(here)
+					require.Equal(t, here, readTreeContents(t, d.root, true))
+				})
+			}
+		}
+	}
+}
+
+// A disk gives the number of a deleted file to the next new one. Without birth times nothing but the
+// content tells the two apart: what an app saves with the number of a file that is gone is no move of
+// that one, so the save goes up and the other is deleted.
+//
+// Validates: R-6.2.14, R-2.17.1
+func TestRunOnce_AFileSavedWithTheNumberOfADeletedOneIsNotThatOne(t *testing.T) {
+	t.Parallel()
+
+	d := newSavedByAppOn(t, synctest.NewIdentityShimWithoutBirthTimes(), false, map[string]string{"doc": "0", "old": "deleted", "keep": "k"})
+	d.rename("doc", "a|b")
+	d.rename("old", "doc") // this is how the disk is given to put the new file under the old number
+	d.write("doc", "saved")
+	runScenarioPassTwice(t, d.eng)
+
+	d.requireSynced(map[string]string{"doc": "saved", "keep": "k"})
+}
+
+// A synced file is in a folder that went where it cannot go up, and its own folder's place is taken
+// by a new one, or by one that OneDrive takes for it. The file is not in there, and is not deleted.
+//
+// Validates: R-6.2.14, R-2.13.2
+func TestRunOnce_ANewFolderAtThePlaceOfOneOutOfReachDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	places := map[string]func(d *savedByApp){
+		"the name in another case": func(d *savedByApp) { d.write("in/SUB/new.txt", "new") },
+		"the folder renamed": func(d *savedByApp) {
+			d.rename("in", "renamed")
+			d.write("renamed/sub/new.txt", "new")
+		},
+	}
+	for _, away := range []string{"w/a|b", "w/" + syncfixture.NfcCafe} {
+		for name, comes := range places {
+			t.Run(fmt.Sprintf("%s %+q", name, away), func(t *testing.T) {
+				t.Parallel()
+				syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
+
+				d := newSavedByApp(t, false, map[string]string{"in/sub/f.txt": "f", "w/x": "x"})
+				d.write("w/"+syncfixture.NfdCafe+"/y", "y")
+				d.rename("in/sub", away)
+				runScenarioPassTwice(t, d.eng)
+				comes(d)
+				for range 3 {
+					runScenarioPass(t, d.eng)
+					require.Contains(t, slices.Collect(maps.Values(d.remote.tree())), "f")
+				}
+			})
+		}
+	}
+}
+
+// Two files with one stored form stand where a synced one was, neither of them that one: the first is
+// another synced file, and the one that was there has that one's place.
+//
+// Validates: R-6.2.14, R-2.13.2
+func TestRunOnce_AnItemAmongTwinsOutlivesAnotherAtItsPlace(t *testing.T) {
+	t.Parallel()
+	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
+
+	d := newSavedByApp(t, false, map[string]string{"doc": "0", syncfixture.NfcCafe: "c"})
+	synced := d.remote.tree()
+	d.rename("doc", "aside~")
+	d.rename(syncfixture.NfcCafe, "doc")
+	d.rename("aside~", syncfixture.NfcCafe)
+	d.write(syncfixture.NfdCafe, "new")
+	runScenarioPassTwice(t, d.eng)
+	require.Equal(t, synced, d.remote.tree())
+	requireUnavailableIssue(t, d.eng, "doc")
+
+	d.rename(syncfixture.NfdCafe, "own")
+	runScenarioPassTwice(t, d.eng)
+	d.requireSynced(map[string]string{"doc": "c", syncfixture.NfcCafe: "0", "own": "new"})
+}
+
+// So with a new folder at the place of one out of reach in a folder that was renamed too.
+//
+// Validates: R-6.2.14
+func TestRunOnce_ANewFolderInARenamedOneIsNotTheOneOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	d := newSavedByApp(t, false, map[string]string{"up/Dir/one": "1"})
+	d.rename("up/Dir", "private")
+	d.rename("up", "renamed")
+	require.NoError(t, os.Mkdir(filepath.Join(d.root, "renamed", "Dir"), 0o700))
+	for range 3 {
+		runScenarioPass(t, d.eng)
+		require.Contains(t, d.remote.tree(), "renamed/Dir/one")
+	}
+	requireUnavailableIssue(t, d.eng, "renamed/Dir")
+
+	d.rename("private", "renamed/Dir") // the new one has a conflict name by now
+	runScenarioPassTwice(t, d.eng)
+	d.requireSynced(readTreeContents(t, d.root, true))
+	require.Equal(t, "1", d.remote.tree()["renamed/Dir/one"])
+}
+
+// An app can write the new file under a name that syncs, and it can have gone up before it takes
+// the file's place. Then it is another synced file there, and the old one is in the backup: OneDrive
+// keeps both, the new one under the name it went up with, until the backup is gone.
+//
+// Validates: R-6.2.14
+func TestRunOnce_AFileWhosePlaceAnotherItemTookIsKeptWithItsBackup(t *testing.T) {
 	t.Parallel()
 
 	d := newSavedByApp(t, false, map[string]string{"doc": "0", "keep": "k"})
 	for _, content := range []string{"1", "2"} {
 		d.write("doc.new", content)
 		runScenarioPass(t, d.eng)
-		d.rename("doc", "doc~")
+		if content == "1" {
+			d.rename("doc", "doc~")
+		}
 		d.rename("doc.new", "doc")
 		runScenarioPassTwice(t, d.eng)
 
-		d.requireSynced(map[string]string{"doc": content, "keep": "k"})
+		require.Equal(t, map[string]string{"doc": "0", "doc.new": content, "keep": "k"}, d.remote.tree())
+		requireUnavailableIssue(t, d.eng, "doc")
+		requireUnavailableIssue(t, d.eng, "doc.new")
 	}
+	require.NoError(t, os.Remove(filepath.Join(d.root, "doc~")))
+	runScenarioPassTwice(t, d.eng)
+	d.requireSynced(map[string]string{"doc": "2", "keep": "k"})
+}
+
+// A new file that a sync has seen and that OneDrive has none of is no other synced one: at the
+// place of the file, it is the file, saved anew.
+//
+// Validates: R-6.2.14
+func TestRunOnce_ANewFileThatASyncHasSeenIsTheFileWhosePlaceItTakes(t *testing.T) {
+	t.Parallel()
+
+	d := newSavedByApp(t, false, map[string]string{"doc": "0", "keep": "k"})
+	d.write("doc.new", "1")
+	_, err := d.eng.RunOnce(t.Context(), syncdomain.SyncDownloadOnly, RunOptions{})
+	require.NoError(t, err)
+	d.rename("doc", "doc~")
+	d.rename("doc.new", "doc")
+	runScenarioPassTwice(t, d.eng)
+
+	d.requireSynced(map[string]string{"doc": "1", "keep": "k"})
+}
+
+// What is saved over the file that took the place of one out of reach is that file still, so neither
+// is deleted or written over.
+//
+// Validates: R-6.2.14
+func TestRunOnce_WhatIsSavedAtThePlaceOfAnItemOutOfReachIsTheOneThatTookIt(t *testing.T) {
+	t.Parallel()
+
+	d := newSavedByApp(t, false, map[string]string{"doc": "0", "other": "o"})
+	synced := d.remote.tree()
+	d.rename("doc", "doc~")
+	d.rename("other", "doc")
+	runScenarioPass(t, d.eng)
+	for _, content := range []string{"o1", "o2"} {
+		d.write("private/saving", content)
+		d.rename("private/saving", "doc")
+		runScenarioPassTwice(t, d.eng)
+		require.Equal(t, synced, d.remote.tree())
+		requireUnavailableIssue(t, d.eng, "doc")
+		requireUnavailableIssue(t, d.eng, "other")
+	}
+
+	d.rename("doc", "other")
+	d.rename("doc~", "doc")
+	runScenarioPassTwice(t, d.eng)
+	d.requireSynced(map[string]string{"doc": "0", "other": "o2"})
+}
+
+// A new folder that has the names of all that was in one out of reach is not that one when
+// another synced file has such a name.
+//
+// Validates: R-6.2.14
+func TestRunOnce_AFolderWithAnotherItemInItIsNotTheOneOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	d := newSavedByApp(t, false, map[string]string{"Dir/one": "1", "other": "o"})
+	synced := d.remote.tree()
+	d.rename("Dir", "private")
+	d.write("Dir/new", "n")
+	d.rename("other", "Dir/one")
+	runScenarioPassTwice(t, d.eng)
+
+	require.Equal(t, synced, d.remote.tree())
+	requireUnavailableIssue(t, d.eng, "Dir")
+	requireUnavailableIssue(t, d.eng, "other")
 }
 
 // So with a watch, which hears of each save, or of the rename before the new file is there.
@@ -379,4 +611,20 @@ func TestRunOnce_AFolderThatALinkLeadsToIsAtItsPlace(t *testing.T) {
 	runScenarioPassTwice(t, eng)
 
 	assert.Equal(t, map[string]string{"Dir": "/", "Dir/one": "one", "Dir/three": "three"}, remote.tree())
+}
+
+// requireWaitsFor requires that status says where the item at a path is now, and what it waits for.
+func requireWaitsFor(t *testing.T, eng *testEngine, path, now string) {
+	t.Helper()
+
+	issues, err := eng.store.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	for i := range issues {
+		if issues[i].Path == path && issues[i].IssueType == syncdomain.IssueLocalUnsyncableReplacement {
+			require.Contains(t, issues[i].WaitsFor, "is now "+now+", the place of another synced item")
+
+			return
+		}
+	}
+	require.Fail(t, "no finding", "%s in %+v", path, issues)
 }

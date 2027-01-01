@@ -388,9 +388,7 @@ func (r *reading) likeness(x *row, n *node) likeness {
 }
 
 // provenBy reports whether an entry elsewhere with the item's file identity
-// is the item, a file. The birth time proves it when both
-// know one; an inode number alone may have been used again, so the content
-// has to be the same too, or, unhashed, the size and the time. At the place
+// is the item, a file (synctree.FileFacts). At the place
 // where OneDrive has the item no other file is to be expected.
 func (x *row) provenBy(n *node) bool {
 	place, _ := n.place()
@@ -399,14 +397,15 @@ func (x *row) provenBy(n *node) bool {
 	}
 	held := &x.Sides[Here]
 	if b := held.Begun; b != nil && sameEntry(&b.Facts, &n.Facts) &&
-		(synctree.IdentityProvesSameEntry(b.Facts.Identity, n.Facts.Identity) || sameKnownContent(&b.Facts, &n.Facts)) ||
-		synctree.IdentityProvesSameEntry(held.Facts.Identity, n.Facts.Identity) {
+		(synctree.IdentityProvesSameEntry(b.Facts.Identity, n.Facts.Identity) || sameKnownContent(&b.Facts, &n.Facts)) {
 		return true
 	}
-	hashed := held.Facts.Hash != "" && n.Facts.Hash != ""
 
-	return held.Facts.Size == n.Facts.Size && (hashed && held.Facts.Hash == n.Facts.Hash ||
-		!hashed && held.Facts.ModTime != 0 && held.Facts.ModTime == n.Facts.ModTime)
+	return n.Facts.ofFile().Proves(held.Facts.ofFile())
+}
+
+func (f *Facts) ofFile() synctree.FileFacts {
+	return synctree.FileFacts{Identity: f.Identity, Hash: f.Hash, Size: f.Size, ModTime: f.ModTime}
 }
 
 // matchContent matches files on a filesystem without file identities: the one

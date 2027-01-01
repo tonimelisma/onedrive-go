@@ -49,9 +49,13 @@ type fullScan struct {
 	// synced items that it did not enter (findMissing).
 	missing []syncdomain.SyncedEntry
 	unread  []string
-	// elsewhere are the synced items that the walk did not meet at their places, or met there as
-	// another folder than the synced one: those that an entry which cannot go up may be.
-	elsewhere []syncdomain.SyncedEntry
+	// elsewhere are the synced items that the walk did not meet themselves at their places, numbered
+	// these by their file numbers, and wereAway by the paths at which they were last seen
+	// (SyncedEntry.LocalAwayAt). An entry that cannot go up may be one of them: the walk finds them
+	// all, so however many such entries there are, none costs a question to the store.
+	elsewhere []*syncdomain.SyncedEntry
+	numbered  map[uint64][]*syncdomain.SyncedEntry
+	wereAway  map[string][]*syncdomain.SyncedEntry
 	// isUnsettled is ScanResult.IsUnsettled, unsure ScanResult.Unsure and lost ScanResult.Lost.
 	isUnsettled bool
 	unsure      map[string]bool
@@ -89,6 +93,8 @@ func newFullScan(root string, expected int, readings *treeReadings) *fullScan {
 		readings: readings,
 		unsure:   map[string]bool{},
 		awayAt:   map[int64]string{},
+		numbered: map[uint64][]*syncdomain.SyncedEntry{},
+		wereAway: map[string][]*syncdomain.SyncedEntry{},
 	}
 }
 
@@ -188,8 +194,9 @@ func (s *fullScan) noteUnmet(synced []syncdomain.SyncedEntry) {
 		if !s.isMet(entry) {
 			s.missing = append(s.missing, *entry)
 		}
-		if s.hasNewFolderAt(entry) || !s.hasKindAt(entry) {
-			s.elsewhere = append(s.elsewhere, *entry)
+		if !s.isItselfAt(entry) {
+			elsewhere := *entry
+			s.noteElsewhere(&elsewhere)
 		}
 		if entry.ItemType == syncdomain.ItemTypeFolder && !s.isEntered(entry.Path) {
 			s.unread = append(s.unread, entry.Path)
@@ -232,22 +239,56 @@ func (s *fullScan) hasKindAt(entry *syncdomain.SyncedEntry) bool {
 	return came && s.paths[i].hasRow && s.rows[i].ItemType == entry.ItemType
 }
 
-// hasNewFolderAt reports whether that is another folder than the synced one.
-func (s *fullScan) hasNewFolderAt(entry *syncdomain.SyncedEntry) bool {
-	if entry.ItemType != syncdomain.ItemTypeFolder || !s.hasKindAt(entry) {
+// noteElsewhere notes a synced item that is not itself at its place.
+func (s *fullScan) noteElsewhere(entry *syncdomain.SyncedEntry) {
+	s.elsewhere = append(s.elsewhere, entry)
+	if entry.LocalHasIdentity {
+		s.numbered[entry.LocalInode] = append(s.numbered[entry.LocalInode], entry)
+	}
+	if entry.LocalAwayAt != "" {
+		s.wereAway[entry.LocalAwayAt] = append(s.wereAway[entry.LocalAwayAt], entry)
+	}
+}
+
+// isItselfAt reports whether the walk met the very file or folder that was synced at its path.
+func (s *fullScan) isItselfAt(entry *syncdomain.SyncedEntry) bool {
+	if !s.hasKindAt(entry) {
 		return false
 	}
 	was, _ := entry.FileIdentity()
 	is, _ := s.rows[s.byPath[entry.Path]].FileIdentity()
 
-	return !synctree.SameIdentity(is, was)
+	return synctree.SameIdentity(is, was)
 }
 
-// isAtItsPlace reports whether the walk met something of a synced item's kind at its path. If that
-// is another folder than the synced one, it has to have met each item synced in that so too.
+// isAtItsPlace reports whether what the walk met at a synced item's path is the item: itself, or
+// what was saved anew in its place. That is of its kind, is no other synced item, and, if it is a
+// folder, has all that was synced in the old one in the same way.
 func (s *fullScan) isAtItsPlace(entry *syncdomain.SyncedEntry) bool {
-	return s.hasKindAt(entry) && (!s.hasNewFolderAt(entry) ||
-		!slices.ContainsFunc(s.missing, func(in syncdomain.SyncedEntry) bool { return strings.HasPrefix(in.Path, entry.Path+"/") }))
+	return s.isItselfAt(entry) || s.hasKindAt(entry) && !s.hasOtherAt(entry) &&
+		!slices.ContainsFunc(s.elsewhere, func(in *syncdomain.SyncedEntry) bool {
+			return strings.HasPrefix(in.Path, entry.Path+"/") && (!s.isMet(in) || s.hasOtherAt(in))
+		})
+}
+
+// hasOtherAt reports whether what the walk met at a synced item's path is another one of its
+// kind that went there, by its identity or, where an app has saved that one anew since, by the path.
+// A disk gives the number of a deleted file to the next new one, so a file has to be proven.
+func (s *fullScan) hasOtherAt(entry *syncdomain.SyncedEntry) bool {
+	if !s.hasKindAt(entry) {
+		return false
+	}
+	row := &s.rows[s.byPath[entry.Path]]
+	is, _ := row.FileIdentity()
+
+	return slices.ContainsFunc(s.numbered[is.Inode], func(other *syncdomain.SyncedEntry) bool {
+		was, _ := other.FileIdentity()
+
+		return other.ItemType == entry.ItemType && synctree.SameIdentity(is, was) && !s.isItselfAt(other) &&
+			(entry.ItemType == syncdomain.ItemTypeFolder || row.FileFacts().Proves(other.FileFacts()))
+	}) || slices.ContainsFunc(s.wereAway[entry.Path], func(other *syncdomain.SyncedEntry) bool {
+		return other.ItemType == entry.ItemType && !s.hasKindAt(other)
+	})
 }
 
 // meetsTwice reports whether the walk met a file or a folder in two places: it moved

@@ -938,17 +938,36 @@ subtree:
   hides its path, so what stands now at the place of an item found elsewhere, or in a folder there,
   cannot go up either, and is judged by the same rule in turn (`fullScan.standingAt`). By number or
   by path, the entry says where an item went only when the item is not at its place
-  (`fullScan.isAtItsPlace`), which is judged once the walk has ended. A file at a synced file's
+  (`fullScan.isAtItsPlace`), which is judged once the walk has ended. A new file at a synced file's
   place is that file, saved
   anew: an editor renames the old one to a backup, `doc~`, which stays, and held for that, the
   file would not go up as long as it does
   (`TestRunOnce_AFileSavedBesideItsBackupIsTheFile`,
   `TestWatch_VirtualTime_AFileSavedBesideItsBackupIsTheFile`,
   `TestRunOnce_AnotherKindAtThePlaceOfAnItemOutOfReachIsNotTheItem`). What was in a folder went
-  with it, so another folder at its place is the synced one only when nothing that was
-  synced in it is missing
+  with it, so a new folder at its place is the synced one only when all that was
+  synced in it is at its place there
   (`TestRunOnce_AFolderAtTheNameOfOneOutOfReachIsItWhenNothingIsMissing`,
-  `TestRunOnce_AnIncompleteFolderBesideWhatCannotGoUpDeletesNothing`). An item that is at its
+  `TestRunOnce_AnIncompleteFolderBesideWhatCannotGoUpDeletesNothing`). What took the place can be
+  another synced item, though (`fullScan.hasOtherAt`), known by its number, or by the path once an app
+  has saved it anew. Where a disk records no birth times, the content has to prove a file too
+  (`synctree.FileFacts`, R-2.17.1): the number of a deleted file goes to the next new one, and held
+  for that, a save would not go up
+  (`TestRunOnce_AFileSavedWithTheNumberOfADeletedOneIsNotThatOne`). So another synced file there that
+  was written over since is a new file on such a disk. Otherwise what took the place is not the item:
+  both are out of reach, and OneDrive keeps both where it
+  has them. The name of the second can go up, so its finding says that it waits for the first
+  (`TestRunOnce_AnItemOutOfReachOutlivesAnotherAtItsPlace`,
+  `TestRunOnce_AFolderWithAnotherItemInItIsNotTheOneOutOfReach`,
+  `TestRunOnce_WhatIsSavedAtThePlaceOfAnItemOutOfReachIsTheOneThatTookIt`,
+  `TestRandomNamesOutOfReach_DeleteNothing`). That holds too for an app that writes the new file under
+  a name that syncs, if that one went up before it took the file's place
+  (`TestRunOnce_AFileWhosePlaceAnotherItemTookIsKeptWithItsBackup`), and for a folder with the new one's
+  name in another case, or in a folder that was renamed
+  (`TestRunOnce_ANewFolderAtThePlaceOfOneOutOfReachDeletesNothing`). One that OneDrive has none of
+  yet is a new file (`TestRunOnce_ANewFileThatASyncHasSeenIsTheFileWhosePlaceItTakes`). Of files with
+  one stored form, none of which is the synced one, the path's row does not say which file it is, so
+  that the synced one is found where it went (`TestRunOnce_AnItemAmongTwinsOutlivesAnotherAtItsPlace`). An item that is at its
   place by a followed symlink, to which the skipped name is a second way, is there too, with
   all that was deleted in it (`TestRunOnce_AFolderThatALinkLeadsToIsAtItsPlace`). The item is
   thus kept as long as something is where it went, and is gone when nothing is, whatever else cannot go up or be

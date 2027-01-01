@@ -45,7 +45,9 @@ func buildObservationReconcilePlan(
 				"syncstore: observation findings batch reports issue type %q at %s without managing that type", issue.IssueType, issue.Path)
 		}
 		key := observationIssueKey{path: issue.Path, issueType: issue.IssueType}
-		reported[key] = syncdomain.ObservationIssueRow{Path: key.path, IssueType: key.issueType, ScopeKey: issue.ScopeKey}
+		reported[key] = syncdomain.ObservationIssueRow{
+			Path: key.path, IssueType: key.issueType, ScopeKey: issue.ScopeKey, WaitsFor: issue.WaitsFor,
+		}
 	}
 
 	var plan observationReconcilePlan

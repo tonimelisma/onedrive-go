@@ -755,8 +755,9 @@ func TestFullScan_AReusedNumberKeepsNoDeleteBack(t *testing.T) {
 // Validates: R-2.4.12, R-2.13.2
 //
 // Two files stand at the place of a synced one, in two Unicode forms: the one that is too much,
-// and the synced one, which has a second name elsewhere, or another in its place. The path keeps
-// the row of the synced file, and that is found at its other name too.
+// and the synced one, which has a second name elsewhere, or another in its place. The synced file
+// is found at its other name, and at the path only when it is there too: the row that the path
+// keeps does not say which file that is.
 func TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs(t *testing.T) {
 	t.Parallel()
 
@@ -764,8 +765,10 @@ func TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs(t *testing.T) {
 	for name, c := range map[string]struct {
 		stays bool
 		size  int64
+		found []string
 	}{
-		"moved": {size: maxOneDriveFileSize + 1}, "linked": {stays: true},
+		"moved":  {size: maxOneDriveFileSize + 1, found: []string{elsewhere}},
+		"linked": {stays: true, found: []string{composed, elsewhere}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -780,7 +783,7 @@ func TestFullScan_AFileWithTwoFormsOfItsNameThereIsWhereItIs(t *testing.T) {
 			}
 			syncfixture.WriteTestFile(t, r.root, decomposed, "")
 			require.NoError(t, os.Truncate(at(decomposed), c.size))
-			assert.ElementsMatch(t, []string{composed, elsewhere}, r.scan()[composed])
+			assert.ElementsMatch(t, c.found, r.scan()[composed])
 		})
 	}
 }
@@ -1036,6 +1039,33 @@ func TestFullScan_WhatChangedPlacesWhereANameClashesIsFoundOnce(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"x", "y"}, slices.Collect(maps.Values(result.AwayAt)))
+}
+
+// Validates: R-6.2.14
+//
+// Each of these files took the place of the one before it, and the first has a name that can't go up.
+func TestFullScan_EachItemAtThePlaceOfAnotherOutOfReachIsFoundThere(t *testing.T) {
+	t.Parallel()
+
+	r := newRacedTree(t, "x", "y", "z", "stays")
+	r.move("x", "a|b")
+	r.move("y", "x")
+	r.move("z", "y")
+
+	result, err := r.obs.FullScan(t.Context(), r.tree)
+
+	require.NoError(t, err)
+	found := map[string]string{}
+	for i := range result.Skipped {
+		if finding := &result.Skipped[i]; finding.Reason == syncdomain.IssueLocalUnsyncableReplacement {
+			found[finding.Path] = finding.Detail
+		}
+	}
+	require.Len(t, found, 3)
+	assert.Contains(t, found["x"], " a|b, which sync cannot sync; the OneDrive copy is kept")
+	for synced, now := range map[string]string{"y": "x", "z": "y"} {
+		assert.Contains(t, found[synced], " "+now+", the place of another synced item that is where sync cannot sync it")
+	}
 }
 
 // Validates: R-6.2.14

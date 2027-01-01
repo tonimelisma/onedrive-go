@@ -64,6 +64,8 @@ type leftOut struct {
 	// is tells which entry it is, when isKnown says so.
 	is      synctree.FileIdentity
 	isKnown bool
+	// waits says that its name could go up, and is the place of an item that is away.
+	waits bool
 }
 
 // leaveOut notes that the entry at the stored path p, which info describes, cannot go up. A file
@@ -107,7 +109,6 @@ func (s *fullScan) colliding(collisions []syncdomain.SkippedItem) []leftOut {
 // went, and is gone when nothing is. What stands at the place such an item had cannot go up either,
 // since the finding is there. An item that only this side has is told by its number alone.
 func (o *LocalObserver) recordMovedOutOfReach(ctx context.Context, scan *fullScan, entries []leftOut) error {
-	synced, wereAway := scan.byWhereTheyWent()
 	for len(entries) > 0 {
 		inodes := make([]uint64, 0, len(entries))
 		for i := range entries {
@@ -117,7 +118,7 @@ func (o *LocalObserver) recordMovedOutOfReach(ctx context.Context, scan *fullSca
 		if err != nil {
 			return fmt.Errorf("find what cannot go up among the new items: %w", err)
 		}
-		numbered := maps.Clone(synced)
+		numbered := maps.Clone(scan.numbered)
 		for i := range onlyHere {
 			inode := onlyHere[i].LocalInode
 			numbered[inode] = append(slices.Clip(numbered[inode]), &onlyHere[i])
@@ -125,7 +126,7 @@ func (o *LocalObserver) recordMovedOutOfReach(ctx context.Context, scan *fullSca
 		places := map[string]bool{}
 		for i := range entries {
 			left := &entries[i]
-			for _, entry := range scan.syncedAs(left, numbered[left.is.Inode], wereAway[left.path]) {
+			for _, entry := range scan.syncedAs(left, numbered[left.is.Inode], scan.wereAway[left.path]) {
 				if o.recordAway(scan, left, entry) {
 					places[entry.Path] = true
 				}
@@ -145,29 +146,13 @@ func (s *fullScan) standingAt(places map[string]bool) (entries []leftOut) {
 			at = slashpath.Dir(at)
 		}
 		if at != "." && s.paths[i].hasRow {
-			entries = append(entries, rowLeftOut(&s.rows[i]))
+			left := rowLeftOut(&s.rows[i])
+			left.waits = true
+			entries = append(entries, left)
 		}
 	}
 
 	return entries
-}
-
-// byWhereTheyWent returns the items of fullScan.elsewhere by their file numbers, and by the paths
-// at which they were last seen. The walk has them all, so however many entries cannot
-// go up, none costs a question to the store.
-func (s *fullScan) byWhereTheyWent() (numbered map[uint64][]*syncdomain.SyncedEntry, wereAway map[string][]*syncdomain.SyncedEntry) {
-	numbered, wereAway = map[uint64][]*syncdomain.SyncedEntry{}, map[string][]*syncdomain.SyncedEntry{}
-	for i := range s.elsewhere {
-		entry := &s.elsewhere[i]
-		if entry.LocalHasIdentity {
-			numbered[entry.LocalInode] = append(numbered[entry.LocalInode], entry)
-		}
-		if entry.LocalAwayAt != "" {
-			wereAway[entry.LocalAwayAt] = append(wereAway[entry.LocalAwayAt], entry)
-		}
-	}
-
-	return numbered, wereAway
 }
 
 // recordAway records that an item is the entry left. It reports whether there is a finding at the
@@ -188,15 +173,21 @@ func (o *LocalObserver) recordAway(scan *fullScan, left *leftOut, entry *syncdom
 	if entry.ItemID == "" {
 		return false
 	}
-	scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
+	finding := syncdomain.SkippedItem{
 		Path:   entry.Path,
 		Reason: syncdomain.IssueLocalUnsyncableReplacement,
 		Detail: fmt.Sprintf("this synced %s %s %s, which sync cannot sync; the OneDrive copy is kept",
 			itemNoun(entry.ItemType), is, left.path),
 		BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
-	})
-	o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
-		slog.String("now_at", left.path))
+	}
+	if left.waits {
+		finding.WaitsFor = fmt.Sprintf("it %s %s, the place of another synced item that is where sync cannot sync it; changes to it "+
+			"do not go up until that one is back, has a name that can sync, or is deleted", is, left.path)
+		finding.Detail = finding.WaitsFor
+	}
+	scan.skipped = append(scan.skipped, finding)
+	o.logSkip("a synced item is where sync cannot sync it, keeping the OneDrive copy", entry.Path,
+		slog.String("now_at", left.path), slog.Bool("waits_for_another", left.waits))
 
 	return true
 }

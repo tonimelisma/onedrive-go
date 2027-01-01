@@ -17,7 +17,7 @@ type StoredConditionGroup struct {
 	ScopeKey      syncdomain.ScopeKey
 	Count         int
 	Paths         []string
-	// WaitsFor says of a path what the change there waits for (syncdomain.IssueChangeWaits).
+	// WaitsFor says of a path what the change there waits for (syncdomain.ObservationIssue).
 	WaitsFor map[string]string
 	// Hides says that what is missing elsewhere here may have been moved to the
 	// paths (DriveStatusSnapshot.WaitingDeletes).
