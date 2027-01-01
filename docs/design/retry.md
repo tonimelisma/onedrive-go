@@ -62,6 +62,9 @@ rely on transport-level retry loops for step execution.
 | `WatchRemotePolicy()` | Remote observer error recovery | 0 (infinite) | 5s | 5m |
 | `FullRefreshPolicy()` | Failed full check of OneDrive in watch mode | 0 (infinite) | 1m | 1h |
 
+The restart of a failed watch runner waits by a `Policy` of its owner's
+(`runnerRestartDelay`, sync-control-plane.md).
+
 `MaxAttempts` counts every attempt, the first included, for every consumer:
 `RetryTransport`, the graph quirk retries, and the driveops visibility waits.
 
@@ -220,8 +223,8 @@ fallback it uses when the field is absent.
   logged at Debug ("not waiting past the request's deadline") and announced
   nowhere else
 
-`Notices` is caller-owned like `ThrottleGate`. A transport built without one
-uses private notices, which keeps the announcements correct per transport.
+`Notices` is caller-owned like `ThrottleGate`. A transport built without one of
+either uses its own.
 
 ## What Did Not Reach The Service (`unreached.go`)
 

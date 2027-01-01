@@ -19,10 +19,6 @@ type ThrottleGate struct {
 
 // SetDeadline stores the latest throttle deadline.
 func (g *ThrottleGate) SetDeadline(deadline time.Time) {
-	if g == nil {
-		return
-	}
-
 	g.mu.Lock()
 	if deadline.After(g.deadline) {
 		g.deadline = deadline
@@ -32,10 +28,6 @@ func (g *ThrottleGate) SetDeadline(deadline time.Time) {
 
 // Deadline returns the currently stored throttle deadline.
 func (g *ThrottleGate) Deadline() time.Time {
-	if g == nil {
-		return time.Time{}
-	}
-
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
