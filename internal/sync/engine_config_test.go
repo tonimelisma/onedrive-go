@@ -106,7 +106,7 @@ func TestNewMountEngine_ReportsToTheListenersOfItsConfig(t *testing.T) {
 		assert.NoError(t, eng.Close(t.Context()))
 	})
 	eng.emitDebugEvent(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
-	eng.emitActivity(
+	newEngineFlow(eng.flowInputs()).tellCompletion(
 		&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "a.txt"}, Success: true},
 		&syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false,
 	)

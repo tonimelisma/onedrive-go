@@ -290,3 +290,56 @@ func TestRunOnce_APreviewCountsTheShortcutsOfDeletedSharedFolders(t *testing.T) 
 		})
 	}
 }
+
+// The user deletes a shared folder here, and its shortcut on OneDrive goes with it: the
+// preview and the sync both name it and count it as a folder deleted on OneDrive, and one
+// that leaves OneDrive as it is counts it as held back by its direction. The shortcut that
+// somebody renamed meanwhile stays, and neither says otherwise.
+//
+// Validates: R-2.1.5, R-2.4.8, R-6.6.18, R-6.6.19
+func TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode     syncdomain.SyncMode
+		online   func(c *friendsCloud)
+		told     []string
+		deleted  int
+		deferred int
+	}{
+		"both ways":     {mode: syncdomain.SyncBidirectional, told: []string{"delete_remote Red"}, deleted: 1},
+		"upload only":   {mode: syncdomain.SyncUploadOnly, told: []string{"delete_remote Red"}, deleted: 1},
+		"download only": {mode: syncdomain.SyncDownloadOnly, deferred: 1},
+		"renamed on OneDrive": {
+			mode: syncdomain.SyncBidirectional, online: func(c *friendsCloud) { c.move(redLink, ownRoot, "Team") },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSyncedSharedFolders(t)
+			require.NoError(t, os.RemoveAll(s.at("Red")))
+			if tc.online != nil {
+				s.cloud.edit(func() { tc.online(s.cloud) })
+			}
+			var told []string
+			isPreview := true
+			s.cfg.ActivityHook = func(a MountActivity) {
+				if a.Identity.Kind != MountKindStandalone {
+					return
+				}
+				told = append(told, string(a.Activity.Kind)+" "+a.Activity.Path)
+				assert.True(t, a.Activity.Folder)
+				assert.Equal(t, isPreview, a.Activity.Planned)
+				assert.Equal(t, !isPreview, a.Activity.Success)
+			}
+			for _, isPreview = range []bool{true, false} {
+				told = nil
+				result := NewOrchestrator(s.cfg).RunOnce(t.Context(), tc.mode, syncengine.RunOptions{DryRun: isPreview})
+				require.NotEmpty(t, result.Reports)
+				require.NoError(t, result.Reports[0].Err)
+				report := result.Reports[0].Report
+				assert.Equal(t, tc.told, told, "a preview: %t", isPreview)
+				assert.Equal(t, tc.deleted, report.RemoteDeletes, "a preview: %t", isPreview)
+				assert.Equal(t, tc.deferred, report.DeferredByMode.RemoteDeletes, "a preview: %t", isPreview)
+			}
+			assert.Equal(t, tc.deleted == 1, s.cloud.items[redLink] == nil, "whether the shortcut is gone")
+		})
+	}
+}

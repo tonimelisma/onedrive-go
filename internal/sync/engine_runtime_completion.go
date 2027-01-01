@@ -43,7 +43,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 		fields = append(fields, slog.Any("error", r.Err))
 	}
 	flow.deps.logger.Debug("step completed", fields...)
-	flow.deps.activity(r, &decision, flow.conditionStartsWith(&decision, r))
+	flow.tellCompletion(r, &decision, flow.conditionStartsWith(&decision, r))
 
 	released, err := flow.applyCompletion(ctx, &decision, r)
 	if err != nil {
@@ -357,7 +357,7 @@ func (flow *engineFlow) recordRetryWork(
 		// output says it to the user, so the log keeps the line at Info
 		// rather than warn it a second time; otherwise it warns.
 		level := slog.LevelWarn
-		if flow.deps.activitySaysConditionStarts(decision, r, conditionStarts) {
+		if flow.activitySaysConditionStarts(decision, r, conditionStarts) {
 			level = slog.LevelInfo
 		}
 		flow.deps.logger.Log(ctx, level, "Not syncing "+r.Path+": "+r.ErrMsg,

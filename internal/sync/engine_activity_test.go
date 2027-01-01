@@ -20,11 +20,12 @@ func TestEmitActivity_ClassifiesOutcomesForDisplay(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	var got []Activity
-	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
+	flow := testEngineFlow(t, eng)
+	flow.deps.activityFeed = func(a Activity) { got = append(got, a) }
 
 	failure := errors.New("boom")
 	emit := func(r *syncexec.Completion, class errclass.Class) {
-		eng.emitActivity(r, &syncdomain.ResultDecision{Class: class}, true)
+		flow.tellCompletion(r, &syncdomain.ResultDecision{Class: class}, true)
 	}
 	emit(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.DownloadForTest(0), Path: "a.txt"}, Size: 5, SizeKnown: true}, errclass.ClassSuccess)
 	emit(syncexec.CompletionForTest(&syncexec.Completion{StepWork: &syncexec.StepWork{Step: syncexec.UploadForTest(0), Path: "b.txt"}, Err: failure}), errclass.ClassRetryableTransient)
@@ -109,7 +110,8 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	var got []Activity
-	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
+	flow := testEngineFlow(t, eng)
+	flow.deps.activityFeed = func(a Activity) { got = append(got, a) }
 
 	steps := []*syncexec.StepWork{
 		{Step: syncexec.LocalDeleteForTest(0), Path: "old"},
@@ -124,9 +126,9 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 
 	for _, i := range []int{0, 3} {
 		completion := syncexec.NewCompletion(steps[i], nil, nil)
-		eng.emitActivity(&completion, &syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false)
+		flow.tellCompletion(&completion, &syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false)
 	}
-	eng.emitPlannedActivity(&stepPlan{Steps: steps})
+	flow.tellPlan(&stepPlan{Steps: steps})
 
 	require.Len(t, got, 6)
 	assert.True(t, got[0].Folder, "the done delete of a folder")

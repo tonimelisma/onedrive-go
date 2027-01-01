@@ -150,29 +150,30 @@ func TestHeldDeleteConfirmation_StaysWithEachDeleteUntilItIsDoneOrNoLongerWanted
 	defer func() { require.NoError(t, end(nil)) }()
 	flow := newEngineFlow(eng.flowInputs())
 	require.NoError(t, flow.acceptHeldDeleteConfirmation(ctx, syncdomain.ConfirmationOf(heldDeletesOf(t, eng))))
-	plan := func() (deletes, held int) {
+	plan := func() (steps, held int) {
 		t.Helper()
 		runtime, err := flow.runCurrentPlan(ctx, syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
 
-		return runtime.Report.RemoteDeletes, runtime.Report.HeldRemoteDeletes
+		return runtime.Plan.Count(), runtime.Report.HeldRemoteDeletes
 	}
 	for _, step := range []struct {
-		name          string
-		change        func()
-		deletes, held int
+		name                 string
+		change               func()
+		deletes, steps, held int
 	}{
-		{"the first plan, whose steps never run", func() {}, 70, 0},
-		{"the plan that replaces it", func() {}, 70, 0},
-		{"many more go", func() { remove(70, 140) }, 70, 70},
+		{"the first plan, whose steps never run", func() {}, 70, 70, 0},
+		{"the plan that replaces it", func() {}, 70, 70, 0},
+		{"many more go", func() { remove(70, 140) }, 70, 70, 70},
 		{"one that was confirmed is back", func() {
 			require.NoError(t, os.WriteFile(deleteSafetyFilePath(syncRoot, 0), []byte("back"), 0o600))
-		}, 69, 70},
-		{"and goes again", func() { remove(0, 1) }, 69, 71},
+		}, 69, 70, 70}, // with its upload
+		{"and goes again", func() { remove(0, 1) }, 69, 69, 71},
 	} {
 		step.change()
-		deletes, held := plan()
-		assert.Equal(t, step.deletes, deletes, step.name)
+		steps, held := plan()
+		assert.Len(t, flow.approved, step.deletes, step.name)
+		assert.Equal(t, step.steps, steps, step.name)
 		assert.Equal(t, step.held, held, step.name)
 		assert.Len(t, heldDeletesOf(t, eng), step.held, step.name)
 	}

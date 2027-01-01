@@ -89,16 +89,26 @@ func newActivity(work *syncexec.StepWork) Activity {
 	return activity
 }
 
-// emitActivity publishes a classified completion. Shutdown and superseded
+// tell counts what a pass did, or a dry run would do, for its report, and tells the
+// user: the one place through which both learn of a file action.
+func (flow *engineFlow) tell(activity Activity) {
+	if activity.Success || activity.Planned {
+		if flow.results.did == nil {
+			flow.results.did = map[ActivityKind]int{}
+		}
+		flow.results.did[activity.Kind]++
+	}
+	if flow.deps.activityFeed != nil {
+		flow.deps.activityFeed(activity)
+	}
+}
+
+// tellCompletion tells a classified completion. Shutdown and superseded
 // completions are not outcomes the user should see: the work either stopped
 // on request or was replaced by newer truth. conditionStarts is whether the
 // condition the failure is refused for starts with it (conditionStartsWith);
 // the activity carries it with that condition.
-func (e *Engine) emitActivity(r *syncexec.Completion, decision *syncdomain.ResultDecision, conditionStarts bool) {
-	if e.listeners.Activity == nil || r == nil || decision == nil {
-		return
-	}
-
+func (flow *engineFlow) tellCompletion(r *syncexec.Completion, decision *syncdomain.ResultDecision, conditionStarts bool) {
 	activity := newActivity(r.StepWork)
 	activity.Size, activity.SizeKnown = r.Size, r.SizeKnown
 
@@ -118,7 +128,13 @@ func (e *Engine) emitActivity(r *syncexec.Completion, decision *syncdomain.Resul
 		return
 	}
 
-	e.listeners.Activity(activity)
+	flow.tell(activity)
+}
+
+// shortcutRemoval is the removal of the shortcut on OneDrive of the shared folder that
+// was at path here.
+func shortcutRemoval(path string) Activity {
+	return Activity{Kind: ActivityRemoteDelete, Path: path, Folder: true}
 }
 
 // failureAwaitsUser reports whether a failure is a condition only the user can
@@ -141,10 +157,10 @@ func failureAwaitsUser(decision *syncdomain.ResultDecision, r *syncexec.Completi
 // consumer that the condition that refused this failure starts with it
 // (failureAwaitsUser and conditionStarts): sync's output then says it to the
 // user in the words `status` uses.
-func (e *Engine) activitySaysConditionStarts(
+func (flow *engineFlow) activitySaysConditionStarts(
 	decision *syncdomain.ResultDecision, r *syncexec.Completion, conditionStarts bool,
 ) bool {
-	return conditionStarts && e.listeners.Activity != nil && decision != nil && failureAwaitsUser(decision, r)
+	return conditionStarts && flow.deps.activityFeed != nil && failureAwaitsUser(decision, r)
 }
 
 // conditionStartsWith reports whether the condition decision names starts
@@ -173,16 +189,17 @@ func failureKeptForRetry(class errclass.Class) bool {
 	return false
 }
 
-// emitPlannedActivity lists what a dry run would do, one activity per
+// tellPlan lists what a dry run would do, one activity per
 // user-visible planned action.
-func (e *Engine) emitPlannedActivity(plan *stepPlan) {
-	if e.listeners.Activity == nil || plan == nil {
-		return
+func (flow *engineFlow) tellPlan(plan *stepPlan) {
+	for _, path := range plan.Shortcuts {
+		activity := shortcutRemoval(path)
+		activity.Planned = true
+		flow.tell(activity)
 	}
-
 	for _, work := range plan.Steps {
 		activity := newActivity(work)
 		activity.Planned = true
-		e.listeners.Activity(activity)
+		flow.tell(activity)
 	}
 }

@@ -44,7 +44,8 @@ func TestRunOnce_ReportCountsTheWorkAThrottleLeftForTheNextSync(t *testing.T) {
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	planned := report.FolderCreates + report.Uploads
+	const planned = 1 + files // the folder, too
+	assert.Equal(t, report.Succeeded, report.FolderCreates+report.Uploads, "the report counts what was done")
 	require.Less(t, report.Succeeded, planned, "the window of 10 requests cannot carry the whole plan")
 	assert.Positive(t, report.LeftForNextSync, "the 429 took work back for a trial after the pass")
 	assert.Equal(t, planned-report.Succeeded-report.Failed, report.LeftForNextSync,

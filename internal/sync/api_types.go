@@ -32,7 +32,7 @@ type (
 		Debounce     time.Duration // local/remote observation debounce window before replanning (0 -> 5s)
 	}
 	// Report is what one RunOnce did, over all its passes (withPass). The
-	// counts of work done add up over the passes: the step counts by type,
+	// counts of work done add up over the passes: what was done by kind,
 	// Succeeded, Failed, Superseded and Errors. The rest is the state the
 	// last pass ended in: DeferredByMode, the held deletes, LeftForNextSync,
 	// LastPassFailed, LastPassKeptForRetry, LastPassAwaitingUser, the counts

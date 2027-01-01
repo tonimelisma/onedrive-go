@@ -2333,9 +2333,12 @@ reconstruct a run without repeating it (R-6.6.42):
 
 `Listeners.Activity` reports each finished user-visible file action as an
 `Activity` (kind, path, old path, size, success, will-retry, error), so the CLI
-can name files instead of printing counts (R-6.6.18). It is emitted from
+can name files instead of printing counts (R-6.6.18). Everything goes through
+`engineFlow.tell`, which also counts what a pass did, or a dry run would do, for its
+report, so that the two say the same. A step is told in
 `applyRuntimeCompletionStage`, the one completion seam shared by one-shot and
-watch mode, right after classification: successes and failures are reported,
+watch mode, right after classification, and the removal of a deleted shared folder's
+shortcut after the placement that made it (`placeSharedFolders`): successes and failures are reported,
 shutdown and superseded completions are not (the work stopped on request or
 was replaced by newer truth), and bookkeeping steps (synced-state updates,
 cleanups) are never activity. A dry run reports each planned step with

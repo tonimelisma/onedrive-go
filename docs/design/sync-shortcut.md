@@ -213,7 +213,11 @@ here. Its shortcut goes only after the delete-safety hold has judged it with the
 plan's own deletes ([sync-decision.md](sync-decision.md)): `deletedHere` gives
 the hold the shortcuts, `placementScan.judge` takes its verdict, and the
 placement after the plan removes what may go. A held one waits, and
-`sync --confirm-deletes` lets it go with the rest.
+`sync --confirm-deletes` lets it go with the rest. A removal is no step of the plan,
+but the plan names it (`stepPlan.Shortcuts`), so a dry run lists it and a sync that
+leaves OneDrive as it is counts it as held back by its direction; once done it is told
+and counted as a folder deleted on OneDrive
+(`TestRunOnce_TheRemovalOfADeletedSharedFoldersShortcutIsToldAndCounted`).
 
 Everything is safe to repeat. A stop between an effect and its record leaves
 places that the next scan and the next change list tell again.

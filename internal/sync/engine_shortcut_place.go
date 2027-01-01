@@ -42,9 +42,13 @@ type placement struct {
 	placed
 }
 
-// placed is what a placement came to: whether a record changed, and whether a shared
-// folder stayed as it is only because nothing was decided about what is at its place.
-type placed struct{ changed, undecided bool }
+// placed is what a placement came to: whether a record changed, whether a shared
+// folder stayed as it is only because nothing was decided about what is at its place,
+// and which shared folders' shortcuts it removed, by the path of their folder here.
+type placed struct {
+	changed, undecided bool
+	removed            []string
+}
 
 // asksForPlan reports whether there is something for a plan to do: to take in what
 // changed, or to decide.
@@ -977,6 +981,7 @@ func (p *placement) removeShortcut(ctx context.Context, i int) error {
 	}
 	p.logger.Debug("removed a shared-folder shortcut on OneDrive after its local folder",
 		slog.String("binding_id", record.BindingItemID), slog.String("name", record.Online.Name))
+	p.removed = append(p.removed, record.LocalPath)
 
 	return p.become(ctx, i, record.Gone())
 }
