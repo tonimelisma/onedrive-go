@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -94,7 +95,7 @@ func RecordAccountIdentityCheck(
 		if answer != nil {
 			check = account.takeIdentity(accountCID, answer)
 		}
-		catalog.UpsertAccount(&account)
+		catalog.Accounts[accountCID] = account
 
 		return nil
 	})
@@ -128,7 +129,6 @@ func (a *CatalogAccount) takeIdentity(accountCID driveid.CanonicalID, answer *Ac
 // write.
 func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogin, now time.Time) {
 	account := CatalogAccount{
-		CanonicalID: accountCID.String(),
 		Email:       login.Email,
 		UserID:      login.UserID,
 		DisplayName: login.DisplayName,
@@ -137,8 +137,8 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 	// The sign-in read the user, which is the identity check's answer.
 	account.recordIdentityCheck(now, true)
 
-	c.UpsertAccount(&account)
-	c.UpsertDrive(&CatalogDrive{CanonicalID: accountCID.String(), RemoteDriveID: login.PrimaryDriveID.String()})
+	c.Accounts[accountCID] = account
+	c.Drives[accountCID] = CatalogDrive{RemoteDriveID: login.PrimaryDriveID.String()}
 }
 
 // registerDrive upserts the record of a drive that is not an account's
@@ -146,12 +146,11 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 // record knew.
 func (c *Catalog) registerDrive(cid driveid.CanonicalID, remoteID driveid.ID) {
 	drive, _ := c.DriveByCanonicalID(cid)
-	drive.CanonicalID = cid.String()
 	if !remoteID.IsZero() {
 		drive.RemoteDriveID = remoteID.String()
 	}
 
-	c.UpsertDrive(&drive)
+	c.Drives[cid] = drive
 }
 
 // ApplyPurgeLogout removes the catalog account, named by its canonical ID,
@@ -167,11 +166,10 @@ func ApplyPurgeLogout(ctx context.Context, dataDir string, accountCID driveid.Ca
 			return nil
 		}
 
-		drives := catalog.DrivesForAccount(accountCID)
-		for i := range drives {
-			delete(catalog.Drives, drives[i].CanonicalID)
-		}
-		catalog.DeleteAccount(accountCID)
+		maps.DeleteFunc(catalog.Drives, func(cid driveid.CanonicalID, _ CatalogDrive) bool {
+			return cid.AccountID() == accountCID.AccountID()
+		})
+		delete(catalog.Accounts, accountCID)
 		return nil
 	})
 }
@@ -185,7 +183,7 @@ func PruneDriveAfterPurge(ctx context.Context, dataDir string, cid driveid.Canon
 	}
 
 	return UpdateCatalogForDataDir(ctx, dataDir, func(catalog *Catalog) error {
-		catalog.DeleteDrive(cid)
+		delete(catalog.Drives, cid)
 		return nil
 	})
 }

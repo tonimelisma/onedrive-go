@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,17 +41,14 @@ func seedCatalogAccount(
 	t.Helper()
 
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		account := config.CatalogAccount{
-			CanonicalID: cid.String(),
-			Email:       emailForTest(cid),
-		}
+		account := config.CatalogAccount{Email: emailForTest(cid)}
 		if existing, found := catalog.AccountByCanonicalID(cid); found {
 			account = existing
 		}
 		if mutate != nil {
 			mutate(&account)
 		}
-		catalog.UpsertAccount(&account)
+		catalog.Accounts[cid] = account
 		return nil
 	}))
 }
@@ -65,16 +61,14 @@ func seedCatalogDrive(
 	t.Helper()
 
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		drive := config.CatalogDrive{
-			CanonicalID: cid.String(),
-		}
+		drive := config.CatalogDrive{}
 		if existing, found := catalog.DriveByCanonicalID(cid); found {
 			drive = existing
 		}
 		if mutate != nil {
 			mutate(&drive)
 		}
-		catalog.UpsertDrive(&drive)
+		catalog.Drives[cid] = drive
 		return nil
 	}))
 }
@@ -99,15 +93,12 @@ func loadCatalogDrive(t *testing.T, cid driveid.CanonicalID) (config.CatalogDriv
 	return drive, found
 }
 
-// writeCatalogFileForTest writes catalog to the catalog file of the default
-// data directory as it is, without the checks a product write runs, to plant
-// a catalog edited by hand that the decoder then refuses.
-func writeCatalogFileForTest(t *testing.T, catalog *config.Catalog) {
+// writeCatalogFileForTest plants a catalog file edited by hand, which the
+// decoder then refuses, in the default data directory.
+func writeCatalogFileForTest(t *testing.T, content string) {
 	t.Helper()
 
-	data, err := json.Marshal(catalog)
-	require.NoError(t, err)
 	path := config.CatalogPathForDataDir(config.DefaultDataDir())
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, data, 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }

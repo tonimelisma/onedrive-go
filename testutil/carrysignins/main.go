@@ -118,7 +118,11 @@ func carry(ctx context.Context, j *job) error {
 	if err := j.renameTokenFiles(tokens); err != nil {
 		return err
 	}
-	carried := func(name string) (string, bool) { return bundle.carried(ids, name) }
+	carried := func(name string) (string, bool) {
+		id, ok := bundle.carried(ids, name)
+
+		return id.String(), ok
+	}
 	if err := errors.Join(
 		j.rewriteLines("config.toml", configSectionPattern, carried),
 		j.rewriteLines("fixtures.env", fixtureDrivePattern, carried),
@@ -164,7 +168,7 @@ func (j *job) renameTokenFiles(tokens map[string]string) error {
 // carried is a drive ID the bundle spells with an address, spelled with its
 // account's ID. It is false for one whose account the bundle does not hold or
 // cannot tell: two accounts at one address and no record of which one.
-func (c *addressCatalog) carried(ids accountIDs, name string) (string, bool) {
+func (c *addressCatalog) carried(ids accountIDs, name string) (driveid.CanonicalID, bool) {
 	driveType, rest, _ := strings.Cut(name, ":")
 	address, item, hasItem := strings.Cut(rest, ":")
 
@@ -185,18 +189,16 @@ func (c *addressCatalog) carried(ids accountIDs, name string) (string, bool) {
 		}
 	}
 	if len(owners) != 1 || ids[owners[0]] == "" {
-		return "", false
+		return driveid.CanonicalID{}, false
 	}
 
 	carried := name[:strings.Index(name, ":")+1] + ids[owners[0]]
 	if hasItem {
 		carried += ":" + item
 	}
-	if _, err := driveid.NewCanonicalID(carried); err != nil {
-		return "", false
-	}
+	id, err := driveid.NewCanonicalID(carried)
 
-	return carried, true
+	return id, err == nil
 }
 
 // driveVariables is the job's drive variables with the drives' new IDs, as
@@ -218,9 +220,9 @@ func (j *job) driveVariables(bundle *addressCatalog, ids accountIDs) (exports []
 			return nil, nil, fmt.Errorf("the bundle's catalog.json holds no user ID of the account %s names; "+
 				"make a new bundle with scripts/bootstrap-test-credentials.sh", variable)
 		}
-		exports = append(exports, variable+"="+carried)
+		exports = append(exports, variable+"="+carried.String())
 		if tokenFile := j.getenv(variable + tokenFileSuffix); tokenFile != "" {
-			tokens[tokenFile] = testutil.TokenFileName(carried)
+			tokens[tokenFile] = testutil.TokenFileName(carried.String())
 			exports = append(exports, variable+tokenFileSuffix+"="+tokens[tokenFile])
 		}
 	}
@@ -228,7 +230,7 @@ func (j *job) driveVariables(bundle *addressCatalog, ids accountIDs) (exports []
 	var allowed []string
 	for _, entry := range strings.Split(j.getenv(allowlistVariable), ",") {
 		if carried, ok := bundle.carried(ids, strings.TrimSpace(entry)); ok {
-			allowed = append(allowed, carried)
+			allowed = append(allowed, carried.String())
 		}
 	}
 	exports = append(exports, allowlistVariable+"="+strings.Join(allowed, ","))
@@ -285,21 +287,21 @@ func (c *addressCatalog) write(ctx context.Context, dir string, ids accountIDs) 
 		for name := range ids {
 			account := c.Accounts[name]
 			id, _ := c.carried(ids, name)
-			catalog.UpsertAccount(&config.CatalogAccount{
-				CanonicalID: id, Email: account.Email, UserID: account.UserID,
+			catalog.Accounts[id] = config.CatalogAccount{
+				Email: account.Email, UserID: account.UserID,
 				DisplayName: account.DisplayName, OrgName: account.OrgName,
 				AuthRequirementReason: account.AuthRequirementReason,
-			})
+			}
 			// The log filter hides what the catalog holds, so an ID that only the
 			// account's record has is kept as its drive's.
-			catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: id, RemoteDriveID: account.PrimaryDriveID})
+			catalog.Drives[id] = config.CatalogDrive{RemoteDriveID: account.PrimaryDriveID}
 		}
 		for name := range c.Drives {
 			drive := c.Drives[name]
 			if id, ok := c.carried(ids, name); ok {
-				catalog.UpsertDrive(&config.CatalogDrive{
-					CanonicalID: id, RemoteDriveID: cmp.Or(drive.RemoteDriveID, catalog.Drives[id].RemoteDriveID),
-				})
+				catalog.Drives[id] = config.CatalogDrive{
+					RemoteDriveID: cmp.Or(drive.RemoteDriveID, catalog.Drives[id].RemoteDriveID),
+				}
 			}
 		}
 

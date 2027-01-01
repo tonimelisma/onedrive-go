@@ -12,6 +12,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestLoadTestEnv(t *testing.T) {
@@ -306,7 +307,7 @@ func writeBundleCatalog(t *testing.T, moduleRoot string, emails map[string]strin
 	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), filepath.Join(moduleRoot, testBundleDir),
 		func(catalog *config.Catalog) error {
 			for account, email := range emails {
-				catalog.UpsertAccount(&config.CatalogAccount{CanonicalID: account, Email: email})
+				catalog.Accounts[synctest.CanonicalID(account)] = config.CatalogAccount{Email: email}
 			}
 
 			return nil

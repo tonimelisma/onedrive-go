@@ -40,7 +40,6 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 	}
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		account := config.CatalogAccount{
-			CanonicalID:           accountCID.String(),
 			Email:                 emailForTest(accountCID),
 			AuthRequirementReason: authstate.ReasonSyncAuthRejected,
 		}
@@ -48,7 +47,7 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 			account = existing
 			account.AuthRequirementReason = authstate.ReasonSyncAuthRejected
 		}
-		catalog.UpsertAccount(&account)
+		catalog.Accounts[accountCID] = account
 		return nil
 	}))
 }

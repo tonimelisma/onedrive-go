@@ -301,10 +301,9 @@ func bundleAccountEmails(dir string) (map[string]string, error) {
 	}
 
 	emails := map[string]string{}
-	for key := range catalog.Accounts {
-		account := catalog.Accounts[key]
-		if accountID := accountIDOfDrive(account.CanonicalID); accountID != "" && account.Email != "" {
-			emails[accountID] = account.Email
+	for cid := range catalog.Accounts {
+		if email := catalog.Accounts[cid].Email; email != "" {
+			emails[cid.AccountID()] = email
 		}
 	}
 

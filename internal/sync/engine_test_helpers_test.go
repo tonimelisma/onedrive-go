@@ -242,11 +242,7 @@ func seedTestEngineAccount(t *testing.T, ctx context.Context, dataDir string, ac
 		return
 	}
 	require.NoError(t, config.UpdateCatalogForDataDir(ctx, dataDir, func(catalog *config.Catalog) error {
-		record := config.CatalogAccount{
-			CanonicalID: account.String(),
-			Email:       engineTestEmail,
-		}
-		catalog.UpsertAccount(&record)
+		catalog.Accounts[account] = config.CatalogAccount{Email: engineTestEmail}
 		return nil
 	}))
 }

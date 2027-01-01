@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
 // accountViewSnapshot is the shared validated account/auth snapshot used by
@@ -78,13 +77,7 @@ func loadAccountViewSnapshotWithBestEffortIdentityRefresh(
 		return accountViewSnapshot{}, fmt.Errorf("loading config and catalog: %w", err)
 	}
 
-	var tokenCIDs []driveid.CanonicalID
-	for _, key := range validated.Catalog.SortedAccountKeys() {
-		account := validated.Catalog.Accounts[key]
-		if tokenCID, hasID := account.ID(); hasID {
-			tokenCIDs = append(tokenCIDs, tokenCID)
-		}
-	}
+	tokenCIDs := validated.Catalog.SortedAccountKeys()
 	errs := cc.probeAccountIdentities(ctx, tokenCIDs, "account-view")
 	for i, err := range errs {
 		if err != nil {
