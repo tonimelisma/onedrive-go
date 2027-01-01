@@ -46,6 +46,9 @@ func TestRunOnce_WhatAnUnwritableFolderRefusesIsOneWaitingScope(t *testing.T) {
 		"rename": each(func(r *moveScenarioRemote, n int) {
 			r.move(fmt.Sprintf("item-%d", n), "item-d", fmt.Sprintf("renamed-%d.txt", n))
 		}),
+		"move out": each(func(r *moveScenarioRemote, n int) {
+			r.move(fmt.Sprintf("item-%d", n), "root", fmt.Sprintf("out-%d.txt", n))
+		}),
 		"folder create": each(func(r *moveScenarioRemote, n int) {
 			r.addFolder(fmt.Sprintf("item-made-%d", n), "item-d", fmt.Sprintf("made-%d", n))
 		}),
