@@ -19,8 +19,8 @@ import (
 func TestProtectedRootOfDirectory_ANameLikeATemporaryOneProvesNothing(t *testing.T) {
 	t.Parallel()
 
-	red := &ShortcutRootRecord{BindingItemID: "red"}
-	blue := &ShortcutRootRecord{BindingItemID: "blue"}
+	red := &ShortcutRootRecord{BindingItemID: "red", State: ShortcutRootStateActive}
+	blue := &ShortcutRootRecord{BindingItemID: "blue", State: ShortcutRootStateActive}
 	for name, proven := range map[string]bool{
 		red.TemporaryPlace(0).Name: true, blue.TemporaryPlace(0).Name: false,
 		".shared-folder-set-aside-0": false, ".shared-folder-set-aside": false, "mine": false,

@@ -74,7 +74,7 @@ func TestNextPlaceStep(t *testing.T) {
 		},
 		{name: "both set aside", online: aside, agreed: docs, folder: FolderThere, at: &aside, path: aside.Name, want: PlaceStepMoveFolder, target: docs},
 	} {
-		record := ShortcutRootRecord{Online: tc.online, Agreed: tc.agreed, LocalPath: tc.path}
+		record := ShortcutRootRecord{Online: tc.online, Agreed: tc.agreed, LocalPath: tc.path, State: ShortcutRootStateActive}
 
 		step, target := record.NextPlaceStep(tc.folder, tc.at)
 
@@ -104,7 +104,7 @@ func TestNextPlaceStep_EveryCombinationOfTheFacts(t *testing.T) {
 				}
 				for _, at := range places {
 					cases++
-					checkPlaceStep(t, &ShortcutRootRecord{Online: online, Agreed: agreed}, folder, at)
+					checkPlaceStep(t, &ShortcutRootRecord{Online: online, Agreed: agreed, State: ShortcutRootStateActive}, folder, at)
 				}
 			}
 		}
