@@ -120,7 +120,7 @@ type Engine struct {
 // DriveID is zero.
 func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	if cfg.DriveID.IsZero() {
-		return nil, errors.New("sync: engine requires non-zero drive ID")
+		return nil, errors.New("sync: drive ID is required")
 	}
 	logEngineOpening(cfg)
 

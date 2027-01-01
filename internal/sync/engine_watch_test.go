@@ -783,10 +783,12 @@ func TestEngine_Close_CleansStaleAndIsIdempotent(t *testing.T) {
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:        dbPath,
-		SyncRoot:      syncRoot,
-		DataDir:       dataDir,
-		DriveID:       driveID,
+		EngineMountConfig: EngineMountConfig{
+			DBPath:   dbPath,
+			SyncRoot: syncRoot,
+			DataDir:  dataDir,
+			DriveID:  driveID,
+		},
 		Fetcher:       mock,
 		DriveVerifier: mock,
 		Items:         mock,

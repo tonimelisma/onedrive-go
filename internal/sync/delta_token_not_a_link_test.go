@@ -86,20 +86,22 @@ func TestRunOnce_AMountRootPositionThatIsNotALinkIsRecoveredByAFullEnumeration(t
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:                 filepath.Join(tmpDir, "test.db"),
-		SyncRoot:               syncRoot,
-		DriveID:                driveID,
-		RemoteRootItemID:       "mount-root-root",
-		RemoteRootDeltaCapable: true,
-		Fetcher:                mock,
-		DriveVerifier:          mock,
-		Items:                  mock,
-		Downloads:              mock,
-		Uploads:                mock,
-		FolderDelta:            mock,
-		RecursiveLister:        mock,
-		PermChecker:            mock,
-		Logger:                 syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                 filepath.Join(tmpDir, "test.db"),
+			SyncRoot:               syncRoot,
+			DriveID:                driveID,
+			RemoteRootItemID:       "mount-root-root",
+			RemoteRootDeltaCapable: true,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -145,20 +147,22 @@ func TestRunOnce_AMountRootPositionWhoseChangeListLeadsBackIsRecoveredByAFullEnu
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:                 filepath.Join(tmpDir, "test.db"),
-		SyncRoot:               syncRoot,
-		DriveID:                driveID,
-		RemoteRootItemID:       "mount-root-root",
-		RemoteRootDeltaCapable: true,
-		Fetcher:                mock,
-		DriveVerifier:          mock,
-		Items:                  mock,
-		Downloads:              mock,
-		Uploads:                mock,
-		FolderDelta:            mock,
-		RecursiveLister:        mock,
-		PermChecker:            mock,
-		Logger:                 syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                 filepath.Join(tmpDir, "test.db"),
+			SyncRoot:               syncRoot,
+			DriveID:                driveID,
+			RemoteRootItemID:       "mount-root-root",
+			RemoteRootDeltaCapable: true,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {

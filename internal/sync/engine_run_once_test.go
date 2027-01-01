@@ -124,9 +124,11 @@ func TestNewEngine_ZeroDriveID_ReturnsError(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	_, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:        dbPath,
-		SyncRoot:      syncRoot,
-		DriveID:       driveid.ID{}, // zero — should be rejected
+		EngineMountConfig: EngineMountConfig{
+			DBPath:   dbPath,
+			SyncRoot: syncRoot,
+			DriveID:  driveid.ID{}, // zero — should be rejected
+		},
 		Fetcher:       mock,
 		DriveVerifier: mock,
 		Items:         mock,
@@ -136,7 +138,7 @@ func TestNewEngine_ZeroDriveID_ReturnsError(t *testing.T) {
 	})
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "non-zero drive ID")
+	assert.Contains(t, err.Error(), "drive ID is required")
 }
 
 // Validates: R-2.1.1
@@ -613,20 +615,22 @@ func TestRunOnce_MountRootUsesScopedDeltaAndToken(t *testing.T) {
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:                 dbPath,
-		SyncRoot:               syncRoot,
-		DriveID:                driveID,
-		RemoteRootItemID:       "mount-root-root",
-		RemoteRootDeltaCapable: true,
-		Fetcher:                mock,
-		DriveVerifier:          mock,
-		Items:                  mock,
-		Downloads:              mock,
-		Uploads:                mock,
-		FolderDelta:            mock,
-		RecursiveLister:        mock,
-		PermChecker:            mock,
-		Logger:                 syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                 dbPath,
+			SyncRoot:               syncRoot,
+			DriveID:                driveID,
+			RemoteRootItemID:       "mount-root-root",
+			RemoteRootDeltaCapable: true,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	// The listing begins after the store does, as it always does.
@@ -677,20 +681,22 @@ func TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken(t *testing.T) {
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:                 dbPath,
-		SyncRoot:               syncRoot,
-		DriveID:                driveID,
-		RemoteRootItemID:       "mount-root-root",
-		RemoteRootDeltaCapable: true,
-		Fetcher:                mock,
-		DriveVerifier:          mock,
-		Items:                  mock,
-		Downloads:              mock,
-		Uploads:                mock,
-		FolderDelta:            mock,
-		RecursiveLister:        mock,
-		PermChecker:            mock,
-		Logger:                 syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                 dbPath,
+			SyncRoot:               syncRoot,
+			DriveID:                driveID,
+			RemoteRootItemID:       "mount-root-root",
+			RemoteRootDeltaCapable: true,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
@@ -739,20 +745,22 @@ func TestRunOnce_MountRootDeltaIncapableSkipsFolderDelta(t *testing.T) {
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:                 dbPath,
-		SyncRoot:               syncRoot,
-		DriveID:                driveID,
-		RemoteRootItemID:       "mount-root-root",
-		RemoteRootDeltaCapable: false,
-		Fetcher:                mock,
-		DriveVerifier:          mock,
-		Items:                  mock,
-		Downloads:              mock,
-		Uploads:                mock,
-		FolderDelta:            mock,
-		RecursiveLister:        mock,
-		PermChecker:            mock,
-		Logger:                 syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                 dbPath,
+			SyncRoot:               syncRoot,
+			DriveID:                driveID,
+			RemoteRootItemID:       "mount-root-root",
+			RemoteRootDeltaCapable: false,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -786,18 +794,20 @@ func TestRunOnce_MountRootEnumerateStillPersistsFullReconcileCadenceWithoutToken
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:           dbPath,
-		SyncRoot:         syncRoot,
-		DriveID:          driveID,
-		RemoteRootItemID: "mount-root-root",
-		Fetcher:          mock,
-		DriveVerifier:    mock,
-		Items:            mock,
-		Downloads:        mock,
-		Uploads:          mock,
-		RecursiveLister:  mock,
-		PermChecker:      mock,
-		Logger:           syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:           dbPath,
+			SyncRoot:         syncRoot,
+			DriveID:          driveID,
+			RemoteRootItemID: "mount-root-root",
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
@@ -953,9 +963,11 @@ func TestNewEngine_InvalidDBPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
 
 	_, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:        filepath.Join(notAFolder, "nested", "test.db"),
-		SyncRoot:      t.TempDir(),
-		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:   filepath.Join(notAFolder, "nested", "test.db"),
+			SyncRoot: t.TempDir(),
+			DriveID:  driveid.New(syncfixture.EngineTestDriveID),
+		},
 		Fetcher:       &syncfixture.EngineMockClient{},
 		DriveVerifier: &syncfixture.EngineMockClient{},
 		Items:         &syncfixture.EngineMockClient{},
@@ -1082,9 +1094,11 @@ func requireIncompatibleStoreEngineError(t *testing.T, dbPath string) *syncstore
 	t.Helper()
 
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:        dbPath,
-		SyncRoot:      t.TempDir(),
-		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:   dbPath,
+			SyncRoot: t.TempDir(),
+			DriveID:  driveid.New(syncfixture.EngineTestDriveID),
+		},
 		Fetcher:       &syncfixture.EngineMockClient{},
 		DriveVerifier: &syncfixture.EngineMockClient{},
 		Items:         &syncfixture.EngineMockClient{},
@@ -1585,20 +1599,22 @@ func TestRunOnce_AMountRootItemNobodyCouldAskAboutIsAskedAboutInTheNextPass(t *t
 	syncRoot := filepath.Join(tmpDir, "sync")
 	require.NoError(t, os.MkdirAll(syncRoot, 0o750))
 	eng, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:                 filepath.Join(tmpDir, "test.db"),
-		SyncRoot:               syncRoot,
-		DriveID:                driveID,
-		RemoteRootItemID:       "mount-root-root",
-		RemoteRootDeltaCapable: true,
-		Fetcher:                mock,
-		DriveVerifier:          mock,
-		Items:                  mock,
-		Downloads:              mock,
-		Uploads:                mock,
-		FolderDelta:            mock,
-		RecursiveLister:        mock,
-		PermChecker:            mock,
-		Logger:                 syncfixture.TestLogger(t),
+		EngineMountConfig: EngineMountConfig{
+			DBPath:                 filepath.Join(tmpDir, "test.db"),
+			SyncRoot:               syncRoot,
+			DriveID:                driveID,
+			RemoteRootItemID:       "mount-root-root",
+			RemoteRootDeltaCapable: true,
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))

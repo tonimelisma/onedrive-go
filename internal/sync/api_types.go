@@ -4,12 +4,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
-	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 type (
@@ -134,40 +131,18 @@ type (
 
 // engineInputs is everything newEngine needs to build one mount's engine.
 type engineInputs struct {
-	MountID                  string
-	DBPath                   string
-	SyncRoot                 string
-	DataDir                  string
-	DriveID                  driveid.ID
-	DriveType                string
-	AccountEmail             string
-	AccountCanonicalID       driveid.CanonicalID
-	RemoteRootItemID         string
-	RemoteRootDeltaCapable   bool
-	ExpectedSyncRootIdentity *synctree.RootIdentity
-	// OtherSharedFolders is the folders of the shared folders beside the one this
-	// engine syncs, which it leaves alone where it meets one.
-	OtherSharedFolders    []synctree.RootIdentity
-	Fetcher               DeltaFetcher
-	SocketIOFetcher       SocketIOEndpointFetcher
-	Items                 ItemClient
-	Downloads             driveops.Downloader
-	Uploads               driveops.Uploader
-	DriveVerifier         DriveVerifier
-	FolderDelta           FolderDeltaFetcher
-	RecursiveLister       RecursiveLister
-	PermChecker           PermissionChecker
-	Logger                *slog.Logger
-	ContentFilter         syncdomain.ContentFilterConfig
-	LocalRules            syncdomain.LocalObservationRules
-	ShortcutNamespaceID   string
-	ShortcutChildWorkSink syncshortcut.ShortcutChildWorkSink
-	EnableWebsocket       bool
-	TransferWorkers       int
-	CheckWorkers          int
-	MinFreeSpace          int64
-	PerfCollector         *perf.Collector
-	Listeners             Listeners
+	EngineMountConfig
+	Fetcher         DeltaFetcher
+	SocketIOFetcher SocketIOEndpointFetcher
+	Items           ItemClient
+	Downloads       driveops.Downloader
+	Uploads         driveops.Uploader
+	DriveVerifier   DriveVerifier
+	FolderDelta     FolderDeltaFetcher
+	RecursiveLister RecursiveLister
+	PermChecker     PermissionChecker
+	Logger          *slog.Logger
+	PerfCollector   *perf.Collector
 
 	// hooks are the engine's test seams; the zero value is production.
 	hooks engineHooks
