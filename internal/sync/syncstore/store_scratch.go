@@ -31,22 +31,15 @@ func (s *SyncStore) CreateScratchPlanningStore(
 	}
 
 	cleanup = func(cleanupCtx context.Context) error {
-		closeErr := scratch.Close(cleanupCtx)
-		removeErr := localpath.RemoveAll(scratchDir)
-
-		switch {
-		case closeErr != nil && removeErr != nil:
-			return errors.Join(
-				fmt.Errorf("close scratch planning store: %w", closeErr),
-				fmt.Errorf("remove scratch planning directory: %w", removeErr),
-			)
-		case closeErr != nil:
-			return fmt.Errorf("close scratch planning store: %w", closeErr)
-		case removeErr != nil:
-			return fmt.Errorf("remove scratch planning directory: %w", removeErr)
-		default:
-			return nil
+		var errs []error
+		if closeErr := scratch.Close(cleanupCtx); closeErr != nil {
+			errs = append(errs, fmt.Errorf("close scratch planning store: %w", closeErr))
 		}
+		if removeErr := localpath.RemoveAll(scratchDir); removeErr != nil {
+			errs = append(errs, fmt.Errorf("remove scratch planning directory: %w", removeErr))
+		}
+
+		return errors.Join(errs...)
 	}
 
 	s.logger.Debug("scratch planning store copied")

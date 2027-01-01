@@ -13,10 +13,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 func secondEngineInputs(t *testing.T, syncRoot string, logger *slog.Logger) *engineInputs {
@@ -353,6 +355,34 @@ func TestEngineLocks_ReleasedWhenStartupFailsAfterTakingThem(t *testing.T) {
 	engine, err := openTestEngine(t, t.Context(), retry)
 	require.NoError(t, err, "the failed start released the folder")
 	require.NoError(t, engine.Close(t.Context()))
+}
+
+// Validates: R-2.9.5
+func TestNewEngine_AFailedStartClosesTheStoreItOpened(t *testing.T) {
+	t.Parallel()
+
+	for name, spoil := range map[string]func(*testing.T, *engineInputs){
+		"the sync folder is another one": func(_ *testing.T, inputs *engineInputs) {
+			inputs.ExpectedSyncRootIdentity = &synctree.RootIdentity{Device: 1, Inode: 2}
+		},
+		"where the shared folders are cannot be read": func(t *testing.T, inputs *engineInputs) {
+			t.Helper()
+			inputs.ShortcutNamespaceID = "personal:someone@example.com"
+			require.NoError(t, os.MkdirAll(config.SharedFoldersPath(inputs.DBPath), 0o700))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			inputs := secondEngineInputs(t, t.TempDir(), syncfixture.TestLogger(t))
+			spoil(t, inputs)
+			_, err := openTestEngine(t, t.Context(), inputs)
+			require.Error(t, err)
+
+			require.FileExists(t, inputs.DBPath, "the start got as far as the store")
+			assert.NoFileExists(t, inputs.DBPath+"-wal", "SQLite removes its log when the last handle closes")
+		})
+	}
 }
 
 // Validates: R-2.9.6
