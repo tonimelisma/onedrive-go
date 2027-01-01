@@ -48,46 +48,49 @@ func (ph *permissionHandler) handleLocalPermission(
 		return localFilePermissionEvidence(r.Path, issueType)
 	}
 
-	// Probed by the spelling on disk, which on a byte-exact filesystem can
-	// differ from the stored NFC path (R-2.13.2); the boundary found is
-	// reported back in the stored form.
-	absPath, absErr := ph.syncTree.Abs(ph.syncTree.Spelling(r.Path))
-	if absErr != nil {
-		ph.logger.Debug("handleLocalPermission: failed to resolve sync-tree path",
-			slog.String("path", r.Path),
-			slog.Any("error", absErr),
-		)
-
-		return localFilePermissionEvidence(r.Path, issueType)
-	}
-	parentDir := filepath.Dir(absPath)
-
-	if isDirAccessible(ph.syncTree, parentDir) {
-		if !isDirWritable(parentDir) {
-			// Listable but not writable: every write into this directory
-			// fails, so it is one boundary with a timed write trial, not a
-			// per-file denial that only the file's own retry revisits
-			// (R-2.10.13; live on 2026-11-03 with a chmod 555 folder).
-			if relParent, relErr := ph.syncTree.Rel(parentDir); relErr == nil {
-				return localDirectoryPermissionEvidence(syncdomain.StoredPathOf(relParent), r.Path, issueType)
-			}
+	// A move writes in the folder it takes the entry from too.
+	for _, path := range []string{r.Path, r.OldPath} {
+		if boundary, denied := ph.deniedFolderOf(path); denied {
+			return localDirectoryPermissionEvidence(boundary, r.Path, issueType)
 		}
-
-		return localFilePermissionEvidence(r.Path, issueType)
 	}
 
-	boundary := ph.deepestDeniedBoundary(parentDir)
-	relBoundary, relErr := ph.syncTree.Rel(boundary)
-	if relErr != nil {
-		ph.logger.Debug("handleLocalPermission: failed to relativize boundary path",
-			slog.String("boundary", boundary),
-			slog.Any("error", relErr),
-		)
+	return localFilePermissionEvidence(r.Path, issueType)
+}
 
-		return localFilePermissionEvidence(r.Path, issueType)
+// deniedFolderOf is the folder, as stored, that refuses every write beside path: the
+// one path is in when that can be listed and not written (mode 0555, or an ACL), or
+// the highest one that cannot be listed. It is one boundary with a timed write
+// trial, not a denial for each file that only the file's own retry revisits
+// (R-2.10.13; live on 2026-11-03 with a chmod 555 folder).
+//
+// Probed by the spelling on disk, which on a byte-exact filesystem can differ from
+// the stored NFC path (R-2.13.2).
+func (ph *permissionHandler) deniedFolderOf(path string) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	abs, err := ph.syncTree.Abs(ph.syncTree.Spelling(path))
+	if err != nil {
+		ph.logger.Debug("could not name a path to check its folder", slog.String("path", path), slog.Any("error", err))
+
+		return "", false
+	}
+	folder := filepath.Dir(abs)
+	switch {
+	case !isDirAccessible(ph.syncTree, folder):
+		folder = ph.deepestDeniedBoundary(folder)
+	case isDirWritable(folder):
+		return "", false
+	}
+	rel, err := ph.syncTree.Rel(folder)
+	if err != nil {
+		ph.logger.Debug("could not name a folder that is denied", slog.String("folder", folder), slog.Any("error", err))
+
+		return "", false
 	}
 
-	return localDirectoryPermissionEvidence(syncdomain.StoredPathOf(relBoundary), r.Path, issueType)
+	return syncdomain.StoredPathOf(rel), true
 }
 
 // localFilePermissionEvidence is a denial of the file at path itself.
