@@ -11,16 +11,13 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// oneShotChildRuns owns child runner timing for a single RunOnce call. It is
-// not shortcut policy: parents publish exact child work snapshots and children
-// execute ordinary Engine.RunOnce work. State machine:
-// parent registered -> exact snapshot accepted -> parent safe point reached ->
-// child work started -> final-drain/artifact cleanup acked. If the context is
-// canceled before the safe point, no child work starts; the parent's record of its
-// shared folders and the child artifacts remain the recovery source.
+// oneShotChildRuns owns what the shared folders' runs of a single RunOnce call
+// came to. It is not shortcut policy: parents publish exact child work
+// snapshots and children execute ordinary Engine.RunOnce work. Each parent's
+// children run in that parent's own goroutine, once its own run is over
+// (runIndexedMountWork).
 type oneShotChildRuns struct {
 	orchestrator *Orchestrator
 	mode         syncdomain.SyncMode
@@ -29,110 +26,28 @@ type oneShotChildRuns struct {
 	// cache holds what each drive last published, under its own lock.
 	cache *parentChildWorkSnapshots
 
-	// mu guards every field below it: parents, parentAckers, parentDone,
-	// started, startup, childReports and stuckCloses. Parent and child mount
-	// goroutines all write here as they finish. Every holder releases it with
-	// defer: a panic boundary of the pass reports through it, and would wait
-	// forever on a lock a panic left held.
+	// mu guards every field below it: startup, childReports and stuckCloses.
+	// The goroutine of each parent writes here.
 	mu           gosync.Mutex
-	parents      map[mountID]*mountSpec
-	parentAckers map[mountID]shortcutChildAckHandle
-	parentDone   map[mountID]bool
-	started      map[mountID]bool
 	startup      []MountStartupResult
 	childReports []*MountReport
 	// stuckCloses are the shortcut engines that did not close within their
 	// bound or whose close panicked (closeRunOnceEngines), one joined error
 	// per parent.
-	stuckCloses   []error
-	childRunGroup gosync.WaitGroup
+	stuckCloses []error
 }
 
 func newOneShotChildRuns(
 	orchestrator *Orchestrator,
 	mode syncdomain.SyncMode,
 	opts syncengine.RunOptions,
-	parents []*mountSpec,
 ) *oneShotChildRuns {
-	parentByID := make(map[mountID]*mountSpec, len(parents))
-	for _, parent := range parents {
-		parentByID[parent.id] = parent
-	}
 	return &oneShotChildRuns{
 		orchestrator: orchestrator,
 		mode:         mode,
 		opts:         opts,
 		cache:        newParentChildWorkSnapshots(),
-		parents:      parentByID,
-		parentAckers: make(map[mountID]shortcutChildAckHandle),
-		parentDone:   make(map[mountID]bool),
-		started:      make(map[mountID]bool),
 	}
-}
-
-func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, item := range work {
-		if item.work.engine != nil {
-			c.parentAckers[item.work.mount.id] = item.work.engine
-		}
-	}
-}
-
-func (c *oneShotChildRuns) markParentDone(ctx context.Context, parentID mountID) {
-	c.recordParentDone(parentID)
-	c.startChildrenForParent(ctx, parentID)
-}
-
-// recordParentDone marks parentID's own run finished.
-func (c *oneShotChildRuns) recordParentDone(parentID mountID) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.parentDone[parentID] = true
-}
-
-func (c *oneShotChildRuns) startChildrenForParent(ctx context.Context, parentID mountID) {
-	if ctx.Err() != nil {
-		c.orchestrator.logger.Debug("not starting the drive's shortcuts: the pass was canceled",
-			slog.String("parent_mount_id", parentID.String()))
-		return
-	}
-	parent, snapshot, claimed := c.claimChildRun(parentID)
-	if !claimed {
-		return
-	}
-
-	go c.runChildrenForParent(ctx, parentID, parent, snapshot)
-}
-
-// claimChildRun marks parentID's shortcuts started, once the parent has
-// finished and published work, and counts their run in childRunGroup; the
-// caller then starts that run. It reports false when there is nothing to
-// start yet, or nothing at all.
-func (c *oneShotChildRuns) claimChildRun(parentID mountID) (*mountSpec, syncshortcut.ShortcutChildWorkSnapshot, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.started[parentID] || !c.parentDone[parentID] {
-		return nil, syncshortcut.ShortcutChildWorkSnapshot{}, false
-	}
-	parent := c.parents[parentID]
-	if parent == nil {
-		return nil, syncshortcut.ShortcutChildWorkSnapshot{}, false
-	}
-	snapshot := c.cache.latestFor(parentID)
-	if !shortcutChildWorkSnapshotHasWork(snapshot) {
-		return nil, syncshortcut.ShortcutChildWorkSnapshot{}, false
-	}
-	c.started[parentID] = true
-	c.childRunGroup.Add(1)
-
-	return parent, snapshot, true
-}
-
-func (c *oneShotChildRuns) wait() {
-	c.childRunGroup.Wait()
 }
 
 func (c *oneShotChildRuns) startupResults() []MountStartupResult {
@@ -169,13 +84,11 @@ func (c *oneShotChildRuns) reports() []*MountReport {
 	return reports
 }
 
-func (c *oneShotChildRuns) runChildrenForParent(
-	ctx context.Context,
-	parentID mountID,
-	parent *mountSpec,
-	snapshot syncshortcut.ShortcutChildWorkSnapshot,
-) {
-	defer c.childRunGroup.Done()
+// runChildrenForParent runs the shared folders that parent, whose own run is
+// over, last published, and finishes the removals among them with acker, its
+// engine. After a cancel none starts; the parent's record of its shared folders
+// and the child artifacts remain the recovery source.
+func (c *oneShotChildRuns) runChildrenForParent(ctx context.Context, parent *mountSpec, acker shortcutChildAckHandle) {
 	// Each shortcut's own run recovers its panic into its report
 	// (MountRunner). A panic in the work around them becomes a report against
 	// the drive, as a failed cleanup does, so the pass still finishes and
@@ -186,6 +99,16 @@ func (c *oneShotChildRuns) runChildrenForParent(
 				"while syncing the shortcuts of "+parent.label(), r)))
 		}
 	}()
+	parentID := parent.id
+	if ctx.Err() != nil {
+		c.orchestrator.logger.Debug("not starting the drive's shortcuts: the pass was canceled",
+			slog.String("parent_mount_id", parentID.String()))
+		return
+	}
+	snapshot := c.cache.latestFor(parentID)
+	if !shortcutChildWorkSnapshotHasWork(snapshot) {
+		return
+	}
 	c.orchestrator.logger.Debug("starting the drive's shortcuts",
 		slog.String("parent_mount_id", parentID.String()),
 		slog.Int("children", len(snapshot.RunCommands)),
@@ -240,7 +163,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		return
 	}
 
-	parentAckers := c.parentAckersFor(parentID)
+	parentAckers := map[mountID]shortcutChildAckHandle{parentID: acker}
 	finalized, finalizeErr := c.orchestrator.finalizeSuccessfulFinalDrainMounts(ctx, decisions.Mounts, childReports, parentAckers)
 	if finalizeErr != nil {
 		c.appendReports(mountReport(parent, nil, fmt.Errorf("finish removing shortcuts: %w", finalizeErr)))
@@ -260,16 +183,6 @@ func (c *oneShotChildRuns) runChildrenForParent(
 			slog.String("parent_mount_id", parentID.String()),
 		)
 	}
-}
-
-func (c *oneShotChildRuns) parentAckersFor(parentID mountID) map[mountID]shortcutChildAckHandle {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	acker := c.parentAckers[parentID]
-	if acker == nil {
-		return nil
-	}
-	return map[mountID]shortcutChildAckHandle{parentID: acker}
 }
 
 func (c *oneShotChildRuns) appendStartup(results ...MountStartupResult) {
