@@ -21,7 +21,7 @@ import (
 
 func SaveObservationCursorForTest(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, driveID string, cursor string) {
 	t.Helper()
-	require.NoError(t, mgr.CommitObservation(ctx, nil, cursor, driveid.New(driveID)))
+	require.NoError(t, CommitObservation(ctx, mgr, nil, cursor, driveid.New(driveID)))
 }
 
 // SaveNextFullCheckForTest makes the next full check of OneDrive due at.

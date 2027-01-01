@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -132,7 +134,7 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 	if online == "" {
 		item.Name, item.IsDeleted = synced, true
 	}
-	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
+	require.NoError(t, syncstoretest.CommitObservation(t.Context(), eng.store, []syncdomain.ObservedItem{item}, "", eng.driveID))
 }
 
 // bindSyncFolder records the sync folder as scanned, as every sync does.

@@ -511,7 +511,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{{
+	require.NoError(t, syncstoretest.CommitObservation(ctx, eng.store, []syncdomain.ObservedItem{{
 		ItemID:   "blocked-item",
 		Name:     "blocked.txt",
 		ItemType: syncdomain.ItemTypeFile,

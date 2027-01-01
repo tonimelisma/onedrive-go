@@ -37,7 +37,7 @@ func BenchmarkCommitObservationWindow(b *testing.B) {
 				for i := range window - 1 {
 					events = append(events, obsFile(fmt.Sprintf("wi-%s-%03d", folder, i), fmt.Sprintf("%s/file-%03d.txt", folder, i)))
 				}
-				require.NoError(b, store.CommitObservation(ctx, events, "", benchDriveID()))
+				require.NoError(b, commitObservation(ctx, store, events, "", benchDriveID()))
 				page++
 			}
 		})
@@ -51,7 +51,7 @@ func seedRemoteStateBench(b *testing.B, store *SyncStore, rows int) {
 	const perFolder = 100
 	batch := make([]syncdomain.ObservedItem, 0, 5_000)
 	flush := func() {
-		require.NoError(b, store.CommitObservation(b.Context(), batch, "", benchDriveID()))
+		require.NoError(b, commitObservation(b.Context(), store, batch, "", benchDriveID()))
 		batch = batch[:0]
 	}
 	for i := 0; i < rows; i += perFolder + 1 {

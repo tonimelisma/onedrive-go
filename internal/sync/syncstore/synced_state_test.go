@@ -214,7 +214,7 @@ func seedDurableRecoveryTruth(
 		LocalInode:       99,
 		LocalHasIdentity: true,
 	}}))
-	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
+	require.NoError(t, commitObservation(ctx, mgr, []syncdomain.ObservedItem{{
 		ItemID: "remote-parent", Name: "docs", ItemType: syncdomain.ItemTypeFolder,
 	}, {
 		ItemID:   "remote-report",
@@ -468,7 +468,7 @@ func TestCommitObservationCursor(t *testing.T) {
 
 	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
 
-	require.NoError(t, mgr.CommitObservation(ctx, nil, "token-abc", driveid.New("d")))
+	require.NoError(t, commitObservation(ctx, mgr, nil, "token-abc", driveid.New("d")))
 
 	token := readObservationCursorForTest(t, mgr, ctx, "d")
 	assert.Equal(t, "token-abc", token)
@@ -483,8 +483,8 @@ func TestCommitObservationCursor_Update(t *testing.T) {
 
 	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
 
-	require.NoError(t, mgr.CommitObservation(ctx, nil, "token-1", driveid.New("d")))
-	require.NoError(t, mgr.CommitObservation(ctx, nil, "token-2", driveid.New("d")))
+	require.NoError(t, commitObservation(ctx, mgr, nil, "token-1", driveid.New("d")))
+	require.NoError(t, commitObservation(ctx, mgr, nil, "token-2", driveid.New("d")))
 
 	token := readObservationCursorForTest(t, mgr, ctx, "d")
 	assert.Equal(t, "token-2", token)
@@ -518,7 +518,7 @@ func TestConsolidatedSchema_AllTablesCreated(t *testing.T) {
 		assert.Equal(t, table, name)
 	}
 
-	require.NoError(t, mgr.CommitObservation(ctx, nil, "primary-token", driveid.New("d!abc123")))
+	require.NoError(t, commitObservation(ctx, mgr, nil, "primary-token", driveid.New("d!abc123")))
 
 	state, err := mgr.ReadObservationState(ctx)
 	require.NoError(t, err)

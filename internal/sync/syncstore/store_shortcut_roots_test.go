@@ -82,7 +82,7 @@ func TestSyncStore_KeepSharedFolders(t *testing.T) {
 	t.Run("there is none", func(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
-		require.NoError(t, store.CommitObservation(t.Context(), nil, "cursor", driveID))
+		require.NoError(t, commitObservation(t.Context(), store, nil, "cursor", driveID))
 
 		require.NoError(t, store.KeepSharedFolders(t.Context()))
 
@@ -93,7 +93,7 @@ func TestSyncStore_KeepSharedFolders(t *testing.T) {
 	t.Run("there is one", func(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
-		require.NoError(t, store.CommitObservation(t.Context(), nil, "cursor", driveID))
+		require.NoError(t, commitObservation(t.Context(), store, nil, "cursor", driveID))
 		record := sharedFolderRecordForTest()
 		require.NoError(t, store.writeSharedFolders([]syncshortcut.ShortcutRootRecord{record}))
 

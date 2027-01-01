@@ -19,7 +19,7 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 
 	drive := driveid.New(syncfixture.TestDriveID)
 	observe := func(ctx context.Context, store *SyncStore) error {
-		return store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		return commitObservation(ctx, store, []syncdomain.ObservedItem{
 			{ItemID: "item-1", ParentID: "", Name: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 			{ItemID: "item-2", IsDeleted: true},
 		}, "delta-link", drive)
@@ -33,7 +33,7 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 				"items": "2", "deleted": "1", "cursor_moved": "true", "drive_id": drive.String(),
 			}}},
 			quiet: func(ctx context.Context, store *SyncStore) error {
-				return store.CommitObservation(ctx, nil, "delta-link", drive)
+				return commitObservation(ctx, store, nil, "delta-link", drive)
 			},
 		},
 		{

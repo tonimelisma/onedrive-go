@@ -48,7 +48,7 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 
 	ctx := t.Context()
 
-	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+	require.NoError(t, commitObservation(ctx, store, []syncdomain.ObservedItem{
 		{ItemID: "folder", Name: "folder", ItemType: syncdomain.ItemTypeFolder},
 		{
 			ItemID:   "remote-1",
@@ -160,7 +160,7 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 	store := newTestStore(t)
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
+	require.NoError(t, commitObservation(ctx, store, []syncdomain.ObservedItem{{
 		ItemID: "remote-1", Name: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
 	}}, "", driveID))
 

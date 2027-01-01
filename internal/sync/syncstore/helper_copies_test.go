@@ -235,11 +235,23 @@ func syncedFolder(path, itemID string) syncedItem {
 	}
 }
 
+// commitObservation saves items as what a change list says of driveID, and cursor as the
+// position after them.
+func commitObservation(
+	ctx context.Context, store *SyncStore, items []syncdomain.ObservedItem, cursor string, driveID driveid.ID,
+) error {
+	_, err := store.CommitObservationWindow(ctx, &ObservationWindow{
+		Items: items, Cursor: cursor, DriveID: driveID, At: store.nowFunc(),
+	})
+
+	return err
+}
+
 // seedOneDrive records items as what OneDrive was last seen to hold.
 func seedOneDrive(t *testing.T, store *SyncStore, items ...syncdomain.ObservedItem) {
 	t.Helper()
 
-	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveid.New(syncfixture.TestDriveID)), "seeding what OneDrive holds")
+	require.NoError(t, commitObservation(t.Context(), store, items, "", driveid.New(syncfixture.TestDriveID)), "seeding what OneDrive holds")
 }
 
 func newTestStore(tb testing.TB) *SyncStore {
