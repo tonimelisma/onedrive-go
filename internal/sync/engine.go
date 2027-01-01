@@ -180,7 +180,11 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer closeEngineSyncStoreOnStartupFailure(ctx, cfg.Logger, bm, &storeOwnedByEngine)()
+	defer func() {
+		if !storeOwnedByEngine {
+			closeStoreAfterFailedStart(ctx, cfg.Logger, bm)
+		}
+	}()
 	if cfg.ShortcutNamespaceID != "" {
 		if err := bm.KeepSharedFolders(ctx); err != nil {
 			return nil, fmt.Errorf("sync: creating engine: %w", err)
@@ -323,21 +327,12 @@ func logEngineOpened(e *Engine) {
 	)
 }
 
-func closeEngineSyncStoreOnStartupFailure(
-	ctx context.Context,
-	logger *slog.Logger,
-	store *syncstore.SyncStore,
-	storeOwnedByEngine *bool,
-) func() {
-	return func() {
-		if storeOwnedByEngine != nil && *storeOwnedByEngine {
-			return
-		}
-		if closeErr := store.Close(ctx); closeErr != nil {
-			logger.Debug("could not close sync store after engine startup failure",
-				slog.Any("error", closeErr),
-			)
-		}
+// closeStoreAfterFailedStart closes the store of an engine that was not made.
+func closeStoreAfterFailedStart(ctx context.Context, logger *slog.Logger, store *syncstore.SyncStore) {
+	if err := store.Close(ctx); err != nil {
+		logger.Debug("could not close sync store after engine startup failure",
+			slog.Any("error", err),
+		)
 	}
 }
 
@@ -356,8 +351,7 @@ func openStoreAndTree(
 		if err == nil {
 			return store, tree, binding, nil
 		}
-		owned := false
-		closeEngineSyncStoreOnStartupFailure(ctx, cfg.Logger, store, &owned)()
+		closeStoreAfterFailedStart(ctx, cfg.Logger, store)
 		if rebuilt || !errors.Is(err, errStoreOfAnotherFolder) {
 			return nil, nil, syncdomain.ResolvedSyncRoot{}, err
 		}
