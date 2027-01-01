@@ -578,6 +578,33 @@ func TestDetectCaseCollisions_DirectoryNestedChildrenSuppressed(t *testing.T) {
 	assert.Len(t, collisions, 4, "parent + child dir + nested file should all be skipped")
 }
 
+// A file in two colliding folders, one within the other, waits for the nearer
+// one: its rename lets the file go on as far as the next, and every scan names
+// the same folder.
+//
+// Validates: R-2.12.1
+func TestDetectCaseCollisions_AFileInNestedCollidingFoldersNamesTheNearest(t *testing.T) {
+	t.Parallel()
+
+	events := []syncdomain.LocalStateRow{
+		{Path: "Docs", ItemType: syncdomain.ItemTypeFolder},
+		{Path: "docs", ItemType: syncdomain.ItemTypeFile},
+		{Path: "Docs/Sub", ItemType: syncdomain.ItemTypeFolder},
+		{Path: "Docs/sub", ItemType: syncdomain.ItemTypeFile},
+		{Path: "Docs/Sub/deep/file.txt", ItemType: syncdomain.ItemTypeFile},
+	}
+
+	for range 50 {
+		clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, nil, nil))
+		require.Empty(t, clean)
+		require.Len(t, collisions, 5)
+		require.Equal(t, syncdomain.SkippedItem{
+			Path: "Docs/Sub/deep/file.txt", Reason: syncdomain.IssueCaseCollision,
+			Detail: `parent directory "Sub" has a case collision`,
+		}, collisions[4])
+	}
+}
+
 // Validates: R-2.12.1
 func TestDetectCaseCollisions_DirectoryNoCollision_ChildrenPass(t *testing.T) {
 	t.Parallel()

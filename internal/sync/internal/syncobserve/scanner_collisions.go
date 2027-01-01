@@ -25,134 +25,64 @@ import (
 // with one stored form (an NFC and an NFD twin) are the walk's to judge
 // (withoutTwins).
 //
-// O(n) time, O(n) memory. Pure function, no side effects.
+// An entry below a colliding folder is removed and returned as well, under the
+// nearest such folder: it can't be uploaded to a folder that won't exist on
+// OneDrive.
+//
+// Deterministic, no side effects.
 func DetectCaseCollisions(
 	changed []syncdomain.LocalStateRow, names ScanNames,
 ) (clean []syncdomain.LocalStateRow, collisions []syncdomain.SkippedItem) {
-	if len(changed) == 0 {
-		return nil, nil
-	}
-
 	changedPaths := make(map[string]bool, len(changed))
 	for i := range changed {
 		changedPaths[changed[i].Path] = true
 	}
 
-	colliderSet := make(map[int]struct{})
-	findings := make(map[int][]string)
+	// colliding are the stored paths of the colliders.
+	colliding := make(map[string]bool)
 	for i := range changed {
-		d := names[filepath.Dir(changed[i].Path)]
+		path := changed[i].Path
+		d := names[filepath.Dir(path)]
 		if d == nil {
 			continue
 		}
-		others := d.rivals(filepath.Base(changed[i].Path))
+		others := d.rivals(filepath.Base(path))
 		if len(others) == 0 {
 			continue
 		}
-		colliderSet[i] = struct{}{}
-		findings[i] = others
+		colliding[path] = true
+		collisions = append(collisions, syncdomain.SkippedItem{
+			Path:   path,
+			Reason: syncdomain.IssueCaseCollision,
+			Detail: nameCollisionDetail(path, others, changedPaths),
+		})
 	}
-
-	// Suppress children of colliding directories.
-	childColliderSet, collidingDirPrefixes := suppressDirectoryChildren(changed, colliderSet)
-
-	if len(colliderSet) == 0 {
+	if len(colliding) == 0 {
 		return changed, nil
 	}
 
-	collisions = buildCollisionSkippedItems(changed, findings, changedPaths, childColliderSet, collidingDirPrefixes)
-
-	clean = make([]syncdomain.LocalStateRow, 0, len(changed)-len(colliderSet))
+	clean = make([]syncdomain.LocalStateRow, 0, len(changed)-len(colliding))
 	for i := range changed {
-		if _, collider := colliderSet[i]; !collider {
-			clean = append(clean, changed[i])
+		path := changed[i].Path
+		if colliding[path] {
+			continue
 		}
+		folder := filepath.Dir(path)
+		for folder != "." && !colliding[folder] {
+			folder = filepath.Dir(folder)
+		}
+		if folder == "." {
+			clean = append(clean, changed[i])
+			continue
+		}
+		collisions = append(collisions, syncdomain.SkippedItem{
+			Path:   path,
+			Reason: syncdomain.IssueCaseCollision,
+			Detail: fmt.Sprintf("parent directory %q has a case collision", filepath.Base(folder)),
+		})
 	}
 
 	return clean, collisions
-}
-
-// suppressDirectoryChildren marks children of colliding directories as colliders.
-// They can't be uploaded to a folder that won't exist on OneDrive.
-func suppressDirectoryChildren(
-	changed []syncdomain.LocalStateRow, colliderSet map[int]struct{},
-) (childColliderSet map[int]struct{}, collidingDirPrefixes []string) {
-	childColliderSet = make(map[int]struct{})
-
-	for idx := range colliderSet {
-		if changed[idx].ItemType == syncdomain.ItemTypeFolder {
-			collidingDirPrefixes = append(collidingDirPrefixes, changed[idx].Path+"/")
-		}
-	}
-
-	for i := range changed {
-		if _, already := colliderSet[i]; already {
-			continue
-		}
-
-		for _, prefix := range collidingDirPrefixes {
-			if strings.HasPrefix(changed[i].Path, prefix) {
-				colliderSet[i] = struct{}{}
-				childColliderSet[i] = struct{}{}
-
-				break
-			}
-		}
-	}
-
-	return childColliderSet, collidingDirPrefixes
-}
-
-// buildCollisionSkippedItems constructs one SkippedItem per colliding stored
-// path, with a Detail naming the other collider(s), and one per child of a
-// colliding directory.
-func buildCollisionSkippedItems(
-	changed []syncdomain.LocalStateRow,
-	findings map[int][]string,
-	changedPaths map[string]bool,
-	childColliderSet map[int]struct{},
-	collidingDirPrefixes []string,
-) []syncdomain.SkippedItem {
-	collisions := make([]syncdomain.SkippedItem, 0, len(findings)+len(childColliderSet))
-
-	for idx := range changed {
-		found, ok := findings[idx]
-		if !ok {
-			continue
-		}
-		ev := &changed[idx]
-		collisions = append(collisions, syncdomain.SkippedItem{
-			Path:   ev.Path,
-			Reason: syncdomain.IssueCaseCollision,
-			Detail: nameCollisionDetail(ev.Path, found, changedPaths),
-		})
-	}
-
-	// Child collisions — distinct Detail indicating the parent directory collision.
-	for idx := range changed {
-		if _, isChild := childColliderSet[idx]; !isChild {
-			continue
-		}
-		ev := &changed[idx]
-
-		parentDir := ""
-		for _, prefix := range collidingDirPrefixes {
-			if strings.HasPrefix(ev.Path, prefix) {
-				parentDir = strings.TrimSuffix(prefix, "/")
-
-				break
-			}
-		}
-
-		collisions = append(collisions, syncdomain.SkippedItem{
-			Path:   ev.Path,
-			Reason: syncdomain.IssueCaseCollision,
-			Detail: fmt.Sprintf("parent directory %q has a case collision",
-				filepath.Base(parentDir)),
-		})
-	}
-
-	return collisions
 }
 
 // nameCollisionDetail is the finding's detail for the entry stored at path. A
