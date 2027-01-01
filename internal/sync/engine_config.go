@@ -42,15 +42,17 @@ type EngineMountConfig struct {
 	RemoteRootItemID         string
 	RemoteRootDeltaCapable   bool
 	ExpectedSyncRootIdentity *synctree.RootIdentity
-	OtherSharedFolders       []synctree.RootIdentity
-	EnableWebsocket          bool
-	ContentFilter            syncdomain.ContentFilterConfig
-	LocalRules               syncdomain.LocalObservationRules
-	ShortcutNamespaceID      string
-	ShortcutChildWorkSink    syncshortcut.ShortcutChildWorkSink
-	TransferWorkers          int
-	CheckWorkers             int
-	MinFreeSpace             int64
+	// OtherSharedFolders is the folders of the shared folders beside the one this
+	// engine syncs, which it leaves alone where it meets one.
+	OtherSharedFolders    []synctree.RootIdentity
+	EnableWebsocket       bool
+	ContentFilter         syncdomain.ContentFilterConfig
+	LocalRules            syncdomain.LocalObservationRules
+	ShortcutNamespaceID   string
+	ShortcutChildWorkSink syncshortcut.ShortcutChildWorkSink
+	TransferWorkers       int
+	CheckWorkers          int
+	MinFreeSpace          int64
 	// AccountCanonicalID is the account whose sign-in the engine syncs with,
 	// the owner of its token. Its catalog record carries the sign-in
 	// requirement the engine marks, checks at startup and clears.
@@ -74,44 +76,19 @@ func NewMountEngine(
 	if mountCfg.DBPath == "" {
 		return nil, errors.New("sync: state DB path is required")
 	}
-	if mountCfg.DriveID.IsZero() {
-		return nil, errors.New("sync: drive ID is required")
-	}
 
-	cfg := &engineInputs{
-		MountID:                  mountCfg.MountID,
-		DBPath:                   mountCfg.DBPath,
-		SyncRoot:                 mountCfg.SyncRoot,
-		DataDir:                  mountCfg.DataDir,
-		DriveID:                  mountCfg.DriveID,
-		DriveType:                mountCfg.DriveType,
-		AccountEmail:             mountCfg.AccountEmail,
-		AccountCanonicalID:       mountCfg.AccountCanonicalID,
-		RemoteRootItemID:         mountCfg.RemoteRootItemID,
-		RemoteRootDeltaCapable:   mountCfg.RemoteRootDeltaCapable,
-		ExpectedSyncRootIdentity: mountCfg.ExpectedSyncRootIdentity,
-		OtherSharedFolders:       mountCfg.OtherSharedFolders,
-		Fetcher:                  session.Meta,
-		SocketIOFetcher:          session.Meta,
-		DriveVerifier:            session.Meta,
-		Items:                    session.Meta,
-		Downloads:                session.Transfer,
-		Uploads:                  session.Transfer,
-		FolderDelta:              session.Meta,
-		RecursiveLister:          session.Meta,
-		PermChecker:              session.Meta,
-		Logger:                   logger,
-		EnableWebsocket:          mountCfg.EnableWebsocket,
-		ContentFilter:            mountCfg.ContentFilter,
-		LocalRules:               mountCfg.LocalRules,
-		ShortcutNamespaceID:      mountCfg.ShortcutNamespaceID,
-		ShortcutChildWorkSink:    mountCfg.ShortcutChildWorkSink,
-		TransferWorkers:          mountCfg.TransferWorkers,
-		CheckWorkers:             mountCfg.CheckWorkers,
-		MinFreeSpace:             mountCfg.MinFreeSpace,
-		PerfCollector:            perfCollector,
-		Listeners:                mountCfg.Listeners,
-	}
-
-	return newEngine(ctx, cfg)
+	return newEngine(ctx, &engineInputs{
+		EngineMountConfig: *mountCfg,
+		Fetcher:           session.Meta,
+		SocketIOFetcher:   session.Meta,
+		DriveVerifier:     session.Meta,
+		Items:             session.Meta,
+		Downloads:         session.Transfer,
+		Uploads:           session.Transfer,
+		FolderDelta:       session.Meta,
+		RecursiveLister:   session.Meta,
+		PermChecker:       session.Meta,
+		Logger:            logger,
+		PerfCollector:     perfCollector,
+	})
 }

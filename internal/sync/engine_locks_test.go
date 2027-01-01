@@ -26,11 +26,13 @@ func secondEngineInputs(t *testing.T, syncRoot string, logger *slog.Logger) *eng
 	mock := &syncfixture.EngineMockClient{}
 
 	return &engineInputs{
-		DBPath:          filepath.Join(other, "other.db"),
-		SyncRoot:        syncRoot,
-		DataDir:         other,
-		DriveID:         driveid.New(syncfixture.EngineTestDriveID),
-		AccountEmail:    engineTestEmail,
+		EngineMountConfig: EngineMountConfig{
+			DBPath:       filepath.Join(other, "other.db"),
+			SyncRoot:     syncRoot,
+			DataDir:      other,
+			DriveID:      driveid.New(syncfixture.EngineTestDriveID),
+			AccountEmail: engineTestEmail,
+		},
 		Fetcher:         mock,
 		DriveVerifier:   mock,
 		SocketIOFetcher: mock,

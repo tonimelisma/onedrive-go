@@ -181,7 +181,7 @@ the semantics.
 
 ## Construction
 
-The Graph calls an engine is configured with (`EngineMountConfig`) are the
+The Graph calls an engine is given (`engineInputs`) are the
 engine's own interfaces (`engine_graph_seams.go`): `DeltaFetcher`,
 `SocketIOEndpointFetcher`, `ItemClient`, `DriveVerifier`,
 `FolderDeltaFetcher`, `RecursiveLister` and `PermissionChecker`. The engine
@@ -238,8 +238,9 @@ Production code calls `NewMountEngine()` with:
 `NewMountEngine()` is the only exported engine constructor. Config-shaped
 inputs such as `ResolvedDrive` are compiled into `EngineMountConfig` above the
 engine boundary; there is no extra exported builder layer above
-`EngineMountConfig`, and `engineInputs` remains an internal seam for focused
-engine tests rather than a parallel production construction model.
+`EngineMountConfig`. `engineInputs` holds that configuration as it is, beside the
+clients, the logger, the perf collector and the test seams; the engine's own tests build one
+with other clients.
 
 For mount-root runtimes, the engine also carries the configured
 `remoteRootItemID`. That root item defines the remote boundary for scoped

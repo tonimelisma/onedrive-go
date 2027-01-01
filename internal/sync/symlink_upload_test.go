@@ -33,23 +33,25 @@ func newFollowSymlinksTestEngine(t *testing.T, mock *syncfixture.EngineMockClien
 
 	accountCID := testEngineAccountCanonicalID()
 	eng, err := openTestEngine(t, ctx, &engineInputs{
-		DBPath:             filepath.Join(tmpDir, "test.db"),
-		SyncRoot:           syncRoot,
-		DataDir:            dataDir,
-		DriveID:            driveid.New(syncfixture.EngineTestDriveID),
-		AccountEmail:       engineTestEmail,
-		AccountCanonicalID: accountCID,
-		Fetcher:            mock,
-		DriveVerifier:      mock,
-		SocketIOFetcher:    mock,
-		Items:              mock,
-		Downloads:          mock,
-		Uploads:            mock,
-		FolderDelta:        mock,
-		RecursiveLister:    mock,
-		PermChecker:        mock,
-		Logger:             syncfixture.TestLogger(t),
-		ContentFilter:      syncdomain.ContentFilterConfig{FollowSymlinks: true},
+		EngineMountConfig: EngineMountConfig{
+			DBPath:             filepath.Join(tmpDir, "test.db"),
+			SyncRoot:           syncRoot,
+			DataDir:            dataDir,
+			DriveID:            driveid.New(syncfixture.EngineTestDriveID),
+			AccountEmail:       engineTestEmail,
+			AccountCanonicalID: accountCID,
+			ContentFilter:      syncdomain.ContentFilterConfig{FollowSymlinks: true},
+		},
+		Fetcher:         mock,
+		DriveVerifier:   mock,
+		SocketIOFetcher: mock,
+		Items:           mock,
+		Downloads:       mock,
+		Uploads:         mock,
+		FolderDelta:     mock,
+		RecursiveLister: mock,
+		PermChecker:     mock,
+		Logger:          syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
 	eng.hooks.assertInvariants = true
