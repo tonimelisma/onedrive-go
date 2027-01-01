@@ -600,6 +600,7 @@ func newTestEngineInputs(t *testing.T, mock *syncfixture.EngineMockClient, tmpDi
 		AccountEmail:       accountEmail,
 		AccountCanonicalID: accountCID,
 		Fetcher:            mock,
+		DriveVerifier:      mock,
 		SocketIOFetcher:    mock,
 		Items:              mock,
 		Downloads:          mock,

@@ -125,6 +125,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | A rescan that changes no committed truth schedules no replan and leaves the admitted plan dispatchable. | `TestLoop_SafetyScanWithoutNewTruthKeepsAdmittedPlan`, `TestLoop_SkippedFindingsReplanOnlyWhenTheyChange` |
 | Pending watch replans retire old-runtime work that has not started yet, held work that comes due as a running step ends included, and leave replacement work to a fresh plan from current truth. | `TestLoop_RunNonDrainingWatchStepPrioritizesADuePlanOverDispatch`, `TestLoop_QueuePendingReplanRetiresOldOutbox`, `TestLoop_PendingReplanRetiresWorkThatComesDueAsAStepEnds`, `TestLoop_PendingReplanLocalObservationFailureAsksForALaterPlan` |
 | `RunOnce`, `RunWatch` and `Close` put the engine's own perf collector on their context (`withOwnCollector`), so what the transports, the store and the transfers record counts on the mount's collector without its owner wrapping the context; a context that already carries it is left as it is (R-6.6.15). | `TestRunOnce_CountsOnTheEngineCollectorWithoutAnOwnerWrap`, `TestRunWatch_CountsOnTheEngineCollectorWithoutAnOwnerWrap`, `TestEngine_WithOwnCollectorWrapsOnceAndReplacesAnother` |
+| A start syncs nothing, one-shot or watch, unless OneDrive answers for the drive the folder is set up for: there is no engine without the check, and a stored sign-in requirement stands until it passes (R-2.10.46). | `TestEngineStartup_SyncsNothingUnlessTheDriveIsTheOneItIsSetUpFor` |
 | A startup proof that cannot clear a stored sign-in requirement because another process holds the catalog (by flock, or by the lock file a filesystem without flock uses), logs one Warn, keeps the requirement and starts; nothing is written without the lock, since the clear is a best-effort mark; the next start that can lock clears it (R-2.10.46). | `TestEngineStartup_LockedCatalogWarnsAndStarts` |
 | A planning-state load error reads the same in a one-shot pass, the watch bootstrap and a watch replan, and names the failed query once (R-6.2.16). | `TestPlanningLoadError_SameTextInOneShotAndWatch` |
 | A watch starts no observer before its fallible set-up has succeeded, returns only after the goroutines it started beside its loop have exited, and names, after one bound on the engine clock, a goroutine that ignores its context (R-6.3.4, R-6.3.9). | `TestStartObservers_LocalSetupFailureStartsNoObserver`, `TestRunWatch_ReturnsOnlyAfterObserversHaveExited`, `TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound`, `TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree` |
@@ -232,7 +233,7 @@ Production code calls `NewMountEngine()` with:
 - the authenticated session capabilities for the target mount
 - `EngineMountConfig`, the sync-owned constructor input carrying the non-client
   runtime facts for that mount
-- logger, perf collector, and drive-verification flag
+- logger and perf collector
 
 `NewMountEngine()` is the only exported engine constructor. Config-shaped
 inputs such as `ResolvedDrive` are compiled into `EngineMountConfig` above the
