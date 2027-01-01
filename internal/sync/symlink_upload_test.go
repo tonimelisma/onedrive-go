@@ -40,6 +40,7 @@ func newFollowSymlinksTestEngine(t *testing.T, mock *syncfixture.EngineMockClien
 		AccountEmail:       engineTestEmail,
 		AccountCanonicalID: accountCID,
 		Fetcher:            mock,
+		DriveVerifier:      mock,
 		SocketIOFetcher:    mock,
 		Items:              mock,
 		Downloads:          mock,

@@ -157,7 +157,6 @@ func TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress(t
 			}
 			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
 				inputs.AccountCanonicalID = synced
-				inputs.DriveVerifier = mock
 			})
 			seedTestEngineAccount(t, t.Context(), eng.dataDir, other)
 			syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local content\n")
@@ -203,9 +202,7 @@ func TestRunOnce_ASavedLoginThatEndsAtTheTokenRefreshEndsTheRun(t *testing.T) {
 			) (*graph.Item, error) {
 				return nil, fmt.Errorf("refreshing access token: %w: %w", cause, graph.ErrUnauthorized)
 			}
-			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
-				inputs.DriveVerifier = mock
-			})
+			eng, syncRoot := newTestEngine(t, mock)
 			syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local content\n")
 
 			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
@@ -230,9 +227,7 @@ func TestRunOnce_TheStartupProofEndsARequirementOfAnyReason(t *testing.T) {
 			t.Parallel()
 
 			mock := newRunOnceBidirectionalMock(driveid.New(syncfixture.EngineTestDriveID))
-			eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
-				inputs.DriveVerifier = mock
-			})
+			eng, _ := newTestEngine(t, mock)
 			account := testEngineAccountCanonicalID()
 			require.NoError(t, config.MarkAccountAuthRequired(t.Context(), eng.dataDir, account, reason))
 

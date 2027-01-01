@@ -3,8 +3,11 @@ package sync
 import (
 	"context"
 	"fmt"
+	"io"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -138,7 +141,6 @@ func assertStartupWarnsAndStartsWhenTheClearFails(t *testing.T, clearErr error) 
 	logger, logs := syncfixture.NewCapturedLogger()
 	mock := &syncfixture.EngineMockClient{}
 	eng, _ := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
-		inputs.DriveVerifier = mock
 		inputs.Logger = logger
 	})
 	account := testEngineAccountCanonicalID()
@@ -158,6 +160,70 @@ func assertStartupWarnsAndStartsWhenTheClearFails(t *testing.T, clearErr error) 
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, signInRequirementOf(t, eng, account), "the next start clears it")
+}
+
+// driveAnswer answers every check of the drive with what it holds.
+type driveAnswer struct {
+	drive *graph.Drive
+	err   error
+}
+
+func (a driveAnswer) Drive(context.Context, driveid.ID) (*graph.Drive, error) {
+	return a.drive, a.err
+}
+
+// A one-shot sync and a watch touch neither side when OneDrive answers for another
+// drive than the one the folder is set up for, or does not answer, and the stored
+// sign-in requirement stands.
+//
+// Validates: R-2.10.46
+func TestEngineStartup_SyncsNothingUnlessTheDriveIsTheOneItIsSetUpFor(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		answer driveAnswer
+		want   string
+	}{
+		"another drive": {driveAnswer{drive: &graph.Drive{ID: driveid.New("another-drive")}}, "set up for a different OneDrive drive"},
+		"no answer":     {driveAnswer{err: graph.ErrServerError}, "verifying drive identity"},
+	} {
+		for _, required := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, sign-in required %t", name, required), func(t *testing.T) {
+				t.Parallel()
+
+				// Nothing is asked of OneDrive but the drive.
+				mock := &syncfixture.EngineMockClient{
+					DeltaFn: func(context.Context, driveid.ID, string) (*graph.DeltaPage, error) {
+						assert.Fail(t, "the drive was observed")
+						return nil, graph.ErrUnauthorized
+					},
+					UploadFn: func(
+						context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc,
+					) (*graph.Item, error) {
+						assert.Fail(t, "a file was uploaded")
+						return nil, graph.ErrUnauthorized
+					},
+				}
+				eng, syncRoot := newTestEngineInDirWith(t, t.Context(), mock, t.TempDir(), func(inputs *engineInputs) {
+					inputs.DriveVerifier = tc.answer
+				})
+				syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local content")
+				account := testEngineAccountCanonicalID()
+				var stored authstate.Reason
+				if required {
+					stored = authstate.ReasonSyncAuthRejected
+					require.NoError(t, config.MarkAccountAuthRequired(t.Context(), eng.dataDir, account, stored))
+				}
+
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.ErrorContains(t, err, tc.want)
+				require.ErrorContains(t, eng.RunWatch(t.Context(), syncdomain.SyncBidirectional, WatchOptions{}), tc.want)
+
+				assert.Equal(t, stored, signInRequirementOf(t, eng, account))
+				assert.FileExists(t, filepath.Join(syncRoot, "local.txt"))
+			})
+		}
+	}
 }
 
 // planningQuery is a fragment of a query that reads the state a decision is

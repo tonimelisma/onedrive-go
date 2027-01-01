@@ -44,14 +44,15 @@ func TestObserveAndCommitRemote_ZeroEvents_NoTokenAdvance(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -92,14 +93,15 @@ func TestObserveAndCommitRemote_WithEvents_SavesThePositionWithThem(t *testing.T
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -198,14 +200,15 @@ func TestObserveAndCommitRemoteFull(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -251,14 +254,15 @@ func TestObserveAndCommitRemoteTruth_RemoteReadDeniedPersistsObservationFindings
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -303,14 +307,15 @@ func TestFullCheck_DispatchesNothingItself(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -427,14 +432,15 @@ func TestFullCheck_AsksForAPlan(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -532,14 +538,15 @@ func TestFullCheck_ShutdownAfterItWasSaved(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -598,14 +605,15 @@ func TestFullCheck_LogsItsDuration(t *testing.T) {
 	syncDir := t.TempDir()
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
@@ -653,14 +661,15 @@ func TestFullCheck_LogsTheDurationOfOneThatReportsNothing(t *testing.T) {
 	syncDir := t.TempDir()
 
 	rawEngine, err := openTestEngine(t, t.Context(), &engineInputs{
-		DBPath:    dbPath,
-		SyncRoot:  syncDir,
-		DriveID:   driveID,
-		Fetcher:   mock,
-		Items:     mock,
-		Downloads: mock,
-		Uploads:   mock,
-		Logger:    logger,
+		DBPath:        dbPath,
+		SyncRoot:      syncDir,
+		DriveID:       driveID,
+		Fetcher:       mock,
+		DriveVerifier: mock,
+		Items:         mock,
+		Downloads:     mock,
+		Uploads:       mock,
+		Logger:        logger,
 	})
 	require.NoError(t, err)
 	e := newFlowBackedTestEngine(rawEngine)
