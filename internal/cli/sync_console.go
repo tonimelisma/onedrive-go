@@ -435,7 +435,7 @@ func leftWorkByMount(result multisync.RunOnceResult) map[string]syncengine.LeftW
 // and what it left, from left (Report.LeftWork). A mount that left work is
 // never "Up to date", even when this run itself had nothing to do.
 func (c *syncConsole) reportSummary(tally *activityTally, r *syncengine.Report, left syncengine.LeftWork) string {
-	parts := tally.parts()
+	parts := tally.parts(r.DryRun)
 
 	if r.DryRun {
 		switch {
@@ -444,7 +444,7 @@ func (c *syncConsole) reportSummary(tally *activityTally, r *syncengine.Report, 
 		case len(parts) == 0:
 			return "Dry run: nothing to do."
 		}
-		return "Dry run, nothing was changed. Would " + strings.Join(dryRunParts(tally), ", ") + "."
+		return "Dry run, nothing was changed. Would " + strings.Join(parts, ", ") + "."
 	}
 
 	if len(parts) == 0 && !left.Any() {
@@ -468,14 +468,21 @@ func (c *syncConsole) reportSummary(tally *activityTally, r *syncengine.Report, 
 	return line + "."
 }
 
-func (t *activityTally) parts() []string {
+// parts says what was done of each kind, or with planned what would be.
+func (t *activityTally) parts(planned bool) []string {
 	var parts []string
-	add := func(kind syncengine.ActivityKind, verb, noun, suffix string) {
+	verb := func(done, would string) string {
+		if planned {
+			return would
+		}
+		return done
+	}
+	add := func(kind syncengine.ActivityKind, did, noun, suffix string) {
 		n := t.counts[kind]
 		if n == 0 {
 			return
 		}
-		text := verb + " " + humanunit.Count(n, noun)
+		text := did + " " + humanunit.Count(n, noun)
 		if b := t.bytes[kind]; b > 0 {
 			text += " (" + humanunit.Size(b) + ")"
 		}
@@ -494,35 +501,18 @@ func (t *activityTally) parts() []string {
 			items = append(items, humanunit.Count(folders, "folder"))
 		}
 		if len(items) > 0 {
-			parts = append(parts, "deleted "+strings.Join(items, " and ")+suffix)
+			parts = append(parts, verb("deleted", "delete")+" "+strings.Join(items, " and ")+suffix)
 		}
 	}
 
-	add(syncengine.ActivityDownload, "downloaded", "file", "")
-	add(syncengine.ActivityUpload, "uploaded", "file", "")
+	add(syncengine.ActivityDownload, verb("downloaded", "download"), "file", "")
+	add(syncengine.ActivityUpload, verb("uploaded", "upload"), "file", "")
 	addDeletes(syncengine.ActivityLocalDelete, " locally")
 	addDeletes(syncengine.ActivityRemoteDelete, " on OneDrive")
-	add(syncengine.ActivityLocalMove, "moved", "item", "")
-	add(syncengine.ActivityRemoteMove, "moved", "item", " on OneDrive")
-	add(syncengine.ActivityFolderCreate, "created", "folder", "")
-	add(syncengine.ActivityConflictCopy, "kept both versions of", "conflicting file", "")
-
-	return parts
-}
-
-func dryRunParts(t *activityTally) []string {
-	parts := t.parts()
-	for i, part := range parts {
-		for past, present := range map[string]string{
-			"downloaded ": "download ", "uploaded ": "upload ", "deleted ": "delete ",
-			"moved ": "move ", "created ": "create ", "kept both versions of ": "keep both versions of ",
-		} {
-			if strings.HasPrefix(part, past) {
-				parts[i] = present + strings.TrimPrefix(part, past)
-				break
-			}
-		}
-	}
+	add(syncengine.ActivityLocalMove, verb("moved", "move"), "item", "")
+	add(syncengine.ActivityRemoteMove, verb("moved", "move"), "item", " on OneDrive")
+	add(syncengine.ActivityFolderCreate, verb("created", "create"), "folder", "")
+	add(syncengine.ActivityConflictCopy, verb("kept", "keep")+" both versions of", "conflicting file", "")
 
 	return parts
 }
