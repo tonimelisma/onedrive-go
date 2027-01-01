@@ -176,7 +176,7 @@ return the result immediately, and let the engine classify it.
 `RetryTransport` uses it for its backoff and throttle deadline, and the graph
 client uses it to fill `GraphError.RetryAfter` on every error path (Graph
 requests, pre-authenticated requests), which is what sync's scope
-timing reads. It returns 0, meaning "no Retry-After", for any status other
+timing and its checks of the change list read. It returns 0, meaning "no Retry-After", for any status other
 than 429 and 503 and for an unusable value; each caller then applies the
 fallback it uses when the field is absent.
 

@@ -18,6 +18,14 @@ import (
 
 const pageRetrySecondPage = "page-2"
 
+// answersThatNameAWait are the statuses whose Retry-After is read, and what each means.
+func answersThatNameAWait() map[int]error {
+	return map[int]error{
+		http.StatusTooManyRequests:    graph.ErrThrottled,
+		http.StatusServiceUnavailable: graph.ErrServerError,
+	}
+}
+
 // pageRetryFixture is a three-page change list whose second page answers
 // with pageErr until it has done so failures times.
 func pageRetryFixture(t *testing.T, pageErr error, failures int) (*RemoteObserver, *syncfixture.ScriptedDeltaFetcher, *[]time.Duration) {
@@ -69,33 +77,45 @@ func TestFullDelta_RetriesAServerErrorOnAPage(t *testing.T) {
 	assert.Equal(t, []time.Duration{2 * time.Second}, *slept)
 }
 
-// Validates: R-2.15.5
+// A wait that OneDrive names with its answer is waited as given, whichever answer names it.
+//
+// Validates: R-2.15.5, R-6.8.6
 func TestFullDelta_WaitsAShortRetryAfterOnAPage(t *testing.T) {
 	t.Parallel()
 
-	throttled := &graph.GraphError{StatusCode: http.StatusTooManyRequests, Code: "activityLimitReached", Err: graph.ErrThrottled, RetryAfter: 5 * time.Second}
-	obs, fetcher, slept := pageRetryFixture(t, throttled, 1)
+	for status, sentinel := range answersThatNameAWait() {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
 
-	_, token, err := obs.FullDelta(t.Context(), "saved-token")
+			obs, fetcher, slept := pageRetryFixture(t, &graph.GraphError{StatusCode: status, Err: sentinel, RetryAfter: 45 * time.Second}, 1)
 
-	require.NoError(t, err)
-	assert.Equal(t, "done", token)
-	assert.Len(t, fetcher.Seen(), 4)
-	assert.Equal(t, []time.Duration{5 * time.Second}, *slept, "the Retry-After is honored as given")
+			_, token, err := obs.FullDelta(t.Context(), "saved-token")
+
+			require.NoError(t, err)
+			assert.Equal(t, "done", token)
+			assert.Len(t, fetcher.Seen(), 4)
+			assert.Equal(t, []time.Duration{45 * time.Second}, *slept, "the Retry-After is honored as given")
+		})
+	}
 }
 
-// Validates: R-2.15.5
+// Validates: R-2.15.5, R-6.8.6
 func TestFullDelta_ALongRetryAfterOnAPageIsLeftToTheCaller(t *testing.T) {
 	t.Parallel()
 
-	throttled := &graph.GraphError{StatusCode: http.StatusTooManyRequests, Code: "activityLimitReached", Err: graph.ErrThrottled, RetryAfter: 10 * time.Minute}
-	obs, fetcher, slept := pageRetryFixture(t, throttled, 1)
+	for status, sentinel := range answersThatNameAWait() {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
 
-	_, _, err := obs.FullDelta(t.Context(), "saved-token")
+			obs, fetcher, slept := pageRetryFixture(t, &graph.GraphError{StatusCode: status, Err: sentinel, RetryAfter: 10 * time.Minute}, 1)
 
-	require.ErrorIs(t, err, graph.ErrThrottled)
-	assert.Len(t, fetcher.Seen(), 2, "no second try: the pause is the caller's to wait out or report")
-	assert.Empty(t, *slept)
+			_, _, err := obs.FullDelta(t.Context(), "saved-token")
+
+			require.ErrorIs(t, err, sentinel)
+			assert.Len(t, fetcher.Seen(), 2, "no second try: the pause is the caller's to wait out or report")
+			assert.Empty(t, *slept)
+		})
+	}
 }
 
 // Validates: R-2.15.5

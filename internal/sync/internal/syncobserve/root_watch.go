@@ -67,6 +67,9 @@ type RootWatch struct {
 	backoff *retry.Backoff
 	outage  PollOutageLog
 	stuck   cursorServerErrorTracker
+	// notBefore is until when OneDrive asked to be left alone. Nothing is asked before
+	// then, whatever is due and whoever wakes the watch (observeFrom).
+	notBefore time.Time
 	// relistedAt is when everything was last listed for want of a position.
 	relistedAt time.Time
 	// fullBackoff spaces the tries of a full check that keeps failing, whose
@@ -148,7 +151,7 @@ func (w *RootWatch) poll(ctx context.Context, interval time.Duration) (time.Dura
 		}
 		w.failures++
 		delay := w.backoff.Next()
-		w.outage.Failed(w.in.Logger, "Can't check "+w.in.Subject+" for changes; retrying", err, delay,
+		w.outage.Failed(w.in.Logger, "Can't check "+w.in.Subject+" for changes; retrying", err, max(delay, w.leftAloneFor()),
 			slog.Int("consecutive_errors", w.backoff.Consecutive()))
 
 		return delay, nil
@@ -211,7 +214,7 @@ func (w *RootWatch) fullCheck(ctx context.Context) *RemoteObservationBatch {
 		return batch
 	}
 	if ctx.Err() == nil {
-		wait := w.fullBackoff.Next()
+		wait := w.leftAloneFor() + w.fullBackoff.Next()
 		w.fullRetryAt = w.in.Clock.Now().Add(wait)
 		w.in.Logger.Warn("Full check of OneDrive for changes failed; will retry",
 			slog.Any("error", err), slog.Duration("retry_in", wait),
@@ -260,15 +263,28 @@ func (w *RootWatch) observe(ctx context.Context) (*RemoteObservationBatch, error
 	return w.observeFrom(ctx, "", true, err)
 }
 
-// observeFrom observes once and dates the batch. The date is taken before the
+// observeFrom observes once, when OneDrive no longer asks to be left alone, and dates the
+// batch. The date is taken before the
 // first page is asked for: a create that ended before it can be in what the
 // listing sees, and the loop judges create intents by it.
 func (w *RootWatch) observeFrom(ctx context.Context, position string, whole bool, refused error) (*RemoteObservationBatch, error) {
+	if wait := w.leftAloneFor(); wait > 0 {
+		w.in.Logger.Debug("waiting as long as OneDrive asked for", slog.Duration("wait", wait))
+		if err := w.pause(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
 	startedAt := w.in.Clock.Now()
 	batch, err := w.in.Observe(ctx, position, whole, refused)
 	batch.PollStartedAt = startedAt
+	w.notBefore = w.in.Clock.Now().Add(waitAskedFor(err))
 
 	return &batch, err
+}
+
+// leftAloneFor is how much longer OneDrive is to be asked nothing.
+func (w *RootWatch) leftAloneFor() time.Duration {
+	return max(w.notBefore.Sub(w.in.Clock.Now()), 0)
 }
 
 // cursorServerErrorTracker measures how long one saved position has been
