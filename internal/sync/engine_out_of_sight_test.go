@@ -402,6 +402,47 @@ func TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere(t *testing.T) {
 	assert.ElementsMatch(t, []string{"item-a", "item-m", "item-mb"}, remote.deletes)
 }
 
+// A file that ends up in an ignored folder was moved there, also by way of a folder that sync could not
+// look into, however long it was in that one. One that was moved into a synced folder goes with it when
+// that gets an ignored name.
+//
+// Validates: R-6.2.14
+func TestSteps_TheWayIntoAnIgnoredFolderDoesNotMatter(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		by     string
+		syncs  int
+		isKept bool
+	}{
+		"by a folder that was not read, for one sync":    {by: refusedName, syncs: 1},
+		"by a folder that was not read, for three syncs": {by: refusedName, syncs: 3},
+		"with a synced folder":                           {by: "x", isKept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newSavedByApp(t, false, map[string]string{"f": "of f", "x/g": "of g"})
+			there := d.remote.tree()
+			require.NoError(t, os.MkdirAll(filepath.Join(d.root, c.by), 0o700))
+			d.rename("f", c.by+"/f")
+			for range c.syncs {
+				runScenarioPass(t, d.eng)
+				require.Equal(t, there, d.remote.tree())
+			}
+			d.rename(c.by, ignoredName)
+			runScenarioPassTwice(t, d.eng)
+
+			if !c.isKept {
+				delete(there, "f")
+				assert.Contains(t, d.remote.retainedContents(), "of f", "it is in the recycle bin")
+			}
+			assert.Equal(t, there, d.remote.tree())
+			assert.FileExists(t, filepath.Join(d.root, ignoredName, "f"))
+		})
+	}
+}
+
 // Validates: R-2.17.1
 //
 // The user puts a copy of a whole folder in its place, a restore from a backup.

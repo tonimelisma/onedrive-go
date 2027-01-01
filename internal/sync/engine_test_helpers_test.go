@@ -207,8 +207,11 @@ func newTestEngineInDirWith(
 	}
 	skipOffTheScenarioVolume(t)
 
+	held := &goneIsNowhere{ItemClient: inputs.Items, t: t}
+	inputs.Items = held
 	eng, err := openTestEngine(t, ctx, inputs)
 	require.NoError(t, err, "NewEngine")
+	held.eng = eng
 	eng.hooks.assertInvariants = true
 	applyRegisteredDispatchOrder(t, eng)
 	flow := newEngineFlow(eng.flowInputs())

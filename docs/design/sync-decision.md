@@ -367,7 +367,12 @@ out.
    A file moved into an ignored folder is not out of sight: it has left
    what is synced, so OneDrive's copy goes to the recycle bin and the file stays
    here
-   (`TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere`).
+   (`TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere`). The way there does not matter, such as by a
+   folder that sync could not look into and that got an ignored name after. But if the
+   folder in which sync last found the file got the ignored name, or a synced folder that the
+   file was moved into just before, the file went with that folder, is out of sight and is kept
+   (R-6.2.14, `TestSteps_TheWayIntoAnIgnoredFolderDoesNotMatter`,
+   `TestRunOnce_WhatIsOutOfReachGoesWithAFolderThatNeverWentUp`).
 
    In the tree of a removed shared folder that is being let go of
    (`Known.Releasing`), what is missing here counts as never having been here,
