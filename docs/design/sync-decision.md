@@ -205,7 +205,10 @@ out.
    counts as never having had goes with the folder (`reading.isInNoFolder`), or it would be missing
    and deleted on OneDrive once the folder is made anew
    (`TestRunOnce_WhatAFolderHadHereGoesWithItWhenItComesAnew`). What was seen gone in it stays
-   gone, as a delete of the user's. What only the present look lacks is not: the folder is not
+   gone, as a delete of the user's. So does what was out of reach and is not where the scan found it any
+   more, with all that was in it: where its old folder is does not matter then
+   (`TestRunOnce_WhatIsDeletedOutOfReachDoesNotComeBackWithItsFolder`). What only the present
+   look lacks is not: the folder is not
    there to miss it in. A look that cannot say
    where the item is (`row.later`), such as a file that an app saved by a rename as it was to be hashed, leaves
    that to the next one, and a folder that such an item is remembered in is not made here before
