@@ -54,21 +54,17 @@ func testSupportPackages(repoRoot string) (map[string]bool, error) {
 	return packages, nil
 }
 
-// mustConstructorPattern matches a constructor that panics on a bad value,
-// which stays beside the checked one for the tests of every package.
-var mustConstructorPattern = regexp.MustCompile(`^Must[A-Z]`)
-
 // isForTests reports whether a function is there for tests to call, so that no
-// program reaching it is no fault: a test seam, a Must constructor, a function
-// of a test-support package, or one of a package that is neither product nor
-// tool code, as the live tests' own.
+// program reaching it is no fault: a test seam, a function of a test-support
+// package, or one of a package that is neither product nor tool code, as the live
+// tests' own.
 func (f *deadCodeFunc) isForTests(packagePath string, testSupport map[string]bool) bool {
 	inside := strings.TrimPrefix(packagePath, repoModulePath)
 	isProgramCode := inside == "" || strings.HasPrefix(inside, "/internal/") ||
 		strings.HasPrefix(inside, "/pkg/") || strings.HasPrefix(inside, "/cmd/")
 
 	return !isProgramCode || testSupport[packagePath] ||
-		strings.HasSuffix(f.Position.File, "_test_seams.go") || mustConstructorPattern.MatchString(f.Name)
+		strings.HasSuffix(f.Position.File, "_test_seams.go")
 }
 
 // runDeadCode fails on a function no program of the module reaches, and on one

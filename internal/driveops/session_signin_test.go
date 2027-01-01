@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	testsupport "github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -226,7 +227,7 @@ func TestSessionRuntime_ATokenLoadDoesNotHoldTheRuntime(t *testing.T) {
 		assert.NoError(t, err)
 	})
 	returnsWithin(t, "a drive session for another sign-in", func() {
-		cid := driveid.MustCanonicalID("personal:other-example-com")
+		cid := testsupport.CanonicalID("personal:other-example-com")
 		_, err := runtime.SyncSession(&MountSessionConfig{TokenOwnerCanonical: cid, DriveID: driveid.New("d-other")})
 		assert.NoError(t, err)
 	})

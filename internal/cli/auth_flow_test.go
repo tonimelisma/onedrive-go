@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -87,7 +88,7 @@ func newLoginFixtureFor(t *testing.T, account driveid.CanonicalID, withPreviousT
 	}
 	fixture.tokenPath = config.DriveTokenPath(fixture.cid)
 
-	other := driveid.MustCanonicalID("business:other-contoso-com")
+	other := synctest.CanonicalID("business:other-contoso-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), fixture.cfgPath, other, filepath.Join(t.TempDir(), "Other")))
 	seedCatalogAccount(t, fixture.cid, func(account *config.CatalogAccount) {
 		account.UserID = loginTestUserID
@@ -193,7 +194,7 @@ func TestLogin_EndsTheSignInRequirementOfTheAccountItSignedIn(t *testing.T) {
 			}))
 			// status refuses a configured drive the inventory lacks, so the
 			// fixture's other drive gets its record.
-			unrelated := driveid.MustCanonicalID("business:other-contoso-com")
+			unrelated := synctest.CanonicalID("business:other-contoso-com")
 			seedCatalogAccount(t, unrelated, nil)
 			seedCatalogDrive(t, unrelated, nil)
 			other := personal

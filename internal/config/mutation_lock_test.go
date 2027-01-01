@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // holdDirectoryLock takes the lock on dir the way another onedrive-go process
@@ -175,7 +175,7 @@ func TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:lock-holder-example-com")
+	cid := synctest.CanonicalID("personal:lock-holder-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	before, err := localpath.ReadFile(path)
 	require.NoError(t, err)
@@ -283,7 +283,7 @@ func TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile(t
 			dir := t.TempDir()
 			cfgPath := filepath.Join(dir, "config.toml")
 			lockPath := filepath.Join(dir, configLockFileName)
-			cid := driveid.MustCanonicalID("personal:nolock-example-com")
+			cid := synctest.CanonicalID("personal:nolock-example-com")
 			// Seeded before the fake flock: the temp filesystem can flock.
 			require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
@@ -378,7 +378,7 @@ func TestWithConfigMutationLock_AHeldLockFileIsWaitedForAndNamesItsHolder(t *tes
 			require.NoError(t, os.WriteFile(lockPath, []byte(tc.record), 0o600))
 
 			locker := heldLockFileLocker(tc.host, tc.alive)
-			cid := driveid.MustCanonicalID("personal:held-example-com")
+			cid := synctest.CanonicalID("personal:held-example-com")
 			err := locker.setDrivePause(t.Context(), cfgPath, cid, time.Time{})
 			require.ErrorIs(t, err, ErrConfigLocked)
 			for _, want := range tc.wantIn {

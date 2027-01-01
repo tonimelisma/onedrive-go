@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -30,9 +31,9 @@ func testEngineMountConfig(syncDir string) *EngineMountConfig {
 		SyncRoot:               syncDir,
 		DataDir:                config.DefaultDataDir(),
 		DriveID:                driveid.New("mount-drive-id"),
-		DriveType:              driveid.MustCanonicalID("sharepoint:test-example-com:site:Documents").DriveType(),
+		DriveType:              synctest.CanonicalID("sharepoint:test-example-com:site:Documents").DriveType(),
 		AccountEmail:           "mount-user@example.com",
-		AccountCanonicalID:     driveid.MustCanonicalID("business:mount-user-example-com"),
+		AccountCanonicalID:     synctest.CanonicalID("business:mount-user-example-com"),
 		RemoteRootItemID:       "mount-root-id",
 		RemoteRootDeltaCapable: false,
 		EnableWebsocket:        true,
@@ -61,7 +62,7 @@ func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
 	require.NoError(t, os.MkdirAll(syncDir, 0o700))
 
 	mountCfg := testEngineMountConfig(syncDir)
-	mountCfg.DriveType = driveid.MustCanonicalID("personal:test-example-com").DriveType()
+	mountCfg.DriveType = synctest.CanonicalID("personal:test-example-com").DriveType()
 	mountCfg.RemoteRootItemID = ""
 	mountCfg.EnableWebsocket = false
 	mountCfg.LocalRules = syncdomain.LocalObservationRules{}
@@ -215,7 +216,7 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	session := testEngineSession()
 	mountCfg := testEngineMountConfig(syncDir)
 	mountCfg.DriveID = driveid.New("mount-owned-drive-id")
-	mountCfg.DriveType = driveid.MustCanonicalID("business:mount-example-com").DriveType()
+	mountCfg.DriveType = synctest.CanonicalID("business:mount-example-com").DriveType()
 	mountCfg.AccountEmail = "mount-owner@example.com"
 	mountCfg.RemoteRootItemID = "mount-owned-root-id"
 	mountCfg.EnableWebsocket = false

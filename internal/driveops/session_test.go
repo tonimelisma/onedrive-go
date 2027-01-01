@@ -24,6 +24,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -226,7 +227,7 @@ func TestSessionRuntime_TokenCaching(t *testing.T) {
 func TestSessionRuntime_InteractiveClientsReuseThrottleGatePerMountTarget(t *testing.T) {
 	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
-	ownerCID := driveid.MustCanonicalID("personal:user-example-com")
+	ownerCID := synctest.CanonicalID("personal:user-example-com")
 	driveA := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
@@ -358,7 +359,7 @@ func metaOf(clients graphtransport.ClientSet) *http.Client { return clients.Meta
 func TestSessionRuntime_RetryingClientsShareOneRetryNotices(t *testing.T) {
 	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
-	ownerCID := driveid.MustCanonicalID("personal:user-example-com")
+	ownerCID := synctest.CanonicalID("personal:user-example-com")
 	driveA := runtime.interactiveClientsForMount(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
 		DriveID:             driveid.New("drive-a"),
@@ -434,7 +435,7 @@ func TestSessionRuntime_SyncSession_UsesMountSessionConfig(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	ownerCID := driveid.MustCanonicalID("business:owner-example-com")
+	ownerCID := synctest.CanonicalID("business:owner-example-com")
 
 	session, err := p.SyncSession(&MountSessionConfig{
 		TokenOwnerCanonical: ownerCID,
@@ -580,7 +581,7 @@ func TestSessionRuntime_BootstrapClientReusesOneTokenSourcePerPath(t *testing.T)
 		return &stubTokenSource{}, nil
 	}
 
-	cid := driveid.MustCanonicalID("personal:bootstrap-example-com")
+	cid := synctest.CanonicalID("personal:bootstrap-example-com")
 	tokenPath := config.DriveTokenPath(cid)
 
 	const concurrentCallers = 8
@@ -620,7 +621,7 @@ func TestSessionRuntime_BootstrapClientKeepsNotLoggedIn(t *testing.T) {
 		return nil, graph.ErrNotLoggedIn
 	}
 
-	tokenPath := config.DriveTokenPath(driveid.MustCanonicalID("personal:signed-out-example-com"))
+	tokenPath := config.DriveTokenPath(synctest.CanonicalID("personal:signed-out-example-com"))
 
 	client, err := runtime.BootstrapClient(tokenPath)
 	require.ErrorIs(t, err, graph.ErrNotLoggedIn, "callers classify a missing sign-in from the error")
@@ -648,7 +649,7 @@ func TestSessionRuntime_BootstrapClientUsesTheRuntimeBaseURL(t *testing.T) {
 		return &stubTokenSource{}, nil
 	}
 
-	client, err := runtime.BootstrapClient(config.DriveTokenPath(driveid.MustCanonicalID("personal:bootstrap-example-com")))
+	client, err := runtime.BootstrapClient(config.DriveTokenPath(synctest.CanonicalID("personal:bootstrap-example-com")))
 	require.NoError(t, err)
 
 	user, err := client.Me(t.Context())

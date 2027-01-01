@@ -375,7 +375,7 @@ func TestControlSocketServer_PermissionsStaleCleanupAndRuntimeDirRemoval(t *test
 func testUnnamedMount(t *testing.T, cidStr string) StandaloneMountConfig {
 	t.Helper()
 
-	return testStandaloneMount(t, cidStr, defaultDisplayNameForTest(t, driveid.MustCanonicalID(cidStr)))
+	return testStandaloneMount(t, cidStr, defaultDisplayNameForTest(t, synctest.CanonicalID(cidStr)))
 }
 
 func defaultDisplayNameForTest(t *testing.T, cid driveid.CanonicalID) string {
@@ -3087,7 +3087,7 @@ func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.
 //stress:repeat
 func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:existing-example-com", "Existing")
-	rd2CID := driveid.MustCanonicalID("personal:added-example-com")
+	rd2CID := synctest.CanonicalID("personal:added-example-com")
 
 	// XDG isolation so reload mount compilation finds catalog drive identity.
 	setupXDGIsolation(t, rd1.CanonicalID, rd2CID)

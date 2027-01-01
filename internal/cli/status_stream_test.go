@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // failingTerminal is a status writer isWriterTTY takes for a terminal, since
@@ -199,7 +199,7 @@ func TestRunSyncDaemon_AStartWarningThatCannotBeWrittenIsRecorded(t *testing.T) 
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch-example-com")
+	cid := synctest.CanonicalID("personal:watch-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)

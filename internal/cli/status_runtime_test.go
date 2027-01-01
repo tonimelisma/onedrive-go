@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.3.3
@@ -23,7 +23,7 @@ func TestStatusRuntime_SummaryJSONWithActiveOwner(t *testing.T) {
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:runtime-example-com")
+	cid := synctest.CanonicalID("personal:runtime-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
@@ -64,7 +64,7 @@ func busyRuntimeStatusCommand(t *testing.T) (*CLIContext, *bytes.Buffer, *bytes.
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:busy-runtime-example-com")
+	cid := synctest.CanonicalID("personal:busy-runtime-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
@@ -217,7 +217,7 @@ func TestRunStatusCommand_PerfProbesTheSocketOnce(t *testing.T) {
 	setTestDriveHome(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:probe-once-example-com")
+	cid := synctest.CanonicalID("personal:probe-once-example-com")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {

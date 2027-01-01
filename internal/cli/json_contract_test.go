@@ -28,6 +28,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -238,7 +239,7 @@ const jsonContractDrive = "personal:user-example-com"
 func jsonContractConfig(t *testing.T) (string, driveid.CanonicalID) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID(jsonContractDrive)
+	cid := synctest.CanonicalID(jsonContractDrive)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, filepath.Join(t.TempDir(), "OneDrive")))
 	seedCatalogAccount(t, cid, func(*config.CatalogAccount) {})
@@ -260,7 +261,7 @@ func jsonContractConfigContext(t *testing.T) (*CLIContext, driveid.CanonicalID) 
 func jsonContractFileContext(t *testing.T) (*CLIContext, *fakeGraphDrive) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID(jsonContractDrive)
+	cid := synctest.CanonicalID(jsonContractDrive)
 	fake := newFakeGraphDrive(t, "0000000drive-123")
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -348,7 +349,7 @@ func driveJSONContractCases() map[string]jsonContractCase {
 		}},
 		"onedrive-go drive add": {contract: jsonDocument, schema: schemaOf[driveAddResult](), invoke: func(t *testing.T, leaf *cobra.Command) (string, error) {
 			t.Helper()
-			cid := driveid.MustCanonicalID("business:user-example-com")
+			cid := synctest.CanonicalID("business:user-example-com")
 			writeTestTokenFile(t, config.DefaultDataDir(), "token_business_user-example-com.json")
 			cc := newCommandContext(&bytes.Buffer{}, filepath.Join(t.TempDir(), "config.toml"))
 			return runDetachedLeaf(t, leaf, cc, cid.String())
@@ -517,7 +518,7 @@ func invokeLoginJSON(t *testing.T, leaf *cobra.Command) (string, error) {
 func invokeDriveSearchJSON(t *testing.T, leaf *cobra.Command) (string, error) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("business:alice-contoso-com")
+	cid := synctest.CanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -755,8 +756,8 @@ func sharedFolderFileContext(t *testing.T) (*CLIContext, *fakeGraphDrive) {
 
 	cc, fake := jsonContractFileContext(t)
 	shared := addFakeItem(fake, fakeGraphRootID, "Shared", true, "")
-	seedCatalogAccount(t, driveid.MustCanonicalID(jsonContractDrive), nil)
-	sharedCID := driveid.MustCanonicalID("shared:user-example-com:" + rootTestDrive123 + ":" + shared)
+	seedCatalogAccount(t, synctest.CanonicalID(jsonContractDrive), nil)
+	sharedCID := synctest.CanonicalID("shared:user-example-com:" + rootTestDrive123 + ":" + shared)
 	seedCatalogDrive(t, sharedCID, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = rootTestDrive123
 	})

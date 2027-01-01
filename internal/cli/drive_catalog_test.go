@@ -136,7 +136,7 @@ func TestDiscoverAvailableDrives_APanicIsThatAccountsDegradedNotice(t *testing.T
 // Validates: R-3.3.2
 func TestDriveList_AStopBeforeTheDiscoveriesEndsWithTheCancellation(t *testing.T) {
 	setTestDriveHome(t)
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:user-example-com"), nil)
+	seedCatalogAccount(t, synctest.CanonicalID("personal:user-example-com"), nil)
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
 

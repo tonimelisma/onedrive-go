@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func pausedDrive() config.Drive {
@@ -37,8 +38,8 @@ func TestResumeAllDrives_ContinuesPastAFailingDrive(t *testing.T) {
 
 	// Named so the failing drive sorts first: the point is that the loop
 	// continues past it, which map order would otherwise decide at random.
-	present := driveid.MustCanonicalID("personal:zzz-present-example-com")
-	missing := driveid.MustCanonicalID("personal:aaa-missing-example-com")
+	present := synctest.CanonicalID("personal:zzz-present-example-com")
+	missing := synctest.CanonicalID("personal:aaa-missing-example-com")
 
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, present, "~/OneDrive"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, present, "paused", "true"))

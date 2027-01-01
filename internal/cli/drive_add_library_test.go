@@ -11,6 +11,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // libraryGraph is the site listing's fake, which also answers a site read by its
@@ -58,7 +59,7 @@ func addLibrary(t *testing.T, graphURL, library string) error {
 // Validates: R-3.2.3, R-3.3.5
 func TestDriveAdd_RecordsTheDriveIDOfASharePointLibrary(t *testing.T) {
 	signInSiteListingAccount(t)
-	library := driveid.MustCanonicalID(siteListingTestHarborLibrary)
+	library := synctest.CanonicalID(siteListingTestHarborLibrary)
 
 	require.NoError(t, addLibrary(t, libraryGraph(t, siteListingFake{}, nil), siteListingTestHarborLibrary))
 
@@ -92,7 +93,7 @@ func TestDriveAdd_ASiteInTwoSpellingsHasOneLibrary(t *testing.T) {
 	})
 	require.NoError(t, addLibrary(t, graphURL, siteListingTestHarborLibrary))
 
-	record, found := loadCatalogDrive(t, driveid.MustCanonicalID(siteListingTestHarborLibrary))
+	record, found := loadCatalogDrive(t, synctest.CanonicalID(siteListingTestHarborLibrary))
 	require.True(t, found)
 	assert.Equal(t, driveid.New("library-harbor").String(), record.RemoteDriveID)
 }
@@ -107,7 +108,7 @@ func TestDriveAdd_FindsALibraryWhoseSiteTheSearchDoesNotGive(t *testing.T) {
 	graphURL := libraryGraph(t, siteListingFake{}, map[string]string{testGraphSitesPath: `{"value":[]}`})
 	require.NoError(t, addLibrary(t, graphURL, siteListingTestHarborLibrary))
 
-	record, found := loadCatalogDrive(t, driveid.MustCanonicalID(siteListingTestHarborLibrary))
+	record, found := loadCatalogDrive(t, synctest.CanonicalID(siteListingTestHarborLibrary))
 	require.True(t, found)
 	assert.Equal(t, driveid.New("library-harbor").String(), record.RemoteDriveID)
 }
@@ -163,7 +164,7 @@ func TestDriveAdd_AddsNoSharePointLibraryItCannotTell(t *testing.T) {
 			require.ErrorContains(t, addLibrary(t, libraryGraph(t, tc.fake, tc.answers), tc.library), tc.want)
 
 			assert.NoFileExists(t, config.DefaultConfigPath())
-			_, found := loadCatalogDrive(t, driveid.MustCanonicalID(tc.library))
+			_, found := loadCatalogDrive(t, synctest.CanonicalID(tc.library))
 			assert.False(t, found)
 		})
 	}

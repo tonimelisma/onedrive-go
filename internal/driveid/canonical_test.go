@@ -129,19 +129,6 @@ func TestNewCanonicalID_ParseOnceFields(t *testing.T) {
 	assert.Equal(t, "Docs", cid.library)
 }
 
-func TestMustCanonicalID(t *testing.T) {
-	t.Run("valid input", func(t *testing.T) {
-		cid := MustCanonicalID("personal:user-example-com")
-		assert.Equal(t, "personal:user-example-com", cid.String())
-	})
-
-	t.Run("invalid input panics", func(t *testing.T) {
-		assert.Panics(t, func() {
-			MustCanonicalID("invalid")
-		})
-	})
-}
-
 // Validates: R-3.2.1, R-3.2.2
 func TestConstruct(t *testing.T) {
 	tests := []struct {
@@ -215,9 +202,9 @@ func TestCanonicalID_DriveType(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal", MustCanonicalID("personal:user-example-com"), "personal"},
-		{"business", MustCanonicalID("business:alice-contoso-com"), "business"},
-		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "sharepoint"},
+		{"personal", mustCanonicalID("personal:user-example-com"), "personal"},
+		{"business", mustCanonicalID("business:alice-contoso-com"), "business"},
+		{"sharepoint", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "sharepoint"},
 		{"zero value", CanonicalID{}, ""},
 	}
 
@@ -234,11 +221,11 @@ func TestCanonicalID_AccountID(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal", MustCanonicalID("personal:user-example-com"), "user-example-com"},
-		{"business", MustCanonicalID("business:alice-contoso-com"), "alice-contoso-com"},
+		{"personal", mustCanonicalID("personal:user-example-com"), "user-example-com"},
+		{"business", mustCanonicalID("business:alice-contoso-com"), "alice-contoso-com"},
 		{
 			"sharepoint extracts the account ID cleanly",
-			MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"),
+			mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"),
 			"alice-contoso-com",
 		},
 		{"zero value", CanonicalID{}, ""},
@@ -257,9 +244,9 @@ func TestCanonicalID_IsSharePoint(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"personal is not sharepoint", MustCanonicalID("personal:user-example-com"), false},
-		{"business is not sharepoint", MustCanonicalID("business:alice-contoso-com"), false},
-		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), true},
+		{"personal is not sharepoint", mustCanonicalID("personal:user-example-com"), false},
+		{"business is not sharepoint", mustCanonicalID("business:alice-contoso-com"), false},
+		{"sharepoint", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), true},
 	}
 
 	for _, tt := range tests {
@@ -271,11 +258,11 @@ func TestCanonicalID_IsSharePoint(t *testing.T) {
 
 func TestCanonicalID_IsZero(t *testing.T) {
 	assert.True(t, CanonicalID{}.IsZero())
-	assert.False(t, MustCanonicalID("personal:user-example-com").IsZero())
+	assert.False(t, mustCanonicalID("personal:user-example-com").IsZero())
 }
 
 func TestCanonicalID_MarshalText(t *testing.T) {
-	cid := MustCanonicalID("personal:user-example-com")
+	cid := mustCanonicalID("personal:user-example-com")
 	data, err := cid.MarshalText()
 	require.NoError(t, err)
 	assert.Equal(t, "personal:user-example-com", string(data))
@@ -307,9 +294,9 @@ func TestCanonicalID_Site(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
-		{"sharepoint returns site", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "marketing"},
+		{"personal returns empty", mustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", mustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns site", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "marketing"},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -326,10 +313,10 @@ func TestCanonicalID_Library(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
-		{"sharepoint returns library", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "Docs"},
-		{"sharepoint multi-word library", MustCanonicalID("sharepoint:alice-contoso-com:hr:Shared Documents"), "Shared Documents"},
+		{"personal returns empty", mustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", mustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns library", mustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), "Docs"},
+		{"sharepoint multi-word library", mustCanonicalID("sharepoint:alice-contoso-com:hr:Shared Documents"), "Shared Documents"},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -355,7 +342,7 @@ func TestCanonicalID_TextRoundTrip(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			original := MustCanonicalID(tt.raw)
+			original := mustCanonicalID(tt.raw)
 
 			data, err := original.MarshalText()
 			require.NoError(t, err)

@@ -26,6 +26,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/loglevel"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 type countingCloser struct {
@@ -106,7 +107,7 @@ func TestCLIContextSession_WrapsProviderError(t *testing.T) {
 	cc := &CLIContext{
 		Logger: logger,
 		Cfg: &config.ResolvedDrive{
-			CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
+			CanonicalID: synctest.CanonicalID("personal:user-example-com"),
 			DriveID:     driveid.New("0000000000000001"),
 		},
 		Runtime: provider,
@@ -129,7 +130,7 @@ func TestCLIContextSession_Success(t *testing.T) {
 	cc := &CLIContext{
 		Logger: logger,
 		Cfg: &config.ResolvedDrive{
-			CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
+			CanonicalID: synctest.CanonicalID("personal:user-example-com"),
 			DriveID:     driveid.New("0000000000000001"),
 		},
 		Runtime: provider,
@@ -150,8 +151,8 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 		return staticTokenSource{}, nil
 	}
 
-	seedCatalogAccount(t, driveid.MustCanonicalID("personal:user-example-com"), nil)
-	sharedCID := driveid.MustCanonicalID("shared:user-example-com:remote-drive:root-item")
+	seedCatalogAccount(t, synctest.CanonicalID("personal:user-example-com"), nil)
+	sharedCID := synctest.CanonicalID("shared:user-example-com:remote-drive:root-item")
 	seedCatalogDrive(t, sharedCID, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = "remote-drive"
 	})
@@ -181,7 +182,7 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 func TestCLIContextSession_ProbeAndSessionShareOneTokenSource(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:user-example-com")
+	cid := synctest.CanonicalID("business:user-example-com")
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, cid, "~/Business"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
@@ -643,7 +644,7 @@ func TestMustCLIContext_Returns(t *testing.T) {
 func TestPersistentPreRunE_ACommandHasOneSessionRuntime(t *testing.T) {
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:one-runtime-example-com")
+	cid := synctest.CanonicalID("personal:one-runtime-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	cmd := newRootCmdWithWriters(io.Discard, io.Discard)

@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -99,7 +100,7 @@ func lsWithSignIn(t *testing.T, signInHTTP *http.Client) error {
 
 	var graphRequests atomic.Int32
 	var stdout, stderr bytes.Buffer
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	cc := newFileCommandTestContext(t, cid, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		graphRequests.Add(1)
 		w.WriteHeader(http.StatusOK)

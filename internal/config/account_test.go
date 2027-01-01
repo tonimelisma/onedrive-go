@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -25,7 +26,7 @@ func accountForTest(t *testing.T, driveType, userID string) driveid.CanonicalID 
 	accountID, err := driveid.AccountID(driveType, userID)
 	require.NoError(t, err)
 
-	return driveid.MustCanonicalID(driveType + ":" + accountID)
+	return synctest.CanonicalID(driveType + ":" + accountID)
 }
 
 // filesUnder is every file below dir with its content.

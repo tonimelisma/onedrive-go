@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func newFileCommandTestContext(
@@ -62,7 +63,7 @@ func TestRunLs_SucceedsWithoutSurfacingBrokenSyncDBWarnings(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("personal:user-example-com"),
+		synctest.CanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodGet, r.Method)
 			assert.Equal(t, "/drives/0000000drive-123/items/root/children", r.URL.Path)
@@ -88,7 +89,7 @@ func TestRunRm_SucceedsWithoutSurfacingBrokenSyncDBWarnings(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("business:user-example-com"),
+		synctest.CanonicalID("business:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 

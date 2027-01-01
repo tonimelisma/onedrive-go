@@ -23,6 +23,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -68,11 +69,11 @@ func newEnrollFixture(t *testing.T, withFiles bool) enrollFixture {
 	require.NoError(t, os.MkdirAll(f.dataDir, enrollTestDirPerms))
 
 	if withFiles {
-		other := driveid.MustCanonicalID(enrollTestOtherDrive)
+		other := synctest.CanonicalID(enrollTestOtherDrive)
 		require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, other, filepath.Join(root, "Other")))
 		require.NoError(t, UpdateCatalogForDataDir(t.Context(), f.dataDir, func(catalog *Catalog) error {
 			for _, raw := range []string{enrollTestOwnedDrive, enrollTestSharedOwner, enrollTestLoginAccount} {
-				cid := driveid.MustCanonicalID(raw)
+				cid := synctest.CanonicalID(raw)
 				catalog.UpsertAccount(&CatalogAccount{
 					CanonicalID: cid.String(),
 					Email:       emailForTest(cid),
@@ -98,7 +99,7 @@ func (f enrollFixture) request(drive string) AddDriveRequest {
 	return AddDriveRequest{
 		ConfigPath:  f.configPath,
 		DataDir:     f.dataDir,
-		Drive:       driveid.MustCanonicalID(drive),
+		Drive:       synctest.CanonicalID(drive),
 		MakeSyncDir: makeSyncDirUnderHome,
 	}
 }
@@ -526,7 +527,7 @@ func TestAddDrive_SameDirectoryForConfigAndDataDoesNotSelfDeadlock(t *testing.T)
 			req := AddDriveRequest{
 				ConfigPath:  filepath.Join(configDir, "config.toml"),
 				DataDir:     tc.dataDir(t, configDir),
-				Drive:       driveid.MustCanonicalID(enrollTestOwnedDrive),
+				Drive:       synctest.CanonicalID(enrollTestOwnedDrive),
 				MakeSyncDir: makeSyncDirUnderHome,
 			}
 
@@ -553,7 +554,7 @@ func TestAddDrive_SameDirectoryForConfigAndDataDoesNotSelfDeadlock(t *testing.T)
 // Validates: R-3.3.5
 func TestAddDrive_CrossProcessSameDriveAddsOneSection(t *testing.T) {
 	f := newEnrollFixture(t, true)
-	drive := driveid.MustCanonicalID(enrollTestOwnedDrive)
+	drive := synctest.CanonicalID(enrollTestOwnedDrive)
 
 	type worker struct {
 		cmd    *exec.Cmd
@@ -612,7 +613,7 @@ func TestAddDrive_CrossProcessWorker(t *testing.T) {
 	result, err := AddDrive(t.Context(), &AddDriveRequest{
 		ConfigPath:  os.Getenv("ONEDRIVE_GO_ENROLL_CONFIG"),
 		DataDir:     os.Getenv("ONEDRIVE_GO_ENROLL_DATA"),
-		Drive:       driveid.MustCanonicalID(os.Getenv("ONEDRIVE_GO_ENROLL_DRIVE")),
+		Drive:       synctest.CanonicalID(os.Getenv("ONEDRIVE_GO_ENROLL_DRIVE")),
 		MakeSyncDir: makeSyncDirUnderHome,
 	}, testLogger(t))
 	require.NoError(t, err)
@@ -664,7 +665,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 			drive: enrollTestLoginAccount,
 			seed: func(t *testing.T, f enrollFixture) {
 				t.Helper()
-				require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, driveid.MustCanonicalID(enrollTestSharedOwner), "~/OneDrive"))
+				require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, synctest.CanonicalID(enrollTestSharedOwner), "~/OneDrive"))
 			},
 			wantDir: "~/OneDrive - login-example-com",
 		},
@@ -683,7 +684,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 			assert.Equal(t, tc.wantDir, result.SyncDir)
 
 			cfg := loadWrittenConfig(t, f.configPath)
-			assert.Equal(t, tc.wantDir, cfg.Drives[driveid.MustCanonicalID(tc.drive)].SyncDir)
+			assert.Equal(t, tc.wantDir, cfg.Drives[synctest.CanonicalID(tc.drive)].SyncDir)
 		})
 	}
 }
@@ -692,7 +693,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 func TestAddDrive_RefusesAConfigThatWouldNotLoad(t *testing.T) {
 	f := newEnrollFixture(t, true)
 	// A drive the user pointed inside the folder a personal drive defaults to.
-	other := driveid.MustCanonicalID("personal:inside-example-com")
+	other := synctest.CanonicalID("personal:inside-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, other, "~/OneDrive/Inside"))
 	configBefore := readFileState(t, f.configPath)
 	catalogBefore := readFileState(t, f.catalogPath)
@@ -715,10 +716,10 @@ func TestAddDrive_RefusesAnIncoherentRequest(t *testing.T) {
 		"no data directory":    func(req *AddDriveRequest) { req.DataDir = "" },
 		"no sync dir function": func(req *AddDriveRequest) { req.MakeSyncDir = nil },
 		"a shared drive of an account that is not signed in": func(req *AddDriveRequest) {
-			req.Drive = driveid.MustCanonicalID(enrollTestSharedDrive)
+			req.Drive = synctest.CanonicalID(enrollTestSharedDrive)
 		},
 		"a login for a SharePoint library": func(req *AddDriveRequest) {
-			req.Drive = driveid.MustCanonicalID("sharepoint:enroll-example-com:site:Docs")
+			req.Drive = synctest.CanonicalID("sharepoint:enroll-example-com:site:Docs")
 			req.Login = &AccountLogin{UserID: enrollTestUserID}
 		},
 	}

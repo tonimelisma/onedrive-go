@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const driveAddTestSharedName = "Shared Folder"
@@ -45,7 +46,7 @@ func addSharedDriveForTest(
 func TestDriveAdd_RerunCompletesASectionWithoutItsCatalogRecord(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:add-example-com")
+	cid := synctest.CanonicalID("business:add-example-com")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_add-example-com.json")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	syncDir := filepath.Join(t.TempDir(), "Business")
@@ -80,8 +81,8 @@ func TestDriveAdd_RerunCompletesASectionWithoutItsCatalogRecord(t *testing.T) {
 func TestDriveAdd_SharedRerunWritesTheMissingDisplayName(t *testing.T) {
 	setTestDriveHome(t)
 
-	ownerCID := driveid.MustCanonicalID("personal:owner-example-com")
-	sharedCID := driveid.MustCanonicalID("shared:owner-example-com:driveX:itemY")
+	ownerCID := synctest.CanonicalID("personal:owner-example-com")
+	sharedCID := synctest.CanonicalID("shared:owner-example-com:driveX:itemY")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_owner-example-com.json")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	// A shared section without display_name: written by hand, or by an

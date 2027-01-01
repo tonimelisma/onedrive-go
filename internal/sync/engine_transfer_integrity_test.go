@@ -88,7 +88,7 @@ func TestRunOnce_AcceptedServerTransformWarnsOnlyForAPersonalAccount(t *testing.
 			var log syncfixture.SyncLockedBuffer
 			eng, _ := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(inputs *engineInputs) {
 				inputs.Logger = slog.New(slog.NewTextHandler(&log, nil))
-				inputs.AccountCanonicalID = driveid.MustCanonicalID(driveType + ":" + engineTestAccountID)
+				inputs.AccountCanonicalID = synctest.CanonicalID(driveType + ":" + engineTestAccountID)
 			})
 			require.Equal(t, 1, runScenarioPass(t, eng).Downloads)
 

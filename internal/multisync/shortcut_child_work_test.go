@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -23,8 +24,8 @@ func testParentMountSpec() *mountSpec {
 	return &mountSpec{
 		mountSettings: mountSettings{
 			id:                  mountID("personal:owner-example-com"),
-			canonicalID:         driveid.MustCanonicalID("personal:owner-example-com"),
-			tokenOwnerCanonical: driveid.MustCanonicalID("personal:owner-example-com"),
+			canonicalID:         synctest.CanonicalID("personal:owner-example-com"),
+			tokenOwnerCanonical: synctest.CanonicalID("personal:owner-example-com"),
 			remoteDriveID:       driveid.New("parent-drive"),
 			syncRoot:            "/tmp/parent",
 		},

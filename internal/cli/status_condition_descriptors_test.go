@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -200,7 +200,7 @@ func (q *rootRecordingQuerier) QuerySyncState(
 func TestBuildChildStatusDrive_ReadsTheStoreAsASharedFolder(t *testing.T) {
 	t.Parallel()
 
-	parentID := driveid.MustCanonicalID("personal:owner-example-com")
+	parentID := synctest.CanonicalID("personal:owner-example-com")
 	querier := &rootRecordingQuerier{}
 	root := &syncshortcut.ShortcutRootStatusView{
 		MountID:     config.ChildMountID(parentID.String(), "binding-docs"),
@@ -227,7 +227,7 @@ func TestConfiguredDriveState_ReadsTheStoreAsADrive(t *testing.T) {
 
 	querier := &rootRecordingQuerier{}
 
-	configuredDriveState(t.Context(), driveid.MustCanonicalID("personal:owner-example-com"), &config.Drive{}, querier)
+	configuredDriveState(t.Context(), synctest.CanonicalID("personal:owner-example-com"), &config.Drive{}, querier)
 
 	assert.Equal(t, []statusStoreRoot{statusStoreRootDrive}, querier.roots)
 }

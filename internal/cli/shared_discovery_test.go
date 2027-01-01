@@ -18,6 +18,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const testSharedDiscoveryRemoteFolderPath = "/drives/00000b!remote123/items/remote-folder-1"
@@ -80,7 +81,7 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
-		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
+		AccountCanonicalID: synctest.CanonicalID("personal:user-example-com"),
 	}})
 
 	require.Len(t, targets, 1)
@@ -93,7 +94,7 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 // Validates: R-3.6.6, R-3.6.7, R-3.7
 func TestSharedList_RefreshesIdentityOnceBeforeSharedDiscovery(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = "user-123"
@@ -194,7 +195,7 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 		Email:              "user@example.com",
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
-		AccountCanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
+		AccountCanonicalID: synctest.CanonicalID("personal:user-example-com"),
 	}})
 
 	assert.Empty(t, targets)
@@ -244,7 +245,7 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		Email:              "other@example.com",
 		DisplayName:        "Other Example",
 		DriveType:          driveid.DriveTypePersonal,
-		AccountCanonicalID: driveid.MustCanonicalID("personal:other-example-com"),
+		AccountCanonicalID: synctest.CanonicalID("personal:other-example-com"),
 	}})
 
 	require.Len(t, targets, 1)

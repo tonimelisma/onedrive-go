@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // A made-up business account with two made-up SharePoint sites: one that
@@ -642,7 +642,7 @@ func startTwoAccountSearch(t *testing.T, userFake siteListingFake, asJSON bool) 
 	t.Helper()
 
 	signInSiteListingAccount(t)
-	other := driveid.MustCanonicalID("business:other-example-com")
+	other := synctest.CanonicalID("business:other-example-com")
 	seedCatalogAccount(t, other, nil)
 	writeAccessTokenFile(t, other, siteListingTestOtherSignIn)
 

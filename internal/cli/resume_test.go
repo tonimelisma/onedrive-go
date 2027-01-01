@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.6
@@ -21,7 +21,7 @@ func TestResume_ClearsAnExpiredTimedPause(t *testing.T) {
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:expired-example-com")
+	cid := synctest.CanonicalID("personal:expired-example-com")
 
 	// Create config with an expired timed pause (paused=true + past paused_until).
 	err := config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive")

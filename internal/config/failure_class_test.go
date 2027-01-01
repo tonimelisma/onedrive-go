@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.6.31
@@ -29,7 +30,7 @@ func TestConfigFailuresAreTaggedInvalidConfig(t *testing.T) {
 	_, loadValueErr := LoadOrDefault(badValue, logger)
 	_, _, lenientErr := LoadOrDefaultLenient(badSyntax, logger)
 	oneDrive := &Config{Drives: map[driveid.CanonicalID]Drive{
-		driveid.MustCanonicalID("personal:user-example-com"): {},
+		synctest.CanonicalID("personal:user-example-com"): {},
 	}}
 	_, _, matchErr := MatchDrive(oneDrive, catalogForTest(oneDrive), "no-such-drive", logger)
 	_, resolveErr := ResolveDrives(oneDrive, []string{"no-such-drive"}, true, logger)
@@ -56,7 +57,7 @@ func failingReads(t *testing.T, breakPath func(path string)) map[string]error {
 
 	home := setConfigTestHome(t)
 	logger := testConfigLogger()
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	cfg := &Config{Drives: map[driveid.CanonicalID]Drive{cid: {}}}
 
 	configPath := filepath.Join(home, "config.toml")
@@ -140,7 +141,7 @@ func TestASyncDirThatCanBeNoFolderIsInvalid(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	validate := func(syncDir string) error {
 		return ValidateResolvedForSync(&ResolvedDrive{
-			CanonicalID: driveid.MustCanonicalID("personal:user-example-com"), SyncDir: syncDir,
+			CanonicalID: synctest.CanonicalID("personal:user-example-com"), SyncDir: syncDir,
 		})
 	}
 
@@ -180,7 +181,7 @@ func TestACatalogThatWasReadAndRefusedIsInvalid(t *testing.T) {
 	setConfigTestHome(t)
 	require.NoError(t, os.MkdirAll(DefaultDataDir(), 0o700))
 	path := CatalogPathForDataDir(DefaultDataDir())
-	cfg := &Config{Drives: map[driveid.CanonicalID]Drive{driveid.MustCanonicalID("personal:user-example-com"): {}}}
+	cfg := &Config{Drives: map[driveid.CanonicalID]Drive{synctest.CanonicalID("personal:user-example-com"): {}}}
 
 	for name, content := range map[string]string{
 		"not JSON":       "{",

@@ -71,12 +71,10 @@ func TestDeadCode_AFunctionNoProgramReachesFails(t *testing.T) {
 		"a seam for other packages' tests":          {dead: everywhere("internal/watch/watch_test_seams.go", "StopForTest")},
 		"a test-support package":                    {dead: everywhere("internal/watchtest/fake.go", "NewFake")},
 		"a live test's helper":                      {dead: everywhere("e2e/helpers.go", "retry")},
-		"a Must constructor":                        {dead: everywhere("internal/watch/watch.go", "MustName")},
 		"a leftover no test calls either":           {dead: withTests(everywhere("internal/watch/watch.go", "Loop.stopOld")), want: "internal/watch/watch.go:7: Loop.stopOld"},
 		"a seam no test calls":                      {dead: withTests(everywhere("internal/watch/watch_test_seams.go", "StopForTest")), want: "internal/watch/watch_test_seams.go:7: StopForTest"},
 		"a test-support function no test calls":     {dead: withTests(everywhere("internal/watchtest/fake.go", "NewFake")), want: "internal/watchtest/fake.go:7: NewFake"},
 		"a live test's helper no test calls":        {dead: withTests(everywhere("e2e/helpers.go", "retry")), want: "e2e/helpers.go:7: retry"},
-		"a Must constructor no test calls":          {dead: withTests(everywhere("internal/watch/watch.go", "MustName")), want: "internal/watch/watch.go:7: MustName"},
 		"a helper only another system's tests call": {dead: []deadFunc{{goos: "linux", file: "internal/watchtest/fake.go", name: "NewFake", untested: true}, {goos: "darwin", file: "internal/watchtest/fake.go", name: "NewFake"}}},
 	} {
 		t.Run(name, func(t *testing.T) {

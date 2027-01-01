@@ -11,13 +11,14 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestFilterStatusSnapshot_IntersectsAccountAndDriveSelectors(t *testing.T) {
 	t.Parallel()
 
-	aliceCID := driveid.MustCanonicalID("personal:alice-example-com")
-	bobCID := driveid.MustCanonicalID("personal:bob-example-com")
+	aliceCID := synctest.CanonicalID("personal:alice-example-com")
+	bobCID := synctest.CanonicalID("personal:bob-example-com")
 
 	cfg := config.DefaultConfig()
 	cfg.Drives[aliceCID] = config.Drive{SyncDir: "/sync/alice"}
@@ -44,9 +45,9 @@ func TestFilterStatusSnapshot_IntersectsAccountAndDriveSelectors(t *testing.T) {
 func TestFilterStatusSnapshot_ADriveSelectorShowsOnlyThatDrive(t *testing.T) {
 	t.Parallel()
 
-	personal := driveid.MustCanonicalID("personal:alice-example-com")
-	shared := driveid.MustCanonicalID("shared:alice-example-com:b!drive:01ITEM")
-	business := driveid.MustCanonicalID("business:work-alice-example-com")
+	personal := synctest.CanonicalID("personal:alice-example-com")
+	shared := synctest.CanonicalID("shared:alice-example-com:b!drive:01ITEM")
+	business := synctest.CanonicalID("business:work-alice-example-com")
 
 	cfg := config.DefaultConfig()
 	for _, cid := range []driveid.CanonicalID{personal, shared, business} {
@@ -76,7 +77,7 @@ func TestFilterStatusSnapshot_ADriveSelectorShowsOnlyThatDrive(t *testing.T) {
 // Validates: R-2.10.4, R-3.3.2, R-4.8.6
 func TestConfiguredDriveState_ADriveWithoutASyncFolderSaysHowToGiveItOne(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("personal:alice-example-com")
+	cid := synctest.CanonicalID("personal:alice-example-com")
 
 	for name, paused := range map[string]bool{"syncing": false, "paused": true} {
 		for state, recorded := range map[string]*syncStateInfo{
@@ -110,7 +111,7 @@ func TestConfiguredDriveState_ADriveWithoutASyncFolderSaysHowToGiveItOne(t *test
 // cannot be read.
 func TestConfiguredDriveState_APausedDriveWithAnUnreadableStoreIsUnavailable(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("personal:alice-example-com")
+	cid := synctest.CanonicalID("personal:alice-example-com")
 	paused := true
 	drive := config.Drive{Paused: &paused, SyncDir: "~/OneDrive"}
 	querier := &mockSyncStateQuerier{state: &syncStateInfo{ReadError: "file is not a database"}}

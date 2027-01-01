@@ -10,13 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestShellQuoteArg_EscapesSingleQuotes(t *testing.T) {
@@ -28,7 +28,7 @@ func TestShellQuoteArg_EscapesSingleQuotes(t *testing.T) {
 func TestSyncStateResetCommand_QuotesCanonicalID(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	assert.Equal(t,
 		"onedrive-go drive reset-sync-state --drive 'personal:user-example-com'",
 		syncStateResetCommand(cid),
@@ -38,7 +38,7 @@ func TestSyncStateResetCommand_QuotesCanonicalID(t *testing.T) {
 func TestFormatStartupResultMessage_StandaloneIncompatibleStoreUsesDriveCommands(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	message := formatStartupResultMessage(&multisync.MountStartupResult{
 		Identity: testStandaloneMountIdentity(cid),
 		Status:   multisync.MountStartupIncompatibleStore,
@@ -61,7 +61,7 @@ func TestFormatStartupResultMessage_StandaloneIncompatibleStoreUsesDriveCommands
 func TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user-example-com")
+	cid := synctest.CanonicalID("personal:user-example-com")
 	message := formatStartupResultMessage(&multisync.MountStartupResult{
 		Identity: testStandaloneMountIdentity(cid),
 		Status:   multisync.MountStartupIncompatibleStore,
@@ -159,7 +159,7 @@ func TestUnknownDriveError_NamesTheDriveAndTheCommandThatSetsItUp(t *testing.T) 
 		"sharepoint:user-example-com:harbor:Documents": "onedrive-go drive add 'sharepoint:user-example-com:harbor:Documents'",
 	} {
 		err := fmt.Errorf("create drive session: %w", &driveops.UnknownDriveError{
-			Drive: driveid.MustCanonicalID(drive), AccountEmail: "user@example.com",
+			Drive: synctest.CanonicalID(drive), AccountEmail: "user@example.com",
 		})
 		startupErr := &multisync.WatchStartupError{Summary: multisync.StartupSelectionSummary{
 			Results: []multisync.MountStartupResult{{Status: multisync.MountStartupFatal, Err: err}},
@@ -212,7 +212,7 @@ func TestFormatWatchStartupError_KeepsAPanicTheErrorCarries(t *testing.T) {
 func TestWatchStartFailure_TheAdviceIsForTheCause(t *testing.T) {
 	t.Parallel()
 
-	drive := driveid.MustCanonicalID("personal:user-example-com")
+	drive := synctest.CanonicalID("personal:user-example-com")
 	settings := standaloneMountStartupFailure(0, &config.ResolvedDrive{CanonicalID: drive}, errors.New("sync_dir is a file"))
 	for name, tt := range map[string]struct {
 		err    error

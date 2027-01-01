@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.7.31
@@ -25,8 +26,8 @@ import (
 // account can share one) keeps its own requirement, whichever of the two sorts
 // first.
 func TestExecutePlainLogout_ClearsPersistedAuthRequirement(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:logout-user-example-com")
-	business := driveid.MustCanonicalID("business:work-logout-user-example-com")
+	personal := synctest.CanonicalID("personal:logout-user-example-com")
+	business := synctest.CanonicalID("business:work-logout-user-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		loggedOut, other := pair[0], pair[1]
@@ -60,8 +61,8 @@ func TestExecutePlainLogout_ClearsPersistedAuthRequirement(t *testing.T) {
 //
 // Validates: R-3.1.3, R-2.10.47, R-3.5.2
 func TestLogout_EndsTheSignInRequirementOfTheAccountWhoseTokenItDeleted(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:shared-address-example-com")
-	business := driveid.MustCanonicalID("business:work-shared-address-example-com")
+	personal := synctest.CanonicalID("personal:shared-address-example-com")
+	business := synctest.CanonicalID("business:work-shared-address-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		configured, other := pair[0], pair[1]
@@ -120,8 +121,8 @@ func sharedAddressLogoutFixture(t *testing.T, personal, business driveid.Canonic
 //
 // Validates: R-3.5.2
 func TestLogout_RefusesAnEmailTwoAccountsShare(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
-	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
+	personal := synctest.CanonicalID("personal:two-accounts-example-com")
+	business := synctest.CanonicalID("business:work-two-accounts-example-com")
 	cfgPath := sharedAddressLogoutFixture(t, personal, business)
 
 	var out bytes.Buffer
@@ -146,8 +147,8 @@ func TestLogout_RefusesAnEmailTwoAccountsShare(t *testing.T) {
 //
 // Validates: R-3.5.2, R-3.1.3
 func TestLogout_ACanonicalIDSelectorRemovesOnlyThatAccount(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
-	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
+	personal := synctest.CanonicalID("personal:two-accounts-example-com")
+	business := synctest.CanonicalID("business:work-two-accounts-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		named, other := pair[0], pair[1]
@@ -174,8 +175,8 @@ func TestLogout_ACanonicalIDSelectorRemovesOnlyThatAccount(t *testing.T) {
 //
 // Validates: R-3.1.3
 func TestLogout_SaysWhenThereWasNoSavedLoginToRemove(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
-	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
+	personal := synctest.CanonicalID("personal:two-accounts-example-com")
+	business := synctest.CanonicalID("business:work-two-accounts-example-com")
 	cfgPath := sharedAddressLogoutFixture(t, personal, business)
 	require.NoError(t, os.Remove(config.DriveTokenPath(personal)))
 
@@ -197,8 +198,8 @@ func TestLogout_SaysWhenThereWasNoSavedLoginToRemove(t *testing.T) {
 //
 // Validates: R-3.5.2, R-3.1.3
 func TestLogout_AnUnknownAccountIDLeavesTheOtherAccountAtItsAddress(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
-	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
+	personal := synctest.CanonicalID("personal:two-accounts-example-com")
+	business := synctest.CanonicalID("business:work-two-accounts-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		named, other := pair[0], pair[1]
