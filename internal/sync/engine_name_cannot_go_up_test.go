@@ -3,8 +3,10 @@ package sync
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -422,6 +424,98 @@ func TestRunOnce_WhatWasMovedIntoAFolderWhoseNameCannotGoUpIsNotDeleted(t *testi
 				assert.Equal(t, there, w.remote.tree())
 				assert.Equal(t, here, harnessLocalTree(t, w.root))
 				assert.Empty(t, w.waiting(t))
+			}
+		})
+	}
+}
+
+// A synced file is renamed to a name that cannot go up, and a new file gets a name that OneDrive takes for
+// the one that it had. At that very name it would be the item, saved anew. At another one it is a new
+// file: OneDrive keeps its copy of the item, as status says, and the new file goes up beside it.
+//
+// Validates: R-6.2.14
+func TestRunOnce_ANewFileWithANameLikeThatOfOneOutOfReachIsNotIt(t *testing.T) {
+	t.Parallel()
+
+	for why, name := range map[string]string{"refused": refusedName, "ignored": ignoredName} {
+		t.Run(why, func(t *testing.T) {
+			t.Parallel()
+			d := newSavedByApp(t, false, map[string]string{"k": "k", "x": "of x"})
+			d.rename("x", name)
+			d.write("x"+synctest.Emoji, "another")
+			runScenarioPassTwice(t, d.eng)
+
+			requireUnavailableIssue(t, d.eng, "x")
+			there := d.remote.tree()
+			assert.Equal(t, "of x", there["x"])
+			assert.Len(t, there, 3)
+			assert.Contains(t, slices.Collect(maps.Values(there)), "another")
+			assert.Empty(t, d.remote.deletes)
+		})
+	}
+}
+
+// What the scan found elsewhere is not what has its name by now: not a folder or a file whose name OneDrive
+// only takes for it, not what the user puts there, and not what is in the folder that it was in when that
+// goes on. OneDrive keeps it, as status says.
+//
+// Validates: R-6.2.14
+func TestRunOnce_WhatIsOutOfReachIsNotWhatHasItsName(t *testing.T) {
+	t.Parallel()
+
+	const of = "of it"
+	alike := "x" + synctest.Emoji
+	for name, do := range map[string]struct {
+		files map[string]string
+		steps []func(d *savedByApp) // with a sync after each
+	}{
+		"a folder with a name alike": {map[string]string{"k": "k", "y/k": "yk", "y/" + alike + "/x": of}, []func(d *savedByApp){func(d *savedByApp) {
+			d.rename("y/"+alike, ignoredName)
+			d.write("y/x/x", "another")
+		}}},
+		"a file with a name alike in a new folder": {map[string]string{"k": "k", "w/p/" + alike: of}, []func(d *savedByApp){func(d *savedByApp) {
+			d.rename("w/p", "w/"+ignoredName)
+			d.write("w/p/x", "another")
+			d.rename("w", "v")
+		}}},
+		"a file in the folder that it was in": {map[string]string{"k": "k", "x": "of x", "p/f": of}, []func(d *savedByApp){
+			func(d *savedByApp) {
+				d.rename("p/f", alike)
+				d.rename("p", ignoredName)
+			},
+			func(d *savedByApp) {
+				d.write(ignoredName+"/f", "another")
+				d.rename(ignoredName, "q")
+			},
+		}},
+		"a file at the name of one that stands in its place": {map[string]string{"k": "k", "y": of, alike: "of x"}, []func(d *savedByApp){func(d *savedByApp) {
+			d.rename("y", "x")
+			d.rename(alike, "y")
+			d.write(alike, "another")
+		}}},
+		"a file that waits too": {map[string]string{"k": "k", "x": "of x", "y": of}, []func(d *savedByApp){
+			func(d *savedByApp) { d.rename("y", alike) },
+			func(d *savedByApp) {
+				d.rename("x", ignoredName)
+				require.NoError(d.t, os.Remove(filepath.Join(d.root, alike)))
+				d.write(alike, "another")
+				d.write("x/k", "xk")
+			},
+			func(d *savedByApp) {
+				d.rename("x", "aside")
+				d.rename(alike, "x")
+				d.rename("aside", alike)
+			},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newSavedByApp(t, false, do.files)
+			for _, step := range do.steps {
+				step(d)
+				runScenarioPassTwice(t, d.eng)
+				assert.Contains(t, slices.Collect(maps.Values(d.remote.tree())), of)
+				assert.Empty(t, d.remote.deletes)
 			}
 		})
 	}

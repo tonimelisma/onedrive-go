@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ const savedAnew = "saved anew"
 func newSavedOutOfReach(t *testing.T, shim *synctest.IdentityShim, name string) (*savedByApp, map[string]string) {
 	t.Helper()
 
-	d := newSavedByAppOn(t, shim, false, map[string]string{"k": "k", "p/k": "pk", "p/one": "1", "p/y": "of y", "x": "of x"})
+	d := newSavedByAppOn(t, shim.Wrap, false, map[string]string{"k": "k", "p/k": "pk", "p/one": "1", "p/y": "of y", "x": "of x"})
 	there := d.remote.tree()
 	d.rename("p/y", "p/"+name)
 	runScenarioPass(t, d.eng)
@@ -139,7 +140,7 @@ func TestRunOnce_WhatIsOutOfReachIsLookedForWhereItWasToo(t *testing.T) {
 		t.Run(why, func(t *testing.T) {
 			t.Parallel()
 			shim := synctest.NewIdentityShimWithoutBirthTimes()
-			d := newSavedByAppOn(t, shim, false, map[string]string{"k": "k", "p/k": "pk", "p/y": "of y"})
+			d := newSavedByAppOn(t, shim.Wrap, false, map[string]string{"k": "k", "p/k": "pk", "p/y": "of y"})
 			item, _ := d.remote.itemAt("p/y")
 			d.rename("p/y", "p/"+name)
 			runScenarioPassTwice(t, d.eng)
@@ -270,31 +271,48 @@ func TestRunOnce_WhatIsSavedOutOfReachWithTheNumberOfADeletedFileIsTheItemToo(t 
 func TestRunOnce_WhatWaitsAtAnothersPlaceIsNotAFileWithItsName(t *testing.T) {
 	t.Parallel()
 
-	for why, name := range map[string]string{"refused": refusedName, "ignored": ignoredName} {
-		t.Run(why, func(t *testing.T) {
-			t.Parallel()
-			d := newSavedByApp(t, false, map[string]string{"k": "k", "y": "of y", "x/x": "of x", "x/k": "xk"})
-			there := d.remote.tree()
-			d.rename("y", "a|y")
-			d.rename("x/x", "y")
-			runScenarioPassTwice(t, d.eng)
-			require.Equal(t, there, d.remote.tree())
+	for why, name := range map[string]string{"refused": refusedName, "ignored": ignoredName, "good": "other x"} {
+		for bits := range 8 {
+			isNewAtX, isNewInX, isEdited := bits&1 != 0, bits&2 != 0, bits&4 != 0
+			t.Run(fmt.Sprintf("%s/new at x %t, new in x %t, edited %t", why, isNewAtX, isNewInX, isEdited), func(t *testing.T) {
+				t.Parallel()
+				d := newSavedByApp(t, false, map[string]string{"k": "k", "y": "of y", "x/x": "of x", "x/k": "xk"})
+				d.rename("y", "a|y")
+				d.rename("x/x", "y")
+				there := d.remote.tree()
+				runScenarioPassTwice(t, d.eng)
+				require.Equal(t, there, d.remote.tree())
 
-			d.rename("x", name)
-			d.write("x", "another")
-			runScenarioPassTwice(t, d.eng)
-			assert.Equal(t, there, d.remote.tree())
-			requireUnavailableIssue(t, d.eng, "y")
-			requireWaitsFor(t, d.eng, "x/x", "y")
+				if isEdited {
+					d.write("y", "of x, edited")
+				}
+				d.rename("x", name)
+				if isNewAtX {
+					d.write("x", "another")
+				}
+				if isNewInX {
+					d.write(name+"/x", "another in x")
+				}
+				runScenarioPassTwice(t, d.eng)
+				assert.Equal(t, "of y", d.remote.tree()["y"])
+				assert.Empty(t, d.remote.deletes)
+				requireUnavailableIssue(t, d.eng, "y")
+				if why != "good" && !isNewInX { // which is x/x then, saved anew
+					assert.Equal(t, there, d.remote.tree())
+					requireWaitsFor(t, d.eng, "x/x", "y")
+				}
 
-			d.rename("y", "of x")
-			d.rename("a|y", "y")
-			d.rename("x", "another")
-			d.rename(name, "x")
-			runScenarioPassTwice(t, d.eng)
-			d.requireSynced(readTreeContents(t, d.root, true))
-			assert.Empty(t, d.remote.deletes)
-		})
+				d.rename("y", "of x")
+				d.rename("a|y", "y")
+				if isNewAtX {
+					d.rename("x", "another")
+				}
+				d.rename(name, "x")
+				runScenarioPassTwice(t, d.eng)
+				d.requireSynced(readTreeContents(t, d.root, true))
+				assert.Empty(t, d.remote.deletes)
+			})
+		}
 	}
 }
 

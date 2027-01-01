@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // savedByApp is a synced folder in which an app saves files by a rename.
@@ -33,11 +34,11 @@ type savedByApp struct {
 func newSavedByApp(t *testing.T, keepsJunk bool, files map[string]string) *savedByApp {
 	t.Helper()
 
-	return newSavedByAppOn(t, synctest.NewIdentityShim(), keepsJunk, files)
+	return newSavedByAppOn(t, synctest.NewIdentityShim().Wrap, keepsJunk, files)
 }
 
-// newSavedByAppOn is newSavedByApp on a disk that numbers its files as shim says.
-func newSavedByAppOn(t *testing.T, shim *synctest.IdentityShim, keepsJunk bool, files map[string]string) *savedByApp {
+// newSavedByAppOn is newSavedByApp on a disk that does what disk makes of the one that the test runs on.
+func newSavedByAppOn(t *testing.T, disk func(synctree.Handle) synctree.Handle, keepsJunk bool, files map[string]string) *savedByApp {
 	t.Helper()
 
 	d := &savedByApp{
@@ -45,7 +46,7 @@ func newSavedByAppOn(t *testing.T, shim *synctest.IdentityShim, keepsJunk bool, 
 	}
 	d.eng, d.root = newTestEngineInDirWith(t, t.Context(), d.remote.client(t), t.TempDir(), func(in *engineInputs) {
 		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreJunkFiles: !keepsJunk, IgnoreDotfiles: true, IgnoredDirs: []string{"private"}}
-		in.hooks.interposeSyncTree = shim.Wrap
+		in.hooks.interposeSyncTree = disk
 		in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 			return &syncfixture.MockFsWatcher{EventsCh: d.events, Errs: make(chan error)}, nil
 		}
@@ -374,7 +375,7 @@ func TestRunOnce_AnItemOutOfReachOutlivesAnotherAtItsPlace(t *testing.T) {
 func TestRunOnce_AFileSavedWithTheNumberOfADeletedOneIsNotThatOne(t *testing.T) {
 	t.Parallel()
 
-	d := newSavedByAppOn(t, synctest.NewIdentityShimWithoutBirthTimes(), false, map[string]string{"doc": "0", "old": "deleted", "keep": "k"})
+	d := newSavedByAppOn(t, synctest.NewIdentityShimWithoutBirthTimes().Wrap, false, map[string]string{"doc": "0", "old": "deleted", "keep": "k"})
 	d.rename("doc", "a|b")
 	d.rename("old", "doc") // this is how the disk is given to put the new file under the old number
 	d.write("doc", "saved")

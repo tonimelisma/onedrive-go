@@ -545,12 +545,10 @@ func (r *reading) takeNew(n *node) {
 }
 
 // isItemAt reports whether the entry at an item's name is the item. Here a
-// file saved anew at its name is, and so is a folder, but for one without all that was in the old
-// one when the scan found that elsewhere (Listing.Away). On OneDrive, where an ID is proof, another
-// ID is another file unless it holds the same content. What sync was making is
-// there with the content meant for it, or on OneDrive with none yet. What was
-// put here after a look had seen the item deleted on OneDrive is newer than
-// the delete.
+// file saved anew at its name is, and so is a folder, unless it is another (isAnother). On OneDrive,
+// where an ID is proof, another ID is another file unless it holds the same content. What sync was
+// making is there with the content meant for it, or on OneDrive with none yet. What was put here after
+// a look had seen the item deleted on OneDrive is newer than the delete.
 func (r *reading) isItemAt(x *row, n *node) bool {
 	held := &x.Sides[r.side]
 	if n.Shared {
@@ -559,14 +557,14 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 	if r.side == Here && x.was != nil && x.was.Sides[OneDrive].Presence == Gone && isAnotherEntry(&held.Facts, &n.Facts) {
 		return false
 	}
-	if n.LeftAlone {
-		return r.isLeftAloneNow(held, n)
-	}
 	if r.side == Here && r.isAnother(x, n) {
 		return false
 	}
+	if n.LeftAlone {
+		return r.isLeftAloneNow(held, n)
+	}
 	if !x.isFile() {
-		return r.Away[x.Key].Path == "" || r.hasAllOf(n, x)
+		return true
 	}
 	if held.Presence == None {
 		return sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts)
@@ -576,10 +574,10 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 }
 
 // hasAllOf reports whether a folder here has an entry for each item that was in the folder x, with
-// its name and kind, and so on down.
+// its name and kind, and so on down. A file has nothing in it.
 func (r *reading) hasAllOf(n *node, x *row) bool {
 	for was, in := range r.inFolder(n, x) {
-		if in == nil || !was.isFile() && !r.hasAllOf(in, was) {
+		if in == nil || !r.hasAllOf(in, was) {
 			return false
 		}
 	}
@@ -609,23 +607,16 @@ func (r *reading) inFolder(n *node, x *row) iter.Seq2[*row, *node] {
 	}
 }
 
-// namedAs is the entry in the folder that has an item's name here, or, when none is spelled so, one that
-// OneDrive takes for it. It is nil when there is none of the item's kind.
+// namedAs is the entry in the folder that has the very name of an item here, not one that OneDrive only
+// takes for it. It is nil when there is none of the item's kind.
 func (r *reading) namedAs(x *row, folder *node) *node {
 	if r.within == nil {
 		r.within = map[inside]*node{}
-		for _, isSpelled := range []bool{false, true} { // the last one stays
-			for _, in := range r.nodes {
-				name := in.Name
-				if !isSpelled {
-					name = string(slotOf(Place{Name: name}).name)
-				}
-				r.within[inside{in.up, name}] = in
-			}
+		for _, in := range r.nodes {
+			r.within[inside{in.up, in.Name}] = in
 		}
 	}
-	name := x.Sides[Here].Place.Name
-	in := cmp.Or(r.within[inside{folder, name}], r.within[inside{folder, string(slotOf(Place{Name: name}).name)}])
+	in := r.within[inside{folder, x.Sides[Here].Place.Name}]
 	if in == nil || in.Type != x.Type {
 		return nil
 	}
@@ -644,18 +635,31 @@ func (r *reading) isLeftAloneNow(held *Held, n *node) bool {
 	return !r.letsGo()
 }
 
-// isAnother reports whether an entry came to the name of an item that the last look here did
-// not find (Held.Unseen), and OneDrive has that item elsewhere by now. Then nothing says that the
-// entry is the item: neither where that was seen last, nor where it belongs.
+// isAnother reports whether an entry at an item's name, or at one that OneDrive takes for it, is not the
+// item. A file that is not the item by its number is it by its name only when it has that very name,
+// whatever the look says of the item: it would be written over it. A folder is not written over. Nor is it
+// the item when the scan found that elsewhere (Listing.Away): the scan asked whether the item is at the path
+// that it was synced at. Only of one that the user had moved by then, which OneDrive has where it was, is
+// that asked here: the entry has to have all that was in it. And nothing says that the two are one when the
+// last look here did not find the item (Held.Unseen) and OneDrive has it elsewhere by now: neither where it
+// was seen last, nor where it belongs.
 func (r *reading) isAnother(x *row, n *node) bool {
-	there := &x.Sides[OneDrive]
-	if x.was == nil || there.Presence != Has || !isAnotherEntry(&x.Sides[Here].Facts, &n.Facts) {
+	held, isFoundElsewhere := &x.Sides[Here], r.Away[x.Key].Path != ""
+	if !isFoundElsewhere && !isAnotherEntry(&held.Facts, &n.Facts) {
 		return false
 	}
 	place, _ := n.place()
-	was := &x.was.Sides[Here]
+	at, _ := held.Stood()
+	hasItsName := samePlace(at, place) || held.Begun.moves() && samePlace(held.Begun.To, place)
+	if x.isFile() && !hasItsName {
+		return true
+	}
+	if isFoundElsewhere && (x.isAt(OneDrive, slotOf(at)) || !r.hasAllOf(n, x)) {
+		return true
+	}
 
-	return (was.Unseen || was.Presence == Gone) && !x.isAt(OneDrive, slotOf(place))
+	return x.was != nil && x.Sides[OneDrive].Presence == Has && !x.isAt(OneDrive, slotOf(place)) &&
+		(x.was.Sides[Here].Unseen || x.was.Sides[Here].Presence == Gone)
 }
 
 func isEmpty(f *Facts) bool { return !f.SizeUnknown && f.Size == 0 }
