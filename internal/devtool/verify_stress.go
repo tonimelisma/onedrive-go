@@ -92,22 +92,17 @@ func stressRepeatedCommand(cores int, markedTests []string) stressCommandSpec {
 		stepName:        stressSyncConcurrencyRaceStepName,
 		statusLine:      "==> go " + strings.Join(shown, " ") + "\n",
 		args:            slices.Concat(head, []string{"^(" + strings.Join(markedTests, "|") + ")$"}, stressMarkedTargets()),
+		processes:       1,
 		memberRunBudget: stressMemberRunBudgetFor(cores),
 	}
 }
 
 // stressSyncRaceRuns is how many race runs of the whole sync tree the stress
-// lane makes, as the -count of one go test. The step's status line and its
-// deadline follow from it, the deadline as this many times the race profile's
-// deadline for one run on the same cores, so a run of the tree that grows
-// moves the two lanes' budgets together.
+// lane makes. Each is a go test of its own, in new processes: what the race
+// detector holds of the goroutines that ended grows for as long as a process
+// lives, by about 250 MB for each minute of this tree, and three runs in one
+// process can outgrow the memory of a CI runner, which GitHub then loses.
 const stressSyncRaceRuns = 3
-
-// stressSyncRaceTimeout is go test's deadline for the stress lane's race runs
-// of the sync tree on a host with the given cores.
-func stressSyncRaceTimeout(cores int) time.Duration {
-	return stressSyncRaceRuns * raceSyncTimeoutForCores(cores)
-}
 
 // The stress lane's steps, in the order they run. A name holds no count, so
 // a change to how often a step repeats its tests renames no nightly key.
@@ -117,16 +112,17 @@ const (
 )
 
 // stressSyncRaceCommand is the stress lane's step of race runs of the whole
-// sync tree for the given cores. It runs through `go test -json`, so the
-// slowest tests can be read from its output.
+// sync tree for the given cores, each with the race profile's deadline for
+// one. It runs through `go test -json`, so the slowest tests can be read from
+// its output.
 func stressSyncRaceCommand(cores int) stressCommandSpec {
-	count := "-count=" + strconv.Itoa(stressSyncRaceRuns)
-	deadline := "-timeout=" + stressSyncRaceTimeout(cores).String()
+	deadline := "-timeout=" + raceSyncTimeoutForCores(cores).String()
 
 	return stressCommandSpec{
 		stepName:   stressSyncRaceStepName,
-		statusLine: fmt.Sprintf("==> go test -json -race %s -shuffle=on %s %s\n", count, deadline, syncTestTree),
-		args:       []string{"test", "-json", "-race", count, "-shuffle=on", deadline, syncTestTree},
+		statusLine: fmt.Sprintf("==> go test -json -race -count=1 -shuffle=on %s %s\n", deadline, syncTestTree),
+		args:       []string{"test", "-json", "-race", "-count=1", "-shuffle=on", deadline, syncTestTree},
+		processes:  stressSyncRaceRuns,
 	}
 }
 
@@ -137,6 +133,8 @@ type stressCommandSpec struct {
 	stepName   verifyStepName
 	statusLine string
 	args       []string
+	// processes is how many times the step runs the go test, one after another.
+	processes int
 	// memberRunBudget, when above zero, is the longest one run of a member
 	// of the step, the member itself or one of its subtests, may take.
 	memberRunBudget time.Duration
@@ -187,9 +185,9 @@ func stressSteps(cores int) []verifyStep {
 // gets go test's events as the text go test prints without -v
 // (goTestTextWriter): package lines as they come, so a hang shows how far the
 // packages got, and a test's output once it failed or its package ended
-// without it. Every step fails when no package of its target ran a test, with
+// without it. Every go test fails when no package of its target ran a test, with
 // or without a -run pattern: a tree that lost its tests verifies nothing
-// either. Once go test exits, the step reads the captured events once for each
+// either. One that fails does not stop the next. Once the last exits, the step reads the captured events once for each
 // test's runs: it prints and records the slowest, and a step with a budget for one member's run fails for each member that took
 // longer, beside any test failure.
 func runStressCommand(
@@ -200,19 +198,24 @@ func runStressCommand(
 	stdout, stderr io.Writer,
 	command stressCommandSpec,
 ) (stepOutcome, error) {
-	if err := writeStatus(stdout, command.statusLine); err != nil {
-		return stepOutcome{}, fmt.Errorf("write status: %w", err)
-	}
+	var output strings.Builder
+	var stepErr error
+	for range command.processes {
+		if err := writeStatus(stdout, command.statusLine); err != nil {
+			return stepOutcome{}, fmt.Errorf("write status: %w", err)
+		}
 
-	text := newGoTestTextWriter(stdout)
-	output, err := runGoTestMatching(ctx, runner, repoRoot, env, text, stderr, string(command.stepName), command.args...)
-	stepErr := wrapStressError(err)
-	if flushErr := text.Flush(); flushErr != nil {
-		stepErr = errors.Join(stepErr, fmt.Errorf("write %s output: %w", command.stepName, flushErr))
+		text := newGoTestTextWriter(stdout)
+		events, err := runGoTestMatching(ctx, runner, repoRoot, env, text, stderr, string(command.stepName), command.args...)
+		stepErr = errors.Join(stepErr, wrapStressError(err))
+		if flushErr := text.Flush(); flushErr != nil {
+			stepErr = errors.Join(stepErr, fmt.Errorf("write %s output: %w", command.stepName, flushErr))
+		}
+		output.WriteString(events + "\n")
 	}
 
 	outcome := stepOutcome{}
-	timings := summarizeStressSlowTests(output)
+	timings := summarizeStressSlowTests(output.String())
 	if command.memberRunBudget > 0 {
 		over, budgetErr := stressMembersOverRunBudget(command.stepName, timings, command.memberRunBudget)
 		stepErr = errors.Join(stepErr, budgetErr)

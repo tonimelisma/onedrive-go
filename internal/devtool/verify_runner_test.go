@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -632,7 +633,7 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 	// TestWatchOrderingStress_, which no test in the repo has ever defined, so
 	// it reported success while running nothing. Every step streams through
 	// Run; none captures its output until it exits.
-	require.Len(t, runner.runCommands, 2)
+	require.Len(t, runner.runCommands, 1+3)
 	assert.Empty(t, runner.combinedCommands)
 
 	// Both steps name the sync tree, not the one directory, so a package
@@ -650,28 +651,29 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 		"./internal/multisync/...",
 	}, runner.runCommands[0].args)
 
-	assert.Equal(t, "go", runner.runCommands[1].name)
-	assert.Equal(t, []string{
-		"test",
-		"-json",
-		"-race",
-		"-count=3",
-		"-shuffle=on",
-		"-timeout=2h15m0s",
-		"./internal/sync/...",
-	}, runner.runCommands[1].args)
+	for _, run := range runner.runCommands[1:] {
+		assert.Equal(t, "go", run.name)
+		assert.Equal(t, []string{
+			"test",
+			"-json",
+			"-race",
+			"-count=1",
+			"-shuffle=on",
+			"-timeout=45m0s",
+			"./internal/sync/...",
+		}, run.args)
+	}
 }
 
 // Validates: R-6.10.8, R-6.10.26
 //
-// The stress lane's race runs of the sync tree are one go test whose -count,
-// step name and deadline all carry stressSyncRaceRuns: the deadline is that
-// many times the race profile's deadline for one run on the same cores, so a
-// suite that grows moves both lanes' budgets together instead of ending the
-// night at a fixed number. The repeated step takes the deadline of its own
-// pass budget on the same cores. Every want is a literal: three runs at
-// the race profile's 30 minutes on a runner and at its 120 on 2 cores.
-func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T) {
+// The stress lane's race runs of the sync tree are a go test each, as the race
+// detector's memory grows for as long as a process lives. Each has the race
+// profile's deadline for one run on the same cores, so a suite that grows moves
+// both lanes' budgets together instead of ending the night at a fixed number.
+// One that fails does not stop the others. The repeated step takes the deadline
+// of its own pass budget on the same cores. Every want is a literal.
+func TestRunVerifyStressRunsTheSyncTreeInNewProcessesEachTime(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -679,34 +681,35 @@ func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T)
 		deadline  string
 		repeating string
 	}{
-		{cores: 2, deadline: "-timeout=6h0m0s", repeating: "-timeout=7h30m0s"},
-		{cores: 4, deadline: "-timeout=2h15m0s", repeating: "-timeout=1h15m0s"},
+		{cores: 2, deadline: "-timeout=2h0m0s", repeating: "-timeout=7h30m0s"},
+		{cores: 4, deadline: "-timeout=45m0s", repeating: "-timeout=1h15m0s"},
 	} {
 		t.Run(strconv.Itoa(tc.cores)+" cores", func(t *testing.T) {
 			t.Parallel()
 
-			runner := &fakeRunner{}
+			args := []string{"test", "-json", "-race", "-count=1", "-shuffle=on", tc.deadline, syncTestTree}
+			runner := &fakeRunner{runErrByKey: map[string]error{goCommandKey(args): assert.AnError}}
 			summaryPath := filepath.Join(t.TempDir(), "stress-summary.json")
 			stdout := &bytes.Buffer{}
-			require.NoError(t, RunVerify(context.Background(), runner, &VerifyOptions{
+			require.ErrorIs(t, RunVerify(context.Background(), runner, &VerifyOptions{
 				RepoRoot:        stressRepoForTest(t),
 				Profile:         VerifyStress,
 				Cores:           tc.cores,
 				SummaryJSONPath: summaryPath,
 				Stdout:          stdout,
 				Stderr:          &bytes.Buffer{},
-			}))
+			}), assert.AnError)
 
-			require.Len(t, runner.runCommands, 2)
+			require.Len(t, runner.runCommands, 1+3)
 			assert.Contains(t, runner.runCommands[0].args, tc.repeating)
-			assert.Equal(t, []string{"test", "-json", "-race", "-count=3", "-shuffle=on", tc.deadline, syncTestTree},
-				runner.runCommands[1].args)
-			assert.Contains(t, stdout.String(),
-				"==> go test -json -race -count=3 -shuffle=on "+tc.deadline+" "+syncTestTree+"\n")
+			for _, run := range runner.runCommands[1:] {
+				assert.Equal(t, args, run.args)
+			}
+			assert.Equal(t, 3, strings.Count(stdout.String(), "==> go "+strings.Join(args, " ")+"\n"))
 
 			var summary VerifySummary
 			readVerifySummaryFile(t, summaryPath, &summary)
-			assert.Equal(t, verifySummaryStatusPass, requireVerifySummaryStep(t, summary, stressSyncRaceStepName).Status)
+			assert.Equal(t, verifySummaryStatusFail, requireVerifySummaryStep(t, summary, stressSyncRaceStepName).Status)
 		})
 	}
 }
@@ -828,7 +831,7 @@ func TestRunVerifyStressFailsAStepWhosePackagesHaveNoTests(t *testing.T) {
 	})
 	require.ErrorContains(t, err, string(stressSyncRaceStepName)+" matched no tests")
 	assert.NotContains(t, err.Error(), string(stressSyncConcurrencyRaceStepName)+" matched", "the other step ran a test")
-	require.Len(t, runner.runCommands, 2, "every step still runs")
+	require.Len(t, runner.runCommands, 1+3, "every step still runs")
 }
 
 // Validates: R-6.10.1, R-6.10.8
@@ -863,7 +866,7 @@ func TestRunVerifyStressFailsWhenNoMemberOfTheRepeatedStepRan(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), string(stressSyncConcurrencyRaceStepName)+" matched no tests")
-	assert.Len(t, runner.runCommands, 2, "the step after the one that verified nothing still runs")
+	assert.Len(t, runner.runCommands, 1+3, "the step after the one that verified nothing still runs")
 }
 
 // Validates: R-6.10.8
@@ -936,7 +939,7 @@ func TestRunVerifyStressWritesSlowTestSummaryToStdoutAndJSON(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, stdout.String(), "slowest completed race tests")
-	assert.Contains(t, stdout.String(), "github.com/tonimelisma/onedrive-go/internal/sync TestSlow runs=2 total=2.5s max=1.5s")
+	assert.Contains(t, stdout.String(), "github.com/tonimelisma/onedrive-go/internal/sync TestSlow runs=6 total=7.5s max=1.5s")
 	assert.Contains(t, stdout.String(), string(stressSyncRaceStepName)+": pass")
 
 	var summary VerifySummary
@@ -945,8 +948,8 @@ func TestRunVerifyStressWritesSlowTestSummaryToStdoutAndJSON(t *testing.T) {
 	require.Len(t, step.SlowTests, 3)
 	assert.Equal(t, "github.com/tonimelisma/onedrive-go/internal/sync", step.SlowTests[0].Package)
 	assert.Equal(t, "TestSlow", step.SlowTests[0].Test)
-	assert.Equal(t, 2, step.SlowTests[0].Runs)
-	assert.EqualValues(t, 2500, step.SlowTests[0].TotalElapsedMS)
+	assert.Equal(t, 6, step.SlowTests[0].Runs)
+	assert.EqualValues(t, 7500, step.SlowTests[0].TotalElapsedMS)
 	assert.EqualValues(t, 1500, step.SlowTests[0].MaxElapsedMS)
 }
 
@@ -957,6 +960,7 @@ func TestRunVerifyStressWritesSlowTestSummaryToStdoutAndJSON(t *testing.T) {
 type streamCheckRunner struct {
 	*fakeRunner
 	stepArgs []string
+	once     sync.Once
 	// printed is closed once the step printed its output.
 	printed chan struct{}
 	// seen is closed by the test once the output reached stdout.
@@ -977,7 +981,7 @@ func (r *streamCheckRunner) Run(
 	if _, err := io.WriteString(stdout, passingGoTestOutput(args)); err != nil {
 		return fmt.Errorf("write fake stdout: %w", err)
 	}
-	close(r.printed)
+	r.once.Do(func() { close(r.printed) })
 
 	select {
 	case <-r.seen:
