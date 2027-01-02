@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	stdsync "sync"
 	"testing"
 
@@ -627,4 +629,68 @@ func TestRunOnce_AFolderRenamedWhileTheScanReadsItKeepsItsFilesOnOneDrive(t *tes
 		assert.Equal(t, id, item.ID, "%s is the file it was", name)
 	}
 	requireScenarioQuietPlan(t, eng)
+}
+
+// A file goes missing, or gets a name that cannot go up, and its folder is deleted here after that. As long
+// as OneDrive keeps the file, its folder there waits, and is not made here again. It goes with the file when
+// that turns out to be deleted, and by itself once the file is found in another folder.
+//
+// Validates: R-2.4.12, R-6.2.14, R-2.10.73
+func TestRunOnce_TheFolderOfWhatWaitsIsNotMadeAgain(t *testing.T) {
+	t.Parallel()
+
+	remove := func(d *savedByApp, path string) { require.NoError(d.t, os.Remove(filepath.Join(d.root, path))) }
+	for name, c := range map[string]struct {
+		hide, show func(d *savedByApp)
+		want       map[string]string
+	}{
+		"deleted as another folder went out of sight": {
+			hide: func(d *savedByApp) {
+				remove(d, "m/b")
+				d.rename("docs", refusedName)
+			},
+			show: func(d *savedByApp) { d.rename(refusedName, "docs") },
+			want: map[string]string{"k": "k", "docs": syncfixture.ModelFolderSentinel, "docs/c": "c"},
+		},
+		"moved into a folder that went out of sight": {
+			hide: func(d *savedByApp) {
+				d.rename("m/b", "docs/b")
+				d.rename("docs", refusedName)
+			},
+			show: func(d *savedByApp) { d.rename(refusedName, "docs") },
+			want: map[string]string{"k": "k", "docs": syncfixture.ModelFolderSentinel, "docs/c": "c", "docs/b": "b"},
+		},
+		"at a name that OneDrive refuses, and then deleted": {
+			hide: func(d *savedByApp) { d.rename("m/b", refusedName) },
+			show: func(d *savedByApp) { remove(d, refusedName) },
+			want: map[string]string{"k": "k", "docs": syncfixture.ModelFolderSentinel, "docs/c": "c"},
+		},
+		"at a name that is ignored, and then at a good one": {
+			hide: func(d *savedByApp) { d.rename("m/b", ignoredName) },
+			show: func(d *savedByApp) { d.rename(ignoredName, "b") },
+			want: map[string]string{"k": "k", "b": "b", "docs": syncfixture.ModelFolderSentinel, "docs/c": "c"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newSavedByApp(t, false, map[string]string{"k": "k", "m/b": "b", "docs/c": "c"})
+			there := d.remote.tree()
+			c.hide(d)
+			runScenarioPassTwice(t, d.eng)
+			remove(d, "m")
+			runScenarioPassTwice(t, d.eng)
+			assert.Equal(t, there, d.remote.tree())
+			assert.NoDirExists(t, filepath.Join(d.root, "m"))
+			issues, err := d.eng.store.ListObservationIssues(t.Context())
+			require.NoError(t, err)
+			assert.True(t, slices.ContainsFunc(issues, func(i syncdomain.ObservationIssueRow) bool {
+				return i.Path == "m" && strings.HasPrefix(i.WaitsFor, "deleting it on OneDrive waits: ")
+			}), "%+v", issues)
+
+			c.show(d)
+			runScenarioPassTwice(t, d.eng)
+			assert.Equal(t, c.want, readTreeContents(t, d.root, true))
+			d.requireSynced(c.want)
+		})
+	}
 }

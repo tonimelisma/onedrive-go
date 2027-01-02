@@ -4742,7 +4742,7 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 // while OneDrive moves c's in.txt into d and puts the same file at c. The two
 // names are one to OneDrive, so the clash is reported and in.txt moves nowhere
 // until the user renames one of them. d, which holds in.txt on OneDrive, is not
-// deleted there before. Status names each at the path where it is, and says of c too
+// deleted there before, and status says that it waits. Status names each at the path where it is, and says of c too
 // where the folder is that was synced there.
 func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	t.Parallel()
@@ -4778,6 +4778,7 @@ func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	assert.Equal(t, map[string][]syncdomain.IssueType{
 		"c" + synctest.Emoji: clash, "c" + synctest.Emoji + "/in.txt": clash,
 		"c": {syncdomain.IssueCaseCollision, syncdomain.IssueLocalUnsyncableReplacement},
+		"d": {syncdomain.IssueChangeWaits},
 	}, issues, "each where it is")
 	assert.Equal(t, "in\n", remote.tree()["d/in.txt"], "the file stays on OneDrive")
 	assert.FileExists(t, local("c"+synctest.Emoji+"/in.txt"))

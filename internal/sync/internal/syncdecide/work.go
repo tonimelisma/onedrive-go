@@ -363,7 +363,7 @@ func (w *Work) left(at ItemSide) Left {
 	}
 	switch x := w.by[at.Item]; { // something waits for its name, and nothing is to be done with it
 	case x != nil && x.held: // it is gone there, and comes back only if the user wants that
-		return Left{ItemSide: at, Reason: HeldBack}
+		return Left{ItemSide: at, Reason: x.whyHeld(at.Side).reason}
 	case x != nil && x.sight[Here] != 0:
 		return Left{ItemSide: at, Reason: x.whyUnseen()}
 	}
@@ -519,7 +519,7 @@ func (w *Work) next(x *row, side Side, kind StepKind) state {
 	var s state
 	switch {
 	case x.held:
-		return state{reason: HeldBack}
+		return x.whyHeld(side)
 	case x.frozen(): // nothing is done with it, whatever else is in its way
 		return state{reason: x.whyUnseen(), on: ItemSide{Item: x.Key, Side: side}}
 	case kind == Delete:
@@ -564,6 +564,15 @@ func (w *Work) leftByMode(x *row, side Side, kind StepKind) state {
 	}
 
 	return state{kind: kind, reason: reason, on: ItemSide{Item: other.Key, Side: OneDrive}}
+}
+
+// whyHeld is what the delete of a held item waits for.
+func (x *row) whyHeld(side Side) state {
+	if x.unseen == nil {
+		return state{reason: HeldBack}
+	}
+
+	return state{kind: Delete, reason: x.unseen.whyUnseen(), on: ItemSide{Item: x.unseen.Key, Side: side}}
 }
 
 // whyUnseen is why nothing is done with an item that is frozen.

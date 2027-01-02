@@ -456,7 +456,12 @@ out.
    ([ADR 0002](../adr/0002-never-lose-user-data.md)). With a folder that stays so
    stays what the delete took with it. A new spelling is not a move.
 4. **Folders** live while something in them lives. A folder that is kept only
-   for that does not bring the rest back.
+   for that does not bring the rest back. What a side did not show clearly, such as a file that may be
+   in a folder that can't be read, keeps no folder, as nothing happens to it: a folder that the user
+   deleted is not made here again for it. That folder waits with it, as one does for a held delete: it
+   keeps its name, and its delete goes on once what is in it is found elsewhere or is gone too
+   (`TestRunOnce_TheFolderOfWhatWaitsIsNotMadeAgain`). `row.unseen` says what it waits for, so status
+   does not ask the user to confirm it.
 5. **Folders inside each other.** One of them goes back to where OneDrive has
    it, and with it whatever was moved here to the name it had left.
    That answers the moves made here: where these items are here counts as agreed

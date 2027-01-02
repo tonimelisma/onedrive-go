@@ -212,7 +212,7 @@ func (d *decider) keepOverDeletes() {
 			}
 			whole[x.Key] = false
 			lost, kept := &x.Sides[side], &x.Sides[side.Other()]
-			if lost.Presence != Gone || kept.Presence != Has || x.frozen() || x.held ||
+			if lost.Presence != Gone || kept.Presence != Has || x.waits() ||
 				x.isFile() && kept.Version == NoContent { // which sync made for the file that is gone
 				return
 			}
@@ -246,11 +246,11 @@ func (d *decider) keep(x *row, place Place, rule string) {
 }
 
 // keepFolders keeps every folder something living belongs in, and every one a
-// shared folder is in. What is held, or is not known this time, needs no folder: nothing
-// happens to it. The folders of what is held wait with it, neither deleted nor made again.
+// shared folder is in. What is held, or not seen clearly this time, needs no folder: nothing
+// happens to it. Its folders wait with it where they are, neither deleted nor made again.
 func (d *decider) keepFolders() {
 	for _, x := range d.rows {
-		if x.lives && !x.held && !x.later() {
+		if x.lives && !x.waits() {
 			d.keepFrom(x.want.Place.Parent, "kept: a folder of something that lives")
 		}
 	}
@@ -260,11 +260,14 @@ func (d *decider) keepFolders() {
 		}
 	}
 	for _, x := range d.rows {
-		if !x.held {
+		if !x.lives || !x.waits() {
 			continue
 		}
 		for up := d.by[x.want.Place.Parent]; up != nil && !up.lives; up = d.by[up.want.Place.Parent] {
-			up.held, up.lives = true, true
+			up.held, up.lives, up.unseen = true, true, x.unseen
+			if x.frozen() {
+				up.unseen = x
+			}
 		}
 	}
 }

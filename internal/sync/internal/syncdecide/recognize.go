@@ -138,8 +138,10 @@ type row struct {
 	want Agreement
 	// lives says that the item belongs on both sides.
 	lives bool
-	// held says that a delete of the item waits for the user.
+	// held says that the delete of the item waits: for the user, or for unseen.
 	held bool
+	// unseen is the item in a held folder that a side did not show clearly.
+	unseen *row
 	// sight is how clearly each side showed the item.
 	sight [sides]sight
 	// anew says that OneDrive has the item under another ID than before.
@@ -167,6 +169,9 @@ const (
 
 // frozen says that a side did not show the item clearly: no step touches it or anything in it.
 func (x *row) frozen() bool { return x.sight[Here]|x.sight[OneDrive] != 0 }
+
+// waits says that nothing happens to the item until a later sync.
+func (x *row) waits() bool { return x.held || x.frozen() }
 
 // later says that this look cannot say where the item is. Until the next one it takes no part in
 // names and keeps no folder. That is more than frozen, which an item on a disk that is away is for weeks.

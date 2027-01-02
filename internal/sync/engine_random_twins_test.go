@@ -693,6 +693,6 @@ func TestRandomHardLinksOutOfReach_DeleteNothing(t *testing.T) {
 	synctest.SkipWithoutHardLinks(t)
 
 	outOfReach := []string{refusedName, ignoredName, "x" + synctest.Emoji}
-	// Two links that each have the other for their new name.
-	runRandomNames(t, append([]string{"x", "y", "z", "x", "y"}, outOfReach...), outOfReach, true, 210530)
+	// Two links that each have the other for their new name; a file saved where a folder was that waits.
+	runRandomNames(t, append([]string{"x", "y", "z", "x", "y"}, outOfReach...), outOfReach, true, 210530, 1206)
 }
