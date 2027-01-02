@@ -37,17 +37,13 @@ const itemColumnCount = 6 + 2*25
 
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
-func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (err error) {
+func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision, notRead []syncdomain.UnreadFolder) (err error) {
 	tx, err := beginPerfTx(ctx, s.db, s.logger)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a decision") }()
-	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
-	if err != nil {
-		return err
-	}
-	hidden, _, changed, err := outOfSightTx(ctx, tx, issues)
+	before, unread, _, err := unreadFoldersTx(ctx, tx, notRead)
 	if err != nil {
 		return err
 	}
@@ -55,10 +51,10 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	if err != nil {
 		return err
 	}
-	if len(d.Items)+len(d.Removed) == 0 && !changed && judged == 0 {
+	if len(d.Items)+len(d.Removed) == 0 && maps.Equal(before, unread) && judged == 0 {
 		return nil
 	}
-	err = keepOutOfSightTx(ctx, tx, hidden)
+	err = keepUnreadFoldersTx(ctx, tx, unread)
 	if err != nil {
 		return err
 	}
@@ -70,7 +66,7 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return fmt.Errorf("syncstore: committing a decision: %w", err)
 	}
 	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
-		slog.Int("out_of_sight", len(hidden)))
+		slog.Int("unread_folders", len(unread)))
 
 	return nil
 }
@@ -104,46 +100,52 @@ func saveItemsTx(ctx context.Context, tx *perfTx, d *syncdecide.Decision) error 
 	return nil
 }
 
-// outOfSightTx are the paths here at which the last scan could not tell what is
-// there, each with the look at which it went out of sight, and the number of
-// this look, which is above all of those. What goes missing at the look at which
-// a path does may be there, until every such path has been read; what goes
+// unreadSince are the folders here that a scan did not look into, each with the look at which it
+// went out of sight.
+type unreadSince map[syncdomain.UnreadFolder]int64
+
+// unreadFoldersTx are the folders that were not looked into at the last look and at this one, and
+// the number of this look, which is above all of theirs. What goes missing at the look at which
+// a folder goes out of sight may be in there, until every such folder has been read; what goes
 // missing later is not, or one folder nobody can read would keep every delete
-// back for good. changed says that they are others than at the last look.
-func outOfSightTx(
-	ctx context.Context, tx sqlTxRunner, issues []syncdomain.ObservationIssueRow,
-) (hidden map[string]int64, look int64, changed bool, err error) {
-	before := map[string]int64{}
-	look = 1
-	if err := forEachRow(ctx, tx, "what is out of sight", `SELECT path, since FROM out_of_sight`, nil, func(rows *sql.Rows) error {
-		var (
-			path  string
-			since int64
-		)
-		err := scanRow(rows, &path, &since)
-		before[path], look = since, max(look, since+1)
+// back for good. Another folder at its path counts anew, and so does a folder that has moved.
+func unreadFoldersTx(
+	ctx context.Context, tx sqlTxRunner, notRead []syncdomain.UnreadFolder,
+) (before, unread unreadSince, look int64, err error) {
+	before, unread, look = unreadSince{}, unreadSince{}, 1
+	if err := forEachRow(ctx, tx, "the folders that were not looked into",
+		`SELECT path, reason, device, inode, birth, since FROM unread_folders`, nil, func(rows *sql.Rows) error {
+			var (
+				folder               syncdomain.UnreadFolder
+				device, inode, since int64
+			)
+			err := scanRow(rows, &folder.Path, &folder.Reason, &device, &inode, &folder.Is.BirthTime, &since)
+			folder.Is.Device, folder.Is.Inode = uint64(device), uint64(inode)
+			before[folder], look = since, max(look, since+1)
 
-		return err
-	}); err != nil {
-		return nil, 0, false, err
+			return err
+		}); err != nil {
+		return nil, nil, 0, err
 	}
-	hidden = map[string]int64{}
-	for i := range issues {
-		if issues[i].HidesWhatIsHere() {
-			hidden[issues[i].Path] = cmp.Or(before[issues[i].Path], look)
-		}
+	sinceWhen := unreadSince{}
+	for folder, since := range before {
+		sinceWhen[folder.AnyDevice()] = since
+	}
+	for _, folder := range notRead {
+		unread[folder] = cmp.Or(sinceWhen[folder.AnyDevice()], look)
 	}
 
-	return hidden, look, !maps.Equal(before, hidden), nil
+	return before, unread, look, nil
 }
 
-func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden map[string]int64) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM out_of_sight`); err != nil {
-		return fmt.Errorf("syncstore: clearing what is out of sight: %w", err)
+func keepUnreadFoldersTx(ctx context.Context, tx sqlTxRunner, unread unreadSince) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM unread_folders`); err != nil {
+		return fmt.Errorf("syncstore: clearing what was not looked into: %w", err)
 	}
-	for path, since := range hidden {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO out_of_sight VALUES (?, ?)`, path, since); err != nil {
-			return fmt.Errorf("syncstore: noting what is out of sight: %w", err)
+	for folder, since := range unread {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO unread_folders VALUES (?, ?, ?, ?, ?, ?)`,
+			folder.Path, folder.Reason, int64(folder.Is.Device), int64(folder.Is.Inode), folder.Is.BirthTime, since); err != nil {
+			return fmt.Errorf("syncstore: noting what was not looked into: %w", err)
 		}
 	}
 

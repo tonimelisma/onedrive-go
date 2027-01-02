@@ -38,7 +38,7 @@ func TestTruthAvailabilityIndex_StatusForPath_UsesObservationEvidence(t *testing
 
 	localStatus := index.StatusForPath("blocked-local.txt")
 	assert.NotEmpty(t, localStatus.Local)
-	assert.Equal(t, IssueInvalidFilename, localStatus.Local)
+	assert.Equal(t, []IssueType{IssueInvalidFilename}, localStatus.Local)
 	assert.Empty(t, localStatus.Remote)
 
 	remoteStatus := index.StatusForPath("Shared/Docs/file.txt")
@@ -60,7 +60,7 @@ func TestTruthAvailabilityIndex_OnlyASubtreeBoundingTypeBlocksDescendants(t *tes
 
 	twinChild := index.StatusForPath("Twins/inner/file.txt")
 	assert.NotEmpty(t, twinChild.Remote)
-	assert.Equal(t, IssueRemoteNameTwin, twinChild.Remote)
+	assert.Equal(t, []IssueType{IssueRemoteNameTwin}, twinChild.Remote)
 	assert.Empty(t, twinChild.Local)
 
 	oddChild := index.StatusForPath("Odd/file.txt")
@@ -84,7 +84,7 @@ func TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable(t *te
 		{Path: "docs/report.txt", IssueType: outsideTheEnum},
 	}).StatusForPath("docs/report.txt")
 	assert.NotEmpty(t, status.Local)
-	assert.Equal(t, outsideTheEnum, status.Local)
+	assert.Equal(t, []IssueType{outsideTheEnum}, status.Local)
 }
 
 // The same value leaves the path's OneDrive truth unavailable too. Remote
@@ -104,7 +104,7 @@ func TestObservationIssueBlocksRemoteTruth_ValueOutsideTheEnumIsUnavailable(t *t
 	})
 	status := index.StatusForPath("docs/report.txt")
 	assert.NotEmpty(t, status.Remote)
-	assert.Equal(t, outsideTheEnum, status.Remote)
+	assert.Equal(t, []IssueType{outsideTheEnum}, status.Remote)
 	assert.NotEmpty(t, status.Local)
 
 	sibling := index.StatusForPath("docs/other.txt")

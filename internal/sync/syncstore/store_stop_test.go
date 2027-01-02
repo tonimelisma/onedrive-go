@@ -46,7 +46,7 @@ func TestSyncStore_AStopWhileManyRowsAreWrittenSaysSo(t *testing.T) {
 			return store.ReconcileObservationFindings(ctx, &issues)
 		},
 		"a decision": func(ctx context.Context, store *SyncStore) error {
-			return store.SaveDecision(ctx, &decision)
+			return store.SaveDecision(ctx, &decision, nil)
 		},
 		"steps": func(ctx context.Context, store *SyncStore) error {
 			return store.shareTx(&stepWrite{ctx: ctx, write: func(ctx context.Context, tx sqlTxRunner) error {

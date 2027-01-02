@@ -78,7 +78,7 @@ type StatusText struct {
 // decision could not do, and no look reads it (SyncStore.ReadLook); every other one is a
 // runtime condition that retry_work or a block scope carries and observation
 // never stores. A subtree is bounded by a read scope key on the issue
-// (truthReadBoundaryIssues), except under a remote twin, which has none.
+// (NewTruthAvailabilityIndex), except under a remote twin, which has none.
 //
 //nolint:funlen // one row per kind
 func issueTable(yield func(rank int, facts issueFacts) bool) {

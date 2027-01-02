@@ -148,7 +148,7 @@ func commitFolderMoveHere(t *testing.T, store *SyncStore, from, to string) {
 		Key: 1, Type: syncdomain.ItemTypeFolder, Agreed: &syncdecide.Agreement{Place: was.Place},
 		Sides: [2]syncdecide.Held{syncdecide.Here: was, syncdecide.OneDrive: there},
 	}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 	require.NoError(t, store.CommitStep(t.Context(), &StepCommit{
 		Step: &syncdecide.Step{
 			Kind: syncdecide.Move, Item: item.Key, Type: item.Type, Side: syncdecide.Here, Before: was, Source: there, To: there.Place,

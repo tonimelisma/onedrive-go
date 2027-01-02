@@ -87,11 +87,10 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 	assert.Empty(t, twinIssuePaths(t, mgr))
 }
 
-// A path has one issue, the one found last: a twin takes the place of another
-// issue there.
+// A twin leaves another issue at its path: what that says is as true as before.
 //
 // Validates: R-2.12.6
-func TestCommitObservation_ATwinReplacesAnotherIssueAtItsPath(t *testing.T) {
+func TestCommitObservation_ATwinLeavesAnotherIssueAtItsPath(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
@@ -106,6 +105,7 @@ func TestCommitObservation_ATwinReplacesAnotherIssueAtItsPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.ObservationIssueRow{
 		{Path: "other.txt", IssueType: syncdomain.IssueLocalReadDenied},
+		{Path: syncfixture.RemoteTwinPath, IssueType: syncdomain.IssueLocalReadDenied},
 		{Path: syncfixture.RemoteTwinPath, IssueType: syncdomain.IssueRemoteNameTwin},
 	}, rows)
 }

@@ -420,7 +420,7 @@ func requireStepWithoutIDRefused(t *testing.T, store *SyncStore, kind syncdecide
 		step.Before = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old.txt"}, Version: 1}
 		item.Sides[syncdecide.OneDrive] = step.Before
 	}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}, nil))
 	require.Error(t, store.CommitStep(t.Context(), &StepCommit{
 		Step: step, Result: &syncdecide.Result{Version: 1, At: 1},
 	}))

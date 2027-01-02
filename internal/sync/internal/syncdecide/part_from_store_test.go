@@ -213,7 +213,7 @@ func (s *partStore) putItems(ctx context.Context, known *syncdecide.Known) error
 		all.Items = append(all.Items, &known.Items[i])
 		s.items = append(s.items, known.Items[i].Key)
 	}
-	if err := s.SaveDecision(ctx, all); err != nil {
+	if err := s.SaveDecision(ctx, all, nil); err != nil {
 		return fmt.Errorf("store the items: %w", err)
 	}
 

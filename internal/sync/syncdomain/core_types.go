@@ -16,7 +16,7 @@ type SkippedItem struct {
 	Reason             IssueType // the observation issue type it is stored under
 	Detail             string    // human-readable explanation
 	WaitsFor           string    // what a change that waits is and waits for (IssueChangeWaits)
-	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
+	BlocksReadBoundary bool      // nothing is known of what is synced below the path
 }
 
 // SyncedEntry is what both sides last agreed on for one item, by its path. Of an item that only
@@ -56,9 +56,25 @@ func StoredPathOf(rel string) string {
 }
 
 // PathTruthStatus says which side of a path cannot be known now: Local and
-// Remote are the observation issue that hides the side, empty when its truth
+// Remote are the observation issues that hide the side, none when its truth
 // is known, so a missing entry stays distinct from an unknown one.
 type PathTruthStatus struct {
-	Local  IssueType
-	Remote IssueType
+	Local  []IssueType
+	Remote []IssueType
+}
+
+// UnreadFolder is a folder here that a scan did not look into, and why: what is missing
+// elsewhere can have been moved into it. Is tells which folder it is, zero when nothing does.
+type UnreadFolder struct {
+	Path   string
+	Reason IssueType
+	Is     synctree.FileIdentity
+}
+
+// AnyDevice is the folder without the number of its disk, which can be another after each start of
+// the computer.
+func (f UnreadFolder) AnyDevice() UnreadFolder {
+	f.Is.Device = 0
+
+	return f
 }

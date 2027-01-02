@@ -64,7 +64,7 @@ rebuildable runtime facts:
 | `items` | Every synced file and folder: the agreement, and what each side holds | `key`, a number of its own |
 | `local_state` | Latest admissible local snapshot truth | `path` |
 | `remote_tree` | What OneDrive was last seen to hold | `item_id` |
-| `observation_issues` | Durable current-truth/content problems | stable issue identity per path/boundary |
+| `observation_issues` | Durable current-truth/content problems | `(path, issue_type)` |
 | `retry_work` | Exact work that failed, and when it is tried again | `(item, side, kind)` |
 | `waiting_work` | Which work waits for which block scope, for `status` and the next run | `(item, side, kind)` |
 | `block_scopes` | Shared blocker timing and lifecycle | `scope_key` |
@@ -74,7 +74,7 @@ rebuildable runtime facts:
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item`, `mtime` |
 | `lost_items` | Remembered items a full listing lacked after OneDrive lost changes, until OneDrive answers about them (R-2.15.3) | `item_id` |
-| `out_of_sight` | Folders here that the last scan could not or did not look into, and since which look | `path` |
+| `unread_folders` | Folders here that the last scan could not or did not look into, and since which look | zero or more rows |
 
 What is remembered about an item (`retry_work`, `waiting_work`,
 `kept_local_folders`) is keyed by the item, so it goes where the item goes: a folder that gets another name
@@ -378,13 +378,20 @@ prunes rows of files an item now has and of files the snapshot no longer
 has, so the table empties once the first pass has committed. A dry run
 reads and writes the copy in its scratch store only.
 
-## `out_of_sight`
+## `unread_folders`
 
-`out_of_sight` has the folders here that the last scan could not or did not look into,
+`unread_folders` has the folders here that the last scan could not or did not look into,
 and in `since` the look at which each went out of sight. What went missing no
 later than that may be in there; what goes missing afterwards is gone
-([sync-decision.md](sync-decision.md), Recognize 3). A path leaves the table when
+([sync-decision.md](sync-decision.md), Recognize 3). A folder leaves the table when
 a scan looks into it again.
+
+The rows come from the scan alone (`ScanResult.NotRead`), and not from the findings that `status` shows,
+so nothing that is found of a path changes what is known of a folder there. A row says
+which folder it is: its path, why nobody looked into it, and its file number, zeros where nothing tells
+(a mount, a link that leads nowhere). Another folder that comes to the path is another row with a look
+of its own, and so are two folders at one path, and a folder that moved (`unreadFoldersTx`,
+`TestRunOnce_AFolderThatCannotBeReadIsNotTheOneThatWasThereBefore`).
 
 ## Schema Discipline
 

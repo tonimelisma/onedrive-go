@@ -158,7 +158,7 @@ func TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities(t *te
 	require.Len(t, statuses, 2)
 
 	assert.NotEmpty(t, statuses["bad:name.txt"].Local)
-	assert.Equal(t, syncdomain.IssueInvalidFilename, statuses["bad:name.txt"].Local)
+	assert.Equal(t, []syncdomain.IssueType{syncdomain.IssueInvalidFilename}, statuses["bad:name.txt"].Local)
 	assert.Empty(t, statuses["Private/sub/file.txt"].Local)
 }
 
@@ -186,7 +186,7 @@ func TestReadPathTruthStatus_DerivesReadBoundaryDescendantsFromObservationIssues
 	require.Len(t, statuses, 1)
 
 	assert.NotEmpty(t, statuses["Private/sub/file.txt"].Local)
-	assert.Equal(t, syncdomain.IssueLocalReadDenied, statuses["Private/sub/file.txt"].Local)
+	assert.Equal(t, []syncdomain.IssueType{syncdomain.IssueLocalReadDenied}, statuses["Private/sub/file.txt"].Local)
 }
 
 func TestFinalizeInspectorRead_PreservesSuccessfulReadOnCloseError(t *testing.T) {

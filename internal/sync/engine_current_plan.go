@@ -92,7 +92,7 @@ func (rt *engineFlow) previewSharedFolders(ctx context.Context, runtime *runtime
 func (rt *engineFlow) runWatchCurrentPlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
-	seen localLook,
+	seen *localLook,
 ) (*runtimePlan, error) {
 	observation, err := rt.readCurrentObservation(ctx, seen)
 	if err != nil {
@@ -128,12 +128,13 @@ type localLook struct {
 	lost            []synctree.FileIdentity
 	unsure          map[string]bool
 	awayAt          map[int64]string
+	notRead         []syncdomain.UnreadFolder
 }
 
-func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) localLook {
-	return localLook{
+func lookedAt(scan *syncobserve.ScanResult, gone map[string]bool) *localLook {
+	return &localLook{
 		goneFolders: gone, sharedFoldersAt: scan.SharedFoldersAt, partials: scan.Partials,
-		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure, awayAt: scan.AwayAt,
+		isUnsettled: scan.IsUnsettled, lost: scan.Lost, unsure: scan.Unsure, awayAt: scan.AwayAt, notRead: scan.NotRead,
 	}
 }
 
@@ -212,16 +213,16 @@ type runtimePlan struct {
 func (flow *engineFlow) observeAndCommitCurrentState(
 	ctx context.Context,
 	fullReconcile bool,
-) (localLook, error) {
+) (*localLook, error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
 	if err := flow.observeAndCommitRemoteCurrentState(ctx, fullReconcile); err != nil {
-		return localLook{}, err
+		return nil, err
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
 	result, gone, err := flow.refreshAndCommitLocalCurrentState(ctx)
 	if err != nil {
-		return localLook{}, err
+		return nil, err
 	}
 
 	flow.deps.progress(Progress{Kind: ProgressPlanning})
@@ -347,7 +348,7 @@ func (flow *engineFlow) placeSharedFolders(ctx context.Context, scan placementSc
 // decideAsLookedAt makes the decision that the plan will be made of, to be asked: only
 // what OneDrive answered for it is saved, and none of it is carried out. seen is what the
 // scan before it found.
-func (flow *engineFlow) decideAsLookedAt(seen localLook) func(context.Context) (*ownDecision, error) {
+func (flow *engineFlow) decideAsLookedAt(seen *localLook) func(context.Context) (*ownDecision, error) {
 	return func(ctx context.Context) (*ownDecision, error) {
 		start := flow.deps.now()
 		if err := flow.roots.refresh(ctx); err != nil {
@@ -527,14 +528,14 @@ func (flow *engineFlow) lookOnCopy(ctx context.Context) (done func(context.Conte
 
 // readCurrentObservation reads from the store what a plan is made from, after
 // the look at the sync folder that found seen.
-func (flow *engineFlow) readCurrentObservation(ctx context.Context, seen localLook) (*currentObservation, error) {
+func (flow *engineFlow) readCurrentObservation(ctx context.Context, seen *localLook) (*currentObservation, error) {
 	shortcuts := placementScan{gone: seen.goneFolders, planned: true}
 	deletedShortcuts, sharedFolders, err := flow.shortcuts.deletedHere(ctx, shortcuts)
 	if err != nil {
 		return nil, err
 	}
 	flow.roots.letGoOnline(deletedShortcuts)
-	items, err := flow.readItemLook(ctx, flow.deps.store, &seen)
+	items, err := flow.readItemLook(ctx, flow.deps.store, seen)
 	if err != nil {
 		return nil, err
 	}
