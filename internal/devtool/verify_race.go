@@ -27,7 +27,7 @@ const (
 
 // raceSyncTimeoutForCores is the race profile's go test deadline for the
 // cores the run may use, and the stress lane's for each of its race runs of
-// the tree (stressSyncRaceTimeout).
+// the tree (stressSyncRaceCommand).
 func raceSyncTimeoutForCores(cores int) time.Duration {
 	return deadlineForCores(cores, raceSyncBaseTimeout, raceSyncSmallHostCoreBudget)
 }

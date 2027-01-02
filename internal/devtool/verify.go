@@ -59,7 +59,7 @@ const (
 // theirs beside their steps (verify_race.go, verify_seeds.go), the stress
 // lane's repeated step derives its own from a budget for one pass
 // (stressRepeatedCommand), its race runs of the sync tree take the race
-// profile's once per run (stressSyncRaceTimeout), and the unit tiers', the
+// profile's for each run (stressSyncRaceCommand), and the unit tiers', the
 // race profile's and the linter's scale with the cores (deadlineForCores).
 // Every go test a profile starts names its own, and the deadlines one CI
 // job's profile can start sum with the job's setup to no more than that job's

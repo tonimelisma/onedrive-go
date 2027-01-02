@@ -65,6 +65,37 @@ agreed on, today the `synced` view of the store.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20270102-01: GitHub lost the runner of the stress lane, twice
+
+First seen: 2027-01-02
+Last seen: 2027-01-02
+Area: `internal/devtool/verify_stress.go`, job `stress`
+Suite / test: a manual full run (53262146676), step `sync-tree-race-repeated`
+Classification: CI capacity
+Status: fixed
+Recurring: no
+Summary: the job ended with "The runner has received a shutdown signal" 73
+minutes into the step, and its re-run with "The hosted runner lost communication
+with the server", after two hours in all. No test had failed.
+
+Evidence:
+- The step ran the whole sync tree three times in one process per package
+  (`-count=3`), under the race detector.
+- The same test binary, run here with the race detector, grew by about 250 MB a
+  minute, without a bend, from 0.6 GB after one minute to 5.1 GB after 17.
+  A CI runner has 16 GB.
+- The Go heap was 12 MB after a collection at the end of six runs of one random
+  test, as at the end of the first. The memory was in the race detector's own mappings.
+  The same test without the race detector stayed at 45 to 70 MB for twelve runs.
+- The tree as it was before the changes under test grew in the same way, so they
+  did not bring it. They add a random test, so a run takes longer.
+- GitHub says of the second loss that a process that takes the CPU or the memory
+  can cause it, not which did. At that rate the tree's tests reach the 16 GB in
+  about an hour, and a slow runner needs more than that for three runs.
+
+Fix: each run of the tree is a go test of its own, so what the race detector held
+goes with its process (`TestRunVerifyStressRunsTheSyncTreeInNewProcessesEachTime`).
+
 ## LI-20261230-01: Three race runs of the sync tree outgrew their deadline on a slow runner
 
 - Status: fixed; verification budget; first and last seen 2026-12-30
@@ -1758,7 +1789,7 @@ Fix: the number of race runs of the tree is one constant,
 deadline come from it. The deadline is that many times the race profile's
 deadline for the host's cores (`raceSyncTimeoutForCores`): 90 minutes on a
 CI runner, 360 on a 2-core host
-(`TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun`). The
+(`TestRunVerifyStressRunsTheSyncTreeInNewProcessesEachTime`). The
 fifty-times step runs marked tests, not a name pattern, and its deadline is
 its stated budget for one pass times the fifty runs times a margin: 75
 minutes on a runner

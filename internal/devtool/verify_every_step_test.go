@@ -202,5 +202,5 @@ func TestRunVerifyStressRunsEveryStepAfterOneFails(t *testing.T) {
 		Stderr:   &bytes.Buffer{},
 	})
 	require.ErrorContains(t, err, "stress tests")
-	require.Len(t, runner.runCommands, 2, "the race runs of the sync tree still run")
+	require.Len(t, runner.runCommands, 1+3, "the race runs of the sync tree still run")
 }
