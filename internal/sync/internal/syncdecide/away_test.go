@@ -53,7 +53,7 @@ func TestRecognize_AnItemFoundWhereItCannotGoUpIsThere(t *testing.T) {
 			}
 
 			seen, reads, err := Recognize(Known{NextKey: 9, Items: tc.items}, &Look{
-				Here:     {Began: 5, Unread: tc.unread, AwayAt: map[Key]string{x: "away"}, Entries: tc.here(tc.items)},
+				Here:     {Began: 5, Unread: tc.unread, Away: map[Key]syncdomain.Sighting{x: {Path: "away"}}, Entries: tc.here(tc.items)},
 				OneDrive: {Began: 5, Entries: there},
 			})
 
@@ -61,7 +61,7 @@ func TestRecognize_AnItemFoundWhereItCannotGoUpIsThere(t *testing.T) {
 			require.Empty(t, reads)
 			held := &seen.by[x].Sides[Here]
 			assert.Equal(t, Has, held.Presence)
-			assert.Equal(t, "away", held.AwayAt)
+			assert.Equal(t, "away", held.Away.Path)
 			assert.False(t, held.OutOfSight)
 			assert.Zero(t, held.Missed)
 		})
@@ -89,14 +89,14 @@ func TestRecognize_AnItemIsNotAwayFromAPlaceItIsAtOrThatIsLetGo(t *testing.T) {
 			t.Parallel()
 
 			seen, reads, err := Recognize(Known{NextKey: 9, Items: []Item{x, other}, Releasing: tc.releasing}, &Look{
-				Here:     {Began: 5, AwayAt: map[Key]string{x.Key: "away"}, Entries: tc.here},
+				Here:     {Began: 5, Away: map[Key]syncdomain.Sighting{x.Key: {Path: "away"}}, Entries: tc.here},
 				OneDrive: {Began: 5, Entries: []Entry{asSynced(&x, OneDrive, ""), asSynced(&other, OneDrive, "")}},
 			})
 
 			require.NoError(t, err)
 			require.Empty(t, reads)
 			assert.Equal(t, tc.want, seen.by[x.Key].Sides[Here].Presence)
-			assert.Empty(t, seen.by[x.Key].Sides[Here].AwayAt)
+			assert.Empty(t, seen.by[x.Key].Sides[Here].Away)
 			assert.False(t, seen.by[x.Key].frozen(), "its steps go on")
 		})
 	}
@@ -130,7 +130,7 @@ func TestDecide_AnItemThatIsAwayGivesItsPlaceToWhatStandsThere(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			seen, reads, err := Recognize(Known{NextKey: 9, Items: tc.items}, &Look{
-				Here:     {Began: 5, AwayAt: map[Key]string{own.Key: "away"}, Entries: tc.here},
+				Here:     {Began: 5, Away: map[Key]syncdomain.Sighting{own.Key: {Path: "away"}}, Entries: tc.here},
 				OneDrive: {Began: 5, Entries: tc.there},
 			})
 			require.NoError(t, err)
@@ -143,4 +143,26 @@ func TestDecide_AnItemThatIsAwayGivesItsPlaceToWhatStandsThere(t *testing.T) {
 			assert.Equal(t, None, seen.by[own.Key].Sides[Here].Presence)
 		})
 	}
+}
+
+// Validates: R-6.2.14
+//
+// Where an item is out of reach is known from the last sync. When it is there still, there is nothing to
+// save: the decision has no such item, though the scan says more of it than is remembered.
+func TestDecide_AnItemThatIsAwayWhereItWasHasNotChanged(t *testing.T) {
+	t.Parallel()
+
+	x := syncedItem(2, "x", syncdomain.ItemTypeFile, Root, 2)
+	there, at := asSynced(&x, OneDrive, ""), syncdomain.Sighting{Path: "away"}
+	x.Sides[Here].Away = at
+	at.Is = x.Sides[Here].Facts.Identity
+	other := syncedItem(3, "k", syncdomain.ItemTypeFile, Root, 3)
+
+	d, err := decideOn(t, Known{NextKey: 9, Items: []Item{x, other}}, &Look{
+		Here:     {Began: 5, Away: map[Key]syncdomain.Sighting{x.Key: at}, Entries: []Entry{asSynced(&other, Here, "")}},
+		OneDrive: {Began: 5, Entries: []Entry{there, asSynced(&other, OneDrive, "")}},
+	}, &Policy{})
+
+	require.NoError(t, err)
+	assert.Empty(t, d.Items)
 }

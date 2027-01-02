@@ -19,7 +19,7 @@ import (
 // before its caller acts on the answer.
 const (
 	sqlSyncedColumns = `key, item_id, item_type, local_hash, remote_hash, local_size, local_mtime,
-		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, local_mount_top, local_link, local_away_at`
+		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, local_mount_top, local_link, local_away`
 
 	sqlSyncedItems = `SELECT path, ` + sqlSyncedColumns + ` FROM synced`
 
@@ -66,7 +66,7 @@ const (
 			)
 			SELECT path FROM up WHERE key = 0
 		) AS path, key, '' AS item_id, item_type, NULL, NULL, NULL, NULL,
-		0, l_device, l_inode, l_birth, l_has_identity, l_mount_top, l_link, l_away_at
+		0, l_device, l_inode, l_birth, l_has_identity, l_mount_top, l_link, l_away
 		FROM items s WHERE l_has_identity = 1 AND l_inode IN (SELECT value FROM json_each(?))
 		AND l_presence = 1 AND l_name <> '' AND r_presence = 0 AND r_begun IS NULL AND path IS NOT NULL`
 
@@ -246,11 +246,14 @@ func readSyncedRows(
 ) ([]syncdomain.SyncedEntry, error) {
 	return collectRows(ctx, runner, "the synced state", query, args, func(rows *sql.Rows) (syncdomain.SyncedEntry, error) {
 		e := syncdomain.SyncedEntry{DriveID: contentDriveID}
-		var localHash, remoteHash sql.NullString
+		var localHash, remoteHash, away sql.NullString
 		var localSize, localMtime sql.NullInt64
 		var device, inode int64
 		err := scanRow(rows, &e.Path, &e.Item, &e.ItemID, &e.ItemType, &localHash, &remoteHash, &localSize, &localMtime,
-			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink, &e.LocalAwayAt)
+			&e.LocalCtime, &device, &inode, &e.LocalBirthTime, &e.LocalHasIdentity, &e.LocalMountTop, &e.LocalLink, &away)
+		if err == nil {
+			err = fromJSONColumn(away, &e.LocalAway)
+		}
 		e.LocalHash, e.RemoteHash = localHash.String, remoteHash.String
 		e.LocalSize, e.LocalSizeKnown, e.LocalMtime = localSize.Int64, localSize.Valid, localMtime.Int64
 		e.LocalDevice, e.LocalInode = uint64(device), uint64(inode)

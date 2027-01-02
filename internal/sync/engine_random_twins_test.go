@@ -40,15 +40,20 @@ type randomNames struct {
 	names, outOfReach []string
 	// hasNoBirthTimes says that the disk does not say when a file was made.
 	hasNoBirthTimes bool
-	// made counts the files written, whose contents are all different, synced is what OneDrive has
+	// made counts the files written, whose contents are all different, seen is where each content is here
+	// that is where sync last saw it in its folder, unseen are the contents that an app saved anew since, synced is what OneDrive has
 	// of a file by what the file holds now, places is where each path on OneDrive is here, as the
-	// folders it is in were moved since, and gone are the
+	// folders it is in were moved since, above are the folders that each file was in when sync last
+	// ran, by what OneDrive has of the file, and gone are the
 	// contents that the user deleted, wrote over or put where twins stood already when sync last
 	// ran, twins by their stored paths: that is out of sight, as what is moved out of the sync
-	// folder is.
+	// folder is, or into a folder that sync does not go into.
 	made   int
+	seen   map[string]string
+	unseen map[string]bool
 	synced map[string]string
 	places map[string]string
+	above  map[string][]fs.FileInfo
 	gone   map[string]bool
 	twins  []string
 }
@@ -102,26 +107,65 @@ func (r *randomNames) forget(at string) {
 	_, contents := r.entries()
 	for file, content := range contents {
 		if file == at || strings.HasPrefix(file, at+"/") {
-			r.gone[content] = true
+			r.giveUp(content)
 		}
 	}
 }
 
-// forgetIfOutOfSight is forget of what goes from a path to one where twins stood, or into a folder
-// that sync does not go into.
+// giveUp notes that the user gives up a content, and what OneDrive has of its file.
+func (r *randomNames) giveUp(content string) {
+	r.gone[content], r.gone[r.synced[content]] = true, true
+	r.synced[content] = ""
+}
+
+// forgetIfOutOfSight is forget of what goes from a path to one where twins stood.
 func (r *randomNames) forgetIfOutOfSight(from, to string) {
-	if isInFolderNotEntered(to) {
-		r.forget(from)
-	}
-	to = namekey.StoredPath(to)
-	if slices.ContainsFunc(r.twins, func(twin string) bool { return to == twin || strings.HasPrefix(to, twin+"/") }) {
+	if r.isAtTwins(to) {
 		r.forget(from)
 	}
 }
 
-// isInFolderNotEntered reports whether a path is in a folder that sync does not go into.
-func isInFolderNotEntered(at string) bool {
-	return strings.Contains(at, "/"+ignoredName+"/") || strings.Contains(at, "/"+refusedName+"/")
+// isAtTwins reports whether a path is that of twins when sync last ran, or in one of them.
+func (r *randomNames) isAtTwins(at string) bool {
+	at = namekey.StoredPath(at)
+
+	return slices.ContainsFunc(r.twins, func(twin string) bool { return at == twin || strings.HasPrefix(at, twin+"/") })
+}
+
+// isClosed reports whether sync does not go into a folder.
+func isClosed(folder fs.FileInfo) bool {
+	return folder.Name() == ignoredName || folder.Name() == refusedName
+}
+
+// folders are the folders in the sync folder that a path is in.
+func (r *randomNames) folders(at string) (folders []fs.FileInfo) {
+	r.t.Helper()
+	for folder := filepath.Dir(at); folder != r.root; folder = filepath.Dir(folder) {
+		info, err := os.Lstat(folder)
+		require.NoError(r.t, err)
+		folders = append(folders, info)
+	}
+
+	return folders
+}
+
+// isOutOfSight reports whether a file went, since the last sync, into a folder that sync does not go
+// into: one that it was in before, when sync could see it there, took it along.
+func (r *randomNames) isOutOfSight(file string) bool {
+	above := r.above[r.synced[r.contentOf(file)]]
+
+	return slices.ContainsFunc(r.folders(file), func(folder fs.FileInfo) bool {
+		return isClosed(folder) &&
+			!slices.ContainsFunc(above, func(was fs.FileInfo) bool { return os.SameFile(was, folder) })
+	})
+}
+
+func (r *randomNames) contentOf(file string) string {
+	r.t.Helper()
+	content, err := localpath.ReadFile(file)
+	require.NoError(r.t, err)
+
+	return string(content)
 }
 
 // forgetMovedAndEdited has the files that were moved and then written over be new ones: where the disk
@@ -132,18 +176,19 @@ func (r *randomNames) forgetMovedAndEdited(here, there map[string]string) {
 		stood[content] = nameOnline(r.places[at])
 	}
 	for file, is := range here {
-		if was := r.synced[is]; is != was && nameOnline(file) != stood[was] {
-			r.synced[is] = ""
+		if was := r.synced[is]; is != was && nameOnline(file) != stood[was] && !r.isSeenAt(file) {
+			r.giveUp(is)
 		}
 	}
 }
 
 // isSavedAnew reports whether a new file is at the place of a synced one, and so is that
-// file (R-6.2.14): at its path, or where that is since a folder it is in was moved.
+// file (R-6.2.14): at its path, or where that is since a folder it is in was moved. New is one too that
+// was synced before another took its place.
 func (r *randomNames) isSavedAnew(here map[string]string, online string) bool {
 	for file, is := range here {
 		at := nameOnline(file)
-		if r.synced[is] == "" && (at == nameOnline(r.places[online]) || at == nameOnline(filepath.Join(r.root, online))) {
+		if was := r.synced[is]; (was == "" || r.gone[was]) && (at == nameOnline(r.places[online]) || at == nameOnline(filepath.Join(r.root, online))) {
 			return true
 		}
 	}
@@ -169,7 +214,7 @@ func (r *randomNames) step() {
 	at := r.place()
 	info, err := os.Lstat(at)
 	isFree := err != nil
-	switch choice := r.rand.IntN(12); {
+	switch choice := r.rand.IntN(13); {
 	case choice < 3:
 		r.sync()
 	case choice < 5 && isFree:
@@ -177,6 +222,10 @@ func (r *randomNames) step() {
 		require.NoError(r.t, os.Mkdir(at, 0o700))
 	case choice < 8 && (isFree || info.Mode().IsRegular()):
 		r.write(at, choice == 5)
+	case choice == 12 && len(r.filesOutOfReach()) > 0:
+		files := r.filesOutOfReach()
+		r.write(files[r.rand.IntN(len(files))], true)
+		r.sync()
 	case choice == 8 && !isFree:
 		r.note("rm", at)
 		r.forget(at)
@@ -186,19 +235,44 @@ func (r *randomNames) step() {
 	}
 }
 
-// write writes a file, as another one than was there if isAnew.
+// filesOutOfReach are the files whose names cannot go up, each at its path when sync last ran.
+func (r *randomNames) filesOutOfReach() (files []string) {
+	entries, contents := r.entries()
+	for _, at := range entries {
+		if _, isFile := contents[at]; isFile && slices.Contains(r.outOfReach, filepath.Base(at)) && r.isSeenAt(at) {
+			files = append(files, at)
+		}
+	}
+
+	return files
+}
+
+// write writes a file, as another one than was there if isAnew. What is saved anew where sync saw the
+// file is that file still.
 func (r *randomNames) write(at string, isAnew bool) {
 	r.t.Helper()
 	r.note(map[bool]string{true: "save", false: "write"}[isAnew], at)
-	r.forget(at)
 	r.made++
 	content := fmt.Sprintf("content %d\n", r.made)
-	if old, err := localpath.ReadFile(at); err == nil && isAnew {
+	old, err := localpath.ReadFile(at)
+	isIt := err == nil && (!isAnew || r.isSeenAt(at))
+	if isIt {
+		if r.isSeenAt(at) {
+			r.seen[content] = at
+		}
+		r.synced[content], r.unseen[content] = r.synced[string(old)], isAnew || r.unseen[string(old)]
+	} else {
+		r.forget(at)
+	}
+	if err == nil && isAnew {
 		require.NoError(r.t, os.Remove(at))
-	} else if err == nil {
-		r.synced[content] = r.synced[string(old)]
 	}
 	require.NoError(r.t, os.WriteFile(at, []byte(content), 0o600))
+}
+
+// isSeenAt reports whether sync last saw a file where it is, also if an app saved it anew since.
+func (r *randomNames) isSeenAt(file string) bool {
+	return r.seen[r.contentOf(file)] == file
 }
 
 // moveSomethingTo moves an entry to a path, and what is there to where that was.
@@ -227,10 +301,21 @@ func (r *randomNames) moveSomethingTo(at string, isFree bool) {
 	r.rename(aside, from)
 }
 
-// rename renames an entry, and the places in it with it.
+// rename renames an entry, and the places in it with it. A file that was saved anew and then moved
+// before sync saw it is a new one.
 func (r *randomNames) rename(from, to string) {
 	r.t.Helper()
+	if content, err := localpath.ReadFile(from); err == nil && r.unseen[string(content)] {
+		r.giveUp(string(content))
+	}
 	require.NoError(r.t, os.Rename(from, to))
+	for content, at := range r.seen {
+		if in, isIn := strings.CutPrefix(at, from+"/"); isIn {
+			r.seen[content] = filepath.Join(to, in)
+		} else if at == from {
+			delete(r.seen, content)
+		}
+	}
 	for online, at := range r.places {
 		if in, isIn := strings.CutPrefix(at, from+"/"); isIn {
 			r.places[online] = filepath.Join(to, in)
@@ -243,34 +328,100 @@ func (r *randomNames) rename(from, to string) {
 func (r *randomNames) sync() {
 	r.t.Helper()
 	r.note("sync", "")
+	require.Empty(r.t, r.lostInSync(), "gone on OneDrive, deleted by nobody\n%s", strings.Join(r.log, "\n"))
+}
+
+// lostInSync are the paths of what one sync deleted on OneDrive that the user did not give up.
+func (r *randomNames) lostInSync() (lost []string) {
+	r.t.Helper()
 	_, here := r.entries()
 	there := r.remote.tree()
 	if r.hasNoBirthTimes {
 		r.forgetMovedAndEdited(here, there)
 	}
+	for file, is := range here {
+		if online := r.synced[is]; online != "" && r.isOutOfSight(file) {
+			r.gone[online] = true
+		}
+	}
 	expireRetryWork(r.t, r.eng)
 	runScenarioPass(r.t, r.eng)
+	r.noteTwins()
 	_, hereNow := r.entries()
+	r.dropCopies(here, hereNow)
 	require.ElementsMatch(r.t, slices.Collect(maps.Values(here)), slices.Collect(maps.Values(hereNow)),
 		"sync changed what is here\n%s", strings.Join(r.log, "\n"))
 	thereNow := r.remote.tree()
 	kept := slices.Collect(maps.Values(thereNow))
-	for at, content := range there {
-		for file, is := range here { // it was moved into a folder that was moved on since the last sync
-			r.gone[content] = r.gone[content] || r.synced[is] == content && isInFolderNotEntered(file) && r.places[at] != file
+	for _, is := range kept { // the user wrote it over what OneDrive had
+		if was := r.synced[is]; was != is {
+			r.gone[was] = true
 		}
-		require.True(r.t, slices.Contains(kept, content) || r.isSavedAnew(here, at) || r.gone[content] || content == syncfixture.ModelFolderSentinel,
-			"%+q is gone on OneDrive, deleted by nobody\n%s", at, strings.Join(r.log, "\n"))
 	}
+	for at, content := range there { // the new file is the item, whatever became of the old one
+		r.gone[content] = r.gone[content] || r.isSavedAnew(here, at)
+	}
+	for at, content := range there {
+		if !slices.Contains(kept, content) && !r.gone[content] && content != syncfixture.ModelFolderSentinel {
+			lost = append(lost, at)
+		}
+	}
+	r.noteSynced(hereNow, thereNow)
+
+	return lost
+}
+
+// dropCopies deletes each file in a folder that is out of reach that came here again where OneDrive has
+// it, as one does that was moved there before the folder went and that OneDrive had not moved yet
+// (TestRunOnce_WhatWasMovedIntoAFolderWhoseNameCannotGoUpIsNotDeleted).
+func (r *randomNames) dropCopies(here, hereNow map[string]string) {
+	r.t.Helper()
+	came := map[string]bool{}
+	for file, is := range hereNow {
+		came[is] = came[is] || here[file] != is
+	}
+	for file, is := range here {
+		if !came[is] || hereNow[file] != is {
+			continue
+		}
+		isAway := r.isAtTwins(filepath.Dir(file)) || slices.ContainsFunc(r.folders(file), func(folder fs.FileInfo) bool {
+			return slices.Contains(r.outOfReach, folder.Name())
+		})
+		if isAway {
+			r.note("rm the copy", file)
+			require.NoError(r.t, os.Remove(file))
+			delete(hereNow, file)
+		}
+	}
+}
+
+// noteSynced notes what sync left on the two sides.
+func (r *randomNames) noteSynced(hereNow, thereNow map[string]string) {
+	r.t.Helper()
+	kept := slices.Collect(maps.Values(thereNow))
 	maps.DeleteFunc(r.synced, func(_, online string) bool { return !slices.Contains(kept, online) })
+	r.seen, r.unseen = map[string]string{}, map[string]bool{}
+	for file, is := range hereNow {
+		if !slices.ContainsFunc(r.folders(file), isClosed) && !r.isAtTwins(file) {
+			r.seen[is] = file
+		}
+	}
 	for _, content := range kept {
 		r.synced[content] = content
 	}
-	maps.DeleteFunc(r.places, func(at, _ string) bool { _, isThere := thereNow[at]; return !isThere })
-	for at := range thereNow {
-		r.places[at] = cmp.Or(r.places[at], filepath.Join(r.root, at))
+	r.above = map[string][]fs.FileInfo{}
+	for file, is := range hereNow {
+		r.above[r.synced[is]] = r.folders(file)
 	}
-	r.noteTwins()
+	maps.DeleteFunc(r.places, func(at, _ string) bool { _, isThere := thereNow[at]; return !isThere })
+	onDisk := map[string]string{}
+	entries, _ := r.entries()
+	for _, at := range entries {
+		onDisk[namekey.StoredPath(strings.TrimPrefix(at, r.root+"/"))] = at
+	}
+	for at := range thereNow {
+		r.places[at] = cmp.Or(r.places[at], onDisk[at], filepath.Join(r.root, at))
+	}
 }
 
 // settle gives all that cannot go up a name of its own, and asserts that both sides are the same then.
@@ -337,6 +488,7 @@ func (r *randomNames) run(t *testing.T, seed uint64) {
 		shim = synctest.NewIdentityShimWithoutBirthTimes()
 	}
 	r.t, r.synced, r.places, r.gone = t, map[string]string{}, map[string]string{}, map[string]bool{}
+	r.seen, r.unseen = map[string]string{}, map[string]bool{}
 	r.rand = rand.New(rand.NewPCG(seed, 1)) //nolint:gosec // a seeded test
 	r.remote = newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	r.eng, r.root = newTestEngineInDirWith(t, t.Context(), r.remote.client(t), t.TempDir(), func(in *engineInputs) {

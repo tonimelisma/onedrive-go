@@ -43,8 +43,18 @@ type SyncedEntry struct {
 	LocalHasIdentity bool
 	LocalMountTop    bool // synctree.FileIdentity.MountTop
 	LocalLink        synctree.Link
-	// LocalAwayAt is the path at which the item was last seen, when it cannot go up from there.
-	LocalAwayAt string
+	// LocalAway is where the item was last seen, when it cannot go up from there.
+	LocalAway Sighting
+}
+
+// Sighting is where a scan saw an entry, empty when it saw none. The path is only right as long as no
+// folder in it has moved: In are these folders, from the one that the entry is in up to the topmost,
+// by which a later scan finds the place again. One that the disk has no number for is a zero.
+// Is says which entry it was, a zero when the disk does not.
+type Sighting struct {
+	Path string                  `json:"path"`
+	In   []synctree.FileIdentity `json:"in,omitempty"`
+	Is   synctree.FileIdentity   `json:"-"` // the store has it with what is known of the item
 }
 
 // StoredPathOf turns a path relative to the sync tree, as spelled on disk

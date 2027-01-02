@@ -60,6 +60,36 @@ func TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing(t *testing
 	assert.FileExists(t, deleted, "without a synced state the remote file is downloaded again")
 }
 
+// What the older store knew of a folder that was out of reach, and of what was not looked into, is lost
+// with it. The folder on OneDrive is new to the rebuilt store then, and comes here; it is not deleted.
+//
+// Validates: R-2.5.9, R-6.2.14
+func TestRunOnce_ARebuiltStoreDeletesNothingThatWasOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	paths := newRootSafetyPaths(t)
+	remote := seedRootSafetyRemote(t)
+	eng, err := openRootSafetyEngine(t, paths, remote.client(t))
+	require.NoError(t, err)
+	runScenarioPass(t, eng)
+	there := remote.tree()
+	require.NoError(t, os.Rename(filepath.Join(paths.syncRoot, "Docs"), filepath.Join(paths.syncRoot, refusedName)))
+	runScenarioPass(t, eng)
+	requireUnavailableIssue(t, eng, "Docs")
+	closeRootSafetyEngine(t, eng)
+	stampStoreGeneration(t, paths.dbPath, 1)
+
+	eng, err = openRootSafetyEngine(t, paths, remote.client(t))
+	require.NoError(t, err)
+	runScenarioPassTwice(t, eng)
+	closeRootSafetyEngine(t, eng)
+
+	assert.Empty(t, remote.deletes)
+	assert.Equal(t, there, remote.tree())
+	assert.FileExists(t, filepath.Join(paths.syncRoot, refusedName, "a.txt"))
+	assert.FileExists(t, filepath.Join(paths.syncRoot, "Docs", "a.txt"))
+}
+
 // A store a newer onedrive-go wrote is refused with its own reason and left
 // exactly as it is: rebuilding it would throw away the newer version's state
 // every time an older binary started.

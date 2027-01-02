@@ -43,7 +43,7 @@ func (flow *engineFlow) readItemLook(
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Now: now, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected, Shortcuts: shortcuts,
-		IsUnsettled: local.isUnsettled, Lost: local.lost, Unsure: local.unsure, AwayAt: local.awayAt,
+		IsUnsettled: local.isUnsettled, Lost: local.lost, Unsure: local.unsure, Away: local.away,
 		SharedGone: gone, NotRead: slices.Clip(local.notRead),
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
@@ -575,7 +575,7 @@ func (s *stepWork) isSaidByTheLook(key syncdecide.Key) bool {
 	isOnlyHere := x.Sides[syncdecide.OneDrive].Presence == syncdecide.None
 	for range syncdecide.MaxFolders {
 		here := &x.Sides[syncdecide.Here]
-		if here.AwayAt != "" {
+		if here.Away.Path != "" {
 			return !here.Unseen
 		}
 		up := s.Item(here.On().Parent)
@@ -1167,7 +1167,7 @@ func (s *stepWork) pathOn(at syncdecide.ItemSide) string {
 	if x == nil {
 		return ""
 	}
-	if away := x.Sides[side].AwayAt; away != "" {
+	if away := x.Sides[side].Away.Path; away != "" {
 		return away
 	}
 	isAt := func(side syncdecide.Side) bool { // which is known

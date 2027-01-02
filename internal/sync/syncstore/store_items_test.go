@@ -1216,6 +1216,7 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 		Agreed: &syncdecide.Agreement{Place: syncdecide.Place{Parent: 1, Name: "agreed"}, Version: 3},
 		Sides: [2]syncdecide.Held{{
 			Presence: syncdecide.Has, Place: syncdecide.Place{Parent: 1, Name: "here"}, Version: 3, Aside: "aside here", Wrote: 5,
+			Away: syncdomain.Sighting{Path: "a/b", In: []synctree.FileIdentity{{Device: 1, Inode: 1<<63 + 5, BirthTime: 7}}},
 			Facts: syncdecide.Facts{
 				Hash: "hash here", Size: 6, ModTime: 7, ChangeTime: 8, HasIdentity: true,
 				Identity: synctree.FileIdentity{Device: 9, Inode: 10, BirthTime: 11},

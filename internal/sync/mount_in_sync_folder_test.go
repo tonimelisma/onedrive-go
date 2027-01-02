@@ -271,6 +271,7 @@ func diskHistories() []diskHistory {
 		{"a folder is moved to a disk, with a link in its place", follows, aFolderIsMovedToADisk},
 		{"a disk covers a synced folder", crosses, aDiskCoversASyncedFolder},
 		{"a disk that is not gone into covers a synced folder", syncdomain.ContentFilterConfig{}, aDiskCoversASyncedFolder},
+		{"a disk that cannot be read covers a synced folder", crosses, aDiskThatCannotBeReadCoversASyncedFolder},
 		{"a disk with all that was synced covers a folder", crosses, aDiskWithAllCoversASyncedFolder},
 		{"all that a disk had is put in its place", crosses, allThatADiskHadIsPutInItsPlace},
 		{"a folder of a disk is replaced while it is away", crosses, aFolderOfADiskIsReplacedWhileItIsAway},
@@ -542,6 +543,31 @@ func theFolderOfTheMountPointIsRenamed(d *diskDrive) {
 	d.mount(disk, d.at("up2/photos"))
 	d.sync()
 	d.requireOnOneDrive(want, "mounted again")
+	d.requireAllSynced()
+}
+
+// A disk that cannot be read is not what was synced at its place, then or once it can be.
+func aDiskThatCannotBeReadCoversASyncedFolder(d *diskDrive) {
+	photos, had := d.mountPoint("photos"), map[string]string{"photos/a.jpg": "a", "photos/b.jpg": "b"}
+	for path, content := range had {
+		syncfixture.WriteTestFile(d.t, d.root, path, content)
+	}
+	d.sync()
+	d.requireOnOneDrive(had, "synced")
+
+	d.mount(d.disk(map[string]string{"a.jpg": "of the disk"}), photos)
+	require.NoError(d.t, os.Chmod(photos, 0))
+	d.sync()
+	d.requireOnOneDrive(had, "not read")
+
+	require.NoError(d.t, os.Chmod(photos, 0o700)) //nolint:gosec // a folder, which only its owner reads
+	d.sync()
+	d.requireOnOneDrive(had, "covered")
+	d.requireCovered("photos")
+
+	d.unmount(photos)
+	d.sync()
+	d.requireOnOneDrive(had, "back")
 	d.requireAllSynced()
 }
 

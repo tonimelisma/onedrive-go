@@ -22,7 +22,7 @@ import (
 // the synced state and remote_state are views over the two (schema.go): what reads the
 // synced state by path (status, the observers) reads them.
 
-const itemSideColumns = `@presence, @unseen, @missed, @out_of_sight, @parent, @name, @version, @aside, @away_at, @id, @etag, @hash, @size,
+const itemSideColumns = `@presence, @unseen, @missed, @out_of_sight, @parent, @name, @version, @aside, @away, @id, @etag, @hash, @size,
 	@size_unknown, @mtime, @ctime, @device, @inode, @birth, @has_identity, @mount_top, @link, @begun, @wrote, @unproven`
 
 // itemColumns are the columns of items in the order itemArgs binds and
@@ -249,13 +249,17 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 	args = append(args, item.Key, item.Type, boolInt(item.Agreed != nil), agreed.Place.Parent, agreed.Place.Name, agreed.Version)
 	for i := range item.Sides {
 		held := &item.Sides[i]
-		begun, err := begunColumn(held.Begun)
+		begun, err := jsonColumn(held.Begun, held.Begun == nil)
+		if err != nil {
+			return nil, err
+		}
+		away, err := jsonColumn(held.Away, held.Away.Path == "")
 		if err != nil {
 			return nil, err
 		}
 		f := &held.Facts
 		args = append(args, held.Presence, boolInt(held.Unseen), held.Missed, boolInt(held.OutOfSight),
-			held.Place.Parent, held.Place.Name, held.Version, held.Aside, held.AwayAt,
+			held.Place.Parent, held.Place.Name, held.Version, held.Aside, away,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
 			boolInt(f.Identity.MountTop), f.Identity.Link, begun, held.Wrote, boolInt(held.Unproven))
@@ -264,17 +268,29 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 	return args, nil
 }
 
-// begunColumn is a begun step as its column holds it.
-func begunColumn(begun *syncdecide.Begun) (any, error) {
-	if begun == nil {
+// jsonColumn is a value as its column holds it, NULL for none.
+func jsonColumn(value any, isNone bool) (any, error) {
+	if isNone {
 		return nil, nil //nolint:nilnil // a NULL column
 	}
-	text, err := json.Marshal(begun)
+	text, err := json.Marshal(value)
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: encoding a begun step: %w", err)
+		return nil, fmt.Errorf("syncstore: encoding what a column holds: %w", err)
 	}
 
 	return string(text), nil
+}
+
+// fromJSONColumn reads what jsonColumn made into value, which stays as it is for NULL.
+func fromJSONColumn(column sql.NullString, value any) error {
+	if !column.Valid {
+		return nil
+	}
+	if err := json.Unmarshal([]byte(column.String), value); err != nil {
+		return fmt.Errorf("syncstore: decoding what a column holds: %w", err)
+	}
+
+	return nil
 }
 
 // scanItem reads one row of itemColumns.
@@ -284,6 +300,7 @@ func scanItem(row rowScanner) (syncdecide.Item, error) {
 		agrees bool
 		agreed syncdecide.Agreement
 		begun  [2]sql.NullString
+		away   [2]sql.NullString
 		device [2]int64
 		inode  [2]int64
 	)
@@ -294,7 +311,7 @@ func scanItem(row rowScanner) (syncdecide.Item, error) {
 	for i := range item.Sides {
 		held, f := &item.Sides[i], &item.Sides[i].Facts
 		into = append(into, &held.Presence, &held.Unseen, &held.Missed, &held.OutOfSight, &held.Place.Parent, &held.Place.Name, &held.Version,
-			&held.Aside, &held.AwayAt,
+			&held.Aside, &away[i],
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
 			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &f.Identity.MountTop, &f.Identity.Link,
 			&begun[i], &held.Wrote, &held.Unproven)
@@ -308,11 +325,8 @@ func scanItem(row rowScanner) (syncdecide.Item, error) {
 	for i := range item.Sides {
 		held := &item.Sides[i]
 		held.Facts.Identity.Device, held.Facts.Identity.Inode = uint64(device[i]), uint64(inode[i])
-		if begun[i].Valid {
-			held.Begun = &syncdecide.Begun{}
-			if err := json.Unmarshal([]byte(begun[i].String), held.Begun); err != nil {
-				return item, fmt.Errorf("syncstore: reading the begun step of item %d: %w", item.Key, err)
-			}
+		if err := cmp.Or(fromJSONColumn(begun[i], &held.Begun), fromJSONColumn(away[i], &held.Away)); err != nil {
+			return item, fmt.Errorf("item %d: %w", item.Key, err)
 		}
 	}
 

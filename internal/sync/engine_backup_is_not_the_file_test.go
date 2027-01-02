@@ -44,7 +44,7 @@ func newSavedByAppOn(t *testing.T, shim *synctest.IdentityShim, keepsJunk bool, 
 		t: t, remote: newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID)), events: make(chan fsnotify.Event, 10),
 	}
 	d.eng, d.root = newTestEngineInDirWith(t, t.Context(), d.remote.client(t), t.TempDir(), func(in *engineInputs) {
-		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreJunkFiles: !keepsJunk, IgnoredDirs: []string{"private"}}
+		in.ContentFilter = syncdomain.ContentFilterConfig{IgnoreJunkFiles: !keepsJunk, IgnoreDotfiles: true, IgnoredDirs: []string{"private"}}
 		in.hooks.interposeSyncTree = shim.Wrap
 		in.hooks.observe.WatcherFactory = func() (syncobserve.FsWatcher, error) {
 			return &syncfixture.MockFsWatcher{EventsCh: d.events, Errs: make(chan error)}, nil

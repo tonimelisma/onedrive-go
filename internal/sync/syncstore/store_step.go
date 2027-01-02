@@ -32,7 +32,7 @@ func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, note *s
 		return s.takeBack(ctx, step)
 	}
 	s.logStep("step noted", step, note.Facts.ID)
-	begun, err := begunColumn(note)
+	begun, err := jsonColumn(note, false)
 	if err != nil {
 		return err
 	}

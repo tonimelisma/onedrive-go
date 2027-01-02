@@ -975,7 +975,7 @@ func TestFullScan_WhatIsReplacedAtThePlaceOfAnItemOutOfReachIsNotThere(t *testin
 	require.NoError(t, err)
 	away := map[string]string{}
 	for i, entry := range r.entries {
-		if at := result.AwayAt[int64(i)+1]; at != "" {
+		if at := result.Away[int64(i)+1].Path; at != "" {
 			away[entry.Path] = at
 		}
 	}
@@ -1038,7 +1038,11 @@ func TestFullScan_WhatChangedPlacesWhereANameClashesIsFoundOnce(t *testing.T) {
 	result, err := r.obs.FullScan(t.Context(), r.tree)
 
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"x", "y"}, slices.Collect(maps.Values(result.AwayAt)))
+	var away []string
+	for _, at := range result.Away {
+		away = append(away, at.Path)
+	}
+	assert.ElementsMatch(t, []string{"x", "y"}, away)
 }
 
 // Validates: R-6.2.14
@@ -1082,5 +1086,5 @@ func TestFullScan_AFileWithAnotherNameThatCanGoUpIsNotAway(t *testing.T) {
 	result, err := r.obs.FullScan(t.Context(), r.tree)
 
 	require.NoError(t, err)
-	assert.Empty(t, result.AwayAt)
+	assert.Empty(t, result.Away)
 }
